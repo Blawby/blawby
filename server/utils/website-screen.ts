@@ -22,7 +22,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { websiteScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dateTimeFormat, formatTimestamp } from '~/utils/timezone'
-import { pageTasks } from '~/server/utils/page-screens'
+import { pageTasks, sectionCount } from '~/server/utils/page-screens'
 
 
 /**
@@ -84,7 +84,6 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const content = (id: string) => site.content_editors.find(editor => editor.id === id)
       // The pages as their own titles, the home page first, each with its photo and how many sections it has.
       const listed = site.pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
-      const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
       const tasks = pageTasks(site.pages, slug, locale).length
       const day = (iso: string) => formatTimestamp(iso, locale, settings.timezone, { month: 'short', day: 'numeric' })
       // An editor's first three records, each its title, whether it is live, when and where it is filed, then how many more there are.
@@ -108,7 +107,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
             ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
               confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
           ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, to: pages.to, group: 'content',
-            features: listed.slice(0, 3).map(page => ({ label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count), image: page.image_url, icon: 'i-lucide-file-text' })),
+            features: listed.slice(0, 3).map(page => ({ label: page.path === '/' ? t('home') : page.title, summary: sectionCount(page.section_count, locale), image: page.image_url, icon: 'i-lucide-file-text' })),
             ...(listed.length > 3 ? { more_label: t('value_1_more', { value_1: listed.length - 3 }) } : {}),
             ...!tasks ? { note: { label: t('all_pages_ready'), status: 'success' as const } } : {} },
             ...tasks ? [{ id: 'website-page-tasks', label: tasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: tasks }), to: `${website}/pages/tasks`, group: 'content' }] : []] : [],
@@ -243,7 +242,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         const tone = (status: string) => status === 'active' ? 'success' as const : status === 'failed' ? 'error' as const : 'warning' as const
         const groups = [{ id: 'address', label: '' }, { id: 'custom', label: t('custom_domain') }, ...payload.domain_groups.map(group => ({ id: `domain-${group.id}`, label: group.domain }))]
         const rows = [
-          ...payload.included_address ? [{ id: 'included-address', label: payload.included_address.host, badge: { label: payload.included_address.status, tone: payload.included_address.url ? 'success' as const : 'neutral' as const },
+          ...payload.included_address && !payload.included_address.url ? [{ id: 'included-address', label: payload.included_address.host, badge: { label: payload.included_address.status, tone: payload.included_address.url ? 'success' as const : 'neutral' as const },
             external_url: payload.included_address.url, group: 'address' }] : [],
           ...payload.action?.to ? [{ id: 'domain-plans', label: payload.action.label, to: payload.action.to, group: 'custom' }] : [],
           ...payload.domain_groups.flatMap(group => {
@@ -266,10 +265,14 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           }),
         ]
         const connect = payload.action && !payload.action.to
+        const live = payload.included_address?.url
+        // The address the site answers at now leads; then the domain to connect, and last the warning about changing its DNS.
         return { ...form(t('domains'), preferences, connect ? [
           field('domain', t('domain_name'), '', 'text', { trim: true, placeholder: t('example_com'), hint: t('enter_the_domain_you_purchased_from_your_registrar_e_g_godaddy_namecheap') }),
-          field('acknowledge_live_cutover', t('i_understand_changing_dns_can_interrupt_the_current_site_until_validation_finishes'), 'false', 'toggle'),
+          field('acknowledge_live_cutover', t('i_understand_changing_dns_can_interrupt_the_current_site_until_validation_finishes'), 'false', 'toggle', { inline_toggle: true }),
         ] : [], { save_label: connect ? t('connect_domain') : undefined, cancel_label: undefined, desktop_cancel: undefined,
+          ...live ? { link_cards_before_fields: true as const, link_cards: [{ id: 'included-address', title: payload.included_address!.host, url: live, open_label: t('open'),
+            copy_label: t('copy_link'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }] } : {},
           commit: { kind: 'submit_request', path: base, method: 'POST', base: { include_www: true } }, groups, rows, ...payload.domain_groups.length ? {} : { empty_title: payload.empty_title, empty_illustration: '/images/empty-states/domains.webp' } }) }
       }
       case 'preferences/localization': {

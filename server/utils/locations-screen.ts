@@ -218,13 +218,13 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
       const fields: CatalogField[] = kind === 'closure'
         ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', value: entry?.kind === 'closure' ? entry.starts_on : '', today },
           { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', today, not_before: { field: 'starts_on', days: 0 }, ...optional }, note]
-        // New date hours start on today, open 09:00 to 17:00.
-        : [{ key: 'date', label: t('date'), kind: 'date', value: entry?.kind === 'hours' ? entry.date : today, today, hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
-          { key: 'periods', label: t('add_period'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : [{ open_time: '09:00', close_time: '17:00', close_day_offset: '' }]), optional: true,
-            records: { item_label: t('add_period'), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
+        // New date hours have no date until the host picks one, and offer 09:00 to 17:00 for it.
+        : [{ key: 'date', label: t('date'), kind: 'date', value: entry?.kind === 'hours' ? entry.date : '', today, hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
+          { key: 'periods', label: t('hours'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : [{ open_time: '09:00', close_time: '17:00', close_day_offset: '' }]), optional: true,
+            records: { item_label: t('period_value_1', { value_1: '{value_1}' }), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
               { key: 'open_time', label: t('opens_at'), kind: 'time' }, { key: 'close_time', label: t('closes_at'), kind: 'time' }, { key: 'close_day_offset', label: t('closes_next_day'), kind: 'flag', optional: true }] } }, note]
       const target = `/api/dashboard/locations/${encodeURIComponent(loc.id)}/exceptions/${creating ? 'new' : param}${org}`
-      return screen(entry ? exceptionLabel(entry) : kind === 'closure' ? t('add_closure') : t('add_date_hours'), { back_to: exceptionsBase, fields, save_label: t('save'), allow_unchanged: creating && kind === 'hours', require_valid_save: true,
+      return screen(entry ? exceptionLabel(entry) : kind === 'closure' ? t('add_closure') : t('add_date_hours'), { back_to: exceptionsBase, fields, save_label: t('save'), require_valid_save: true,
         commit: { kind: 'submit_request', path: target, method: 'PUT', base: { kind, updated_at: loc.updated_at }, return_to: exceptionsBase },
         rows: entry ? [{ id: 'remove', label: t('remove_exception'), action: { kind: 'request', label: t('remove_exception'), return_to: exceptionsBase, requests: [{ path: target, method: 'DELETE' }] } }] : [] })
     }

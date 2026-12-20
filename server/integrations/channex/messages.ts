@@ -7,6 +7,7 @@ export interface ChannexMessageThread {
   propertyId: string
   channelId: string | null
   bookingId: string | null
+  otaThreadId?: string
   /** A conversation label supplied by Channex, not a verified guest name. */
   title: string
   provider: 'Airbnb' | 'AirBNB'
@@ -106,6 +107,8 @@ export function parseChannexThread(value: unknown): ChannexMessageThread {
     propertyId: relation(row, 'property')!,
     channelId: relation(row, 'channel', true),
     bookingId: relation(row, 'booking', true),
+    ...((attributes.ota_message_thread_id ?? attributes.thread_id) != null
+      ? { otaThreadId: string(attributes.ota_message_thread_id ?? attributes.thread_id, 'Airbnb thread id') } : {}),
     title,
     provider,
     isClosed: attributes.is_closed,

@@ -1,4 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { isAPIError } from 'better-auth/api'
 import { createAuth, linkedAccountAccessToken, readLinkedAccount, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { DISCORD_GRANTED_SCOPES, listConnectableGuilds, listMessageChannels } from '~/server/utils/discord-bot'
 import { listLinkedFacebookPages } from '~/server/utils/facebook-pages'
@@ -218,15 +219,28 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
   if (locked) return { rows: [] }
   const { env, db, userId } = resources
   const target = connection && 'target_id' in connection && connection.target_id && connection.target_name ? connection : null
-  const inbox = target && inboxChecked(key, target)
-    ? await readLinkedAccount(env, target.account_id)
-      .then(account => metaInboxSubscribed(env, key as 'instagram' | 'facebook', { account_id: target.account_id, target_id: target.target_id!, target_name: target.target_name! }, account?.scope ?? null))
-      .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'))
-    : null
-  // Signing in again from that row offers the connected account or Page again, and choosing it subscribes it.
-  const signedIn = accountId && (!connection || inbox) ? accountId : null
-  const reading = signedIn ?? (connection && spec.changeable(managed) ? connection.account_id ?? null : null)
-  const choices = reading ? await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale) : []
+  // A sign-in the provider has ended (Facebook's tokens expire with no refresh) is answered with Connect again.
+  const reads = async () => {
+    const inbox = target && inboxChecked(key, target)
+      ? await readLinkedAccount(env, target.account_id)
+        .then(account => metaInboxSubscribed(env, key as 'instagram' | 'facebook', { account_id: target.account_id, target_id: target.target_id!, target_name: target.target_name! }, account?.scope ?? null))
+        .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'))
+      : null
+    // Signing in again offers the connected account or Page again: choosing it stores the new sign-in's selection
+    // and, for Instagram and Facebook, subscribes it, which Meta lets no one read back for an Instagram account.
+    const signedIn = accountId ?? null
+    const reading = signedIn ?? (connection && spec.changeable(managed) ? connection.account_id ?? null : null)
+    const choices = reading ? await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale) : []
+    return { inbox, signedIn, reading, choices }
+  }
+  const read = await reads().catch((error: unknown) => {
+    // Better Auth's own error (Instagram's account read) or the one linkedAccountAccessToken rethrows from it.
+    const code = isAPIError(error) ? error.body?.code : error instanceof HTTPError ? (error.data as { code?: string } | undefined)?.code : undefined
+    if (code !== 'FAILED_TO_GET_ACCESS_TOKEN') throw error
+    return null
+  })
+  if (!read) return { rows: [row('signed-out', t('value_1_signed_blawby_out_connect_again', { value_1: definition.provider_name }), { ...connect(t('connect_value_1', { value_1: definition.provider_name })), icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' })], group_labels: { choices: '' } }
+  const { inbox, signedIn, reading, choices } = read
   const revision = connection && 'revision' in connection ? connection.revision : null
   const current = connection && 'target_id' in connection ? connection.target_id : null
   const rows: CatalogRow[] = []

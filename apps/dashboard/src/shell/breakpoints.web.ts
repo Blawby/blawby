@@ -71,3 +71,14 @@ export function useShown(frame: RefObject<unknown>, active: boolean): [drawn: bo
   const whenShown = useCallback<WhenShown>(() => gate.shown ? undefined : gate.showing ??= new Promise(settle => { gate.show = settle }), [gate])
   return [drawn || active, whenShown]
 }
+
+const FINE_POINTER = '(any-pointer: fine)'
+const pointerChanges = (notify: () => void) => {
+  const list = matchMedia(FINE_POINTER)
+  list.addEventListener('change', notify)
+  return () => list.removeEventListener('change', notify)
+}
+/** Whether any pointer here can drag a file onto the page: a mouse or trackpad, including one on a tablet or a touch laptop, read again as one is attached. */
+export function useFinePointer(): boolean {
+  return useSyncExternalStore(pointerChanges, () => matchMedia(FINE_POINTER).matches)
+}

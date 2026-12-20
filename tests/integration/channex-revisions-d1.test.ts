@@ -379,9 +379,7 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
   }
 })
 
-test('a standalone home provisions one Channex inventory and opens Vrbo only after calendar readback', { timeout: 120_000 }, async (t) => {
-  // This journey expects the full inventory to be readable after the Denver rollover.
-  t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
+test('a standalone home provisions one Channex inventory and opens Vrbo only after calendar readback', { timeout: 120_000 }, async () => {
   const { runtime, db, env, productId } = await boot(false)
   env.CHANNEX_VRBO_ENABLED = 'true'
   const channex = new FakeChannex()

@@ -5758,6 +5758,8 @@
   "stay.phase_past": "Estancia finalizada",
   "stay.phase_arrival": "Llega hoy",
   "stay.currently_hosting": "En estancia",
+  "stay.value_due": "{value} pendiente",
+  "stay.value_due_on_date": "{value} vence el {date}",
   "stay.phase_hosting": "En estancia · Queda {count} día | En estancia · Quedan {count} días",
   "stay.your_notes": "Tus notas",
   "stay.add_private_note": "Añade una nota para ti",

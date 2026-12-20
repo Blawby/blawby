@@ -5758,6 +5758,8 @@
   "stay.phase_past": "Séjour terminé",
   "stay.phase_arrival": "Arrivée aujourd’hui",
   "stay.currently_hosting": "Séjour en cours",
+  "stay.value_due": "{value} dû",
+  "stay.value_due_on_date": "{value} dû le {date}",
   "stay.phase_hosting": "Séjour en cours · Encore {count} jour | Séjour en cours · Encore {count} jours",
   "stay.your_notes": "Vos notes",
   "stay.add_private_note": "Ajoutez une note personnelle",

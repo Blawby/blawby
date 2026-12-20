@@ -234,6 +234,8 @@ export default {
     "phase_past": "Stay ended",
     "phase_arrival": "Arrives today",
     "currently_hosting": "Currently hosting",
+    "value_due": "{value} due",
+    "value_due_on_date": "{value} due {date}",
     "phase_hosting": "Currently hosting · {count} day left | Currently hosting · {count} days left",
     "your_notes": "Your notes",
     "add_private_note": "Add a note to yourself",

@@ -532,6 +532,16 @@ for (const collection of ['blog', 'docs'] as const) {
       expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
       await expect(keywords).toHaveValue('')
 
+      // While an edit is unsaved a block's move row waits for it, and its name says the block, the move, where the block is and why it waits.
+      const saved = await call('get_blog_post', { post_id: id }) as Post & { updated_at: string }
+      await call('update_blog_post', { post_id: id, updated_at: saved.updated_at, content_blocks: [
+        { type: 'markdown', data: { markdown: 'Article keyword editing evidence.' } },
+        { type: 'markdown', data: { markdown: '## Documents to bring\n\nThe letters and forms about the case.' } },
+      ] })
+      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      await page.getByLabel('Title', { exact: true }).fill(`${title} edited`)
+      await expect(page.getByRole('button', { name: 'Documents to bring: Move up, 2 of 2 Save changes', exact: true })).toBeDisabled()
+
       // On a phone the article's header keeps its title, whole or ending in an ellipsis, on one visible line; the actions past the first are under More,
       // the settings as their own named group, and each still opens what it opened.
       await page.setViewportSize({ width: 375, height: 844 })

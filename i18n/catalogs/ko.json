@@ -6192,6 +6192,7 @@
   "cms.commented_on_your_post": "게시물에 댓글을 남겼습니다",
   "cms.view_post": "게시물 보기",
   "cms.comments_and_messages_do_not_reach_messages_yet": "댓글과 메시지가 아직 메시지에 도착하지 않습니다. 다시 연결하세요.",
+  "cms.value_1_signed_blawby_out_connect_again": "{value_1}에서 Blawby가 로그아웃되었습니다. 다시 연결하세요.",
   "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby에서 댓글과 메시지가 메시지에 도착하는지 확인하지 못했습니다: {value_1}",
   "legal.consent_analytics": "분석 및 광고",
   "legal.consent_analytics_description": "Google Analytics와 Google Ads로 방문 수와 어떤 광고를 통해 방문했는지 측정합니다.",

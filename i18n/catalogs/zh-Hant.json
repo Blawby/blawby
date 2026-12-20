@@ -6192,6 +6192,7 @@
   "cms.commented_on_your_post": "留言了你的貼文",
   "cms.view_post": "查看貼文",
   "cms.comments_and_messages_do_not_reach_messages_yet": "留言和訊息尚未進入訊息。請重新連線。",
+  "cms.value_1_signed_blawby_out_connect_again": "{value_1} 已將 Blawby 登出。請重新連線。",
   "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby 無法檢查留言和訊息是否進入訊息：{value_1}",
   "legal.consent_analytics": "分析與廣告",
   "legal.consent_analytics_description": "透過 Google Analytics 和 Google Ads 衡量造訪量以及哪些廣告為我們帶來訪客。",

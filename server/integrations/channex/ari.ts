@@ -2,7 +2,7 @@ import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { StayHome, StayNight } from '~/server/domain/stays'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
-import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
+import { channexAccount, channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
@@ -101,7 +101,7 @@ export async function readChannexInventory(env: ChannexEnv, mapping: ChannexMapp
   const inventoryId = kind === 'availability' ? mapping.room_type_id : mapping.rate_plan_id
   // Channex's computed stop_sell is true when no rooms remain. Read the manual restriction to verify the value we sent.
   if (kind === 'restrictions') query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell_manual')
-  const result = await channexRequest(env, `/${kind}?${query}`)
+  const result = await channexRequest(channexAccount(env, mapping.property_id), `/${kind}?${query}`)
   const inventory = object(result.data, kind)[inventoryId]
   return inventory === undefined ? {} : object(inventory, `${kind} for ${inventoryId}`)
 }
@@ -238,6 +238,7 @@ export async function configureStayCalendar(db: DbClient, env: ChannexEnv, organ
   try {
     const target = mapping ?? await connectedMapping(db, env, organizationId, home.product_id)
     if (!target) return
+    env = channexAccount(env, target.property_id)
     const linked = await queryFirst<{
       channel_id: string | null; listing_id: string | null; enabled: number; import_stage: string
     }>(db, `SELECT CASE WHEN c.status = 'connected' AND c.channel_id = m.channel_id THEN m.channel_id END AS channel_id,
@@ -409,6 +410,7 @@ export async function deliverStayNights(db: DbClient, env: ChannexEnv, organizat
  * next; two deliveries of the same home send the same absolute values.
  */
 async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, home: AriHome, mapping: Mapping, read: StayNightReader): Promise<NightDelivery> {
+  env = channexAccount(env, mapping.property_id)
   const due = await queryAll<OutboxRow>(db, `SELECT date, state, detail, sent_json, updated_at FROM channel_night_pushes
     WHERE product_id = ? AND provider = 'channex' AND state = 'pending' ORDER BY date`, [home.product_id])
   if (!due.length) return { next: null }
@@ -624,7 +626,7 @@ export async function activeAirbnbMappings(db: DbClient, organizationId: string,
 export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, read: () => Promise<{ booking: Record<string, unknown>; price: ListingPrice }>): Promise<Array<{ listing_id: string; listed: boolean }>> {
   const mappings = await activeAirbnbMappings(db, organizationId, productId)
   const results = await Promise.allSettled(mappings.map(async (mapping) => {
-    await channexRequest(env, `/meta/airbnb/${encodeURIComponent(mapping.channel_id)}/full_sync_listing`, 'POST', { listing_id: mapping.listing_id })
+    await channexRequest(channexAccount(env, mapping.channel_id), `/meta/airbnb/${encodeURIComponent(mapping.channel_id)}/full_sync_listing`, 'POST', { listing_id: mapping.listing_id })
     const kept = await keptBookingSettings(env, mapping.channel_id, mapping.listing_id)
     // Read after the calendar is sent, so a save made meanwhile is what goes out; `read` reads the home's hours, house rules and price then too. Channex's settings are its own copy,
     // not Airbnb's, so they are sent whether or not they match.
@@ -658,6 +660,7 @@ type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
  * from Channex's copy; `resend` sends the home's settings regardless, which is how a change made on Airbnb itself is undone.
  */
 export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, price: ListingPrice, { discountsRemoved, resend }: { discountsRemoved: boolean; resend: boolean }): Promise<ChannelPush> {
+  env = channexAccount(env, row.channel_id)
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const channel = object((await channexRequest(env, path)).data, 'channel')
   const ratePlans = object(channel.attributes, 'channel.attributes').rate_plans
@@ -706,6 +709,7 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
  */
 export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], booking: Record<string, unknown>, kept?: Awaited<ReturnType<typeof keptBookingSettings>>): Promise<ChannelPush | null> {
   if (!Object.keys(booking).length) return null
+  env = channexAccount(env, row.channel_id)
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const channel = object((await channexRequest(env, path)).data, 'channel')
   const ratePlans = object(channel.attributes, 'channel.attributes').rate_plans

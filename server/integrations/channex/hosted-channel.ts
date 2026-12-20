@@ -3,7 +3,7 @@ import { queryAll, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { ChannexConnection } from './channel-connection'
 import { requireStays } from '~/server/utils/cms-capabilities'
-import { channexRequest, mapsActiveRate, propertyChannels, VRBO_CHANNEL, type ChannexEnv } from './client'
+import { channexAccount, channexRequest, mapsActiveRate, propertyChannels, VRBO_CHANNEL, type ChannexEnv } from './client'
 import { object, string } from './data'
 
 export function vrboEnabled(env: { CHANNEX_VRBO_ENABLED?: string }): boolean {
@@ -44,13 +44,14 @@ export async function vrboHomes(db: DbClient, env: ChannexEnv, organizationId: s
 }
 
 export async function startVrboSetup(db: DbClient, env: CloudflareEnv, organizationId: string, productId: string, actorId: string, username: string): Promise<{ url: string } | { preparing: true }> {
-  const url = env.CHANNEX_BASE_URL && URL.parse('/auth/exchange', env.CHANNEX_BASE_URL)
+  const propertyId = await new ChannexConnection(db, env, organizationId, actorId).prepareHostedProperty(productId)
+  if (propertyId === null) return { preparing: true }
+  const account = channexAccount(env, propertyId)
+  const url = account.CHANNEX_BASE_URL && URL.parse('/auth/exchange', account.CHANNEX_BASE_URL)
   if (!url || url.protocol !== 'https:') {
     throw new HTTPError({ statusCode: 502, message: 'Channex setup requires an HTTPS URL' })
   }
-  const propertyId = await new ChannexConnection(db, env, organizationId, actorId).prepareHostedProperty(productId)
-  if (propertyId === null) return { preparing: true }
-  const response = await channexRequest(env, '/auth/one_time_token', 'POST', {
+  const response = await channexRequest(account, '/auth/one_time_token', 'POST', {
     one_time_token: { property_id: propertyId, username },
   })
   const token = string(object(response.data, 'Channex one-time access').token, 'Channex one-time token')

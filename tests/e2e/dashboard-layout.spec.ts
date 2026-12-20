@@ -3795,7 +3795,8 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(conversation)
       // Opened from Past, the conversation keeps the Past list beside it and opens its reservation under it; Blocked is a list of its own.
       const lock = await acquireTenantMutationLock(testInfo, tenant.organizationId)
-      const archive = (archived: boolean) => page.request.post(`/api/messages/${encodeURIComponent(stay.conversation_id)}/archive`, { data: { archived } })
+      // Archiving is a same-origin browser action, so the request carries the page's origin as the dashboard's own does.
+      const archive = (archived: boolean) => page.request.post(`/api/messages/${encodeURIComponent(stay.conversation_id)}/archive`, { data: { archived }, headers: { origin: new URL(page.url()).origin } })
       try {
         expect((await archive(true)).status()).toBe(200)
         await page.setViewportSize(WIDE)
@@ -3807,9 +3808,11 @@ test.describe('dashboard pane hierarchy', () => {
         await expect(page.locator('#dashboard-panel-messages-blocked')).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath('messages-blocked-1440.png') })
       } finally {
-        expect((await archive(false)).status()).toBe(200)
+        // The lock is released whatever the restore answers, and the restore is then asserted.
+        const restored = await archive(false)
         await lock()
         await page.setViewportSize(EVIDENCE_PHONE)
+        expect(restored.status()).toBe(200)
       }
     } finally {
       expect((await page.request.delete(`/api/dashboard/message-templates/${created.id}?org=${tenant.slug}&kind=quick_reply`, { data: { version: created.version } })).status()).toBe(200)

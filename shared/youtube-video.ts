@@ -91,6 +91,18 @@ export function isoDurationSeconds(value: unknown): number | null {
   return ((days! * 24 + hours!) * 60 + minutes!) * 60 + seconds!
 }
 
+/** A stored length as an author writes it, 12:30 or 1:02:03; no length is empty, and what cannot be read stays as it is. */
+export function videoClock(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const total = isoDurationSeconds(value)
+  if (total === null) return value
+  if (total === 0) return ''
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return h ? `${h}:${pad(m)}:${pad(total % 60)}` : `${m}:${pad(total % 60)}`
+}
+
 /**
  * A video's length as ISO 8601 (PT1H2M3S), from what an author types — 12:30,
  * 1:02:03 or PT12M30S — or null for anything else, including no length at all.

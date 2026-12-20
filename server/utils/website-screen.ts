@@ -84,7 +84,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const content = (id: string) => site.content_editors.find(editor => editor.id === id)
       // The pages as their own titles, the home page first, each with its photo and how many sections it has.
       const listed = site.pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
-      const tasks = pageTasks(site.pages, slug, locale).length
+      const tasks = pageTasks(site.pages, slug, locale, settings.vertical).length
       const day = (iso: string) => formatTimestamp(iso, locale, settings.timezone, { month: 'short', day: 'numeric' })
       // An editor's first three records, each its title, whether it is live, when and where it is filed, then how many more there are.
       const recent = (id: string, icon: string, items: Array<{ title?: unknown; status?: unknown; published_at?: unknown; total: number; category?: { name: string } | null; cover?: { thumbnail_url?: string | null; public_url?: string | null } | null }>): CatalogRow[] => {

@@ -531,6 +531,44 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBeNull()
       expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
       await expect(keywords).toHaveValue('')
+
+      // While an edit is unsaved a block's move row waits for it, and its name says the block, the move, where the block is and why it waits.
+      const saved = await call('get_blog_post', { post_id: id }) as Post & { updated_at: string }
+      await call('update_blog_post', { post_id: id, updated_at: saved.updated_at, content_blocks: [
+        { type: 'markdown', data: { markdown: 'Article keyword editing evidence.', editor_mode: 'rich' } },
+        { type: 'markdown', data: { markdown: '## Documents to bring\n\nThe letters and forms about the case.', editor_mode: 'rich' } },
+      ] })
+      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      await page.getByLabel('Title', { exact: true }).fill(`${title} edited`)
+      await expect(page.getByRole('button', { name: 'Documents to bring: Move up, 2 of 2 Save changes', exact: true })).toBeDisabled()
+
+      // On a phone the article's header keeps its title, whole or ending in an ellipsis, on one visible line; the actions past the first are under More,
+      // the settings as their own named group, and each still opens what it opened.
+      await page.setViewportSize({ width: 375, height: 844 })
+      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      const heading = page.getByRole('heading', { name: 'Article', level: 1, exact: true })
+      await expect(heading).toBeVisible()
+      const drawn = await heading.evaluate(element => {
+        const style = getComputedStyle(element)
+        return { opacity: style.opacity, whiteSpace: style.whiteSpace, width: element.getBoundingClientRect().width }
+      })
+      expect(drawn.opacity).toBe('1')
+      expect(drawn.whiteSpace).toBe('nowrap')
+      expect(drawn.width).toBeGreaterThanOrEqual(80)
+      const more = page.getByTestId('dashboard-action-more')
+      await more.click()
+      const settings = page.getByRole('group', { name: 'Settings', exact: true })
+      for (const name of ['Category', 'SEO keywords', 'Visibility']) await expect(settings.getByRole('menuitem', { name, exact: true })).toBeVisible()
+      // Translate is under More with the rest, so the title keeps its width.
+      await expect(page.getByRole('menuitem', { name: 'Translations', exact: true })).toBeVisible()
+      await page.getByRole('menuitem', { name: 'Choose a cover photo', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}?add=image&at=-1`)
+      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      await more.click()
+      await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
+      // On a phone the keywords screen is a sheet named as its field is, so the field is found as the text box it is.
+      await expect(page.getByRole('textbox', { name: 'SEO keywords', exact: true })).toHaveValue('')
     } finally {
       if (id) {
         const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)

@@ -68,26 +68,28 @@ async function adAccountsById(ids: string[], init: RequestInit): Promise<Array<R
 }
 
 /**
- * The ad accounts the person granted Blawby. Facebook Login for Business grants
- * named assets, which debug_token reports as each permission's target_ids; a
- * permission granted for every account has no targets, and covers the ad
+ * The ad accounts the person granted Blawby. debug_token's scopes hold every
+ * permission; granular_scopes names the assets of a permission granted for
+ * chosen ones. An ads permission granted for every ad account covers the ad
  * accounts of the granted businesses
  * (https://developers.facebook.com/docs/graph-api/reference/debug_token/).
  */
 export async function listMetaAdAccounts(env: CloudflareEnv, accessToken: string): Promise<MetaAdAccount[]> {
   if (!env.FACEBOOK_APP_ID || !env.FACEBOOK_APP_SECRET) throw new Error('Missing FACEBOOK_APP_ID or FACEBOOK_APP_SECRET configuration')
-  const { data: token } = await metaGraphRequest<{ data?: { is_valid?: boolean; error?: { message?: string }; granular_scopes?: Array<{ scope?: string; target_ids?: Array<string | number> }> } }>(
+  const { data: token } = await metaGraphRequest<{ data?: { is_valid?: boolean; error?: { message?: string }; scopes?: string[]; granular_scopes?: Array<{ scope?: string; target_ids?: Array<string | number> }> } }>(
     `${GRAPH_BASE}/debug_token?input_token=${encodeURIComponent(accessToken)}`, { headers: { authorization: `Bearer ${env.FACEBOOK_APP_ID}|${env.FACEBOOK_APP_SECRET}` } })
   if (!token?.is_valid || !Array.isArray(token.granular_scopes)) throw new HTTPError({ statusCode: 502, message: `Facebook did not accept this Meta Ads sign-in: ${token?.error?.message ?? 'it returned no permissions'}`, data: { code: 'META_ADS_SIGN_IN_INVALID' } })
-  const grants = token.granular_scopes.filter(grant => grant.scope === 'ads_read' || grant.scope === 'ads_management')
-  if (!grants.length) throw new HTTPError({ statusCode: 409, message: 'Facebook did not give Blawby your ad accounts. Use another account and choose an ad account.', data: { code: 'META_ADS_NOT_GRANTED' } })
+  // scopes lists every permission the sign-in holds; granular_scopes names the assets of those granted for chosen assets only.
+  const ads = ['ads_read', 'ads_management'].filter(scope => token.scopes?.includes(scope))
+  if (!ads.length) throw new HTTPError({ statusCode: 409, message: 'Facebook did not give Blawby your ad accounts. Use another account and choose an ad account.', data: { code: 'META_ADS_NOT_GRANTED', granted: token.scopes ?? [] } })
+  const named = token.granular_scopes.filter(grant => ads.includes(grant.scope ?? '') && grant.target_ids?.length)
   const authorized = { headers: { authorization: `Bearer ${accessToken}` } }
-  // A grant with no named accounts covers the ad accounts of the businesses the person granted.
+  // A permission granted for every ad account covers the ad accounts of the businesses the person granted.
   const businesses = token.granular_scopes.find(grant => grant.scope === 'business_management')?.target_ids ?? []
-  if (grants.some(grant => !grant.target_ids) && !businesses.length) throw new HTTPError({ statusCode: 502, message: 'Facebook granted Blawby ad accounts without a business to read them from. Sign in again and choose your business.', data: { code: 'META_ADS_SIGN_IN_INVALID' } })
-  const items = grants.some(grant => !grant.target_ids)
-    ? await businessAdAccounts(businesses, authorized)
-    : await adAccountsById([...new Set(grants.flatMap(grant => grant.target_ids!.map(id => formatMetaAdAccountId(String(id)))))], authorized)
+  if (!named.length && !businesses.length) throw new HTTPError({ statusCode: 502, message: 'Facebook granted Blawby ad accounts without a business to read them from. Sign in again and choose your business.', data: { code: 'META_ADS_SIGN_IN_INVALID' } })
+  const items = named.length
+    ? await adAccountsById([...new Set(named.flatMap(grant => grant.target_ids!.map(id => formatMetaAdAccountId(String(id)))))], authorized)
+    : await businessAdAccounts(businesses, authorized)
   return items.map((item) => {
     const id = String(item.id ?? '')
     const account_id = String(item.account_id ?? rawMetaAdAccountId(id))

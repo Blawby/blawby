@@ -54,7 +54,7 @@ function navigation(locale: string): WorkspaceDescription['navigation'] {
 function chrome(locale: string): WorkspaceDescription['chrome'] {
   return {
     wordmark: platformText(locale, 'cms.blawby'), home_label: platformText(locale, 'cms.blawby_dashboard'), back_label: platformText(locale, 'cms.back'),
-    close_label: platformText(locale, 'cms.close'), search_label: platformText(locale, 'cms.search'), retry_label: platformText(locale, 'cms.try_again'),
+    close_label: platformText(locale, 'cms.close'), more_label: platformText(locale, 'cms.more'), search_label: platformText(locale, 'cms.search'), retry_label: platformText(locale, 'cms.try_again'),
     account_label: platformText(locale, 'cms.account_value_1', { value_1: '{name}' }), account_to: ACCOUNT_SETTINGS_DESTINATION.to, account_menu: accountMenu!.endpoint, mark: '/platform/blawby.svg',
     impersonating_label: platformText(locale, 'cms.impersonating_content_1', { content_1: '{name}' }), stop_impersonating_label: platformText(locale, 'cms.stop_impersonating'),
     load_failure_label: platformText(locale, 'cms.value_1_could_not_be_loaded', { value_1: '{name}' }), page_failure_label: platformText(locale, 'cms.page_could_not_be_loaded'),

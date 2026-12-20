@@ -6381,10 +6381,10 @@
   "vertical.experience.page_photos": "写真のあるページはお客様の信頼を高め、検索結果のプレビューにも表示されます。",
   "vertical.lodging.page_photos": "写真のあるページはゲストの信頼を高め、検索結果のプレビューにも表示されます。",
   "vertical.service.page_photos": "写真のあるページは依頼者の信頼を高め、検索結果のプレビューにも表示されます。",
-  "vertical.agency.page_photos": "写真のあるページはお客様の信頼を高め、検索結果のプレビューにも表示されます。",
+  "vertical.agency.page_photos": "写真のあるページはクライアントの信頼を高め、検索結果のプレビューにも表示されます。",
   "vertical.restaurant.page_empty": "このページは空です。お客様がビジネスと提供内容を知れるよう、セクションを追加してください。",
   "vertical.experience.page_empty": "このページは空です。お客様がビジネスと提供内容を知れるよう、セクションを追加してください。",
   "vertical.lodging.page_empty": "このページは空です。ゲストが宿泊先を知れるよう、セクションを追加してください。",
   "vertical.service.page_empty": "このページは空です。訪問者が事務所とサービスを知れるよう、セクションを追加してください。",
-  "vertical.agency.page_empty": "このページは空です。お客様がビジネスと提供内容を知れるよう、セクションを追加してください。"
+  "vertical.agency.page_empty": "このページは空です。クライアントが実績と提供内容を知れるよう、セクションを追加してください。"
 }

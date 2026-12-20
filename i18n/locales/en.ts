@@ -1066,8 +1066,8 @@ export default {
       "person": "person",
       "people_plural": "people",
       "location": "Office",
-      "page_photos": "Pages with photos build customer trust and appear in search result previews.",
-      "page_empty": "This page is empty. Add sections so customers learn about your business and what you offer."
+      "page_photos": "Pages with photos build client trust and appear in search result previews.",
+      "page_empty": "This page is empty. Add sections so clients learn about your work and what you offer."
     }
   },
   "cms_metadata": {

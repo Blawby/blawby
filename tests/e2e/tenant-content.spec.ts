@@ -531,6 +531,23 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBeNull()
       expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
       await expect(keywords).toHaveValue('')
+
+      // On a phone the article's header keeps its title on one line: the actions that do not fit beside it are under More, and each still opens what it opened.
+      await page.setViewportSize({ width: 375, height: 844 })
+      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      const heading = page.getByRole('heading', { name: 'Article', level: 1, exact: true })
+      await expect(heading).toBeVisible()
+      expect((await heading.boundingBox())!.height).toBeLessThan(32)
+      const more = page.getByTestId('dashboard-action-more')
+      await more.click()
+      await expect(page.getByRole('menuitem', { name: 'SEO keywords', exact: true })).toBeVisible()
+      await page.getByRole('menuitem', { name: 'Choose a cover photo', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}?add=image&at=-1`)
+      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      await more.click()
+      await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
+      await expect(keywords).toHaveValue('')
     } finally {
       if (id) {
         const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)

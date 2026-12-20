@@ -352,7 +352,8 @@ const catalogFieldSchema = z.object({
   hide_label: z.optional(z.literal(true)),
   rows: z.optional(z.int().check(z.positive())),
   character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
-  insertions: z.optional(z.array(z.object({ label: z.string(), value: z.string() }))),
+  /** A plain-text field with variables: each `value` token is shown as a chip named `label` and stored as the token. `unavailable` is said when its editor cannot open. */
+  insertions: z.optional(z.object({ choices: z.array(z.object({ label: z.string(), value: z.string() })).check(z.minLength(1)), unavailable: z.string() })),
   inline_toggle: z.optional(z.literal(true)),
   percent_card: z.optional(z.object({ field: z.string() })),
   selection_group: z.optional(z.object({ id: z.string(), max: z.int().check(z.positive()), icon: z.string() })),
@@ -553,7 +554,8 @@ export type BusinessCalendarScreen = z.infer<typeof businessCalendarSchema>
  */
 const threadSchema = z.object({
   photo_upload: z.object(photoUploadLimit),
-  conversation_id: z.string(), api_path: z.string().check(z.startsWith('/api/messages/')), personal: z.boolean(), org_slug: z.nullable(z.string()), viewer_user_id: z.string(),
+  /** The conversation's own address, under the mailbox it was opened from. */
+  conversation_id: z.string(), path: z.string().check(z.startsWith('/dashboard/')), api_path: z.string().check(z.startsWith('/api/messages/')), personal: z.boolean(), org_slug: z.nullable(z.string()), viewer_user_id: z.string(),
   /** What the business calls the people it serves: invitations and reports name them. */
   party: z.enum(['clients', 'guests']), party_label: z.string(), locale: z.string(),
   labels: z.record(z.string(), z.string()), scheduled_to: z.optional(z.string()), quick_replies_to: z.optional(z.string()), reservation_to: z.optional(z.string()),

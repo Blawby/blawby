@@ -58,9 +58,9 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   }
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   const photoLabel = (id: string) => t('photo_value_1', { value_1: photos.findIndex(photo => photo.asset_id === id) + 1 })
-  /** Add photos posts the photos chosen, so with nothing chosen it has nothing to send. */
+  /** Add photos posts the photos chosen, so with nothing chosen (none uploaded, or the upload removed) Save is off. */
   const addPhotos = (title: string, add: { fields: CatalogField[]; base: Record<string, unknown>; path: string }, returnTo: string, extra: Partial<CatalogScreenDocument> = {}) =>
-    form(title, add.fields, add.path, 'POST', add.base, returnTo, { allow_unchanged: false, ...extra })
+    form(title, add.fields, add.path, 'POST', add.base, returnTo, { allow_unchanged: false, require_one_of: ['asset_id', 'library'], ...extra })
   /** Choose a photo already in the organization's library, or upload one. */
   const addFields = async (path: string, extraBody: Record<string, unknown>): Promise<{ fields: CatalogField[]; base: Record<string, unknown>; path: string }> => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })

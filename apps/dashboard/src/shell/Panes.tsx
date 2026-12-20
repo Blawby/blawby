@@ -326,11 +326,16 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={off ? ink.disabled : ink.text} /></Round>
     return <Label key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)} />
   }
+  // A form's Save, and Publish beside it as the primary action, in whichever header the form is drawn under.
+  const commit = formCommit ? <>
+    <Button testID="catalog-save" ink={ink} primary={!formCommit.publish} label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} />
+    {formCommit.publish ? <Button testID="catalog-publish" ink={ink} primary label={formCommit.publish.label} disabled={formCommit.publish.disabled || formCommit.busy} onPress={formCommit.publish.run} /> : null}
+  </> : null
   const actions = (pill: boolean) => <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>
     {head?.palette && labels ? <Round ink={ink} label={head.palette.title} testID="dashboard-search" onPress={openSearch}><Search size={20} color={ink.text} /></Round> : null}
     {translate(!pill)}
     {headerActions(pill)}
-    {formCommit ? <Button testID="catalog-save" ink={ink} primary label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} /> : null}
+    {commit}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
   // Below md a compact title keeps to one line and ends in an ellipsis where it is longer; from md it is drawn as before.
@@ -357,9 +362,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 16 }, oneLine.style]}>{head?.title ?? ''}</Text>
       {head?.compact_sheet && head.date_chip ? <View style={{ maxWidth: '38%', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: ink.muted }}>
         <Text style={{ color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>
-      </View> : head?.header_actions?.length
+      </View> : head?.header_actions?.length || commit
         // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
-        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate(true)}{headerActions(false)}{stepBack ? close : null}</View>
+        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate(true)}{headerActions(false)}{commit}{stepBack ? close : null}</View>
         : translateButton ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over

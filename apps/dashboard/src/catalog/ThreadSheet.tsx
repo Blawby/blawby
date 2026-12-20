@@ -1,12 +1,16 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
-import { Avatar, type ThreadWords } from './Thread'
+import { Avatar as SupportAvatar, type ThreadWords } from './Thread'
+import { Avatar } from './Rows'
+import { DocumentSheet } from '../DocumentSheet'
+import { Picture } from '../Picture'
+import { ChevronRight } from '../Glyphs'
 import { SectionHeading } from '../FormControls'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -14,9 +18,11 @@ type Move = 'archive' | 'unarchive' | 'report' | 'block' | 'unblock'
 type Group = { action: 'rename'; name: string | null } | { action: 'add'; member_user_ids: string[] } | { action: 'remove'; user_id: string } | { action: 'leave' }
 
 /** "In this conversation": who is in it, what the reader can do to it, support and its photos. Each change is the messages or team API's own request, read back from the thread. */
-export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, changed, left, reservationTo, view }: { manageFirst: boolean; data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, close, changed, left, reservationTo, view }: { manageFirst: boolean; data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
   /** Opens the gallery's photos in the thread's own viewer, as Vue's, at the one pressed. */
   view(photos: string[], at: number): void
+  /** The sheet stays mounted while closed, so iOS reports it dismissed before another modal presents (Dialog.tsx). */
+  visible: boolean
   close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
   const say = useMessage(undefined, host)
   const conversation = page.conversation
@@ -46,7 +52,14 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   const currentRead = useRef({ host, L })
   currentRead.current = { host, L }
 
+  // Each opening starts as the sheet was first drawn: what was being managed, picked or reported when it closed is not kept.
   useEffect(() => {
+    if (!visible) return
+    setManage(manageFirst); setRemoving(null); setLeaving(false); setPicking(null); setSelected([]); setInviting(false); setEmail(''); setReporting(null); setReason('')
+    setAllPhotos(false); setError(''); setName(conversation.name ?? ''); setDetails(null); setMemberFailure(''); setReadError(''); setUrl(''); setCopied(false); setBusy(false)
+  }, [visible])
+  useEffect(() => {
+    if (!visible) return
     let current = true
     const reader = currentRead.current
     setReadError('')
@@ -56,7 +69,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
       setDetails(answer as unknown as ConversationDetails)
     }).catch(cause => { if (current) setReadError(say(cause, 'read', reader.L('cms.conversation_details_request_failed'))) })
     return () => { current = false }
-  }, [data.api_path, attempt, say])
+  }, [visible, data.api_path, attempt, say])
 
   const run = async (work: () => Promise<void>) => {
     if (busy) return
@@ -135,8 +148,12 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   })
 
   const text = { color: ink.text } as const
-  const row = (label: string, onPress: () => void, danger = false) => <Pressable key={label} accessibilityRole="button" disabled={busy} onPress={onPress} style={{ paddingVertical: 14 }}>
-    <Text style={{ color: busy ? ink.disabled : danger ? ink.accent : ink.text, fontSize: 16 }}>{label}</Text></Pressable>
+  // Each entry is a row with its picture, as Airbnb's; one that opens somewhere else ends in a chevron.
+  const row = (label: string, icon: string, onPress: () => void, { danger = false, opens = false } = {}) => <Pressable key={label} accessibilityRole="button" disabled={busy} onPress={onPress}
+    style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 52, paddingVertical: 12 }}>
+    <Picture name={icon} size={22} color={busy ? ink.disabled : danger ? ink.accent : ink.text} required />
+    <Text style={{ flex: 1, color: busy ? ink.disabled : danger ? ink.accent : ink.text, fontSize: 16 }}>{label}</Text>
+    {opens ? <ChevronRight size={20} color={ink.secondary} /> : null}</Pressable>
   const button = (label: string, onPress: () => void, primary = false, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: busy || disabled ? ink.disabled_fill : primary ? ink.text : ink.card }}><Text style={{ color: busy || disabled ? ink.disabled : primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const heading = (label: string) => <SectionHeading label={label} ink={ink} style={{ marginTop: 24 }} />
@@ -145,22 +162,27 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   const photos = details ? allPhotos ? details.photos : details.photos.slice(0, 3) : []
   const open = (to: string) => void host.openRoute({ to, presentation: 'external' })
 
-  return <View testID="conversation-sheet" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ink.background }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
-      <Text accessibilityRole="header" style={{ ...text, flex: 1, fontSize: 18, fontWeight: '600' }}>{L('cms.in_this_conversation')}</Text>
-      {button(L('cms.done'), close)}
-    </View>
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled">
-      {reservationTo ? row(L('cms.show_reservation'), () => { close(); void host.openRoute({ to: reservationTo, presentation: 'page' }) }) : null}
+  // The shared sheet, as Airbnb's: a bottom sheet on a phone and a centred dialog on a wider screen, closed by its ✕, its title centred over the list.
+  // A photo opens in the thread's viewer once the sheet has closed.
+  return <DocumentSheet visible={visible} sheet={{ id: 'conversation-sheet', accessibility_label: L('cms.in_this_conversation'), close_label: L('cms.close'), compact_below: 768, max_width: 560, corner_radius: 20 }}
+    colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={busy} dismiss={close}
+    footer={reporting ? () => <View accessibilityRole="alert" style={{ padding: 16, gap: 12, borderTopWidth: 1, borderColor: ink.border }}>
+      <Text style={{ ...text, fontSize: 18, fontWeight: '600' }}>{reporting.block ? L('cms.block_this_guest') : L('cms.report_this_conversation')}</Text>
+      <Text style={{ color: ink.secondary }}>{L('cms.value_1_blawby_reviews_every_report_within_24_hours', { value_1: reporting.block ? L('cms.their_conversation_moves_to_blocked_value_1_and_new_messages_from_them', { value_1: data.party_label }) : L('cms.tell_blawby_what_this_value_1_sent', { value_1: data.party_label }) })}</Text>
+      <Text style={text}>{L('cms.what_is_wrong')}</Text>
+      <TextInput accessibilityLabel={L('cms.what_is_wrong')} multiline maxLength={1000} value={reason} onChangeText={setReason} style={{ minHeight: 72, padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>{button(reporting.block ? L('cms.block_this_guest') : L('cms.report'), () => void move(reporting.block ? 'block' : 'report', reason.trim()), true, !reason.trim())}{button(L('cms.cancel'), () => setReporting(null))}</View>
+    </View> : undefined}>
+    {() => <View testID="conversation-details" style={{ width: '100%', paddingHorizontal: 24, paddingBottom: 16, gap: 4 }}>
+      <Text accessibilityRole="header" numberOfLines={1} style={{ ...text, alignSelf: 'center', fontSize: 16, lineHeight: 64, fontWeight: '600', paddingHorizontal: 44 }}>{L('cms.in_this_conversation')}</Text>
       {page.capabilities.can_manage_participants ? <View style={{ gap: 8, marginBottom: 12 }}>
         <Text style={text}>{L('cms.conversation_name')}</Text>
         <TextInput accessibilityLabel={L('cms.conversation_name')} maxLength={100} value={name} onChangeText={setName} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
         {button(L('cms.save_name'), () => void operate({ action: 'rename', name: name.trim() || null }), false, (name.trim() || null) === conversation.name)}
       </View> : null}
       {participants.map((person, index) => <View key={target(person) ?? index} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, flexWrap: 'wrap' }}>
-        {person.image ? <Image accessibilityLabel={person.name} source={{ uri: person.image }} style={{ width: 48, height: 48, borderRadius: 24 }} />
-          : <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: ink.card, alignItems: 'center', justifyContent: 'center' }}><Text style={text}>{[...person.name.trim()][0]?.toUpperCase() ?? '?'}</Text></View>}
-        <View style={{ flex: 1 }}><Text style={{ ...text, fontSize: 16 }}>{person.id === data.viewer_user_id ? L('cms.you_08b041') : person.name}</Text><Text style={{ color: ink.secondary }}>{person.title}</Text></View>
+        <Avatar image={person.image} label={person.name} size={48} ink={ink} />
+        <View style={{ flex: 1, minWidth: 0 }}><Text numberOfLines={1} style={{ ...text, fontSize: 16 }}>{person.id === data.viewer_user_id ? L('cms.you_08b041') : person.name}</Text><Text numberOfLines={1} style={{ color: ink.secondary }}>{person.title}</Text></View>
         {((manage && person.can_remove) || (page.capabilities.can_manage_participants && person.id !== data.viewer_user_id)) && target(person) && removing !== target(person)
           ? button(L('cms.remove'), () => setRemoving(target(person))) : null}
         {removing !== null && removing === target(person) ? <View style={{ width: '100%', gap: 8 }}>
@@ -168,8 +190,9 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
           <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.remove'), () => void removeParticipant(), true)}{button(L('cms.cancel'), () => setRemoving(null))}</View>
         </View> : null}
       </View>)}
-      {conversation.kind === 'support' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><Avatar name={L('cms.airbnb_support')} image={null} ink={ink} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
-      {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), () => { setManage(!manage); setRemoving(null) }) : null}
+      {conversation.kind === 'support' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><SupportAvatar name={L('cms.airbnb_support')} image={null} ink={ink} size={48} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
+      {reservationTo ? row(L('cms.show_reservation'), 'i-lucide-calendar-days', () => { close(); void host.openRoute({ to: reservationTo, presentation: 'page' }) }, { opens: true }) : null}
+      {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), 'i-lucide-users', () => { setManage(!manage); setRemoving(null) }) : null}
       {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>
         {memberFailure ? <ReadFailure message={memberFailure} retry={() => void loadMembers()} color={ink.accent} label={L('cms.retry')} /> : picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
           {picking.map(person => <Pressable key={person.id} accessibilityRole="checkbox" accessibilityState={{ checked: selected.includes(person.id) }} disabled={busy}
@@ -180,7 +203,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
         </>}
       </View> : null}
       {page.capabilities.can_leave ? <View style={{ marginTop: 16, gap: 8 }}>
-        {!leaving ? row(L('cms.leave_conversation'), () => setLeaving(true), true) : <>
+        {!leaving ? row(L('cms.leave_conversation'), 'i-lucide-log-out', () => setLeaving(true), { danger: true }) : <>
           <Text style={{ color: ink.secondary }}>{L('cms.leave_this_conversation_the_remaining_participants_will_keep_its_messages')}</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.leave_conversation'), () => void operate({ action: 'leave' }), true)}{button(L('cms.cancel'), () => setLeaving(false))}</View></>}
       </View> : null}
@@ -198,30 +221,23 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
           </> : null}
         </View> : null}
         {heading(L('cms.conversation_actions'))}
-        {can?.mark_unread ? row(L('cms.mark_as_unread'), () => void markUnread()) : null}
-        {can?.star ? row(details.starred_at ? L('cms.unstar') : L('cms.star'), () => void flag('starred_at', !details.starred_at)) : null}
-        {can?.mute ? row(details.muted_at ? L('cms.unmute_this_conversation') : L('cms.mute_this_conversation'), () => void flag('muted_at', !details.muted_at)) : null}
-        {can?.archive ? row(L('cms.archive'), () => void move('archive')) : null}
-        {can?.unarchive ? row(L('cms.move_to_messages'), () => void move('unarchive')) : null}
+        {can?.mark_unread ? row(L('cms.mark_as_unread'), 'i-lucide-mail-plus', () => void markUnread()) : null}
+        {can?.star ? row(details.starred_at ? L('cms.unstar') : L('cms.star'), 'i-lucide-star', () => void flag('starred_at', !details.starred_at)) : null}
+        {can?.mute ? row(details.muted_at ? L('cms.unmute_this_conversation') : L('cms.mute_this_conversation'), 'i-lucide-bell', () => void flag('muted_at', !details.muted_at)) : null}
+        {can?.archive ? row(L('cms.archive'), 'i-lucide-archive', () => void move('archive')) : null}
+        {can?.unarchive ? row(L('cms.move_to_messages'), 'i-lucide-folder-input', () => void move('unarchive')) : null}
         {heading(L('cms.support'))}
-        {row(L('cms.content_1_visit_the_help_center'), () => open('/help'))}
-        {can?.report ? row(L('cms.report'), () => { setReason(''); setReporting({ block: false }) }) : null}
-        {can?.block ? row(L('cms.block_this_guest'), () => { setReason(''); setReporting({ block: true }) }, true) : null}
-        {can?.unblock ? row(L('cms.unblock'), () => void move('unblock')) : null}
+        {row(L('cms.content_1_visit_the_help_center'), 'i-lucide-life-buoy', () => open('/help'), { opens: true })}
+        {can?.report ? row(L('cms.report'), 'i-lucide-flag', () => { setReason(''); setReporting({ block: false }) }) : null}
+        {can?.block ? row(L('cms.block_this_guest'), 'i-lucide-ban', () => { setReason(''); setReporting({ block: true }) }, { danger: true }) : null}
+        {can?.unblock ? row(L('cms.unblock'), 'i-lucide-ban', () => void move('unblock')) : null}
         {details.photos.length ? <>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>{heading(L('cms.gallery'))}
             {details.photos.length > 3 ? <Text accessibilityRole="button" style={{ ...text, fontWeight: '500' }} onPress={() => setAllPhotos(!allPhotos)}>{allPhotos ? L('cms.show_less') : L('cms.show_all')}</Text> : null}</View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={L('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: details.photos.length })} onPress={() => view(details.photos.map(each => each.url), details.photos.indexOf(photo))}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={L('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: details.photos.length })} onPress={() => { close(); view(details.photos.map(each => each.url), details.photos.indexOf(photo)) }}>
             <Image source={{ uri: photo.thumbnail_url }} style={{ width: 104, height: 104, borderRadius: 12, backgroundColor: ink.card }} /></Pressable>)}</View>
         </> : null}
       </> : null}
-    </ScrollView>
-    {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
-      <Text style={{ ...text, fontSize: 18, fontWeight: '600' }}>{reporting.block ? L('cms.block_this_guest') : L('cms.report_this_conversation')}</Text>
-      <Text style={{ color: ink.secondary }}>{L('cms.value_1_blawby_reviews_every_report_within_24_hours', { value_1: reporting.block ? L('cms.their_conversation_moves_to_blocked_value_1_and_new_messages_from_them', { value_1: data.party_label }) : L('cms.tell_blawby_what_this_value_1_sent', { value_1: data.party_label }) })}</Text>
-      <Text style={text}>{L('cms.what_is_wrong')}</Text>
-      <TextInput accessibilityLabel={L('cms.what_is_wrong')} multiline maxLength={1000} value={reason} onChangeText={setReason} style={{ minHeight: 72, padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
-      <View style={{ flexDirection: 'row', gap: 8 }}>{button(reporting.block ? L('cms.block_this_guest') : L('cms.report'), () => void move(reporting.block ? 'block' : 'report', reason.trim()), true, !reason.trim())}{button(L('cms.cancel'), () => setReporting(null))}</View>
-    </View> : null}
-  </View>
+    </View>}
+  </DocumentSheet>
 }

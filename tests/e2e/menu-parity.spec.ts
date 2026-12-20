@@ -116,28 +116,84 @@ test('location weekday switch draws both pieces in light and dark mode', async (
 
 test('agreement chips insert at the selection and update the character count', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-64']!
+  const index = `/dashboard/${tenant.slug}/products/${home.id}/agreement`
+  const template = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}/agreement-template`
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  await page.goto(`/dashboard/${tenant.slug}/products/${tenant.products['cabin-64']!.id}/agreement/template`)
-  const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
-  await expect(editor).toBeEditable()
-  await editor.fill('Hi there')
-  await editor.press('Home')
-  await editor.press('ArrowRight')
-  await editor.press('ArrowRight')
-  const chip = page.getByRole('button', { name: 'Tenant name', exact: true })
-  await chip.click()
-  const wording = 'Hi{{client_name}} there'
-  await expect(editor).toHaveValue(wording)
-  await expect(page.getByText(`${wording.length} / 20,000`, { exact: true })).toBeVisible()
-  await expect(page.getByText(/\{\{business_name\}\}/)).toHaveCount(0)
-  await picture(page, info, 'agreement-template')
-
-  await editor.fill('x'.repeat(20_000))
-  await editor.press('End')
-  await expect(chip).toBeDisabled()
-  await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
-  await picture(page, info, 'agreement-limit')
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  try {
+    const initial = await page.request.get(template)
+    expect(initial.status()).toBe(200)
+    const original = await initial.json() as { text: string | null }
+    // Saving a template replaces an uploaded PDF (a listing has one agreement), so this writes only to a home that holds none: its upload field is empty.
+    const pdf = await page.request.get(resolveDashboardLevels(`${index}/pdf`).at(-1)!.documentPath)
+    expect(pdf.status()).toBe(200)
+    expect((await pdf.json()).fields.find((field: { key: string }) => field.key === 'asset_id')!.value).toBe('')
+    await writeTemplate(page, info, index, template, original)
+  } finally {
+    await release()
+  }
 })
+
+async function writeTemplate(page: Page, info: TestInfo, index: string, template: string, original: { text: string | null }) {
+  try {
+    await page.goto(`${index}/template`)
+    const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
+    await expect(editor).toBeEditable()
+    // The host clicks into the field, selects its text and types over it. Playwright's fill focuses from script and replaces a range spanning the editor's root,
+    // after which ProseMirror (TipTap with none of this app's code) no longer reads the keyboard's caret moves.
+    await editor.click()
+    await editor.press('ControlOrMeta+a')
+    await editor.pressSequentially('Hi there')
+    await editor.press('Home')
+    await editor.press('ArrowRight')
+    await editor.press('ArrowRight')
+    const chip = page.getByRole('button', { name: 'Tenant name', exact: true })
+    await chip.click()
+    // The variable is a chip named by its label inside the text, where the caret was; the template stores its token.
+    const wording = 'Hi{{client_name}} there'
+    await expect(editor).toHaveText('HiTenant name there')
+    await expect(editor.locator('[data-variable="{{client_name}}"]')).toHaveText('Tenant name')
+    await expect(page.getByText(`${wording.length} / 20,000`, { exact: true })).toBeVisible()
+    await expect(page.getByText(/\{\{/)).toHaveCount(0)
+    await picture(page, info, 'agreement-template')
+    const sent = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === template)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await sent).status()).toBe(200)
+    await expect(page).toHaveURL(index)
+    const stored = await page.request.get(template)
+    expect(stored.status()).toBe(200)
+    expect(await stored.json()).toEqual({ text: wording })
+
+    await page.goto(`${index}/template`)
+    await expect(editor).toHaveText('HiTenant name there')
+    // A known token typed out whole becomes its chip as its last brace is typed.
+    await editor.press('End')
+    await editor.pressSequentially(' {{client_name}}')
+    await expect(editor.locator('[data-variable="{{client_name}}"]')).toHaveCount(2)
+    await expect(editor).toHaveText('HiTenant name there Tenant name')
+    await expect(page.getByText(`${'Hi{{client_name}} there {{client_name}}'.length} / 20,000`, { exact: true })).toBeVisible()
+    await editor.fill('x'.repeat(20_000))
+    await editor.press('End')
+    await expect(chip).toBeDisabled()
+    await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
+    await picture(page, info, 'agreement-limit')
+    // A paste longer than the room left is cut to that room: the field holds the limit, not the paste refused.
+    await editor.fill('x'.repeat(19_990))
+    await editor.press('End')
+    await editor.evaluate(node => {
+      const data = new DataTransfer()
+      data.setData('text/plain', 'y'.repeat(50))
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
+    await expect(editor).toHaveText('x'.repeat(19_990) + 'y'.repeat(10))
+  } finally {
+    const restored = await page.request.put(template, { data: { text: original.text } })
+    expect(restored.status(), await restored.text()).toBe(200)
+    expect(await restored.json()).toEqual(original)
+  }
+}
 
 test('the agreement opens with its held text and refreshes behind the editor', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
@@ -165,6 +221,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
     const matchDocument = (url: URL) => url.pathname + url.search === document
     const matchText = (url: URL) => url.pathname === template
     const matchRead = (response: import('@playwright/test').Response) => response.request().method() === 'GET' && matchText(new URL(response.url()))
+    // Each line of the agreement is one paragraph of the editor, so its lines are compared one by one.
     const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
     const openTemplate = () => visibleRow(page, 'template').click()
     const closeTemplate = () => page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -195,7 +252,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
       try {
         await openTemplate()
         await expect(editor).toBeEditable()
-        await expect(editor).toHaveValue(held)
+        await expect(editor.locator('p')).toHaveText(held.split('\n'))
         await firstRefresh.promise
       } finally {
         finishFirstRefresh.resolve(undefined)
@@ -222,12 +279,12 @@ test('the agreement opens with its held text and refreshes behind the editor', a
           await openTemplate()
           await requested.promise
           await expect(editor).toBeEditable()
-          await expect(editor).toHaveValue(keepDraft ? refreshed : held)
+          await expect(editor.locator('p')).toHaveText((keepDraft ? refreshed : held).split('\n'))
           if (keepDraft) await editor.fill(draft)
           else await editor.focus()
           // The editor shows the whole agreement, so the reader scrolls the sheet that holds it, not the field.
-          await expect.poll(() => editor.evaluate((node: HTMLTextAreaElement) => node.scrollHeight <= node.clientHeight)).toBe(true)
-          const before = await editor.evaluate((node: HTMLTextAreaElement) => {
+          await expect.poll(() => editor.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true)
+          const before = await editor.evaluate(node => {
             let pane = node.parentElement
             while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement
             if (!pane) throw new Error('The agreement sheet does not scroll')
@@ -256,10 +313,10 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             const finished = page.waitForResponse(matchRead)
             gate.resolve(undefined)
             expect((await finished).status()).toBe(200)
-            await expect(editor).toHaveValue(held)
+            await expect(editor.locator('p')).toHaveText(held.split('\n'))
             expect(await editor.evaluate(node => { let pane = node.parentElement; while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement; if (!pane) throw new Error('The agreement sheet does not scroll'); return pane.scrollTop })).toBe(before)
             await editor.blur()
-            await expect(editor).toHaveValue(refreshed)
+            await expect(editor.locator('p')).toHaveText(refreshed.split('\n'))
             await closeTemplate()
             await expect(page).toHaveURL(index)
           }
@@ -295,7 +352,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
         await failed
         await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible()
         await expect(editor).toBeEditable()
-        await expect(editor).toHaveValue(draft)
+        await expect(editor.locator('p')).toHaveText(draft.split('\n'))
         await editor.fill(refreshed)
         await page.getByRole('button', { name: 'Save', exact: true }).click()
         await writing.promise
@@ -304,7 +361,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
         reject.resolve(undefined)
         await expect(page.getByRole('alert').filter({ hasText: 'The template could not be saved.' })).toBeVisible()
         await expect(page).toHaveURL(leaf)
-        await expect(editor).toHaveValue(refreshed)
+        await expect(editor.locator('p')).toHaveText(refreshed.split('\n'))
       } finally {
         reject.resolve(undefined)
         await page.unroute(matchText, refusedSave)
@@ -603,6 +660,24 @@ test('public profile edits all authored fields together and reloads the saved pr
   await introduction.fill('An introduction long enough to need many more lines. '.repeat(40))
   await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBeGreaterThan(savedHeight)
   await expect.poll(() => introduction.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true)
+  // Typing at the end of the long introduction, scrolled to the foot of what holds it, keeps the reader's place: the box is measured without the
+  // scroll moving.
+  const scrolled = () => introduction.evaluate(element => {
+    let pane = element.parentElement
+    while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement
+    return (pane ?? document.scrollingElement!).scrollTop
+  })
+  await introduction.press('End')
+  await introduction.evaluate(element => {
+    let pane = element.parentElement
+    while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement
+    const scroller = pane ?? document.scrollingElement!
+    scroller.scrollTop = scroller.scrollHeight
+  })
+  const foot = await scrolled()
+  expect(foot).toBeGreaterThan(0)
+  await introduction.pressSequentially('more')
+  expect(await scrolled()).toBeGreaterThanOrEqual(foot)
   await introduction.fill(biography)
   await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBe(savedHeight)
   await page.screenshot({ path: info.outputPath('account-setup-introduction-375.png'), fullPage: true })

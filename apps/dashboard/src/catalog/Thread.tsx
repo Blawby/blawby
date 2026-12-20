@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 
 import { Text, TextInput } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
-import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
@@ -256,11 +256,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   useEffect(() => { setSuggestions([]); setSuggestFailure('') }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
   // A card on Today opens the conversation with its message written; the owner reviews and sends it.
-  const conversationPath = guestConversationPath(data.personal ? 'account' : data.org_slug!, data.conversation_id)
   useEffect(() => {
     if (route === undefined || !visible) return
-    return receiveRouteDraft(conversationPath, written => setDraft(current => current.trim() ? `${current}\n${written}` : written))
-  }, [conversationPath, route, visible])
+    return receiveRouteDraft(data.path, written => setDraft(current => current.trim() ? `${current}\n${written}` : written))
+  }, [data.path, route, visible])
   // Chosen, pasted or picked, photos join up to the message's limit; any that do not fit, and any the device could not read, are said by name.
   const photoLimit = channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos')
   const attach = useRef((_picked: PickedPhotos) => {})
@@ -414,7 +413,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const headerPeople = conversation.kind !== 'guest' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' })
   // The conversation is gone from this reader's list: the list reads again, then it opens.
-  const left = () => { host.changed?.(); void host.openRoute({ to: `/dashboard/${data.personal ? 'account' : encodeURIComponent(data.org_slug!)}/messages`, presentation: 'page' }) }
+  // Leaving returns to the mailbox the conversation was opened from.
+  const left = () => { host.changed?.(); void host.openRoute({ to: data.path.slice(0, data.path.lastIndexOf('/')), presentation: 'page' }) }
   const sessionTo = !data.personal && conversation.session
     ? `/dashboard/${encodeURIComponent(data.org_slug!)}/calendar/sessions/${encodeURIComponent(conversation.session.id)}?${new URLSearchParams({ date: conversation.session.date, product_id: conversation.session.product_id })}` : null
   const scheduledTo = data.scheduled_to
@@ -593,7 +593,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       </View> : null}
     </View>
     <FormSheet host={host} endpoint={opened ?? undefined} refresh={refresh} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} />
-    {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={() => refresh(true)} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} /> : null}
+    <ThreadSheet visible={sheet} manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={() => refresh(true)} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} />
     {checklist ? <ChecklistSheet photoUpload={data.photo_upload} checklist={checklist.checklist} path={checklist.path} locale={data.locale} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh(true) }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>

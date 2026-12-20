@@ -4,7 +4,7 @@ import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
 import { openingSentence } from '../../server/domain/guest-threads/opening.ts'
-import { appendMessage, markConversationRead } from '../../server/domain/conversations.ts'
+import { appendMessage, markConversationRead, SCHEDULED_MESSAGE_EVENT } from '../../server/domain/conversations.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { acceptConversationGuestInvite, createConversationGuestInvite, removeConversationGuest } from '../../server/domain/conversation-participants.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
@@ -88,7 +88,12 @@ test('a table booking opens with its own message and the guest note, written onc
     await reservation('old', 'Window seat if possible', sentence)
     await appendMessage(db, { conversationId: 'old', authorKind: 'guest', authorUserId: null, channel: 'email', body: 'Running ten minutes late', occurredAt: '2026-11-04T06:50:00.000Z' })
     const rows = await listConversations(db, ORG, { userId: OWNER, mailbox: 'current' }, new Date('2026-11-05T00:00:00.000Z'))
-    assert.deepEqual(rows.map(row => [row.id, row.preview_from, row.preview]), [['old', 'Filip', 'Running ten minutes late'], ['new', 'Filip', 'Window seat if possible']])
+    // A guest's words and their opening note are theirs, so both are headed by their name and neither is Blawby's notice.
+    assert.deepEqual(rows.map(row => [row.id, row.preview_from, row.preview_notice, row.preview]), [['old', 'Filip', false, 'Running ten minutes late'], ['new', 'Filip', false, 'Window seat if possible']])
+    // A host's scheduled message is the host's words too, not a notice.
+    await appendMessage(db, { conversationId: 'new', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: OWNER, eventName: SCHEDULED_MESSAGE_EVENT, body: 'See you at seven', occurredAt: '2026-11-04T07:00:00.000Z' })
+    const scheduled = (await listConversations(db, ORG, { userId: OWNER, mailbox: 'current' }, new Date('2026-11-05T00:00:00.000Z'))).find(row => row.id === 'new')!
+    assert.deepEqual([scheduled.preview_from, scheduled.preview, scheduled.preview_notice], ['You', 'See you at seven', false])
 
     // The live message writer updates the index; search reaches Past, short
     // Unicode terms, long terms beyond D1's GLOB limit, and separate words.

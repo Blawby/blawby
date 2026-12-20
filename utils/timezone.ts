@@ -118,10 +118,6 @@ export function formatTime(value: string, locale: string): string {
   const fraction = time.includes('.') ? time.slice(time.indexOf('.')) : ''
   return parts.map(part => part.type === 'second' ? part.value + fraction : part.value).join('').replace(/[\u00a0\u202f]/g, ' ')
 }
-export function shortTimeZone(value: string | Date, timeZone: string): string {
-  return dateTimeFormat('en-US', { timeZone, timeZoneName: 'short' }).formatToParts(new Date(value))
-    .find(part => part.type === 'timeZoneName')!.value
-}
 
 /**
  * A time with its zone named as people say it: "2:00 PM Thailand Time", "2:00 PM ET", "2:00 PM UTC". The generic name comes first;

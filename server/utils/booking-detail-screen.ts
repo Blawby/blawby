@@ -31,7 +31,7 @@ import { requestNow } from '~/server/utils/request-scope'
 import { isBookingDay } from '~/server/domain/requests'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
-import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, localDateAt, localDateTimeToInstant, shortTimeZone } from '~/utils/timezone'
+import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, formatTimestampWithZone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { guestGroup } from '~/shared/dashboard-today'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { bookingScreenEndpoint, purchaseScreenEndpoint, type CatalogItinerary, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -264,8 +264,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (stay) {
     const when = (date: string, time?: string | null) => {
       if (!time) return day(date)
-      const zone = shortTimeZone(localDateTimeToInstant(date, time, stay.timezone, 'compatible'), stay.timezone)
-      return `${day(date)}\n${formatTime(time, locale)} ${zone}`
+      return `${day(date)}\n${formatTimestampWithZone(localDateTimeToInstant(date, time, stay.timezone, 'compatible'), locale, stay.timezone, { hour: 'numeric', minute: '2-digit' })}`
     }
     // The dates open their own editor, as the Manage row that changes them does.
     const editsDates = Boolean(managed && !isChannelManagedStay(managed) && actions.includes('edit'))

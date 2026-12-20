@@ -73,8 +73,13 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
   useLayoutEffect(() => {
     const node = area.current
     if (!grow || !web || !node) return
+    // Letting the height go shrinks what scrolls around the box for a moment, and the browser would pull each scroller's offset in to fit, so the text
+    // jumps while typing near the foot of a long field: each scroller keeps its offset across the measure.
+    const kept: Array<[Element, number]> = []
+    for (let scroller = node.parentElement; scroller; scroller = scroller.parentElement) if (scroller.scrollTop) kept.push([scroller, scroller.scrollTop])
     node.style.height = 'auto'
     node.style.height = `${node.scrollHeight + borderHeight}px`
+    for (const [scroller, top] of kept) scroller.scrollTop = top
   }, [grow, web, props.value, width, borderHeight])
   // iOS and Android report the content size with its padding (RCTUITextView's contentSize includes textContainerInset; Android's watcher adds the
   // compound padding). Android's padding holds the border as well (Fabric sets it from the layout's content insets); iOS's text view sits inside it.

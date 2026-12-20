@@ -66,6 +66,8 @@ export interface InboxRow {
   preview: string
   /** "You", or the sender's first name; null when there is no preview. */
   preview_from: string | null
+  /** The last message is Blawby's own notice (a job, a refund), written by the platform rather than a person or a mirrored Airbnb Support message. */
+  preview_notice: boolean
   /** The last message's time in the home's timezone: "2:33 PM", "Yesterday", "Mon", "Nov 2". */
   time: string
   unread: boolean

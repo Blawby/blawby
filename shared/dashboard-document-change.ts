@@ -50,7 +50,12 @@ function identity(path: string): string {
   if (url.pathname.startsWith('/api/dashboard/message-templates/')) return JSON.stringify([url.pathname, query.get('org')])
   if (url.pathname === '/api/dashboard/message-templates' || url.pathname === '/api/dashboard/scheduled-guest-messages') {
     const page = query.get('path')
-    if (page) return JSON.stringify([url.pathname, new URL(page, base).pathname])
+    if (page) {
+      const route = new URL(page, base).pathname
+      // Every list of a workspace's quick replies is one: under Messaging settings, and the picker and Manage list under each conversation.
+      const quick = /^\/dashboard\/([^/]+)\/messages\/(?:settings|[^/]+)\/quick-replies(?:\/manage)?$/.exec(route)
+      return JSON.stringify([url.pathname, quick ? `quick-replies:${quick[1]}` : route])
+    }
   }
   if (url.pathname === '/api/dashboard/catalog' && !query.has('view')) {
     return JSON.stringify([url.pathname, query.get('org')])
@@ -134,7 +139,7 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
     related.push('/website/preferences', '/website/preferences/status')
   if (review) related.push('/website/reviews')
   if (template) {
-    if (target.searchParams.get('kind') === 'quick_reply') related.push('/messages/quick-replies')
+    if (target.searchParams.get('kind') === 'quick_reply') related.push('/messages/settings/quick-replies')
     else related.push('/messages/automatic', '/messages/scheduled')
   }
   if (payment) related.push('', '/menu', '/earnings', '/earnings/transactions', '/earnings/refunds', '/earnings/performance', '/earnings/booking-value', '/payments', '/payments/unpaid')

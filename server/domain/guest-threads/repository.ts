@@ -323,6 +323,8 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       ? stayWhen(bookingDay(row.record_starts_at, row.record_timezone), bookingDay(row.record_stored_ends_at, row.record_timezone), now, row.time_zone, locale)
       : row.record_starts_at ? `${calendarDate(localDateKey(row.record_starts_at, row.time_zone), locale)}, ${clockTime(row.record_starts_at, row.time_zone, locale)}` : null
     const time = listTime(message ? message.sentAt : row.created_at, row.time_zone, now, locale)
+    // Blawby's own notice: an event it recorded, or a team post it wrote with no event (a job). An opening, a scheduled message or a mirrored one is someone's words.
+    const notice = Boolean(message && (isEventMessage({ author_kind: message.authorKind, event_name: message.eventName }) || isPlatformMessageAuthor(message.authorKind) && message.eventName === null))
     if (row.kind === 'team') {
       if (row.team_people === null) throw new Error(`The members of team conversation ${row.id} could not be read`)
       const others = (JSON.parse(row.team_people) as { user_id: string; name: string }[]).filter(person => person.user_id !== opts.userId).map(person => person.name)
@@ -331,7 +333,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'team', title, avatar_initial: initial(title), image_url: row.record_image_url, channel: 'direct',
         home: row.record_unit === 'nights' ? row.record_title : row.location_title, when,
         preview: message ? messagePreview(message.text, message.photos, locale) : '',
-        preview_from: message ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null,
+        preview_from: message ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null, preview_notice: notice,
         time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
@@ -345,7 +347,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
               : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
-        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
+        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, preview_notice: notice, time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     const shownName = opts.buyerAudience ? row.organization_name : guestName
@@ -362,6 +364,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       home: row.order_number === null ? row.location_title : platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
       when: support || traveler ? null : when ?? (inquiry ? formatCalendarRange(inquiry.check_in_date, inquiry.check_out_date, locale) : null),
       preview: message ? messagePreview(message.text, message.photos, locale) : '',
+      preview_notice: notice,
       preview_from: message ? previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }) : null,
       time,
       unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
@@ -381,7 +384,8 @@ function previewFrom(message: LatestMessage, context: { guestName: string; viewe
   }
   if (isPlatformMessageAuthor(message.authorKind) && message.eventName === MIRRORED_EVENT) return 'Airbnb Support'
   if (context.buyer) return context.business
-  if (message.authorKind === 'member' && message.actorUserId === context.viewerId) return platformText(context.locale, 'cms.you_08b041')
+  // The reader's own words are theirs whoever delivered them, a scheduled send included, as the conversation heads them.
+  if (message.actorUserId === context.viewerId) return platformText(context.locale, 'cms.you_08b041')
   if (message.authorKind === 'member' && message.actorUserId) {
     if (!message.actorName) throw new Error('A team reply has no author name')
     return firstName(message.actorName)

@@ -58,6 +58,9 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   }
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   const photoLabel = (id: string) => t('photo_value_1', { value_1: photos.findIndex(photo => photo.asset_id === id) + 1 })
+  /** Add photos posts the photos chosen, so with nothing chosen it has nothing to send. */
+  const addPhotos = (title: string, add: { fields: CatalogField[]; base: Record<string, unknown>; path: string }, returnTo: string, extra: Partial<CatalogScreenDocument> = {}) =>
+    form(title, add.fields, add.path, 'POST', add.base, returnTo, { allow_unchanged: false, ...extra })
   /** Choose a photo already in the organization's library, or upload one. */
   const addFields = async (path: string, extraBody: Record<string, unknown>): Promise<{ fields: CatalogField[]; base: Record<string, unknown>; path: string }> => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
@@ -89,7 +92,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
         }) })
     if (area !== 'gallery' || parts[2] !== 'add' || parts.length !== 3) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
     const add = await addFields(`${placements}/attach`, { placement: gallery })
-    return form(t('add_photos'), add.fields, add.path, 'POST', add.base, index)
+    return addPhotos(t('add_photos'), add, index)
   }
 
   // A stay: rooms and spaces, then photos by room.
@@ -144,7 +147,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
       to: `${index}/additional-photos`, document: link('photo/additional-photos') }] }
   if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(photos.length ? {} : emptyPhotos), ...photoGrid(`${index}/photos`, photos, 'photo/add'), rows: photoRows(photos, true) }
   if (area === 'additional-photos') return { title: t('additional_photos'), lead: t('stay_additional_photos_explanation'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(additional.length ? {} : emptyPhotos), ...photoGrid(`${index}/additional-photos`, additional, 'photo/add'), rows: photoRows(additional) }
-  if (area === 'add') { const add = await addFields(photosPath, {}); return form(t('add_photos'), add.fields, add.path, 'POST', add.base, `${index}/photos`) }
+  if (area === 'add') { const add = await addFields(photosPath, {}); return addPhotos(t('add_photos'), add, `${index}/photos`) }
 
   if (area === 'rooms') {
     const id = parts[2]
@@ -162,7 +165,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
           action: { kind: 'request', label: t('add_photos_to_value_1', { value_1: roomName(room) }), return_to: roomBase,
             requests: [{ path: `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, method: 'PUT', body: { room_id: room.id, photos: [{ photo_id: photo.asset_id, expected_room_id: owner?.id ?? null }] } }] } }
       })
-      return form(t('add_photos_to_value_1', { value_1: roomName(room) }), add.fields, add.path, 'POST', add.base, roomBase,
+      return addPhotos(t('add_photos_to_value_1', { value_1: roomName(room) }), add, roomBase,
         manage && listed.length ? { rows: listed, groups: [{ id: 'listing', label: t('listing_photos') }], image_size: 56 } : {})
     }
     const mine = photos.filter(photo => room.photo_ids.includes(photo.asset_id))

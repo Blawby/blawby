@@ -78,6 +78,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     ({ id, label, summary, to: group ? `${to}?${new URLSearchParams({ amenity_group: group })}` : to,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1) + (group ? `/${group}` : '')) } })
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
+  const wholeHours = STAY_QUIET_HOUR_TIMES.map(value => ({ value, label: formatTime(value, locale) }))
   // A feature is yes with its photos, no, or not specified; its definition says what it means and how to photograph it.
   const accessibilityFields = (answer: { available: boolean | null; photo_ids: string[] }, definition: { label: string; guidelines: readonly string[] }, among?: string[]): CatalogField[] => [
     { key: 'accessibility.available', label: definition.label, kind: 'radio', value: answer.available === null ? 'unset' : answer.available ? 'yes' : 'no', choices: [
@@ -177,12 +178,11 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         { lead: t('the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part') })
     }
     case 'arrival-time': case 'house-rules/arrival-time':
+      // Airbnb takes check-in and checkout in whole hours, and an empty end of check-in is Flexible; a saved time between hours is still listed.
       return form(t('check_in_checkout'), screen === 'arrival-time' ? base : `${base}/house-rules`, [
-        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true },
-        // Airbnb's end of check-in is Flexible or a whole hour; a saved time between hours stays a choice.
-        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'select', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true,
-          choices: [{ value: '', label: t('flexible') }, ...[...new Set([...STAY_QUIET_HOUR_TIMES, ...stay.check_in_end_time ? [stay.check_in_end_time] : []])].sort().map(value => ({ value, label: formatTime(value, locale) }))] },
-        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true }])
+        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true, choices: wholeHours },
+        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true, placeholder: t('flexible'), choices: wholeHours },
+        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true, choices: wholeHours }])
     case 'house-rules': {
       const rules = Object.entries(stayHouseRuleToggles(locale))
       const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
@@ -191,9 +191,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         return [{ key: `details.${key}`, label: rule.name, kind: 'radio', separated: true, hint: key === 'pets_allowed' ? `${rule.description} ${t('service_animals_stay_for_free')}` : rule.description,
           value: state(product.details[key as keyof typeof product.details]), pair: { none: 'unset' }, choices: [
           { value: 'no', label: t('no'), icon: 'i-lucide-x', body: { [key]: false, ...quiet } }, { value: 'yes', label: t('yes'), icon: 'i-lucide-check', body: { [key]: true } }, { value: 'unset', label: t('not_set'), body: { [key]: null, ...quiet } }] },
-        ...key === 'quiet_hours' ? ['quiet_hours_start', 'quiet_hours_end'].map((time): CatalogField => ({ key: `details.${time}`, label: time === 'quiet_hours_start' ? t('start_time') : t('end_time'), kind: 'select',
+        ...key === 'quiet_hours' ? ['quiet_hours_start', 'quiet_hours_end'].map((time): CatalogField => ({ key: `details.${time}`, label: time === 'quiet_hours_start' ? t('start_time') : t('end_time'), kind: 'time',
           value: typeof product.details[time as 'quiet_hours_start'] === 'string' ? String(product.details[time as 'quiet_hours_start']) : '', visible_when: [{ field: 'details.quiet_hours', values: ['yes'] }],
-          choices: STAY_QUIET_HOUR_TIMES.map(value => ({ value, label: value })) })) : []]
+          choices: wholeHours })) : []]
       })
       fields.push(number('stay.max_guests', t('number_of_guests'), stay.max_guests, 1, 99))
       return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { allow_unchanged: false, lead: t('house_rules_choose_for_home'), rows: [

@@ -474,6 +474,7 @@
   "cms.add_payout_method": "เพิ่มวิธีรับเงิน",
   "cms.add_people": "เพิ่มบุคคล",
   "cms.add_period": "เพิ่มช่วงเวลา",
+  "cms.period_value_1": "ช่วงเวลา {value_1}",
   "cms.task_clean_home_after_guest_checks_out": "ทำความสะอาด {home} หลัง {guest} เช็คเอาท์ {when}",
   "cms.task_turnover": "ทำความสะอาดระหว่างเข้าพัก",
   "cms.task_stay_request": "คำขอเข้าพัก",

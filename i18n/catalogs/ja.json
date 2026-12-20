@@ -474,6 +474,7 @@
   "cms.add_payout_method": "入金方法を追加",
   "cms.add_people": "参加者を追加",
   "cms.add_period": "時間帯を追加",
+  "cms.period_value_1": "時間帯 {value_1}",
   "cms.task_clean_home_after_guest_checks_out": "{guest}さんのチェックアウト後に{home}を清掃（{when}）。",
   "cms.task_turnover": "清掃",
   "cms.task_stay_request": "滞在リクエスト",

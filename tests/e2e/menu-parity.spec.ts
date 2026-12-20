@@ -220,9 +220,14 @@ test('the agreement opens with its held text and refreshes behind the editor', a
           await expect(editor).toHaveValue(keepDraft ? refreshed : held)
           if (keepDraft) await editor.fill(draft)
           else await editor.focus()
+          // The editor shows the whole agreement, so the reader scrolls the sheet that holds it, not the field.
+          await expect.poll(() => editor.evaluate((node: HTMLTextAreaElement) => node.scrollHeight <= node.clientHeight)).toBe(true)
           const before = await editor.evaluate((node: HTMLTextAreaElement) => {
-            node.scrollTop = node.scrollHeight
-            return node.scrollTop
+            let pane = node.parentElement
+            while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement
+            if (!pane) throw new Error('The agreement sheet does not scroll')
+            pane.scrollTop = pane.scrollHeight
+            return pane.scrollTop
           })
           expect(before).toBeGreaterThan(0)
           if (keepDraft) {
@@ -240,7 +245,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             gate.resolve(undefined)
             expect((await finished).status()).toBe(200)
             await expect(editor).toHaveValue(held)
-            expect(await editor.evaluate(node => node.scrollTop)).toBe(before)
+            expect(await editor.evaluate(node => { let pane = node.parentElement; while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement; if (!pane) throw new Error('The agreement sheet does not scroll'); return pane.scrollTop })).toBe(before)
             await editor.blur()
             await expect(editor).toHaveValue(refreshed)
             await closeTemplate()
@@ -579,11 +584,13 @@ test('public profile edits all authored fields together and reloads the saved pr
   const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
   await expect(introduction).toHaveValue(biography)
   await expect(page.getByText('Share a little about yourself so people can get to know you.', { exact: true })).toBeVisible()
-  const boundedHeight = await introduction.evaluate(element => element.clientHeight)
-  await introduction.fill('An introduction with enough text to scroll. '.repeat(40))
-  await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBe(boundedHeight)
-  await expect.poll(() => introduction.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+  // The introduction is shown whole: the box grows with a long one, with nothing hidden behind an inner scroll, and returns to its height after.
+  const savedHeight = await introduction.evaluate(element => element.clientHeight)
+  await introduction.fill('An introduction long enough to need many more lines. '.repeat(40))
+  await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBeGreaterThan(savedHeight)
+  await expect.poll(() => introduction.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true)
   await introduction.fill(biography)
+  await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBe(savedHeight)
   await page.screenshot({ path: info.outputPath('account-setup-introduction-375.png'), fullPage: true })
 })
 

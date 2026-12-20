@@ -395,6 +395,7 @@
   "cms.add_payout_method": "Añadir método de transferencia",
   "cms.add_people": "Añadir personas",
   "cms.add_period": "Añadir periodo",
+  "cms.period_value_1": "Periodo {value_1}",
   "cms.task_clean_home_after_guest_checks_out": "Limpiar {home} después de que {guest} haga el check-out, {when}.",
   "cms.task_turnover": "Limpieza entre estancias",
   "cms.task_stay_request": "Solicitud de estancia",

@@ -5134,6 +5134,7 @@ export default {
     "remove_period": "Remove period",
     "closes_next_day": "Closes next day",
     "add_period": "Add period",
+    "period_value_1": "Period {value_1}",
     "task_clean_home_after_guest_checks_out": "Clean {home} after {guest} checks out, {when}.",
     "task_turnover": "Turnover",
     "task_stay_request": "Stay request",

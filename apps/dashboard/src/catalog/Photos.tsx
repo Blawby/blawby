@@ -152,7 +152,8 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         {/* The first photo is the cover, and says so on its picture. */}
         {index === 0 && upload.cover_label ? <Text style={{ position: 'absolute', top: 8, left: 8, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, fontWeight: '600' as const,
           borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' }}>{upload.cover_label}</Text> : null}
-        {!selecting ? (
+        {/* A gallery is a clean grid until Select media opens its manage mode, as Airbnb's photo tour and Manage photos. */}
+        {!gallery || selecting ? (
         <View style={{ position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 8 }}>
           {/* Moving the second photo earlier makes it the cover, and its button says so. */}
           {index > 0 ? <IconButton soft icon={ArrowLeft} label={(index === 1 ? upload.make_cover_label : undefined) ?? upload.move_earlier_label ?? upload.remove_label} disabled={disabled || busy} ink={ink}

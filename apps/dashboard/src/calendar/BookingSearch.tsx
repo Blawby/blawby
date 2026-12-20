@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
 import { EmptyPanel } from '../catalog/Chrome'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { Text } from '../Typography'
 import {
   homeCalendarBookingSearchSchema, type HomeCalendarBookingSearch, type HomeCalendarViewport,
@@ -80,11 +80,17 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       {bookings.map(booking => <Pressable key={booking.booking_id} accessibilityRole="button" onPress={() => open(booking)}
         testID={'calendar-booking-result-' + booking.booking_id}
         style={({ pressed }) => [styles.result, { borderColor: colors.border, backgroundColor: pressed ? colors.border : colors.background }]}>
-        <Text style={[styles.resultTitle, { color: colors.text }]}>{booking.guest_name ?? booking.product_name}</Text>
-        {booking.guest_name ? <Text numberOfLines={1} style={{ color: colors.secondary }}>{booking.product_name}</Text> : null}
-        <Text style={{ color: colors.secondary }}>
-          {[booking.end_day ? `${dayLabel(booking.day)} – ${dayLabel(booking.end_day)}` : dayLabel(booking.day), booking.status_label].filter(Boolean).join(' · ')}
-        </Text>
+        <View style={[styles.photo, { backgroundColor: colors.border }]}>
+          {booking.image_url ? <Image accessible={false} source={{ uri: booking.image_url }} resizeMethod="resize" style={styles.photoImage} />
+            : <Text style={[styles.resultTitle, { color: colors.text }]}>{Array.from(booking.product_name)[0]?.toLocaleUpperCase()}</Text>}
+        </View>
+        <View style={styles.resultText}>
+          <Text style={[styles.resultTitle, { color: colors.text }]}>{booking.guest_name ?? booking.product_name}</Text>
+          {booking.guest_name ? <Text numberOfLines={1} style={{ color: colors.secondary }}>{booking.product_name}</Text> : null}
+          <Text style={{ color: colors.secondary }}>
+            {[booking.end_day ? `${dayLabel(booking.day)} – ${dayLabel(booking.end_day)}` : dayLabel(booking.day), booking.status_label].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
       </Pressable>)}
       {loading && <View accessibilityLiveRegion="polite" style={styles.state}>
         <ActivityIndicator color={colors.secondary} />
@@ -115,7 +121,10 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 8 },
   heading: { fontWeight: '600', paddingVertical: 8 },
   // Each found booking is its own card, apart from the calendar behind it.
-  result: { minHeight: 52, justifyContent: 'center', gap: 3, padding: 12, marginBottom: 8, borderWidth: 1, borderRadius: 12 },
+  result: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, marginBottom: 8, borderWidth: 1, borderRadius: 12 },
+  photo: { width: 56, height: 56, borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  photoImage: { width: '100%', height: '100%' },
+  resultText: { flex: 1, minWidth: 0, gap: 3 },
   resultTitle: { fontWeight: '600' },
   action: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   state: { alignItems: 'center', gap: 6, paddingVertical: 12 },

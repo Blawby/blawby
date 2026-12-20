@@ -93,7 +93,7 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     }),
     select: (choice, managed) => ({ customer_id: choice.id, customer_name: choice.title, ...managed ? { service: 'managed-ads' } : {} }) },
   'meta-ads': { provider: 'facebook', changeable: () => false,
-    read: async (reader, accountId, _managed, locale) => (await listMetaAdAccounts(await linkedToken(reader, accountId, 'facebook', INTEGRATION_SCOPES['meta-ads']))).map(account => {
+    read: async (reader, accountId, _managed, locale) => (await listMetaAdAccounts(reader.env, await linkedToken(reader, accountId, 'facebook', INTEGRATION_SCOPES['meta-ads']))).map(account => {
       if (account.error) throw new Error(account.error)
       return { id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`, unavailable: account.not_enabled ? platformText(locale, 'cms.not_active_yet') : null }
     }),

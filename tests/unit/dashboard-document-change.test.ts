@@ -54,30 +54,18 @@ test('a pane waiting for a stale prefetch joins one post-write read', async () =
   assert.deepEqual(reads, [inbox, task, task])
 })
 
-test('a failed read ahead is the opening pane\'s failure, and only its retry reads again', async () => {
+test('a failed prefetch leaves the pane to make a fresh read and receive its failure', async () => {
   const path = '/api/dashboard/today?org=fixture'
   const first = new Error('Speculative read failed')
+  const opened = new Error('Pane read failed')
   let reads = 0
-  const store = createDocuments(() => () => ++reads === 1 ? Promise.reject(first) : Promise.resolve({ title: 'Today' }))
+  const store = createDocuments(() => () => Promise.reject(++reads === 1 ? first : opened))
 
   await assert.rejects(store.prefetch(path), cause => cause === first)
   assert.equal(store.held(path), undefined)
   assert.equal(store.arriving(path), undefined)
-  await assert.rejects(store.read(path), cause => cause === first)
-  assert.equal(reads, 1)
-  assert.deepEqual(await store.read(path), { title: 'Today' })
+  await assert.rejects(store.read(path), cause => cause === opened)
   assert.equal(reads, 2)
-})
-
-test('a pane opening on what a read ahead just answered reads it once', async () => {
-  const path = '/api/editor/organizations/fixture/products/home/agreement-template'
-  let reads = 0
-  const store = createDocuments(() => () => Promise.resolve({ text: `read ${++reads}` }))
-
-  assert.deepEqual(await store.prefetch(path), { text: 'read 1' })
-  assert.deepEqual(await store.read(path, new AbortController().signal), { text: 'read 1' })
-  assert.equal(reads, 1)
-  assert.deepEqual(await store.read(path), { text: 'read 2' })
 })
 
 test('opening a destination keeps its in-flight read when the source leaves', async () => {

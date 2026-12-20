@@ -4,7 +4,7 @@ import { affectedDocument, type DocumentChange } from '../../../../shared/dashbo
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean }
-interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; callers: number; foreground: number; replacement?: Reading; answered?: true }
+interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; callers: number; foreground: number; replacement?: Reading }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
@@ -19,8 +19,6 @@ export function createDocuments(request: () => DashboardHost['request']) {
   const held = new Map<string, Held>()
   const reading = new Map<string, Reading>()
   const generations = new Map<string, number>()
-  /** What a read ahead answered that no screen has asked for yet: the screen that opens next takes it, value or failure, rather than reading again. */
-  const unseen = new Map<string, { value: unknown } | { error: unknown }>()
   const listeners = new Set<{ id: symbol; path: string; refresh(): void }>()
   const watchers = new Set<(path: string, value: unknown) => void>()
   let visit = 0
@@ -29,7 +27,6 @@ export function createDocuments(request: () => DashboardHost['request']) {
   const generation = (path: string) => generations.get(path) ?? 0
   function forget(path: string) {
     held.delete(path)
-    unseen.delete(path)
     trimGeneration(path)
   }
   function trimGeneration(path: string) {
@@ -63,12 +60,9 @@ export function createDocuments(request: () => DashboardHost['request']) {
         discardedRead,
       ]).then(value => {
         if (value === discarded || reading.get(path) !== flight) return discarded
-        const document = remember(path, value)
-        if (!flight.answered && held.has(path)) unseen.set(path, { value: document })
-        return document
+        return remember(path, value)
       }, cause => {
         if (reading.get(path) === flight && [401, 403, 404].includes(responseStatus(cause) ?? 0)) forget(path)
-        else if (reading.get(path) === flight && !flight.answered) unseen.set(path, { error: cause })
         throw cause
       }).finally(() => {
         if (reading.get(path) === flight) reading.delete(path)
@@ -81,10 +75,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
 
   async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading) {
     flight.callers++
-    if (!low) {
-      flight.foreground++
-      flight.answered = true
-    }
+    if (!low) flight.foreground++
     let abort: (() => void) | undefined
     const waiting = signal ? new Promise<unknown>((resolve, reject) => {
       abort = () => reject(aborted(signal))
@@ -113,12 +104,6 @@ export function createDocuments(request: () => DashboardHost['request']) {
 
   async function currentRead(path: string, signal?: AbortSignal): Promise<unknown> {
     if (signal?.aborted) throw aborted(signal)
-    const ahead = unseen.get(path)
-    if (ahead) {
-      unseen.delete(path)
-      if ('error' in ahead) throw ahead.error
-      return ahead.value
-    }
     if (!signal && opening?.path === path) {
       const prepared = opening
       opening = undefined
@@ -161,7 +146,6 @@ export function createDocuments(request: () => DashboardHost['request']) {
         const outdated = reading.get(path)
         reading.delete(path)
         held.delete(path)
-        unseen.delete(path)
         if (outdated?.foreground) outdated.replacement = flightFor(path, false)
         trimGeneration(path)
         outdated?.discard()

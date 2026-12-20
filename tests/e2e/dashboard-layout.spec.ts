@@ -353,10 +353,12 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await picture('pin')
 
   // A check-in day without its own minimum shows the minimum it inherits, quietly, as Airbnb's Customize by day.
+  // The sheet opens over the Availability settings, whose unset cards read "Not set"; the sheet itself never does.
   await open(page, `${listing}/availability/check-in-day`)
-  const minimum = page.getByRole('spinbutton', { name: 'Monday', exact: true })
+  const weekdaySheet = page.getByRole('dialog', { name: 'Customize by check-in day' })
+  const minimum = weekdaySheet.getByRole('spinbutton', { name: 'Monday', exact: true })
   await expect(minimum).toHaveAttribute('placeholder', '1')
-  await expect(page.getByText('Not set', { exact: true })).toHaveCount(0)
+  await expect(weekdaySheet.getByText('Not set', { exact: true })).toHaveCount(0)
   await expect(minimum).toBeVisible()
   const minimumFits = () => minimum.evaluate(element => {
     const input = element as HTMLInputElement

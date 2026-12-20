@@ -77,8 +77,11 @@ export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument
   // A month grid's view bar keeps Vue's 24 px from the toolbar above it and the month heading below it.
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, ...(doc.date_grid || doc.year_grid) && { marginVertical: 24 - doc.presentation.gap } }}>
     {filters ?? <View />}
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-      {actions.map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
+    {/* The first action, the screen's own (Add), and the period steps stay in view; the other actions between them are one row that scrolls
+        sideways on a narrow screen, as the filter pills do, so none is cut off. */}
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>
+      {actions[0] ? <ActionButton item={actions[0]} ink={ink} go={go} /> : null}
+      {actions.length > 1 ? <ChipRow>{actions.slice(1).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}</ChipRow> : null}
       {steps.length ? <Steps items={steps} ink={ink} go={go} /> : null}
     </View>
   </View>

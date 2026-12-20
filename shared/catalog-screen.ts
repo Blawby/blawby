@@ -36,7 +36,8 @@ export const activationReviewSchema = z.object({
 })
 export type ActivationReview = z.infer<typeof activationReviewSchema>
 
-const catalogBadgeSchema = z.object({ label: z.string(), tone: z.enum(['success', 'neutral', 'warning', 'error']) })
+/** A status pill; one that names a step to take opens it. */
+const catalogBadgeSchema = z.object({ label: z.string(), tone: z.enum(['success', 'neutral', 'warning', 'error']), to: z.optional(z.string()) })
 
 const catalogChoiceSchema = z.object({ id: z.string(), label: z.string(), summary: z.optional(z.string()), image: z.optional(z.nullable(z.string())) })
 const catalogListEditSchema = z.object({

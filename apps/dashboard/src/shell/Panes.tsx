@@ -6,7 +6,7 @@ import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Modal, dialogOpen } from '../Dialog'
-import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
@@ -437,16 +437,13 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
   const arrival = useRef<{ url: string; from: readonly string[] }>(undefined)
   if (arrival.current?.url !== url) arrival.current = { url, from: lastShown }
   if (!covered) lastShown = levels.map(level => level.path)
-  // Back is the level's declared exit (the Menu, or a path under its scope) or the level above it; the query rides along, so a calendar is left for the same calendar.
+  // Back is the level's declared exit (the Menu, or a path under its scope) or the level above it, at the address that screen declares: a calendar
+  // is left for the same calendar, and the level's own query stays behind with it.
   function upOf(at: number): string | null {
     const level = levels[at]!
     const scope = level.path.split('/').slice(0, 3).join('/')
     const path = level.back === 'menu' ? menuTo ?? null : level.back !== undefined ? (level.back ? `${scope}/${level.back}` : scope) : levels[at - 1]?.path ?? null
-    if (path === null) return null
-    // A panel's own query stays with it: the screen beside it is left as it was.
-    const kept = new URLSearchParams(search)
-    for (const key of level.aside ?? []) kept.delete(key)
-    return path + (kept.size ? `?${kept}` : '')
+    return path === null ? null : screenAddress(path, new URLSearchParams(search), level.query)
   }
   // Dismissing a step of a record being made leaves the making, for where its index's own Back goes.
   // A level keeps the head its screen last reported across a change to its document, marked stale until the screen reports again: its title and

@@ -8,6 +8,7 @@ import { calendarHomesOperation } from '~/shared/dashboard-first-paint'
 import { escapeDashboardHtml as esc } from '~/shared/dashboard-web-nav'
 import { STAY_CHANNEL_COLORS } from '~/shared/stay-channels'
 import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
+import { dashboardHeaderButton } from '~/shared/dashboard-presentation'
 import { yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '~/shared/year-calendar'
 
 const root = '#' + dashboardFrameId
@@ -66,11 +67,11 @@ export function calendarFrame(value: unknown, url: URL) {
   const header = `<div class="cf-header"><div class="cf-header-line"><div class="cf-period">
     <span class="cf-month"><span class="cf-compact">${esc(format.compactMonth.format(title))}</span><span class="cf-wide">${esc(format.month.format(title))}</span>${icon('chevron-down', 16)}</span>
     <div class="cf-wide">${arrowControls}</div></div><div class="cf-actions">
-    ${showViews ? controls(icon('list', visual.headerButton.icon), true) : ''}
-    ${document.add_stay_to ? controls(icon('plus', visual.headerButton.icon), true, { to: document.add_stay_to, label: labels.add_stay }) : ''}
-    ${document.settings_to ? controls(icon('settings', visual.headerButton.icon), true, { to: document.settings_to, label: p.settings_label }) : ''}
-    ${controls(icon('search', visual.headerButton.icon), true)}
-    ${((value as CatalogScreenDocument).business_calendar?.location_filter?.choices.length ?? 0) > 1 ? controls(icon('sliders-horizontal', visual.headerButton.icon), true) : ''}</div></div><div class="cf-compact">${arrowControls}</div></div>`
+    ${showViews ? controls(icon('list', dashboardHeaderButton.icon), true) : ''}
+    ${document.add_stay_to ? controls(icon('plus', dashboardHeaderButton.icon), true, { to: document.add_stay_to, label: labels.add_stay }) : ''}
+    ${document.settings_to ? controls(icon('settings', dashboardHeaderButton.icon), true, { to: document.settings_to, label: p.settings_label }) : ''}
+    ${controls(icon('search', dashboardHeaderButton.icon), true)}
+    ${((value as CatalogScreenDocument).business_calendar?.location_filter?.choices.length ?? 0) > 1 ? controls(icon('sliders-horizontal', dashboardHeaderButton.icon), true) : ''}</div></div><div class="cf-compact">${arrowControls}</div></div>`
   const dates = columns.map(day => `<div data-calendar-day="${day.date}" class="cf-date${day.today ? ' cf-today' : ''}">${text(day.weekday, 'cf-weekday')}${text(day.day, 'cf-number')}</div>`).join('')
   const rows = inventory.homes.map(row => {
     const { home } = row
@@ -226,14 +227,14 @@ ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-
  * desktop window, with the live screen's sizes (yearVisual). It marks the document's today and none when the request named no zone.
  */
 /** The header's round button, one rule for every calendar frame, as the live header's one RoundButton. */
-const roundButtonRule = `${root} .cf-control.cf-round{display:flex;align-items:center;justify-content:center;background:var(--ink-border);border-radius:50%;padding:0;width:${visual.headerButton.size}px;height:${visual.headerButton.size}px;min-width:0;min-height:0}`
+const roundButtonRule = `${root} .cf-control.cf-round{display:flex;align-items:center;justify-content:center;background:var(--ink-border);border-radius:50%;padding:0;width:${dashboardHeaderButton.size}px;height:${dashboardHeaderButton.size}px;min-width:0;min-height:0}`
 
 export function calendarYearFrame(value: unknown) {
   const doc = value as CatalogScreenDocument | null
   const year = doc?.year_grid
   const control = doc?.business_calendar
   if (!year || !control?.header) return undefined
-  const button = (name: string) => `<span class="cf-control cf-round">${icon(name.replace(/^i-lucide-/, ''), visual.headerButton.icon)}</span>`
+  const button = (name: string) => `<span class="cf-control cf-round">${icon(name.replace(/^i-lucide-/, ''), dashboardHeaderButton.icon)}</span>`
   const filters = [control.location_filter, control.kind_filter, control.assignee_filter].filter(filter => filter && filter.choices.length > 1)
   const actions = [
     doc.filters?.length ? button('layout-grid') : '',

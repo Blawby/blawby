@@ -8,7 +8,7 @@ import { SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
 import { useImage, useLink } from './link'
 import type { CatalogInk } from './ink'
-import { allHomesVisual } from '../../../../shared/all-homes-layout'
+import { dashboardHeaderButton } from '../../../../shared/dashboard-presentation'
 
 type Go = (to: string, replace?: boolean) => void
 
@@ -35,7 +35,7 @@ export function RoundButton({ label, icon: Icon, ink, onPress, to, selected, dis
   onPress(): void; to?: string; selected?: boolean; disabled?: boolean; testID?: string
 }) {
   const link = useLink()
-  const { size, icon } = allHomesVisual.headerButton
+  const { size, icon } = dashboardHeaderButton
   const color = disabled ? ink.secondary : ink.text
   return <Pressable testID={testID} accessibilityLabel={label} disabled={disabled} accessibilityState={selected === undefined ? undefined : { selected, expanded: selected }}
     {...(to && !disabled ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}

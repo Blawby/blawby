@@ -132,8 +132,6 @@ export const allHomesVisual = {
   compactDates: { flexDirection: 'row', marginTop: 4 },
   period: { flexDirection: 'row', flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: 'center', gap: 8 },
   headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0, gap: 4 },
-  /** Every calendar view's header actions (view, add, settings, search, filters): filled circles, five beside a whole short month label at 375. */
-  headerButton: { size: 40, icon: 20 },
   control: { paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   controlLabel: { fontSize: 14, fontWeight: '500' },
   monthButton: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },

@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
@@ -284,7 +285,7 @@ test('two transferred Airbnb channels acknowledge on production and leave unmapp
   const destinationId = crypto.randomUUID()
   await db.prepare("UPDATE product_channel_mappings SET property_id = ? WHERE property_id = 'prop-1'").bind(destinationId).run()
   const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [crypto.randomUUID()], inquiries: [], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(),
-    transfers: [{ property_ids: [destinationId], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(), inquiries: [] }], api_key: 'destination', webhook_secret: 'destination-events' }
+    transfers: deflateRawSync(JSON.stringify([{ property_ids: [destinationId], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(), inquiries: [] }])).toString('base64'), api_key: 'destination', webhook_secret: 'destination-events' }
   const split = { ...env, CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'source', CHANNEX_PRODUCTION_ROUTE: JSON.stringify(route) }
   const realFetch = globalThis.fetch
   globalThis.fetch = async (input, init) => {

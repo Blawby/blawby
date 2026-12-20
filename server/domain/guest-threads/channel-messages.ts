@@ -4,7 +4,7 @@ import { initialConversationParticipants, initialListingParticipants, reconcileG
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishConversationEvent, publishStayInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
+import { channexAccount, channexList, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
 import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
 import { getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
@@ -16,7 +16,7 @@ import { getMediaAsset } from '~/server/utils/media-asset-manager'
 import { getPrivateR2Object } from '~/server/utils/cloudflare-r2'
 import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { downloadImageBuffer } from '~/server/utils/cloudflare-images'
-import { getGuestRequest, requestSummary } from '~/server/domain/requests'
+import { bookingDay, getGuestRequest, requestSummary } from '~/server/domain/requests'
 import { isAirbnbSupportMessage, notifyGuestThreadReply, notifyAirbnbInquiry } from '~/server/utils/notifications'
 import { readAirbnbInquiry } from '~/server/integrations/channex/live-feed'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -39,7 +39,7 @@ export type GuestThreadChannelRow = Omit<ChannelThreadMapping, 'product_id' | 'e
   product_id: string | null
   mapped_product_id: string | null
   external_thread_id: string | null
-  connected: number
+  property_id: string | null
   booking_channel: StayChannel | null
   booking_owner: 'app' | 'channel' | null
 }
@@ -54,8 +54,8 @@ export function guestThreadChannelQuery(conversationId: string | { sql: string }
         AND oi.organization_id = ct.organization_id AND oi.provider = ct.provider
         AND oi.target_id = substr(ct.external_thread_id, 1, instr(ct.external_thread_id, ':') - 1)) AS social_connected,
       ct.product_id AS mapped_product_id, COALESCE(ct.product_id, CASE WHEN b.owner = 'channel' THEN b.product_id END) AS product_id,
-      EXISTS (SELECT 1 FROM product_channel_mappings pcm
-        WHERE pcm.provider = ct.provider AND pcm.organization_id = ct.organization_id AND pcm.product_id = ct.product_id AND pcm.enabled = 1) AS connected,
+      (SELECT pcm.property_id FROM product_channel_mappings pcm
+        WHERE pcm.provider = ct.provider AND pcm.organization_id = ct.organization_id AND pcm.product_id = ct.product_id AND pcm.enabled = 1) AS property_id,
       b.channel AS booking_channel, b.owner AS booking_owner
     FROM conversations c
     LEFT JOIN channel_threads ct ON ct.organization_id = c.organization_id AND ct.conversation_id = c.id
@@ -65,7 +65,7 @@ export function guestThreadChannelQuery(conversationId: string | { sql: string }
 }
 
 export function parseGuestThreadChannel(row: GuestThreadChannelRow) {
-  const { product_id, mapped_product_id, connected, booking_channel, booking_owner, provider, social_connected, ...mapping } = row
+  const { product_id, mapped_product_id, booking_channel, booking_owner, provider, social_connected, ...mapping } = row
   return {
     productId: product_id,
     // An Instagram or Facebook conversation's address, and whether its account is still connected.
@@ -75,7 +75,7 @@ export function parseGuestThreadChannel(row: GuestThreadChannelRow) {
     mapping: provider === 'channex' && mapped_product_id !== null && mapping.external_thread_id !== null
       ? { ...mapping, product_id: mapped_product_id, external_thread_id: mapping.external_thread_id }
       : null,
-    connected: connected === 1,
+    connected: mapping.property_id !== null,
     booking: booking_channel !== null && booking_owner !== null ? { channel: booking_channel, owner: booking_owner } : null,
   }
 }
@@ -328,18 +328,61 @@ async function boundedBody(response: Response, limit: number): Promise<Uint8Arra
   return bytes
 }
 
+// Reimporting the same Airbnb reservation can leave its open conversation on
+// the original Channex property. Never adopt a new thread by reservation code.
+// Only reuse an existing address if the live booking proves the exact Airbnb
+// conversation and listing on the same host account.
+async function reimportedThread(db: DbClient, env: ChannexEnv, home: HomeMapping, thread: ChannexMessageThread) {
+  if (!thread.bookingId || !thread.channelId || !thread.otaThreadId) return null
+  const rows = await queryAll<ChannelThreadMapping & {
+    current_booking_id: string; channel_booking_id: string; starts_at: string; ends_at: string; timezone: string; property_id: string; listing_id: string
+  }>(db, `SELECT ct.*, b.external_booking_id AS current_booking_id, b.channel_booking_id, b.starts_at, b.ends_at, b.timezone, m.property_id, l.listing_id
+    FROM channel_threads ct
+    JOIN conversations c ON c.id = ct.conversation_id AND c.organization_id = ct.organization_id AND c.kind = 'booking'
+    JOIN bookings b ON b.id = c.booking_id AND b.organization_id = ct.organization_id AND b.provider = ct.provider
+      AND COALESCE(b.booked_product_id, b.product_id) = ct.product_id AND b.channel = 'airbnb' AND b.status = 'confirmed'
+    JOIN product_channel_mappings m ON m.product_id = ct.product_id AND m.organization_id = ct.organization_id AND m.provider = ct.provider AND m.enabled = 1
+    JOIN product_airbnb_listings l ON l.product_id = ct.product_id AND l.organization_id = ct.organization_id AND l.enabled = 1 AND l.channel_id = ?
+    WHERE ct.provider = 'channex' AND ct.organization_id = ? AND ct.external_thread_id = ? AND ct.external_booking_id = ?
+      AND b.external_booking_id <> ct.external_booking_id AND m.property_id <> ?`,
+  [thread.channelId, home.organization_id, thread.id, thread.bookingId, thread.propertyId])
+  const row = rows[0]
+  if (rows.length !== 1 || !row?.channel_booking_id) return null
+  const account = channexAccount(env, row.property_id)
+  if (account.CHANNEX_BASE_URL !== channexAccount(env, thread.propertyId).CHANNEX_BASE_URL
+    || account.CHANNEX_BASE_URL !== channexAccount(env, thread.channelId).CHANNEX_BASE_URL) return null
+  const arrival = bookingDay(row.starts_at, row.timezone)
+  const bookings = await channexList(account, '/bookings', 'booking', {
+    'filter[property_id]': row.property_id, 'filter[arrival_date][gte]': arrival, 'filter[arrival_date][lte]': arrival,
+  })
+  const booking = bookings.find(b => b.id === row.current_booking_id)?.attributes
+  if (!booking || booking.property_id !== row.property_id || booking.channel_id !== thread.channelId
+    || booking.ota_reservation_code !== row.channel_booking_id || booking.ota_name !== 'AirBNB'
+    || (booking.status !== 'new' && booking.status !== 'modified') || booking.arrival_date !== arrival
+    || booking.departure_date !== bookingDay(row.ends_at, row.timezone)) return null
+  const meta = booking.meta as { thread_id?: unknown; listing_id?: unknown } | null
+  return meta?.thread_id === thread.otaThreadId && meta.listing_id === row.listing_id ? row : null
+}
+
 export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadId: string, expectedPropertyId: string, assignedBookingId?: string, expectedMessageId?: string): Promise<{ status: 'mirrored'; conversation_id: string; messages: number } | { status: 'ignored_disconnected' } | { status: 'moved'; conversation_id: string }> {
   const home = await homeMapping(db, expectedPropertyId)
-  if (!home || home.enabled !== 1) return { status: 'ignored_disconnected' }
+  if (!home || home.enabled !== 1) {
+    if (env.CHANNEX_STAGING_ROUTE !== undefined) fail(503, 'CHANNEL_PROPERTY_NOT_READY', 'The message property is awaiting account transfer', 'property_id')
+    return { status: 'ignored_disconnected' }
+  }
   // The thread its conversation left when Airbnb moved the reservation to another listing: the conversation goes on at its new address.
   const moved = await queryFirst<{ conversation_id: string }>(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND moved_from_thread_id = ?", [threadId])
   if (moved) return { status: 'moved', conversation_id: moved.conversation_id }
-  const thread = await getChannexThread(env, threadId)
-  if (thread.propertyId !== expectedPropertyId || (thread.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, thread.channelId]))) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
+  const account = channexAccount(env, expectedPropertyId)
+  const thread = await getChannexThread(account, threadId)
+  if (thread.propertyId !== expectedPropertyId) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
+  const original = thread.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, thread.channelId])
+    ? await reimportedThread(db, env, home, thread) : undefined
+  if (original === null) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
   if (assignedBookingId !== undefined && thread.bookingId !== assignedBookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The assignment event does not match the provider conversation', 'payload.booking_id')
-  const messages = await listChannexMessages(env, threadId)
+  const messages = await listChannexMessages(account, threadId)
   if (expectedMessageId !== undefined && !messages.some(message => message.id === expectedMessageId)) fail(409, 'CHANNEL_MESSAGE_NOT_READY', 'The provider conversation does not yet contain the webhook message', 'payload.id')
-  const mapping = await adoptThread(db, env, home, thread)
+  const mapping = original ?? await adoptThread(db, env, home, thread)
   // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
   // ordering by converting offset-free timestamps through the server's timezone.
   for (const message of messages) await mirrorMessage(db, env, mapping, message)
@@ -349,7 +392,7 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
   const stay = mapping.external_booking_id === null ? null : await queryFirst<{ id: string; version: number; product_id: string; location_id: string }>(db,
     `SELECT b.id, b.version, b.product_id, b.location_id FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id
       WHERE b.provider = 'channex' AND b.external_booking_id = ? AND b.organization_id = ? AND COALESCE(b.booked_product_id, b.product_id) = ? AND c.id = ?`,
-    [mapping.external_booking_id, mapping.organization_id, mapping.product_id, mapping.conversation_id])
+    [original?.current_booking_id ?? mapping.external_booking_id, mapping.organization_id, mapping.product_id, mapping.conversation_id])
   if (stay) {
     await planSourceMessages(db, mapping.organization_id, stay.id)
     await publishStayInvalidation(env, { type: 'stay.changed', organization_id: mapping.organization_id, location_id: stay.location_id, product_id: stay.product_id, booking_id: stay.id }, { version: stay.version })
@@ -390,7 +433,7 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   if (mirrored.status !== 'mirrored') return mirrored
   if (inquiryId !== undefined) {
     // The inquiry's own facts come from the event Channex holds, not the webhook body.
-    const inquiry = await readAirbnbInquiry(env, inquiryId)
+    const inquiry = await readAirbnbInquiry(channexAccount(env, propertyId), inquiryId)
     if (inquiry.propertyId !== propertyId || inquiry.messageThreadId !== threadId) fail(409, 'CHANNEL_INQUIRY_MISMATCH', 'The inquiry belongs to another conversation', 'payload.live_feed_event_id')
     // Channex raises a new inquiry event each time the conversation moves (the
     // host's reply raised Derek's a second time), so an inquiry is one per
@@ -447,7 +490,7 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
 export async function backfillChannexMessages(db: DbClient, env: ChannelEnv, propertyId: string, organizationId: string): Promise<{ threads: number }> {
   const home = await homeMapping(db, propertyId)
   if (!home || home.organization_id !== organizationId || home.enabled !== 1) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before importing conversations', 'property_id')
-  const threads = await listChannexThreads(env, propertyId)
+  const threads = await listChannexThreads(channexAccount(env, propertyId), propertyId)
   for (const thread of threads) await mirrorChannexThread(db, env, thread.id, propertyId)
   return { threads: threads.length }
 }
@@ -460,7 +503,7 @@ export type ChannelReplyOutcome = { ok: true; message: MessageRow } | {
 }
 
 export async function replyThroughChannex(db: DbClient, env: ChannexEnv & UploadResolvedMediaInput['env'] & { MEDIA_BUCKET?: R2Bucket }, input: {
-  mapping: ChannelThreadMapping; body: string; guard: ConversationGuard
+  mapping: ChannelThreadMapping & { property_id: string | null }; body: string; guard: ConversationGuard
   /** Register a new send only after Channex validates the conversation mapping. */
   commit: () => Promise<MessageRow>
   receipt: GuestThreadDeliveryRow | null
@@ -475,10 +518,18 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
   }
   // Whether the home may still be written to is the caller's (guestReplyDestination);
   // proven accepted replays above remain safe even after it is disconnected.
-  const current = await getChannexThread(env, input.mapping.external_thread_id)
+  if (!input.mapping.property_id) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before replying', 'property_id')
+  const account = channexAccount(env, input.mapping.property_id)
+  const current = await getChannexThread(account, input.mapping.external_thread_id)
   const home = await homeMapping(db, current.propertyId)
-  if (!home || home.organization_id !== input.mapping.organization_id || home.product_id !== input.mapping.product_id
-    || (current.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, current.channelId]))) {
+  if (!home || home.organization_id !== input.mapping.organization_id) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
+  if (current.propertyId !== input.mapping.property_id || home.product_id !== input.mapping.product_id) {
+    const original = await reimportedThread(db, env, home, current)
+    if (!original || original.conversation_id !== input.mapping.conversation_id || original.product_id !== input.mapping.product_id
+      || original.property_id !== input.mapping.property_id || original.external_booking_id !== input.mapping.external_booking_id) {
+      fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
+    }
+  } else if (current.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, current.channelId])) {
     fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
   }
   const entry = await input.commit()
@@ -525,7 +576,7 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
   // in one batch. Future webhooks see the same receipt at their write boundary.
   let message: ChannexMessage
   try {
-    message = await sendChannexMessage(env, input.mapping.external_thread_id, input.body, photo)
+    message = await sendChannexMessage(account, input.mapping.external_thread_id, input.body, photo)
   } catch (error) {
     await recordDeliveryOutcome(db, { deliveryId, status: 'failed', error: error instanceof Error ? error.message : String(error) })
     return { ok: false, status: 502, code: 'CHANNEL_REPLY_FAILED', field: 'delivery.status', message: 'This reply was not sent. You can retry the same reply.',

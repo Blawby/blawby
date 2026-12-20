@@ -41,7 +41,7 @@ export const CLOUDFLARE_HOSTNAMES_CALLER = { secret: 'CF_CUSTOM_HOSTNAMES_WEBHOO
 // header; Authorization belongs to user sessions and is never read here.
 export async function validateInternalRequest(
   event: H3Event,
-  env: CloudflareEnv,
+  env: Pick<CloudflareEnv, typeof CHANNEX_WEBHOOK_CALLER.secret | typeof CLOUDFLARE_HOSTNAMES_CALLER.secret>,
   caller: typeof CHANNEX_WEBHOOK_CALLER | typeof CLOUDFLARE_HOSTNAMES_CALLER,
 ): Promise<InternalRequestValidation> {
   const configured = env[caller.secret]

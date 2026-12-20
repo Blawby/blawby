@@ -276,6 +276,40 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
   }
 })
 
+test('a split account fetches and acknowledges on the same host and leaves an unmapped revision in the feed', async () => {
+  const { runtime, db, env } = await boot()
+  const source = new FakeChannex()
+  const destination = new FakeChannex()
+  const sourceId = crypto.randomUUID()
+  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [sourceId], channel_ids: [crypto.randomUUID()], api_key: 'source', webhook_secret: 'source-events' }
+  const split = { ...env, CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: 'destination', CHANNEX_STAGING_ROUTE: JSON.stringify(route) }
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    const staged = url.hostname === 'staging.channex.io'
+    assert.equal(new Headers(init?.headers).get('user-api-key'), staged ? 'source' : 'destination')
+    if (!staged) assert.equal(url.hostname, 'app.channex.io')
+    return (staged ? source : destination).fetch(input, init)
+  }
+  try {
+    const booking: Booking = { id: 'split', property_id: sourceId, status: 'new', arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: '' }
+    source.revise('before', booking, '2026-10-15T01:00:00Z')
+    await assert.rejects(applyBookingRevision(db, split, 'before', sourceId), /property is not ready/)
+    assert.deepEqual(source.acked, [])
+    destination.revise('after', { ...booking, property_id: 'prop-1' }, '2026-10-15T01:01:00Z')
+    await assert.rejects(applyBookingRevision(db, split, 'after', 'other-property'), /does not match/)
+    assert.deepEqual(destination.acked, [])
+    const result = await applyBookingRevision(db, split, 'after', 'prop-1')
+    assert.equal(result.status, 'acknowledged')
+    assert.deepEqual(destination.acked, ['after'])
+    assert.deepEqual(source.acked, [])
+    assert.equal(await db.prepare("SELECT COUNT(*) FROM bookings WHERE external_booking_id = 'split'").first('COUNT(*)'), 1)
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
 test('Vrbo hosts open only the selected mapped property and bookings use the shared Channex availability path', { timeout: 120_000 }, async () => {
   const { runtime, db, env, queue, productId } = await boot()
   const channex = new FakeChannex()

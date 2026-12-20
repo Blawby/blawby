@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { bound, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
 import { conversationAccessSql } from '~/server/domain/conversations'
-import { channexRequest, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
+import { channexAccount, channexRequest, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
 import { resource } from '~/server/integrations/channex/data'
 import { SHOW_AIRBNB_REVIEWS_PATH } from '~/server/utils/organization-reviews'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -303,7 +303,7 @@ export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: Re
       const query = new URLSearchParams({ 'filter[property_id]': home.property_id, 'order[received_at]': 'desc',
         'pagination[page]': String(page), 'pagination[limit]': '100' })
       const started = new Date().toISOString()
-      const body = await channexRequest(env, `/reviews?${query}`)
+      const body = await channexRequest(channexAccount(env, home.property_id), `/reviews?${query}`)
       const { data, meta } = z.object({ data: z.array(z.unknown()), meta: z.object({ total: z.int().nonnegative() }) }).parse(body)
       if (!data.length && (page - 1) * 100 < meta.total) throw new Error('Airbnb returned an empty page before the end of the review list.')
       if (await importReviewPage(db, home, data, started, result, failed, full) && !full) break
@@ -332,7 +332,7 @@ export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: Re
 }
 
 async function importReviewById(db: DbClient, env: ChannexEnv, home: ReviewHome, id: string, result: ReviewSyncResult, started = new Date().toISOString()) {
-  const response = await channexRequest(env, `/reviews/${encodeURIComponent(id)}`)
+  const response = await channexRequest(channexAccount(env, home.property_id), `/reviews/${encodeURIComponent(id)}`)
   const identity = reviewRef.safeParse(response.data)
   if (!identity.success || identity.data.id !== id) {
     reportReviewFailure(result, 'Airbnb returned the wrong review ID.')
@@ -347,7 +347,10 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, _e
     throw reviewError(400, 'INVALID_WEBHOOK', 'The review notification needs review and property IDs', 'payload')
   }
   const home = await queryFirst<ReviewHome & { enabled: number }>(db, CHANNEX_PROPERTY_HOME, [propertyId])
-  if (!home?.enabled) return { status: 'ignored_disconnected' }
+  if (!home?.enabled) {
+    if (env.CHANNEX_STAGING_ROUTE !== undefined) throw reviewError(503, 'CHANNEL_PROPERTY_NOT_READY', 'The review property is awaiting account transfer', 'property_id')
+    return { status: 'ignored_disconnected' }
+  }
   const result = emptyReviewSync()
   try {
     await importReviewById(db, env, home, ref.data.id, result, now.toISOString())
@@ -363,6 +366,7 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, _e
 }
 
 export interface GuestReviewRow {
+  property_id: string | null
   booking_id: string
   channex_review_id: string
   guest_review: string | null
@@ -387,7 +391,7 @@ export function guestReviewQuery(organization: BatchQuery, userId: string | { sq
   } : bound(booking)
   const access = conversationAccessSql('c', { userId })
   return {
-    query: `SELECT b.id AS booking_id, b.channex_review_id, b.guest_review, b.guest_review_submitted_at, b.guest_review_expires_at,
+    query: `SELECT b.id AS booking_id, m.property_id, b.channex_review_id, b.guest_review, b.guest_review_submitted_at, b.guest_review_expires_at,
       b.guest_review_claimed_at, b.external_booking_id,
       json_extract(c.payload_json, '$.guest.name') AS guest_name, COALESCE(h.internal_name, p.name) AS home_name,
       b.starts_at, b.ends_at, b.timezone, o.subdomain
@@ -396,12 +400,13 @@ export function guestReviewQuery(organization: BatchQuery, userId: string | { sq
     JOIN organization o ON o.id = b.organization_id
     JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id AND p.kind = 'stay'
     JOIN product_stay_configs h ON h.organization_id = b.organization_id AND h.product_id = b.product_id
+    LEFT JOIN product_channel_mappings m ON m.provider = 'channex' AND m.enabled = 1
+      AND m.organization_id = b.organization_id AND m.product_id = COALESCE(b.booked_product_id, b.product_id)
     WHERE b.organization_id = ${organization.query} AND ${opportunities ? '' : 'b.id = '}${target.query}
       AND b.provider = 'channex' AND b.channel = 'airbnb' AND b.channex_review_id IS NOT NULL
       AND (b.guest_review_submitted_at IS NOT NULL OR (
         b.status = 'confirmed' AND c.blocked_at IS NULL
-        AND EXISTS (SELECT 1 FROM product_channel_mappings m WHERE m.provider = 'channex' AND m.enabled = 1
-          AND m.organization_id = b.organization_id AND m.product_id = COALESCE(b.booked_product_id, b.product_id))))
+        AND m.property_id IS NOT NULL))
       AND EXISTS (SELECT 1 FROM member reviewer WHERE reviewer.organizationId = b.organization_id
         AND reviewer.userId = ${typeof userId === 'string' ? '?' : userId.sql}
         AND ${roleMatchesSql('reviewer.role', rolesAllowing({ operations: ['update'] }))})
@@ -437,6 +442,8 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
     throw reviewError(422, 'INVALID_GUEST_REVIEW', issue.message, issue.path.join('.') || 'review')
   }
 
+  if (!state.property_id) throw reviewError(409, 'GUEST_REVIEW_UNAVAILABLE', 'The review property is disconnected')
+  const account = channexAccount(principal.env, state.property_id)
   const claim = now.toISOString()
   const claimed = await queryFirst<{ id: string }>(db, `
     UPDATE bookings SET guest_review_claimed_at = ?
@@ -461,7 +468,7 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
   const reconcile = async (error: unknown) => {
     let submitted: boolean
     try {
-      const response = await channexRequest(principal.env, reviewPath)
+      const response = await channexRequest(account, reviewPath)
       const review = resource(response.data, 'review')
       if (review.id !== state.channex_review_id) throw new Error('Airbnb returned the wrong review ID.')
       submitted = z.boolean().parse(review.attributes.is_submitted)
@@ -476,7 +483,7 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
   }
   let result
   try {
-    result = await channexRequest(principal.env, `${reviewPath}/guest_review`, 'POST', { review: guest_review })
+    result = await channexRequest(account, `${reviewPath}/guest_review`, 'POST', { review: guest_review })
   } catch (error) {
     if (error instanceof ChannexError && error.data.code === 'CHANNEX_NOT_CONFIGURED') {
       await release(null)

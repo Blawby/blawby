@@ -1,6 +1,6 @@
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { businessMonth, businessMonthCandidates, paymentBuyerNameSql, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 import { authorizePayments, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
 import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
@@ -142,9 +142,10 @@ const shiftMonth = (month: string, by: number) => new Date(Date.UTC(Number(month
 
 type FinancialPage = { rows: Array<{ id: string }>; next_cursor: string | null; source: string; refreshed_at: string }
 
-/** A page of a business's refunds or disputes, newest first; after a cursor, a statement first says the cursor is the business's. */
+/** A page of a business's refunds or disputes, newest first, each with the buyer, what was paid for and the booking's dates; after a cursor, a statement first says the cursor is the business's. */
 function financialPageQueries(table: 'payment_refunds' | 'payment_disputes', organization: string, after: string | undefined) {
-  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id FROM ${table} r JOIN payments p ON p.id=r.payment_id WHERE p.organization_id=${organization}`
+  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id,json_extract(p.price_snapshot_json,'$.title') AS title,${paymentBuyerNameSql('p.id')} AS buyer_name,b.starts_at,b.ends_at,b.timezone
+    FROM ${table} r JOIN payments p ON p.id=r.payment_id LEFT JOIN bookings b ON p.subject_type='booking' AND b.id=p.subject_id AND b.organization_id=p.organization_id WHERE p.organization_id=${organization}`
   if (!after) return [{ query: `${page} ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`, params: [] }]
   const cursor = `(SELECT c.updated_at FROM ${table} c JOIN payments cp ON cp.id=c.payment_id WHERE cp.organization_id=${organization} AND c.id=?)`
   return [{ query: `SELECT 1 AS found FROM ${table} c JOIN payments cp ON cp.id=c.payment_id WHERE cp.organization_id=${organization} AND c.id=?`, params: [after] },

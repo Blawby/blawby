@@ -254,9 +254,10 @@ test('a guest change request lands once in the stay conversation, survives a rel
     const setup = ['payments.connect:org', 'Set up payments', 'Connect with Stripe', '/dashboard/org/payments/payout-method']
     const homeId = await db.prepare('SELECT product_id FROM bookings WHERE id = ?').bind(stayId).first<string>('product_id')
     assert.ok(homeId)
+    // A home's photos and description are the listing's; its address record has no public page to photograph.
     const quietSuggestions = [setup,
-      ['business_location.photo:location', 'Add photos of “Cabin”', 'Help people see what to expect', '/dashboard/org/locations/cabin/photos'],
       [`product.photo:${homeId}`, 'Add photos of “Cabin”', 'Help people see what to expect', `/dashboard/org/products/${homeId}/photo`],
+      [`product.description:${homeId}`, 'Describe “Cabin”', 'Help people decide whether it’s right for them', `/dashboard/org/products/${homeId}/description`],
     ]
     assert.deepEqual(await today(), [[`task:${changeTask}`, 'Lee’s group of 2 asked to change their stay', 'Review the change', `/dashboard/org/messages/${stay.conversation_id}`], setup])
 

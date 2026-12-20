@@ -328,10 +328,12 @@ test('Today shows every booking type as one card for its own business, with the 
       // The bistro's tables are not a menu: it still has its first dish to add.
       const dish = org === 'bistro' ? [['product.create:bistro', 'Add your first dish', 'Start your menu', '/dashboard/bistro/products/first-menu']] : []
       const photoProducts = org === 'studio' ? [pottery.product] : org === 'inn' ? [home] : []
+      // An inn's homes are its listings; its address record has no public page to photograph.
       const photos = [
-        [`business_location.photo:${org}-site`, `Add photos of “${org} office”`, 'Help people see what to expect', `/dashboard/${org}/locations/main/photos`],
+        ...(org === 'inn' ? [] : [[`business_location.photo:${org}-site`, `Add photos of “${org} office”`, 'Help people see what to expect', `/dashboard/${org}/locations/main/photos`]]),
         ...(org === 'law' ? [[`product.description:${estate.product.id}`, `Describe “${estate.product.name}”`, 'Help people decide whether it’s right for them', `/dashboard/law/products/${estate.product.id}/description`]] : []),
-        ...photoProducts.map(product => [`product.photo:${product.id}`, `Add photos of “${product.name}”`, 'Help people see what to expect', `/dashboard/${org}/products/${product.id}/photo`]),
+        ...photoProducts.flatMap(product => [[`product.photo:${product.id}`, `Add photos of “${product.name}”`, 'Help people see what to expect', `/dashboard/${org}/products/${product.id}/photo`],
+          [`product.description:${product.id}`, `Describe “${product.name}”`, 'Help people decide whether it’s right for them', `/dashboard/${org}/products/${product.id}/description`]]),
       ]
       assert.deepEqual({ title, cards: cards.map(card => [card.id, card.headline, card.action.title, card.to]) },
         { title: org === 'bistro' ? 'Finish setting up to take bookings' : 'Nothing needs you today', cards: [[`payments.connect:${org}`, 'Set up payments', 'Connect with Stripe', `/dashboard/${org}/payments/payout-method`], ...dish, ...photos].slice(0, 3) })

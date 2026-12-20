@@ -194,6 +194,10 @@ const calendarHomeProperties = { unit_id: nullableText, product_id: text, name: 
   cancellation_policy: STAY_LISTING_SCHEMA.cancellation_policy, long_term_cancellation_policy: STAY_LISTING_SCHEMA.long_term_cancellation_policy, non_refundable_option: STAY_LISTING_SCHEMA.non_refundable_option }
 const calendarHome = { type: 'object', properties: calendarHomeProperties, required: Object.keys(calendarHomeProperties), additionalProperties: false }
 const calendarStayProperties = { unit: { const: 'nights' }, booking_id: text, conversation_id: { ...nullableText, description: 'The reservation conversation if the caller has access to it.' }, product_id: text, status: stayProperties.status,
+  overbooked: { ...stayProperties.overbooked, const: true },
+  total_minor: stayProperties.total_minor, paid_minor: { type: 'integer' }, owed_minor: { type: 'integer' },
+  dues: { type: 'array', items: { type: 'object', properties: { from: day, to: day, due_on: day, amount_minor: { type: 'integer' }, owed: { type: 'boolean' } },
+    required: ['from', 'to', 'due_on', 'amount_minor', 'owed'], additionalProperties: false } },
   guest_name: { ...nullableText, description: 'The guest as their conversation names them; a member reads the first name.' }, adults: { type: 'integer' }, children: { type: 'integer' },
   check_in_date: day, check_out_date: day, channel: { ...stayProperties.channel, description: 'Where the stay was booked; owners and admins only.' } }
 const calendarStayRequired = ['unit', 'booking_id', 'conversation_id', 'product_id', 'status', 'guest_name', 'adults', 'children', 'check_in_date', 'check_out_date']

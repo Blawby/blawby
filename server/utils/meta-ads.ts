@@ -61,8 +61,8 @@ async function adAccountsById(ids: string[], init: RequestInit): Promise<Array<R
 /**
  * The ad accounts the person granted Blawby. Facebook Login for Business grants
  * named assets, which debug_token reports as each permission's target_ids; a
- * permission granted for every account has no targets, and those are the
- * account's own ad accounts
+ * permission granted for every account has no targets, and covers the ad
+ * accounts of the granted businesses
  * (https://developers.facebook.com/docs/graph-api/reference/debug_token/).
  */
 export async function listMetaAdAccounts(env: CloudflareEnv, accessToken: string): Promise<MetaAdAccount[]> {
@@ -73,8 +73,13 @@ export async function listMetaAdAccounts(env: CloudflareEnv, accessToken: string
   const grants = token.granular_scopes.filter(grant => grant.scope === 'ads_read' || grant.scope === 'ads_management')
   if (!grants.length) return []
   const authorized = { headers: { authorization: `Bearer ${accessToken}` } }
+  // A grant with no named accounts covers the ad accounts of the businesses the person granted.
+  const businesses = token.granular_scopes.find(grant => grant.scope === 'business_management')?.target_ids ?? []
+  if (grants.some(grant => !grant.target_ids) && !businesses.length) throw new HTTPError({ statusCode: 502, message: 'Facebook granted Blawby ad accounts without a business to read them from. Sign in again and choose your business.', data: { code: 'META_ADS_SIGN_IN_INVALID' } })
   const items = grants.some(grant => !grant.target_ids)
-    ? (await metaGraphRequest<{ data?: Array<Record<string, unknown>> }>(`${GRAPH_BASE}/me/adaccounts?fields=${AD_ACCOUNT_FIELDS}&limit=100`, authorized)).data ?? []
+    ? (await Promise.all(businesses.flatMap(business => ['owned_ad_accounts', 'client_ad_accounts'].map(edge =>
+      metaGraphRequest<{ data?: Array<Record<string, unknown>> }>(`${GRAPH_BASE}/${String(business)}/${edge}?fields=${AD_ACCOUNT_FIELDS}&limit=100`, authorized)))))
+      .flatMap(page => page.data ?? []).filter((item, index, all) => all.findIndex(other => other.id === item.id) === index)
     : await adAccountsById([...new Set(grants.flatMap(grant => grant.target_ids!.map(id => formatMetaAdAccountId(String(id)))))], authorized)
   return items.map((item) => {
     const id = String(item.id ?? '')

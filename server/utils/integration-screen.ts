@@ -219,7 +219,7 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
   if (locked) return { rows: [] }
   const { env, db, userId } = resources
   const target = connection && 'target_id' in connection && connection.target_id && connection.target_name ? connection : null
-  // A sign-in the provider has ended (Facebook's tokens expire with no refresh) is answered with Connect again.
+  // A sign-in the provider has ended (Facebook's tokens expire with no refresh), or one that granted nothing to choose, is answered with Connect again.
   const reads = async () => {
     const inbox = target && inboxChecked(key, target)
       ? await readLinkedAccount(env, target.account_id)
@@ -236,10 +236,12 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
   const read = await reads().catch((error: unknown) => {
     // Better Auth's own error (Instagram's account read) or the one linkedAccountAccessToken rethrows from it.
     const code = isAPIError(error) ? error.body?.code : error instanceof HTTPError ? (error.data as { code?: string } | undefined)?.code : undefined
-    if (code !== 'FAILED_TO_GET_ACCESS_TOKEN') throw error
-    return null
+    if (code === 'FAILED_TO_GET_ACCESS_TOKEN') return t('value_1_signed_blawby_out_connect_again', { value_1: definition.provider_name })
+    // A sign-in that gave Blawby nothing to choose (409) says what is missing; signing in again grants it.
+    if (error instanceof HTTPError && error.status === 409) return error.message
+    throw error
   })
-  if (!read) return { rows: [row('signed-out', t('value_1_signed_blawby_out_connect_again', { value_1: definition.provider_name }), { ...connect(t('connect_value_1', { value_1: definition.provider_name })), icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' })], group_labels: { choices: '' } }
+  if (typeof read === 'string') return { rows: [row('signed-out', read, { ...connect(t('connect_value_1', { value_1: definition.provider_name })), icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' })], group_labels: { choices: '' } }
   const { inbox, signedIn, reading, choices } = read
   const revision = connection && 'revision' in connection ? connection.revision : null
   const current = connection && 'target_id' in connection ? connection.target_id : null

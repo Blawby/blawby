@@ -47,26 +47,48 @@ export const problemProps = (problem?: Problem, hint?: string) => ({
 
 /**
  * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that
- * is three lines high (84 px) unless it asks for more, its text starting at the top. A problem is the frame in the accent colour.
+ * starts three lines high (84 px) unless it asks for more, its text starting at the top, and grows with its text so all of it is read without an
+ * inner scroll. A problem is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, grow, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; grow?: boolean; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle }
+export function TextField({ ink, style, multiline, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, onLayout, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle }
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
   const trackFocus = useContext(FieldFocus)
-  const [contentHeight, setContentHeight] = useState(0)
-  const borderHeight = variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
+  const grow = Boolean(multiline)
+  const web = Platform.OS === 'web'
+  // A suffix's frame is drawn around the input and the unit, so the input itself has no edge.
+  const borderHeight = suffix ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled} onContentSizeChange={event => { if (grow) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+  const plain = variant === 'plain' && {
+    borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
+    ...(web && { boxShadow: undefined, outlineColor: 'transparent' }),
+  }
+  const minimum = rows * 20 + 24
+  // A box of several lines is as tall as its text, so all of it is read without an inner scroll, and shrinks again as text is deleted.
+  // The browser's text area is measured itself before it is painted: let its height go, read the height its text needs, and keep that.
+  const area = useRef<HTMLTextAreaElement | null>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const node = area.current
+    if (!grow || !web || !node) return
+    node.style.height = 'auto'
+    node.style.height = `${node.scrollHeight + borderHeight}px`
+  }, [grow, web, props.value, width, borderHeight])
+  // iOS and Android report the content size with its padding (RCTUITextView's contentSize includes textContainerInset; Android's watcher adds the
+  // compound padding). Android's padding holds the border as well (Fabric sets it from the layout's content insets); iOS's text view sits inside it.
+  const [contentHeight, setContentHeight] = useState(0)
+  const nativeHeight = grow && !web && contentHeight ? { height: Math.max(Number(StyleSheet.flatten(style)?.minHeight ?? minimum), contentHeight + (Platform.OS === 'ios' ? borderHeight : 0)) } : null
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled}
+    ref={node => { area.current = node as unknown as HTMLTextAreaElement | null }}
+    onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
+    onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
-    style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
-      : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...(grow ? [{ height: Math.max(rows * 20 + 24, contentHeight + borderHeight), overflow: 'hidden' as const }] : []), ...frame, variant === 'plain' && {
-        borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
-        ...(Platform.OS === 'web' && { boxShadow: undefined, outlineColor: 'transparent' }),
-      }, style, formatted && { color: 'transparent' }]} />
-  return suffix ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
-    {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20 }}>{suffix}</Text></View>
+    style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
+      : [inputStyle(ink), grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
+  return suffix ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
+    {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text></View>
     : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>
       {input}
       {formatted ? <View aria-hidden pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>

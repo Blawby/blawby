@@ -51,7 +51,9 @@ export function rawMetaAdAccountId(rawId: string): string {
 
 /** The Meta Ad Accounts the connected Facebook/Meta account has access to. */
 export async function listMetaAdAccounts(accessToken: string): Promise<MetaAdAccount[]> {
-  const url = `${GRAPH_BASE}/me/adaccounts?fields=id,name,account_id,currency,timezone_name,account_status,amount_spent&limit=100`
+  // Facebook Login for Business signs in as the business's integration identity, which reads the ad accounts
+  // the person shared through assigned_ad_accounts, as it reads Pages through assigned_pages.
+  const url = `${GRAPH_BASE}/me/assigned_ad_accounts?fields=id,name,account_id,currency,timezone_name,account_status,amount_spent&limit=100`
   const response = await metaGraphRequest<{ data?: Array<Record<string, unknown>> }>(url, {
     headers: { authorization: `Bearer ${accessToken}` },
   })

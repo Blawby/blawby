@@ -34,3 +34,6 @@ export type WhenShown = () => Promise<void> | undefined
 const always: WhenShown = () => undefined
 /** Whether a pane draws its screen, and when its reads may go out: the apps draw every pane they hold, and read at once. */
 export const useShown = (_frame: React.RefObject<unknown>, _active: boolean): [drawn: boolean, whenShown: WhenShown] => [true, always]
+
+/** Whether any pointer here can drag a file onto the page: the apps take none. */
+export const useFinePointer = (): boolean => false

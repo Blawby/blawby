@@ -94,6 +94,27 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
   </View>
 }
 
+/** A setting's value in an outlined card, in Airbnb's large type. */
+export const valueCardFigure = { fontSize: 28, lineHeight: 34, fontWeight: '700' as const, fontVariant: ['tabular-nums' as const] }
+
+/**
+ * An outlined card's words, as Airbnb's calendar settings: its label over what it is for, then its value large with what that value comes to beside it.
+ * A value at the end stands beside the words instead; a title-sized summary is itself the value.
+ */
+export function ValueCardSummary({ row, ink }: { row: CatalogRow; ink: CatalogInk }) {
+  const body = { color: ink.secondary, fontSize: 16, lineHeight: 24 }
+  const large = row.summary_style === 'title' ? row.summary : row.value_align === 'end' ? undefined : row.value
+  return <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+    <Text style={{ color: ink.text, fontSize: 18, lineHeight: 26, fontWeight: '500' as const }}>{row.label}</Text>
+    {row.summary && row.summary_style !== 'title' ? <Text numberOfLines={row.summary_lines} style={body}>{row.summary}</Text> : null}
+    {row.lines?.map(line => <Text key={line} style={body}>{line}</Text>)}
+    {large || row.value_detail ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 16, marginTop: 8 }}>
+      {large ? <Text style={{ ...valueCardFigure, color: ink.text }}>{large}</Text> : <View />}
+      {row.value_detail ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{row.value_detail}</Text> : null}
+    </View> : null}
+  </View>
+}
+
 /**
  * The rows with a picture as square tiles, two to five across as the pane allows, as Vue's grids: a tile with a caption is a card with 16 px corners, a bare photo has 8.
  * A tile's pill sits on its picture, and a tile with a menu floats its ••• over the picture's corner. While rows are being picked each tile is a checkbox instead.

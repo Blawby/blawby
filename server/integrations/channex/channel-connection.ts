@@ -26,7 +26,7 @@ import { PHOTO_WIDTH, minorUnits, listingCalendar, listingContent, listingDetail
 import { DETAIL_FIELDS, IMPORT_STAGES, type DetailField, type ImportStage } from '~/shared/airbnb-import'
 export type { ImportStage } from '~/shared/airbnb-import'
 import { installChannexMessages, uninstallChannexMessages } from './messages'
-import { calendarMinimumDefaults, configureStayCalendar, forgetConfirmedNights, type ChannexMapping } from './ari'
+import { calendarMinimumDefaults, configureStayCalendar, forgetConfirmedNights, readChannexInventory, type ChannexMapping } from './ari'
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
 import { backfillChannexMessages } from '~/server/domain/guest-threads/channel-messages'
 import { syncChannexReviews, type ReviewSyncResult } from '~/server/utils/review-management'
@@ -1387,14 +1387,11 @@ export class ChannexConnection {
   private async inventoryMatches(mapping: InventoryMapping & ChannexMapping): Promise<boolean> {
     const sent = await queryAll<{ date: string; sent_json: string }>(this.db, "SELECT date, sent_json FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex' AND state = 'pushed' AND sent_json IS NOT NULL ORDER BY date", [mapping.product_id])
     if (!sent.length) throw new Error(`Import of ${mapping.product_id} has no delivered calendar to verify`)
-    const query = new URLSearchParams({ 'filter[property_id]': mapping.property_id, 'filter[date][gte]': sent[0]!.date, 'filter[date][lte]': sent.at(-1)!.date })
-    const availability = await channexRequest(this.env, `/availability?${query}`)
-    // Channex reads `stop_sell` true on any night with nothing left to sell; `stop_sell_manual` is the value it was sent.
-    query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell_manual')
-    const restrictions = await channexRequest(this.env, `/restrictions?${query}`)
+    const [available, rates] = await Promise.all([
+      readChannexInventory(this.env, mapping, 'availability', sent[0]!.date, sent.at(-1)!.date),
+      readChannexInventory(this.env, mapping, 'restrictions', sent[0]!.date, sent.at(-1)!.date),
+    ])
     return provided(() => {
-      const available = object(object(availability.data, 'availability')[mapping.room_type_id], 'room type availability')
-      const rates = object(object(restrictions.data, 'restrictions')[mapping.rate_plan_id], 'rate plan restrictions')
       return sent.every((night) => {
         const values = object(JSON.parse(night.sent_json), `sent values for ${night.date}`)
         const count = available[night.date]

@@ -77,6 +77,15 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const description = t(service ? 'short_description' : experience ? 'what_you_ll_do' : 'description')
     const placeLabel = t(service ? 'offices' : experience ? 'venues' : 'locations')
+    // The sections the offering is in. Sections at more than one location each name theirs, since one section name can exist at every location.
+    const sectionsSummary = () => {
+      const chosen = collections.filter(section => product.collections.some(row => row.collection_id === section.id))
+      const named = new Set(chosen.map(section => section.location_id)).size > 1
+      return chosen.map(section => {
+        const place = named && section.location_id ? locations.find(location => location.id === section.location_id) ?? missing('Collection location not found') : null
+        return place ? `${section.name} · ${place.title}` : section.name
+      }).join(', ')
+    }
     const bookingLabel = t(service ? 'consultations_8963a0' : experience ? 'bookings_4e5f81' : 'scheduling')
     const priceLabel = location ? t('price_at_value_1', { value_1: location.title }) : t(service ? 'consultation_pricing' : 'price')
     const orderUrlLabel = t(dish ? 'ordering_link' : item ? 'external_link' : service ? 'external_consultation_link' : 'external_booking_link')
@@ -317,7 +326,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         return { ...leaf(definition.key, definition.name, summary || undefined, { view: 'attribute', web: `attributes/${definition.id}`, query: { field: definition.key, value_type: definition.value_type } }),
           ...(summary ? {} : { optional_detail: true }) }
       }),
-      ...(wide ? [{ ...leaf('collections', t(dish ? 'menu_sections' : 'collections'), collections.filter(section => product.collections.some(row => row.collection_id === section.id)).map(section => section.name).join(', ')),
+      ...(wide ? [{ ...leaf('collections', t(dish ? 'menu_sections' : 'collections'), sectionsSummary()),
         optional_detail: !dish && !product.collections.length }] : []),
       ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? [t('online')] : [])].join(', '))] : []),
       { ...leaf('publication', t('website_visibility'), t(published ? 'published' : 'hidden')), status: published ? 'success' : 'neutral' },

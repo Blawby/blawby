@@ -70,7 +70,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const latestHost = useRef(host)
   latestHost.current = host
   const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
-  documents.current ??= createDocuments(() => latestHost.current.request)
+  documents.current ??= createDocuments(() => latestHost.current.request, () => latestHost.current.reportError)
   const store = useContext(DashboardDocuments) ?? documents.current
   useEffect(() => store.connect(), [store])
   const seeds = useRef({ source: initialDocuments, documents: initialDocuments })

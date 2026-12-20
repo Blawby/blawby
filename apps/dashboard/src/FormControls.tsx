@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextStyle } from 'react-native'
-import { Text, TextInput } from './Typography'
+import { Figure, Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -97,7 +97,7 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
     : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>
       {input}
       {formatted ? <View aria-hidden pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.66} style={[display.style, { color: props.editable === false ? ink.disabled : ink.text }]}>{formatted}</Text>
+        <Figure minimumScale={0.66} style={[display.style, { color: props.editable === false ? ink.disabled : ink.text, textAlign: 'center' }]}>{formatted}</Figure>
       </View> : null}
     </View> : input
 }

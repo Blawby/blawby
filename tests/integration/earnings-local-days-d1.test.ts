@@ -31,12 +31,12 @@ test('transactions are the money of the business\'s own days, as its months coun
     await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('owner', 'owner', 'owner@proof.example', 1, 0, 0)")
     await run("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('owner-credential', 'owner', 'credential', 'owner', ?, 0, 0)", await hashPassword(PASSWORD))
     await run("INSERT INTO member (id, organizationId, userId, role) VALUES ('member-owner', 'org-a', 'owner', 'owner')")
-    // One home and a stay at it, which the host's recorded payments are for.
+    // One home and a stay at it, which the host's recorded payments are for; the home has no check-in or check-out time, so the stay's boundaries are its days.
     await run("INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('home-place', 'org-a', 'home-place', 'Home place', 'Asia/Bangkok', 'active')")
     await run("INSERT INTO products (kind, id, organization_id, name, slug, created_by, updated_by) VALUES ('stay', 'home', 'org-a', 'Garden house', 'garden-house', 'owner', 'owner')")
     await run("INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('home-night', 'org-a', 'home', 'Night', 'owner', 'owner')")
     await run(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, adults, children, infants, status, policy_json, total_minor, currency)
-      VALUES ('stay', 'org-a', 'home', 'home-night', 'home-place', '2026-03-10T08:00:00.000Z', '2026-03-12T04:00:00.000Z', 'Asia/Bangkok', 1, 1, 0, 0, 'confirmed', ?, 90000, 'THB')`, OPEN_TERMS_JSON)
+      VALUES ('stay', 'org-a', 'home', 'home-night', 'home-place', '2026-03-10', '2026-03-12', 'Asia/Bangkok', 1, 1, 0, 0, 'confirmed', ?, 90000, 'THB')`, OPEN_TERMS_JSON)
     const pay = (id: string, amount: number, at: string) => run("INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at) VALUES (?, 'org-a', 'acct_proof', 0, 'booking', 'THB', ?, ?, ?, 0, ?, ?)",
       id, amount, JSON.stringify({ title: 'Stay' }), amount, at, at)
     const record = (id: string, amount: number, paidOn: string) => run("INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, idempotency_key, created_by) VALUES (?, 'org-a', 'stay', ?, 'THB', 'cash', ?, 'payment', ?, 'owner')",
@@ -45,6 +45,8 @@ test('transactions are the money of the business\'s own days, as its months coun
     await pay('pay-march', 120000, '2026-02-28T17:30:00.000Z')
     await pay('pay-february', 45000, '2026-02-28T16:30:00.000Z')
     await record('cash-march', 30000, '2026-03-15')
+    // Cash the host gave back on 20 February.
+    await record('cash-back', -5000, '2026-02-20')
     // April, read two at a time: 23:50 on 31 March and 00:20 on 1 May (local) are outside it, everything between inside.
     for (const [id, at] of [['a-before', '2026-03-31T16:50:00.000Z'], ['a-first', '2026-03-31T17:10:00.000Z'], ['a-morning', '2026-04-01T03:00:00.000Z'], ['a-tenth', '2026-04-10T05:00:00.000Z'],
       ['a-twentieth', '2026-04-20T05:00:00.000Z'], ['a-last', '2026-04-30T13:00:00.000Z'], ['a-after', '2026-04-30T17:20:00.000Z']] as const) await pay(id, 1000, at)
@@ -61,7 +63,7 @@ test('transactions are the money of the business\'s own days, as its months coun
       assert.equal(response.status, 200, `${path}: ${await response.clone().text()}`)
       return response
     }
-    type Document = { rows: Array<{ id: string; label: string; group?: string; value?: string; summary?: string; to?: string }>; groups: Array<{ id: string; label: string }> }
+    type Document = { rows: Array<{ id: string; label: string; group?: string; value?: string; value_detail?: string; summary?: string; lines?: string[]; to?: string }>; groups: Array<{ id: string; label: string }> }
     const screen = async (query: string) => await (await get(`/api/dashboard/catalog?org=org-a&document=true&view=earnings&${query}`)).json() as Document
     const thb = (value: string | undefined) => value?.replace(/\s/g, ' ')
 
@@ -71,7 +73,8 @@ test('transactions are the money of the business\'s own days, as its months coun
     const performance = await (await get('/api/dashboard/payments?org=org-a&view=performance&year=2026&month=2026-03')).json() as { months: Array<{ month: string; total: number }> }
     assert.equal(performance.months.find(month => month.month === '2026-03')?.total, 151000)
     const landing = await screen('leaf=index&month=2026-03')
-    assert.equal(landing.rows.find(row => row.id === 'pay-march')?.summary, 'Paid · Mar 1')
+    const paidMarch = landing.rows.find(row => row.id === 'pay-march')
+    assert.deepEqual([paidMarch?.summary, paidMarch?.value_detail], ['Mar 1', 'Paid'])
     const ledger = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-03-01&through=2026-03-31')).json() as { payments: Array<{ id: string; day: string }> }
     assert.equal(ledger.payments.find(row => row.id === 'pay-march')?.day, '2026-03-01')
 
@@ -79,12 +82,15 @@ test('transactions are the money of the business\'s own days, as its months coun
     // its own heading, is the Performance month's and the sum of its lines. Export CSV is a row of its own.
     const transactions = async (from: string, through: string) => {
       const page = await screen(`leaf=transactions&from=${from}&through=${through}`)
-      return { rows: page.rows.filter(row => row.group === 'transactions').map(row => [row.id, row.label, thb(row.value)]), total: thb(page.rows.find(row => row.id === 'total-THB')?.value),
+      return { rows: page.rows.filter(row => row.group === 'transactions').map(row => [row.id, row.lines?.[0], thb(row.value)]), total: thb(page.rows.find(row => row.id === 'total-THB')?.value),
         heading: page.groups.find(group => group.id === page.rows.find(row => row.id === 'total-THB')?.group)?.label, exported: page.rows.find(row => row.id === 'export')?.group }
     }
     assert.deepEqual(await transactions('2026-03-01', '2026-03-31'), {
-      rows: [['a-before', 'Paid Mar 31', 'THB 10.00'], ['cash-march', 'Cash Mar 15', 'THB 300.00'], ['pay-march', 'Paid Mar 1', 'THB 1,200.00']], total: 'THB 1,510.00', heading: 'Total', exported: 'export' })
-    assert.deepEqual((await transactions('2026-02-01', '2026-02-28')).rows, [['pay-february', 'Paid Feb 28', 'THB 450.00']])
+      rows: [['a-before', 'Paid · Mar 31', 'THB 10.00'], ['cash-march', 'Cash · Mar 15', 'THB 300.00'], ['pay-march', 'Paid · Mar 1', 'THB 1,200.00']], total: 'THB 1,510.00', heading: 'Total', exported: 'export' })
+    // The recorded cash names the stay it paid for by the stay's own days.
+    assert.equal((await screen('leaf=transactions&from=2026-03-01&through=2026-03-31')).rows.find(row => row.id === 'cash-march')?.label, 'Garden house · Mar 10 – 12')
+    // Cash given back is the negative amount the host recorded.
+    assert.deepEqual((await transactions('2026-02-01', '2026-02-28')).rows, [['pay-february', 'Paid · Feb 28', 'THB 450.00'], ['cash-back', 'Cash · Feb 20', '-THB 50.00']])
 
     // The export dates each line by the business's day.
     const csv = await (await get('/api/dashboard/payments?org=org-a&view=transactions_export&from=2026-03-01&through=2026-03-31')).text()

@@ -126,13 +126,14 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
     setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next))))
   }
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
-    style={{ width: figure ? 44 : 32, height: figure ? 44 : 32, borderRadius: figure ? 22 : 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
+    style={{ width: figure ? 44 : 32, height: figure ? 44 : 32, flexShrink: 0, borderRadius: figure ? 22 : 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
     {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Picture name="i-lucide-minus" required size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+  // A figure stepper takes its container's width and its number gives way, so both circles stay whole on a phone.
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, ...(figure ? { alignSelf: 'stretch' as const, justifyContent: 'center' as const, maxWidth: '100%' as const } : {}) }}>
     {button(-1, !known || atMinimum && !optional)}
     <TextField ink={ink} frame="plain" accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} onChangeText={setValue}
       onBlur={onBlur} problem={problem} display={display} aria-valuetext={display?.value} accessibilityValue={display?.value ? { text: display.value } : undefined}
-      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
+      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minWidth: figure ? 0 : undefined, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
         textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8 }, figure, figure && !value && placeholder ? { fontSize: 18 } : null]} />
     {unit}
     {button(1, known && max !== undefined && number >= max)}

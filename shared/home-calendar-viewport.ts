@@ -59,6 +59,8 @@ export const homeCalendarBookingSearchSchema = z.object({
     product_name: z.string(), status: z.string(), status_label: z.nullable(z.string()), day: calendarDate, to: path,
     /** A stay's checkout day: its card names the nights from `day` to this one. */
     end_day: z.optional(calendarDate),
+    /** What was booked's own picture, the home of a stay; null where it has none. */
+    image_url: z.optional(z.nullable(z.string())),
   })),
   pagination: z.object({ next_offset: z.nullable(amount) }),
 })

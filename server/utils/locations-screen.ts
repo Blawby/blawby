@@ -97,7 +97,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
   const to = (suffix: string, target: LocationLeaf, params: Record<string, string> = {}) => link(`${place}${suffix}`, endpoint(target, params))
   const patch = `/api/dashboard/locations/${encodeURIComponent(loc.id)}${org}`
   const screen = (title: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({ title, presentation: dashboardPresentation, fields: [], rows: [], back_to: returnTo, ...extra })
-  const form = (title: string, fields: CatalogField[], base: Record<string, unknown> = {}, extra: Partial<CatalogScreenDocument> = {}) => screen(title, { fields, save_label: t('save'),
+  const form = (title: string, fields: CatalogField[], base: Record<string, unknown> = {}, extra: Partial<CatalogScreenDocument> = {}) => screen(title, { fields, save_label: t('save'), cancel_label: t('cancel'),
     commit: { kind: 'submit_request', path: patch, method: 'PATCH', ...(Object.keys(base).length ? { base } : {}), return_to: returnTo }, ...extra })
   const text = (key: string, label: string, value: string | null, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: value ?? '', trim: true, ...extra })
   const optional = { optional: true, empty_as_null: true } as const
@@ -150,8 +150,10 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
     case 'address': {
       const a = loc.address
       const lines = a?.addressLines ?? []
-      return form(t('address'), [addressSearch(t, { country: 'address.regionCode', address: 'address.addressLines.0', address_line_2: 'address.addressLines.1',
-        city: 'address.locality', state: 'address.administrativeArea', zip_code: 'address.postalCode', latitude: 'latitude', longitude: 'longitude' }), ...([
+      const search = addressSearch(t, { country: 'address.regionCode', address: 'address.addressLines.0', address_line_2: 'address.addressLines.1',
+        city: 'address.locality', state: 'address.administrativeArea', zip_code: 'address.postalCode', latitude: 'latitude', longitude: 'longitude' })
+      // As Airbnb's: a new address starts from search; a saved one is confirmed in its fields, with search after them to replace it.
+      const fields = ([
         { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) },
         // Every stored line, then one empty line to add another: an address has as many lines as it needs.
         ...Array.from({ length: Math.max(2, lines.length) + 1 }, (_, at) => text(`address.addressLines.${at}`,
@@ -160,7 +162,8 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
         text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
-      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const, clears: ['latitude', 'longitude'] }))],
+      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const, clears: ['latitude', 'longitude'] }))
+      return form(t('address'), a ? [...fields, search] : [search, ...fields],
       { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
         action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, latitude: null, longitude: null, updated_at: loc.updated_at } }] } }] } : {})
     }
@@ -184,7 +187,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
             cancel: t('cancel'), save: t('save') },
         },
         display_urls: Object.fromEntries(media.flatMap(asset => { const url = mediaStillUrl(asset); return url ? [[asset.id, url]] : [] })) }],
-      save_label: t('save'), allow_unchanged: false, commit: { kind: 'submit_request', path: `/api/dashboard/locations/${encodeURIComponent(loc.id)}/photos${org}`, method: 'PUT', base: { from: media.map(asset => asset.id) }, return_to: place } })
+      save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, commit: { kind: 'submit_request', path: `/api/dashboard/locations/${encodeURIComponent(loc.id)}/photos${org}`, method: 'PUT', base: { from: media.map(asset => asset.id) }, return_to: place } })
     }
     case 'hours':
     case 'exceptions':

@@ -46,7 +46,7 @@ export function turnoverScreenPane(event: H3Event, slug: string, productId: stri
 
     if (leaf === 'copy') {
       const others = homes!.read(rows.slice(1)).filter(home => home.product_id !== productId)
-      return { ...form(t('copy_checklist'), [{ key: 'product_ids', label: t('copy_checklist'), kind: 'tags', value: '', values: [], placeholder: t('copy_checklist'),
+      return { ...form(t('copy_checklist'), [{ key: 'product_ids', label: t('homes'), kind: 'tags', value: '', values: [], placeholder: t('search_homes'),
         choices: others.map(home => ({ value: home.product_id, label: home.internal_name })) }], {}, { lead: t('each_home_you_choose_gets_this_checklist_in_place_of_its_own'), save_label: t('copy') }),
       ...(access.manage ? { commit: { kind: 'submit_request' as const, path: path.replace('turnover-checklist?', 'turnover-checklist/copy?'), method: 'POST' as const, base: {}, return_to: index } } : {}) }
     }

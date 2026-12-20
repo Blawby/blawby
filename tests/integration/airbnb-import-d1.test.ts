@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import type Stripe from 'stripe'
-import test, { mock } from 'node:test'
+import test from 'node:test'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { generateSQLiteDrizzleJson, generateSQLiteMigration } from 'drizzle-kit/api'
 import { Miniflare } from 'miniflare'
@@ -26,9 +26,17 @@ import listingsRoute from '../../server/api/organizations/[organization_id]/inte
 import { captureEvents } from './support/events.ts'
 import type { AirbnbSyncMessage } from '../../server/events.ts'
 
-// Channex rolls its date at 02:00 in the home's timezone, and readback waits for 02:02 there;
-// the calendar is read at midday in Denver, the homes' timezone, so the run does not depend on the hour.
-mock.timers.enable({ apis: ['Date'], now: localDateTimeToInstant(localDateAt(new Date(), 'America/Denver'), '12:00', 'America/Denver', 'compatible').getTime() })
+// Channex rolls its date at 02:00 in the home's timezone, and readback waits for 02:02 there. A run
+// that starts between midnight and 02:02 in Denver, the homes' timezone, runs its clock from 02:02.
+// The clock keeps running, so homes created one after another keep distinct created_at times.
+const rollover = localDateTimeToInstant(localDateAt(new Date(), 'America/Denver'), '02:02', 'America/Denver', 'compatible').getTime() - Date.now()
+if (rollover > 0) {
+  const RealDate = Date
+  globalThis.Date = class extends RealDate {
+    constructor(...value: ConstructorParameters<DateConstructor> | []) { super(...(value.length ? value : [RealDate.now() + rollover]) as ConstructorParameters<DateConstructor>) }
+    static override now() { return RealDate.now() + rollover }
+  } as DateConstructor
+}
 
 // An Airbnb listing imported as a home, through every stage, against a fake
 // Channex: the location, the stay product and its price, the imported nights,

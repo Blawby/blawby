@@ -282,21 +282,25 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   // Translate opens this level's own translations: a deeper level open beside it is closed, so only this level's sheet opens.
   const translateTo = head?.translate ? (() => { const [path, query] = url.split('?') as [string, string | undefined]; const next = new URLSearchParams(path === level.path ? query : ''); next.delete('locale'); next.set('editMode', 'translations'); return `${level.path}?${next}` })() : undefined
   // Below md a compact header keeps one of the screen's actions beside its title and puts the others under More, decided by how many there are:
-  // a labelled action, being the widest, is the one kept, else the first. Two fit, so two never make a More. Translate, the level's own, stays
-  // beside them. From md every action shows, as before.
-  const shownBelowMd = (head?.header_actions ?? []).filter(action => !action.wide_only && (action.avatar || action.menu || action.to))
-  const kept = shownBelowMd.find(action => action.avatar) ?? shownBelowMd.find(action => !action.icon && !action.menu) ?? shownBelowMd[0]
-  const moved = shownBelowMd.length > 2 ? shownBelowMd.filter(action => action !== kept && !action.avatar) : []
-  const movedIds = new Set(moved.map(action => action.id))
+  // two fit, so two never make a More, and Translate, the level's own, stays beside them; once there is a More, Translate is its first choice.
+  // From md every action shows, as before.
+  // The account's avatar is not one of them: it always draws, and is neither counted nor kept. With three or more, the one kept is the first
+  // drawn as its picture, so a label's width does not take the title's line.
+  const shownBelowMd = (head?.header_actions ?? []).filter(action => !action.wide_only && !action.avatar && (action.menu || action.to))
+  const kept = shownBelowMd.find(action => action.icon) ?? shownBelowMd[0]
+  const moved = shownBelowMd.length > 2 ? shownBelowMd.filter(action => action !== kept) : []
+  const movedIds = new Set([...moved.length && translateTo ? ['translate'] : [], ...moved.map(action => action.id)])
   // A moved menu is a group under its own name, its choices with their own pictures; a moved action is one choice with its own.
-  const moreChoices = moved.flatMap((action): MenuChoice[] => action.menu
+  const moreChoices = [...moved.length && translateTo ? [{ id: 'translate', label: head!.translate!, icon: 'i-lucide-languages', to: translateTo, testID: 'dashboard-action-more-translate' }] : [],
+    ...moved.flatMap((action): MenuChoice[] => action.menu
     ? action.menu.map(choice => ({ ...choice, id: `${action.id}-${choice.id}`, group: action.label, testID: `dashboard-action-${action.id}-${choice.id}` }))
-    : [{ id: action.id, label: action.label, icon: action.icon, to: action.to, disabled: opened(action.to) || undefined, testID: `dashboard-action-more-${action.id}` }])
+    : [{ id: action.id, label: action.label, icon: action.icon, to: action.to, disabled: opened(action.to) || undefined, testID: `dashboard-action-more-${action.id}` }])]
   const more = (compact: boolean) => compact && moved.length && labels ? <View key="more" style={{ display: at('md', 'flex', 'none') }}>
     <ActionMenu ink={ink} action={{ id: 'more', label: labels.more_label }} choices={moreChoices} open={open}><Picture name="i-lucide-ellipsis" size={20} color={ink.text} /></ActionMenu></View> : null
   // An action that moved under More below md is drawn where it was from md.
   const placed = (compact: boolean, id: string, element: ReactNode) => compact && movedIds.has(id) ? <View key={id} style={{ display: at('md', 'none', 'flex') }}>{element}</View> : element
   const translateButton = translateTo ? <Round ink={ink} label={head!.translate!} testID="dashboard-translate" to={translateTo} onPress={() => open(translateTo)}><Languages size={20} color={ink.text} /></Round> : null
+  const translate = (compact: boolean) => translateButton && placed(compact, 'translate', translateButton)
   // Beside a large title an action is a filled pill with its label; in a compact header it is its round picture, or its label where it has none.
   const headerActions = (pill: boolean) => [...(head?.header_actions ?? []).map(action => placed(!pill, action.id, headerAction(pill, action))), more(!pill)]
   const headerAction = (pill: boolean, action: CatalogRow) => {
@@ -324,7 +328,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   }
   const actions = (pill: boolean) => <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>
     {head?.palette && labels ? <Round ink={ink} label={head.palette.title} testID="dashboard-search" onPress={openSearch}><Search size={20} color={ink.text} /></Round> : null}
-    {translateButton}
+    {translate(!pill)}
     {headerActions(pill)}
     {formCommit ? <Button testID="catalog-save" ink={ink} primary label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} /> : null}
   </View>
@@ -355,7 +359,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         <Text style={{ color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>
       </View> : head?.header_actions?.length
         // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
-        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translateButton}{headerActions(false)}{stepBack ? close : null}</View>
+        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate(true)}{headerActions(false)}{stepBack ? close : null}</View>
         : translateButton ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over

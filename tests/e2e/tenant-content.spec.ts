@@ -544,7 +544,7 @@ for (const collection of ['blog', 'docs'] as const) {
       })
       expect(drawn.opacity).toBe('1')
       expect(drawn.whiteSpace).toBe('nowrap')
-      expect(drawn.width).toBeGreaterThan(0)
+      expect(drawn.width).toBeGreaterThanOrEqual(80)
       const more = page.getByTestId('dashboard-action-more')
       await more.click()
       const settings = page.getByRole('group', { name: 'Settings', exact: true })

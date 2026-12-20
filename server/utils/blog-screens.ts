@@ -187,8 +187,8 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
     const words = heading || excerpt
     return words ? words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words : registry[block.type as keyof typeof registry]?.label ?? block.type
   }
-  // Where a saved block is among the saved blocks, as a screen reader says it: "Image, 2 of 4".
-  const placed = (index: number) => t('value_1_value_2_of_value_3', { value_1: registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type, value_2: index + 1, value_3: saved_blocks.length })
+  // A row's label with where its block is among the saved blocks, as a screen reader says it: "Getting started: Move up, 2 of 4".
+  const placed = (label: string, index: number) => t('value_1_value_2_of_value_3', { value_1: label, value_2: index + 1, value_3: saved_blocks.length })
   const blockRows = (index: number): CatalogRow[] => {
     if (!post) return []
     const move = (direction: -1 | 1): CatalogRow[] => {
@@ -196,12 +196,12 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       if (target < 0 || target >= saved_blocks.length) return []
       const next = [...saved_blocks]
       ;[next[index], next[target]] = [next[target]!, next[index]!]
-      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label: `${named(index)}: ${t(direction < 0 ? 'move_up' : 'move_down')}`,
-        accessible_label: `${placed(index)}: ${t(direction < 0 ? 'move_up' : 'move_down')}`, needs_saved: needsSaved,
+      const label = `${named(index)}: ${t(direction < 0 ? 'move_up' : 'move_down')}`
+      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label, accessible_label: placed(label, index), needs_saved: needsSaved,
         action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: requests({ content_blocks: next }) } }]
     }
     const remaining = saved_blocks.filter((_, at) => at !== index)
-    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${named(index)}: ${t('remove')}`, accessible_label: `${placed(index)}: ${t('remove')}`, needs_saved: needsSaved,
+    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${named(index)}: ${t('remove')}`, accessible_label: placed(`${named(index)}: ${t('remove')}`, index), needs_saved: needsSaved,
       action: { kind: 'request', label: t('remove'), requests: requests({ content_blocks: remaining }) } }]
   }
   const addRows: CatalogRow[] = Object.keys(NEW_BLOCKS).map(type => ({ id: `add-${type}`, group: 'add', label: t('add_value_1', { value_1: registry[type as keyof typeof registry].label }), needs_saved: needsSaved,

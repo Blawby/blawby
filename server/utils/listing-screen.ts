@@ -409,10 +409,10 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         // Without a pin there is no map, as Airbnb shows one only once there is a location: the row says so and opens the pin editor.
         { ...link('pin', t('saved_location_pin'), pin ? `${pin.latitude}, ${pin.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
           ...map ? { map } : {} },
-        // The address is the location's, edited in the location's one address editor with every line it keeps.
+        // The address is the location's, edited in the location's one address editor with every line it keeps, opened inside the listing as Airbnb's.
         { id: 'address', label: t('address'), summary: formatPostalAddress(place.address) || t('add_address'),
-          to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/address`,
-          document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: place.slug }) } },
+          to: `${base}/location/address/${encodeURIComponent(place.slug)}`,
+          document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: place.slug, product_id: productId }) } },
         link('sharing', t('location_sharing'), sharing === 'specific' ? t('show_specific_location') : t('show_general_location'), `${base}/location/sharing`),
         // The home's time zone is its location's, edited where the location keeps it.
         { id: 'timezone', label: t('timezone'), summary: place.timezone ? timezoneLabel(place.timezone) : t('select_time_zone'),

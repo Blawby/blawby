@@ -92,7 +92,9 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const loc = overview.location.location
   const place = `${root}/${encodeURIComponent(loc.slug)}`
-  const returnTo = leaf === 'address' && query.from_new === 'true' ? productCreatePath(slug, query) : place
+  // The address editor returns to what opened it: the offering being created, or the listing's Location.
+  const returnTo = leaf !== 'address' ? place : query.from_new === 'true' ? productCreatePath(slug, query)
+    : typeof query.product_id === 'string' && query.product_id ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(query.product_id)}/location` : place
   const endpoint = (target: LocationLeaf, params: Record<string, string> = {}) => locationsScreenEndpoint(slug, target, { location_slug: loc.slug, ...params })
   const to = (suffix: string, target: LocationLeaf, params: Record<string, string> = {}) => link(`${place}${suffix}`, endpoint(target, params))
   const patch = `/api/dashboard/locations/${encodeURIComponent(loc.id)}${org}`

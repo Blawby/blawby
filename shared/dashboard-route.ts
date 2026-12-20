@@ -262,14 +262,15 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) + (context.query.return_to ? `&${new URLSearchParams({ return_to: context.query.return_to })}` : '') : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
-  if (productId === 'new') {
-    const address = /^\/address\/([^/]+)$/.exec(rest)?.[1]
-    if (!address) return undefined
+  // A location's one address editor, opened from the offering being created or from a listing's Location, and returning there.
+  const address = /^(\/location)?\/address\/([^/]+)$/.exec(rest)
+  if (address && (productId === 'new') === !address[1]) {
     const { kind, location_id, collection_id } = context.query
-    const scope = { ...(kind && { kind }), ...(location_id && { location_id }), ...(collection_id && { collection_id }) }
-    return { route: catalog(locationsScreenEndpoint(slug, 'address', { ...scope, location_slug: decodeURIComponent(address), from_new: 'true' }), slug),
-      flags: { id: 'new-product-location-address', index: false } }
+    const scope = productId === 'new' ? { ...(kind && { kind }), ...(location_id && { location_id }), ...(collection_id && { collection_id }), from_new: 'true' } : { product_id: productId }
+    return { route: catalog(locationsScreenEndpoint(slug, 'address', { ...scope, location_slug: decodeURIComponent(address[2]!) }), slug),
+      flags: { id: productId === 'new' ? 'new-product-location-address' : 'product-location-address', index: false } }
   }
+  if (productId === 'new') return undefined
   // The product's editor is addressed by the business's slug, so the page's batch carries it.
   if (!rest) return { route: catalog(listingScreenEndpoint(slug, productId, context.query.guide === 'arrival' ? context.query.editMode === 'preview' ? 'arrival-preview' : 'arrival' : 'index', locationScope(context)), slug), flags: { id, index: true, frame: true, preview: true, pane: 'editor' } }
   // An offering's booking holds questions of the same shape as the website's inquiry form, edited by the same screens.

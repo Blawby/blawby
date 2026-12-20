@@ -10,39 +10,47 @@ import { ChannexDataError, object, resource, string, type JsonRecord, type Resou
 export interface ChannexEnv {
   CHANNEX_BASE_URL?: string
   CHANNEX_API_KEY?: string
-  CHANNEX_STAGING_ROUTE?: string
+  CHANNEX_PRODUCTION_ROUTE?: string
 }
 
-// The existing staging inventory stays on its own credentials during a
-// group transition. New inventory belongs to the primary account. Never
-// replay a failed request against another account.
-const stagingRoute = z.object({
+// Only explicitly transferred inventory uses production. The original
+// account keeps new sign-ins and every home outside the transfer.
+const productionRoute = z.object({
   group_id: z.uuid(),
   primary_group_id: z.uuid(),
   property_ids: z.array(z.uuid()).min(1),
-  channel_ids: z.array(z.uuid()).min(1),
+  source_channel_id: z.uuid(),
+  inquiries: z.array(z.object({ source_thread_id: z.uuid(), ota_thread_id: z.string().min(1), property_id: z.uuid() }).strict()),
+  channel_id: z.uuid().nullable(),
   api_key: z.string().trim().min(1),
   webhook_secret: z.string().trim().min(1),
 }).strict()
 
-export function stagingAccount(env: ChannexEnv) {
-  if (env.CHANNEX_STAGING_ROUTE === undefined) return null
-  let route: z.infer<typeof stagingRoute>
+export function productionAccount(env: ChannexEnv) {
+  if (env.CHANNEX_PRODUCTION_ROUTE === undefined) return null
+  let route: z.infer<typeof productionRoute>
   try {
-    route = stagingRoute.parse(JSON.parse(env.CHANNEX_STAGING_ROUTE))
+    route = productionRoute.parse(JSON.parse(env.CHANNEX_PRODUCTION_ROUTE))
   } catch {
-    throw new ChannexError('Invalid Channex staging route', 500)
+    throw new ChannexError('Invalid Channex production route', 500)
   }
-  if (env.CHANNEX_BASE_URL !== 'https://app.channex.io/api/v1' || !env.CHANNEX_API_KEY?.trim()
-    || env.CHANNEX_API_KEY.trim() === route.api_key || route.group_id === route.primary_group_id) {
+  if (env.CHANNEX_BASE_URL !== 'https://staging.channex.io/api/v1' || !env.CHANNEX_API_KEY?.trim()
+    || env.CHANNEX_API_KEY.trim() === route.api_key || route.group_id === route.primary_group_id
+    || route.source_channel_id === route.channel_id || route.property_ids.includes(route.source_channel_id)) {
     throw new ChannexError('Channex account routing requires distinct production and staging credentials and groups', 500)
   }
-  return { ...route, env: { CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: route.api_key } }
+  const { inquiries, property_ids } = route
+  if (inquiries.some(row => !property_ids.includes(row.property_id))
+    || new Set(inquiries.map(row => row.source_thread_id)).size !== inquiries.length
+    || new Set(inquiries.map(row => row.ota_thread_id)).size !== inquiries.length) {
+    throw new ChannexError('Ambiguous Channex inquiry routing', 500)
+  }
+  return { ...route, env: { CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: route.api_key } }
 }
 
 export function channexAccount(env: ChannexEnv, resourceId: string): ChannexEnv {
-  const stage = stagingAccount(env)
-  if (stage && (stage.property_ids.includes(resourceId) || stage.channel_ids.includes(resourceId))) return stage.env
+  const production = productionAccount(env)
+  if (production && (production.property_ids.includes(resourceId) || production.channel_id === resourceId)) return production.env
   return env
 }
 

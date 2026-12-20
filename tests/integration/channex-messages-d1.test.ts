@@ -54,6 +54,8 @@ const code = (expected: string) => (error: unknown) => (error as { data?: { code
 
 class Provider {
   threadId = 'thread'
+  channelId = 'channel'
+  otaThreadId?: string
   bookingId: string | null = null
   propertyId = 'property'
   /** Booking revisions Channex has not had acknowledged: what a conversation naming an unlanded booking lands first. */
@@ -79,8 +81,8 @@ class Provider {
   messages = [this.message('first', 'guest', 'Hello'), this.message('second', 'system', null, ['/attachment/file'])]
 
   thread() {
-    return { id: this.threadId, type: 'message_thread', attributes: { title: 'Conversation supplied by Airbnb', provider: 'AirBNB', is_closed: false, message_count: this.messages.length, inserted_at: RAW, updated_at: RAW },
-      relationships: { property: { data: { type: 'property', id: this.propertyId } }, channel: { data: { type: 'channel', id: 'channel' } }, booking: { data: this.bookingId === null ? null : { type: 'booking', id: this.bookingId } } } }
+    return { id: this.threadId, type: 'message_thread', attributes: { title: 'Conversation supplied by Airbnb', provider: 'AirBNB', is_closed: false, message_count: this.messages.length, inserted_at: RAW, updated_at: RAW, ota_message_thread_id: this.otaThreadId },
+      relationships: { property: { data: { type: 'property', id: this.propertyId } }, channel: { data: { type: 'channel', id: this.channelId } }, booking: { data: this.bookingId === null ? null : { type: 'booking', id: this.bookingId } } } }
   }
 
   message(id: string, sender: string, text: string | null, attachments: string[] = [], at = RAW) {
@@ -344,6 +346,70 @@ test('an Airbnb alteration to another listing keeps one confirmed stay and one c
     // The Cabin thread Channex closed stays listed on its property; mirroring it again opens nothing.
     assert.deepEqual(await mirrorChannexThread(db, env, 'thread-cabin', 'property'), { status: 'moved', conversation_id: conversation })
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM conversations WHERE kind = 'booking'").first('n'), 1)
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('a transferred Airbnb inquiry keeps one inbox conversation and its original message when Channex replays it under a new ID', async () => {
+  const { runtime, db, env, productId } = await boot()
+  const provider = new Provider(), realFetch = globalThis.fetch
+  const sourceThread = crypto.randomUUID(), sourceChannel = crypto.randomUUID()
+  const property = crypto.randomUUID(), channel = crypto.randomUUID(), otherChannel = crypto.randomUUID()
+  const otaThread = 'airbnb-inquiry-123'
+  const routed = { ...env, CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_PRODUCTION_ROUTE: JSON.stringify({
+    group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [property], source_channel_id: sourceChannel, channel_id: channel,
+    api_key: 'production-test-provider-key', webhook_secret: 'test-destination-webhook-secret',
+    inquiries: [{ property_id: property, ota_thread_id: otaThread, source_thread_id: sourceThread }],
+  }) }
+  let destination = false
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    assert.equal(url.hostname, destination ? 'app.channex.io' : 'staging.channex.io')
+    assert.equal(new Headers(init?.headers).get('user-api-key'), destination ? 'production-test-provider-key' : env.CHANNEX_API_KEY)
+    return provider.fetch(input, init)
+  }
+  try {
+    await db.prepare('UPDATE product_airbnb_listings SET channel_id = ? WHERE product_id = ?').bind(sourceChannel, productId).run()
+    provider.threadId = sourceThread
+    provider.channelId = sourceChannel
+    provider.otaThreadId = otaThread
+    provider.messages = [provider.message('source-opening', 'guest', 'Is the cabin available?')]
+    const original = await mirrorChannexThread(db, routed, sourceThread, 'property')
+    assert.equal(original.status, 'mirrored')
+    if (original.status !== 'mirrored') throw new Error('Expected the source inquiry to mirror')
+    const [opening] = await recordedMessages(db, original.conversation_id)
+    assert.ok(opening)
+
+    await db.batch([
+      db.prepare('UPDATE product_channel_mappings SET property_id = ? WHERE product_id = ?').bind(property, productId),
+      db.prepare('UPDATE product_airbnb_listings SET channel_id = ? WHERE product_id = ?').bind(channel, productId),
+      db.prepare(`INSERT INTO product_airbnb_listings (organization_id, product_id, listing_id, channel_id, import_stage, enabled)
+        VALUES (?, ?, 'another-listing', ?, 'complete', 1)`).bind(ORG, productId, otherChannel),
+    ])
+    destination = true
+    provider.threadId = crypto.randomUUID()
+    provider.propertyId = property
+    provider.channelId = channel
+    provider.messages = [provider.message('destination-opening', 'guest', 'Is the cabin available?'),
+      provider.message('destination-followup', 'guest', 'Can we bring a dog?', [], '2026-10-16T09:10:00.000000')]
+    provider.otaThreadId = undefined
+    await assert.rejects(mirrorChannexThread(db, routed, provider.threadId, property), { data: { code: 'INVALID_PROVIDER_RESPONSE', field: 'attributes.ota_message_thread_id' } })
+
+    provider.otaThreadId = otaThread
+    provider.channelId = otherChannel
+    await assert.rejects(mirrorChannexThread(db, routed, provider.threadId, property), { data: { code: 'INVALID_PROVIDER_RESPONSE', field: 'relationships.channel' } })
+    assert.deepEqual(await db.prepare('SELECT external_thread_id, conversation_id FROM channel_threads').all().then(rows => rows.results),
+      [{ external_thread_id: sourceThread, conversation_id: original.conversation_id }])
+
+    provider.channelId = channel
+    await mirrorChannexThread(db, routed, provider.threadId, property)
+    await mirrorChannexThread(db, routed, provider.threadId, property)
+    assert.deepEqual(await db.prepare('SELECT external_thread_id, moved_from_thread_id, conversation_id, external_booking_id FROM channel_threads').all().then(rows => rows.results),
+      [{ external_thread_id: provider.threadId, moved_from_thread_id: sourceThread, conversation_id: original.conversation_id, external_booking_id: null }])
+    const messages = await recordedMessages(db, original.conversation_id)
+    assert.deepEqual(messages.map(message => message.body), ['Is the cabin available?', 'Can we bring a dog?'])
+    assert.equal(messages[0]?.id, opening.id)
+    const inbox = await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'current' })
+    assert.deepEqual(inbox.map(row => [row.id, row.preview]), [[original.conversation_id, 'Can we bring a dog?']])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

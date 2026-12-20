@@ -80,7 +80,7 @@ export async function listMetaAdAccounts(env: CloudflareEnv, accessToken: string
     `${GRAPH_BASE}/debug_token?input_token=${encodeURIComponent(accessToken)}`, { headers: { authorization: `Bearer ${env.FACEBOOK_APP_ID}|${env.FACEBOOK_APP_SECRET}` } })
   if (!token?.is_valid || !Array.isArray(token.granular_scopes)) throw new HTTPError({ statusCode: 502, message: `Facebook did not accept this Meta Ads sign-in: ${token?.error?.message ?? 'it returned no permissions'}`, data: { code: 'META_ADS_SIGN_IN_INVALID' } })
   const grants = token.granular_scopes.filter(grant => grant.scope === 'ads_read' || grant.scope === 'ads_management')
-  if (!grants.length) throw new HTTPError({ statusCode: 409, message: 'Facebook did not give Blawby your ad accounts. Use another account and choose an ad account.', data: { code: 'META_ADS_NOT_GRANTED' } })
+  if (!grants.length) throw new HTTPError({ statusCode: 409, message: 'Facebook did not give Blawby your ad accounts. Use another account and choose an ad account.', data: { code: 'META_ADS_NOT_GRANTED', granted: token.granular_scopes.map(grant => grant.scope) } })
   const authorized = { headers: { authorization: `Bearer ${accessToken}` } }
   // A grant with no named accounts covers the ad accounts of the businesses the person granted.
   const businesses = token.granular_scopes.find(grant => grant.scope === 'business_management')?.target_ids ?? []

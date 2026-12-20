@@ -5781,6 +5781,8 @@
   "social_posts.view_on_instagram": "Visualizza su Instagram",
   "social_posts.view_update": "Leggi l'aggiornamento",
   "stay.about_this_place": "Informazioni su questo posto",
+  "stay.value_due": "{value} da pagare",
+  "stay.value_due_on_date": "{value} da pagare il {date}",
   "stay.accessibility_features.step_free_access.description": "La camera da letto si trova al piano terra o è raggiungibile con un ascensore o una rampa. Il percorso dall'ingresso degli ospiti alla camera da letto non presenta gradini o soglie più alte di 5 cm (2 pollici).",
   "stay.accessibility_features.step_free_access.label": "Accesso senza gradini",
   "stay.accessibility_features.wide_doorway.description": "L'ingresso della camera da letto è largo almeno 32 pollici quando la porta è aperta.",

@@ -5781,6 +5781,8 @@
   "social_posts.view_on_instagram": "Voir sur Instagram",
   "social_posts.view_update": "Lire la mise à jour",
   "stay.about_this_place": "À propos de cet endroit",
+  "stay.value_due": "{value} dû",
+  "stay.value_due_on_date": "{value} dû le {date}",
   "stay.accessibility_features.step_free_access.description": "La chambre est au rez-de-chaussée ou accessible par ascenseur ou rampe. Le chemin de l'entrée des invités à la chambre ne comporte pas d'escaliers ou de seuils supérieurs à 5 cm (2 pouces).",
   "stay.accessibility_features.step_free_access.label": "Accès sans marches",
   "stay.accessibility_features.wide_doorway.description": "L'entrée de la chambre fait au moins 81 cm de largeur lorsque la porte est ouverte.",

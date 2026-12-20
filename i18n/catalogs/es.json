@@ -5781,6 +5781,8 @@
   "social_posts.view_on_instagram": "Ver en Instagram",
   "social_posts.view_update": "Leer la actualización",
   "stay.about_this_place": "Acerca de este lugar",
+  "stay.value_due": "{value} pendiente",
+  "stay.value_due_on_date": "{value} vence el {date}",
   "stay.accessibility_features.step_free_access.description": "El dormitorio está en la planta baja o se accede mediante un ascensor o rampa. La ruta desde la entrada de los invitados hasta el dormitorio no tiene escalones ni umbrales superiores a 5 cm (2 pulgadas).",
   "stay.accessibility_features.step_free_access.label": "Acceso sin escalones",
   "stay.accessibility_features.wide_doorway.description": "La entrada al dormitorio mide al menos 32 pulgadas de ancho cuando la puerta está abierta.",

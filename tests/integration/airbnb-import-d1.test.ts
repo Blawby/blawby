@@ -366,7 +366,9 @@ async function advanceTo(connection: ChannexConnection, db: D1Database, channex:
   throw new Error(`The import did not reach ${until}`)
 }
 
-test('a listing imports through every stage into a home Channex and Blawby agree on', { timeout: 120_000 }, async () => {
+test('a listing imports through every stage into a home Channex and Blawby agree on', { timeout: 120_000 }, async (t) => {
+  // This journey expects the full inventory to be readable after the Denver rollover.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
   const { runtime, db, env, syncs } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
@@ -766,7 +768,9 @@ test('a listing priced in another currency stops before anything is created', { 
   }
 })
 
-test('a sync request is checked against the plan once, then Blawby imports, activates and stops listings in the background', { timeout: 120_000 }, async () => {
+test('a sync request is checked against the plan once, then Blawby imports, activates and stops listings in the background', { timeout: 120_000 }, async (t) => {
+  // This journey expects the full inventory to be readable after the Denver rollover.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
   const { runtime, db, env, queue, syncs } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
@@ -974,7 +978,9 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
   }
 })
 
-test('the import asks only for required contact details and preserves provider booking settings', { timeout: 120_000 }, async () => {
+test('the import asks only for required contact details and preserves provider booking settings', { timeout: 120_000 }, async (t) => {
+  // This journey expects the full inventory to be readable after the Denver rollover.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
   const { runtime, db, env } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch

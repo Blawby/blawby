@@ -77,9 +77,9 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const capabilities = orderActionCapabilities(order, canUpdate)
 
   if (leaf === 'refund') {
-    const payment = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))?.payment
-    if (!payment) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
-    return refundScreen(locale, slug, base, payment, purchase.guest_name)
+    const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
+    if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
+    return refundScreen(locale, slug, base, paid.payment, paid.payer_name)
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })
@@ -165,8 +165,9 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     ...(dispute.status.endsWith('needs_response') ? { status: 'error' as const } : {}) })
 
   const labels: Record<string, string> = { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info'), disputes: t('disputes') }
-  // The record is named by what was paid and who paid it; whether it was refunded is its summary's.
-  const amount = paid ? paymentMoney(paid.payment.captured_amount, paid.payment.currency, locale) : ''
-  return { title: amount && purchase.guest_name ? t('value_1_from_value_2', { value_1: amount, value_2: purchase.guest_name }) : amount, presentation: dashboardPresentation, fields: [], rows,
+  // The record is named by what the purchase costs and who paid it; whether it was paid, refunded or never captured is its summary's.
+  if (!paid) throw new Error(`Purchase ${paymentId} has no payment`)
+  const amount = paymentMoney(paid.payment.amount, paid.payment.currency, locale)
+  return { title: paid.payer_name ? t('value_1_from_value_2', { value_1: amount, value_2: paid.payer_name }) : amount, presentation: dashboardPresentation, fields: [], rows,
     groups: Object.entries(labels).map(([id, label]) => ({ id, label })), back_to: `/dashboard/${org}` }
 }

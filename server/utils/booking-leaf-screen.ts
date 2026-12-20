@@ -1,6 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { bookingEditorPath } from '~/shared/messages-contract'
+import { childAddress } from '~/shared/dashboard-route'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
 import { prepareStayHomeCores, stayAccessFor, stayExtension, stayExtensionNightsFrom, stayExtensionNightsQueries, stayMoveDate, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
@@ -248,10 +249,9 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
 
   if (leaf === 'refund') {
     const paymentId = query.get('payment')
-    const payment = !timed || typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)?.payment
-    if (!payment) throw notFound(t('payment_not_found_on_this_booking'))
-    // A booking's payment is the guest's own, made when they booked.
-    return refundScreen(locale, slug, back, payment, timed!.guest_name)
+    const paid = !timed || typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)
+    if (!paid) throw notFound(t('payment_not_found_on_this_booking'))
+    return refundScreen(locale, slug, back, paid.payment, paid.payer_name)
   }
 
   // The agreement the booking carries now: its file, who signed and what the viewer can do with it. Preparing one is its own screen.
@@ -268,10 +268,10 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     for (const signer of agreement.signers) rows.push({ id: signer.key, group: 'signers', label: signer.key === agreement.viewer_signer_key ? t('you_08b041') : signer.name, avatar: true,
       summary: signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, 'UTC', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed'),
       ...(signer.signed_at ? { status: 'success' as const } : {}) })
-    if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: `${back}/agreement/sign` })
+    if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: childAddress(back, 'agreement/sign') })
     if (agreement.can_manage && agreement.status !== 'signed') {
-      rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: `${back}/agreement/prepare` },
-        { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: `${back}/agreement/prepare?intent=store` })
+      rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: childAddress(back, 'agreement/prepare') },
+        { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: childAddress(back, 'agreement/prepare', { intent: 'store' }) })
       if (agreement.source === 'booking') {
         const label = agreement.status === 'stored' ? t('remove_signed_copy') : t('cancel_signing_request')
         rows.push({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-circle-x',
@@ -326,14 +326,14 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const currency = deposit.currency
     const label = depositLabel(kind, locale)
     const money = (minor: number) => formatMinorAmount(minor, currency, locale)
-    const link = (next: string): Pick<CatalogRow, 'to' | 'document'> => ({ to: `${back}/${next}`, document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, next.replace('/', '-')) } })
+    const link = (next: string): Pick<CatalogRow, 'to' | 'document'> => ({ to: childAddress(back, next), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, next.replace('/', '-')) } })
     const methods = stayPaymentMethodLabels(locale)
     const kinds: Record<DepositEntryKind, { entry: string; action: string; icon: string }> = {
       received: { entry: t('received'), action: t('record_money_received'), icon: 'i-lucide-arrow-down-left' },
       returned: { entry: t('returned'), action: t('record_money_returned'), icon: 'i-lucide-arrow-up-right' },
       withheld: { entry: t('kept'), action: t('keep_part_of_it'), icon: 'i-lucide-hand-coins' },
     }
-    const index = `${back}/deposit`
+    const index = childAddress(back, 'deposit')
     if (leaf === 'deposit') {
       return { title: label, lead: t('what_you_ask_for_and_what_you_received_returned_or_kept_blawby'), presentation: dashboardPresentation, fields: [], back_to: back,
         groups: [{ id: 'recorded', label: t('recorded') }, { id: 'record', label: t('record') }],
@@ -414,12 +414,15 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
 /** Recording a stay the business took itself: its home, dates, guest, total and, optionally, a payment already received. */
 export function stayNewPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const plan = prepareStayHomeCores()
-  return { slug, statements: plan.queries, read: async ({ env, organization, rows }) => {
+  // The country each place is in, so the guest's phone opens on the chosen home's country code.
+  const countries = { query: `SELECT l.id, l.address ->> '$.regionCode' AS country FROM business_locations l WHERE l.organization_id = ${BATCH_VIEWER.organization} AND l.address IS NOT NULL`, params: [] }
+  return { slug, statements: [...plan.queries, countries], read: async ({ env, organization, rows }) => {
     const locale = applicationLocale(event)
     const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     if (!access.manage) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_add_stays') })
-    return stayNewDocument(locale, t, slug, query, plan.read(rows), !access.operationalOnly)
+    const places = new Map((rows.at(-1)!.results as Array<{ id: string; country: string }>).map(place => [place.id, place.country]))
+    return stayNewDocument(locale, t, slug, query, plan.read(rows.slice(0, -1)), !access.operationalOnly, places)
   } }
 }
 
@@ -444,7 +447,7 @@ function stayPrice(t: Text, currency: CurrencyCode, total: number, rate: number 
     { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: rate === null ? '' : minorAmountToMajor(rate, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [{ field: 'pricing', values: ['monthly'] }] }]
 }
 
-function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean): CatalogScreenDocument {
+function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean, countries: ReadonlyMap<string, string>): CatalogScreenDocument {
   const supplied = typeof query.product_id === 'string' ? query.product_id : ''
   // A stay added from the Calendar opens under it once saved; its Back follows its route, to the Calendar or to Today.
   const root = query.from === 'calendar' ? `/dashboard/${encodeURIComponent(slug)}/calendar/reservation` : `/dashboard/${encodeURIComponent(slug)}/bookings`
@@ -481,7 +484,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
         : { key: 'product_id', label: t('home'), kind: 'select', value: chosen.product_id, choices: homes.map(home => ({ value: home.product_id, label: home.internal_name })) },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200, section_heading: t('guest') },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, max_length: 254, hint: t('optional') },
-      { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: '', trim: true, optional: true, empty_as_null: true, max_length: 40 },
+      { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale, countries.get(chosen.location_id)), value: '', trim: true, optional: true, empty_as_null: true, max_length: 40 },
       ...counted('adults', t('adults'), '1', 1),
       ...counted('children', t('children'), '0', 0, true),
       { key: 'infants', label: t('infants'), kind: 'number', value: '0', min: 0, max: 99 },
@@ -530,7 +533,7 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
         AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id = p.organization_id AND pub.product_id = p.id AND pub.published = 1)
         AND (${operate} OR ${bookingListingScopeSql('p.organization_id', 'p.id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')})
       ORDER BY p.name, p.id`, params: [] },
-    { query: `SELECT l.id, l.title FROM product_locations pl JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
+    { query: `SELECT l.id, l.title, l.address ->> '$.regionCode' AS country FROM product_locations pl JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
       WHERE pl.organization_id = ${BATCH_VIEWER.organization} AND pl.product_id = ? AND pl.active = 1`, params: [productId] },
     ...slots,
   ], read: async ({ organization, rows: [offerings, places, ...slotRows] }) => {
@@ -550,6 +553,9 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
   if (!offering) throw notFound(t('that_offering_cannot_take_bookings_here'))
   const words = resolveBookingPresentation(offering.kind, organization.vertical, locale)
   const titles = new Map((places!.results as Array<{ id: string; title: string }>).map(place => [place.id, place.title]))
+  // The guest's phone opens on the country code of where the offering takes place, when its places share one country.
+  const placeCountries = new Set((places!.results as Array<{ country: string | null }>).map(place => place.country))
+  const country = placeCountries.size === 1 ? [...placeCountries][0] : null
   const calendar = slotCalendars(window, slotRows).get(productId)
   if (!calendar) throw notFound('This product does not take bookings')
   const sessions = bookableSessions(calendar.schedule, calendar.places().sessions, window.now)
@@ -566,7 +572,7 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
       { key: 'party_size', label: words.partyLabel, kind: 'number', value: '1', min: 1, max: 99 },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 100 },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, max_length: 254 },
-      { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: '', trim: true, max_length: 30, ...(offering.kind === 'table' ? {} : { optional: true, omit_empty: true }) },
+      { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale, country), value: '', trim: true, max_length: 30, ...(offering.kind === 'table' ? {} : { optional: true, omit_empty: true }) },
       { key: 'notes', label: t('note'), kind: 'textarea', value: '', trim: true, max_length: 1000, optional: true, omit_empty: true },
       { key: 'guest_acknowledgement', label: t('send_the_value_1_a_confirmation_email', { value_1: words.counterpartyNoun }), kind: 'toggle', value: 'true' },
     ],

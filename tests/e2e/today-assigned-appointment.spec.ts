@@ -221,6 +221,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const range = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: session.timezone }).formatRange(new Date(session.starts_at), new Date(session.ends_at)).replace(/[\u00a0\u2009\u202f]/g, ' ')
     await expect(detail.getByText(`${at(session.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}`, { exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
+    // The record's Help Center link opens a page that exists.
+    const help = await detail.getByTestId('catalog-help').getAttribute('href')
+    expect((await memberPage.request.get(new URL(help!, memberPage.url()).href)).status()).toBe(200)
     // Their initial is drawn in the header and again in Clients.
     await expect(detail.getByText('M', { exact: true })).toHaveCount(2)
     await expect(detail.getByRole('heading', { name: 'Clients', exact: true })).toBeVisible()
@@ -320,8 +323,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await memberPage.goto(bookingPath)
     await memberPage.clock.setFixedTime(new Date(`${day}T13:00:00.000Z`))
     await memberPage.reload()
-    // The record's line under the client names the consultation's own day, then its times.
-    await expect(detail.getByText(new RegExp(`^${when({ weekday: 'short', month: 'short', day: 'numeric' })} · `))).toBeVisible()
+    // The record's line under the client names the consultation's own day, then its times, and the practice area booked.
+    await expect(detail.getByText(`${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}`, { exact: true })).toBeVisible()
     const missingId = crypto.randomUUID()
     const missingRead = await memberContext.request.get(`/api/dashboard/bookings/${missingId}`, { params: { org: SLUG } })
     expect(await body(missingRead, 404)).not.toHaveProperty('booking')

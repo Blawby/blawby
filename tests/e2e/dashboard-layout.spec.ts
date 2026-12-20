@@ -1030,8 +1030,13 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const threadResponse = await page.request.get(threadURL)
       expect(threadResponse.status()).toBe(200)
       expect(catalogScreenDocumentSchema.parse(await threadResponse.json()).read_ahead).toEqual(declared)
-      // On a wide screen the reservation already sits beside the thread, so the screens it reads ahead (Manage reservation and the dates) are background reads too.
-      const ahead = [...declared, ...width === 375 ? [] : [`${declared[0]}/manage`, `${declared[0]}/dates`]].map(to => resolveDashboardRoute(to)!.documentPath)
+      // The reservation names the screens it reads ahead (Manage reservation and the dates) in its own document.
+      const reservationResponse = await page.request.get(resolveDashboardRoute(declared[0]!)!.documentPath)
+      expect(reservationResponse.status()).toBe(200)
+      const reservationAhead = catalogScreenDocumentSchema.parse(await reservationResponse.json()).read_ahead ?? []
+      expect(reservationAhead.map(to => to.split('?')[0]!.slice(declared[0]!.length)).sort()).toEqual(['/dates', '/manage'])
+      // On a wide screen the reservation already sits beside the thread, so the screens it declares are background reads too.
+      const ahead = [...declared, ...width === 375 ? [] : reservationAhead].map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
@@ -1050,10 +1055,8 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       reservationPath = new URL(page.url()).pathname
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
       const reservation = resolveDashboardRoute(reservationPath)!.documentPath
-      const dates = resolveDashboardRoute(reservationPath + '/dates')!.documentPath
-      const manage = resolveDashboardRoute(reservationPath + '/manage')!.documentPath
       // The third pane on wide screens has already read the reservation beside the thread.
-      const expected = width === 375 ? ['/api/analytics/interactions', reservation, dates, manage] : []
+      const expected = width === 375 ? ['/api/analytics/interactions', reservation, ...reservationAhead.map(to => resolveDashboardRoute(to)!.documentPath)] : []
       await expect.poll(() => reservationReads.slice().sort()).toEqual(expected.sort())
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
@@ -1087,6 +1090,20 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page).toHaveURL(new RegExp(`${reservationPath}/${leaf}$`))
       await page.goto(reservationPath)
     }
+    // A leaf of the reservation opened from All Homes closes back to that reservation over All Homes, the calendar's view and month kept and the
+    // leaf's own query left behind.
+    const overAllHomes = `${root}/calendar/reservation/${reservationPath.split('/').at(-1)}`
+    const month = localDateAt(new Date(), tenant.timezone).slice(0, 7)
+    const calendarKept = (url: URL, path: string) => url.pathname === path && url.searchParams.get('view') === 'homes' && url.searchParams.get('month') === month
+    await open(page, `${overAllHomes}?${new URLSearchParams({ view: 'homes', month })}`)
+    await page.locator('#dashboard-panel-booking-details').getByTestId('catalog-manage').click()
+    await expect(page).toHaveURL(url => calendarKept(url, `${overAllHomes}/manage`))
+    await page.locator('#dashboard-panel-booking-manage').getByTestId('catalog-dates').click()
+    await expect(page).toHaveURL(url => calendarKept(url, `${overAllHomes}/dates`))
+    await page.locator('#dashboard-panel-booking-dates').getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page).toHaveURL(url => calendarKept(url, overAllHomes) && [...url.searchParams.keys()].every(key => key === 'view' || key === 'month'))
+    await expect(page.locator('#dashboard-panel-booking-details')).toBeVisible()
+    await page.goto(reservationPath)
     if (width === 375) {
       await record.getByText('Currently hosting · 2 days left', { exact: true }).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-top-375.png') })
@@ -1133,6 +1150,25 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(trip.getByRole('heading', { name: 'Getting there', exact: true })).toBeVisible()
     await expect(trip.getByText('Directions from your host', { exact: true })).toBeVisible()
     await expect(trip.getByText('House manual', { exact: true })).toBeVisible()
+    // The address and directions are the guest's: the address copies, and Get directions opens the home's Google Maps search.
+    await guest.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const address = trip.getByTestId('catalog-address')
+    const addressText = await address.innerText()
+    await address.click()
+    const copied = await trip.evaluate(() => navigator.clipboard.readText())
+    expect(copied.length).toBeGreaterThan(0)
+    expect(addressText).toContain(copied)
+    const directions = trip.getByTestId('catalog-directions_link')
+    const directionsHref = new URL((await directions.getAttribute('href'))!, trip.url())
+    const maps = guest.waitForEvent('page')
+    await directions.click()
+    const destination = await maps
+    await destination.waitForURL(/^https:\/\/www\.google\.com\/maps\?/, { waitUntil: 'domcontentloaded' })
+    const opened = new URL(destination.url())
+    expect(opened.origin + opened.pathname).toBe('https://www.google.com/maps')
+    expect([...opened.searchParams]).toEqual([...directionsHref.searchParams])
+    await destination.close()
+    await trip.bringToFront()
     // The guest's own trip keeps its travel itinerary.
     await trip.getByTestId('catalog-itinerary').click()
     await expect.poll(() => printedItinerary).toContain('Travel itinerary')

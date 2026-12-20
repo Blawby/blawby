@@ -11,6 +11,7 @@ import type { MemberPane } from '~/server/utils/dashboard-context'
 import { dashboardBookingDetailsFrom, prepareDashboardBookingRead, type BookingHome, type StaffStayDetail, type TurnoverBookingHome } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { childAddress } from '~/shared/dashboard-route'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { agreementLabel, agreementStatusLine } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
@@ -120,7 +121,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
   const base = bookingScreenBase(event, slug, bookingId, back)
   const link = (leaf: string, query: Record<string, string> = {}): Pick<CatalogRow, 'to' | 'document'> =>
-    ({ to: `${base}/${leaf.replace(/^(deposit|agreement)-/, '$1/')}${Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`, document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
+    ({ to: childAddress(base, leaf.replace(/^(deposit|agreement)-/, '$1/'), query), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
   const record = read.booking
   const managedRead = 'home' in read && read.manage ? read : null
@@ -189,13 +190,15 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const headerLabel = !headerName ? title : legal ? [headerName, ...headerCount > 1 ? [bookingWords!.formatCount(headerCount)] : []].join(' · ') : guestGroup(headerName, headerCount, locale)
   // A stay the business manages names its dates and home on their own row under the party, beside the home's photo, as Airbnb's reservation.
   add({ id: 'summary', group: 'summary', heading: true, label: headerLabel, ...managed ? {} : { summary: [when, headerName ? title : null].filter(Boolean).join('\n') },
-    ...(headerName ? { avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
+    ...(headerName ? { image_size: 56, avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
       spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}),
     ...(!phase && statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
-  if (managed && place) {
+  // The read of a stay the business manages always carries its home, so the dates and home are never dropped from the record.
+  if (managedRead) {
     const env = cloudflareEnv(event)
-    add({ id: 'stay-home', group: 'summary', label: when, summary: title, ...place.photo_urls[0] ? { image: place.photo_urls[0], image_size: 56 } : {},
-      ...place.listing ? { external_url: new URL(STAY_PRESENTATION.productPath('', place.listing.slug), tenantOrganizationOrigin({ platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain: place.listing.subdomain, canonicalDomain: place.listing.canonical_domain })).href } : {} })
+    const { photo_urls: [cover], listing } = managedRead.home
+    add({ id: 'stay-home', group: 'summary', label: when, summary: title, ...cover ? { image: cover, image_size: 56 } : {},
+      ...listing ? { external_url: new URL(STAY_PRESENTATION.productPath('', listing.slug), tenantOrganizationOrigin({ platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain: listing.subdomain, canonicalDomain: listing.canonical_domain })).href } : {} })
   }
   if (guestReview && (guestReview.guest_review_submitted_at || guestReview.guest_review_claimed_at || guestReview.days_left !== null) && view === 'record') add({ id: 'guest-review', group: 'actions', label: guestReviewTitle(locale, guestReview), ...(!guestReview.guest_review_submitted_at && guestReview.guest_review_claimed_at ? { summary: t('airbnb_guest_review_in_progress') } : {}), ...link('guest-review') })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
@@ -272,7 +275,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     const arrival = isBookingDay(stay.starts_at) ? null : dateTimeFormat('en-GB', { timeZone: stay.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(stay.starts_at))
     if (arrival && arrival !== home?.check_in_time) add({ id: 'arrival', group: 'when', label: t('arriving_value_1', { value_1: formatTime(arrival, locale) }) })
     // What the guest reads to arrive and leave, as they see it: one row, not the guest's itinerary repeated on the host's record.
-    if (managed && place) add({ id: 'arrival-guide', group: 'when', label: t('arrival_guide'), summary: t('arrival_guide_as_your_guest_sees_it'), icon: 'i-lucide-book-open',
+    if (managed) add({ id: 'arrival-guide', group: 'when', label: t('arrival_guide'), summary: t('arrival_guide_as_your_guest_sees_it'), icon: 'i-lucide-book-open',
       to: `/dashboard/${org}/products/${encodeURIComponent(managed.product_id)}?${new URLSearchParams({ guide: 'arrival', editMode: 'preview', previewViewport: 'desktop' })}` })
   }
 
@@ -336,7 +339,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const kind = timed?.product_kind ?? 'stay'
   if (conversation && agreement !== undefined && (agreement || signers)) {
     add({ id: 'agreement', group: 'details', label: agreement?.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text',
-      value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: `${base}/agreement/prepare` }) })
+      value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: childAddress(base, 'agreement/prepare') }) })
   }
   const deposit = 'deposit' in record ? record.deposit : null
   if (deposit && isCurrencyCode(deposit.currency)) {

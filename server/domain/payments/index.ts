@@ -110,13 +110,25 @@ export async function requirePayment(db: DbClient, organizationId: string, payme
 }
 type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null }
 
-/** The receipt fields shown for an authorized booking or standalone purchase. */
+/**
+ * The name of whoever paid the payment `p`: the guest of its order's or membership's conversation, the membership's member, or the buyer's account.
+ * The purchase and every receipt of it name the payer from this one expression.
+ */
+export const PAYER_NAME_SQL = `COALESCE(
+  (SELECT json_extract(pc.payload_json, '$.guest.name') FROM conversations pc WHERE pc.organization_id = p.organization_id AND pc.id = CASE p.subject_type
+    WHEN 'order' THEN (SELECT po.conversation_id FROM orders po WHERE po.id = p.subject_id AND po.organization_id = p.organization_id)
+    WHEN 'membership' THEN (SELECT json_extract(pf.price_snapshot_json, '$.membership.conversation_id') FROM payments pf WHERE pf.organization_id = p.organization_id
+      AND pf.subject_type = 'membership' AND pf.subject_id = p.subject_id AND json_type(pf.price_snapshot_json, '$.membership.conversation_id') = 'text' LIMIT 1) END),
+  json_extract(p.price_snapshot_json, '$.membership.member_name'),
+  (SELECT pu.name FROM user pu WHERE pu.id = p.buyer_user_id))`
+
+/** The receipt fields shown for an authorized booking or standalone purchase, with who paid it. */
 export function paymentReceiptsQuery(organizationId: string | { sql: string }, scope: { bookingId: string | { sql: string } } | { paymentId: string | { sql: string } }, buyerUserId?: string | BatchQuery) {
   const buyer = buyerUserId === undefined ? null : typeof buyerUserId === 'string' ? { query: '?', params: [buyerUserId] } : buyerUserId
   const booking = 'bookingId' in scope
   const id = booking ? scope.bookingId : scope.paymentId
   return { query: `
-    SELECT p.id, p.currency, p.captured_amount, p.refunded_amount, p.surcharge_amount, p.receipt_url,
+    SELECT p.id, p.currency, p.amount, p.captured_amount, p.refunded_amount, p.surcharge_amount, p.receipt_url, ${PAYER_NAME_SQL} AS payer_name,
            (SELECT json_group_array(json_object('id', f.id, 'amount', f.amount, 'status', f.status,
                'stripe_refund_id', f.stripe_refund_id, 'note', f.note))
             FROM payment_refunds f WHERE f.payment_id = p.id) AS refunds_json
@@ -132,9 +144,10 @@ export function paymentReceiptsQuery(organizationId: string | { sql: string }, s
 
 /** Stripe's refund and capture events keep these rows current (events.ts), so a receipt reads them as stored. */
 export function paymentReceiptsFromRows(results: unknown[]) {
-  return (results as { refunds_json: string }[]).map(row => ({
+  return (results as { refunds_json: string; payer_name: string | null }[]).map(row => ({
     payment: paymentDisplay(row),
     refunds: paymentRefundsDisplay(JSON.parse(row.refunds_json) as RecordedRefund[]),
+    payer_name: row.payer_name,
   }))
 }
 

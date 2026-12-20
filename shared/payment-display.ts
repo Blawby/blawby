@@ -8,6 +8,8 @@ import type { StripeConnectStatus } from '~/server/utils/stripe-connect'
 export interface PaymentDisplay {
  id:string
  currency:CurrencyCode
+ /** What the payment is for: the total charged when it is captured in full. */
+ amount:number
  captured_amount:number
  refunded_amount:number
  /** The credit-card surcharge Stripe charged inside `captured_amount`. */
@@ -16,9 +18,9 @@ export interface PaymentDisplay {
 }
 export interface PaymentRefundDisplay {id:string;amount:number|null;status:string;note:string|null}
 export function paymentDisplay(value:unknown):PaymentDisplay {
- if(!value||typeof value!=='object'||!('id' in value)||typeof value.id!=='string'||!('currency' in value)||!isCurrencyCode(value.currency)||!('captured_amount' in value)||typeof value.captured_amount!=='number'||!Number.isSafeInteger(value.captured_amount)||value.captured_amount<0||!('refunded_amount' in value)||typeof value.refunded_amount!=='number'||!Number.isSafeInteger(value.refunded_amount)||value.refunded_amount<0||!('surcharge_amount' in value)||typeof value.surcharge_amount!=='number'||!Number.isSafeInteger(value.surcharge_amount)||value.surcharge_amount<0||!('receipt_url' in value)||(value.receipt_url!==null&&typeof value.receipt_url!=='string'))throw new Error('Invalid payment detail')
+ if(!value||typeof value!=='object'||!('id' in value)||typeof value.id!=='string'||!('currency' in value)||!isCurrencyCode(value.currency)||!('amount' in value)||typeof value.amount!=='number'||!Number.isSafeInteger(value.amount)||value.amount<0||!('captured_amount' in value)||typeof value.captured_amount!=='number'||!Number.isSafeInteger(value.captured_amount)||value.captured_amount<0||!('refunded_amount' in value)||typeof value.refunded_amount!=='number'||!Number.isSafeInteger(value.refunded_amount)||value.refunded_amount<0||!('surcharge_amount' in value)||typeof value.surcharge_amount!=='number'||!Number.isSafeInteger(value.surcharge_amount)||value.surcharge_amount<0||!('receipt_url' in value)||(value.receipt_url!==null&&typeof value.receipt_url!=='string'))throw new Error('Invalid payment detail')
  if(value.refunded_amount>value.captured_amount||value.surcharge_amount>value.captured_amount)throw new Error('Invalid payment state')
- return {id:value.id,currency:value.currency,captured_amount:value.captured_amount,refunded_amount:value.refunded_amount,surcharge_amount:value.surcharge_amount,receipt_url:value.receipt_url}
+ return {id:value.id,currency:value.currency,amount:value.amount,captured_amount:value.captured_amount,refunded_amount:value.refunded_amount,surcharge_amount:value.surcharge_amount,receipt_url:value.receipt_url}
 }
 export function paymentRefundsDisplay(value:unknown):PaymentRefundDisplay[] {
  if(!Array.isArray(value))throw new Error('Invalid payment refunds')

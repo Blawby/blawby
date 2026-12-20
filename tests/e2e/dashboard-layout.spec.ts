@@ -1072,6 +1072,9 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
 
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+    // Check-in and checkout name the home's zone as Today does, never its offset.
+    await expect(record.getByText(/\d{1,2}:\d{2}\s[AP]M Thailand Time$/)).toHaveCount(2)
+    await expect(record.getByText(/GMT[+\u2212-]\d/)).toHaveCount(0)
     await expect(record.getByTestId(width === 375 ? 'catalog-message' : 'dashboard-action-message')).toBeVisible()
     // The host's record is Airbnb's host reservation: the guest's itinerary is one Arrival guide row, and the changes are one Manage reservation.
     for (const section of ['Getting there', 'How to get inside', 'House rules', 'Checkout details', 'Visit the Help Center', 'Get a PDF for visa purposes', 'Record a payment']) {
@@ -3644,8 +3647,7 @@ test.describe('dashboard pane hierarchy', () => {
     await open(page, messages)
     await page.getByText('Past conversations', { exact: true }).click()
     await expect(page).toHaveURL(`${messages}/past`)
-    // Pages opened one from another are each drawn once visited; only the page on show has a Back the host can press.
-    const back = page.getByTestId('dashboard-navbar-back').filter({ visible: true })
+    const back = page.getByTestId('dashboard-navbar-back')
     await back.click()
     await expect(page).toHaveURL(messages)
     // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
@@ -3782,8 +3784,25 @@ test.describe('dashboard pane hierarchy', () => {
       await back.click()
       await expect(page).toHaveURL(`${conversation}/quick-replies`)
       // On a phone the quick replies are a sheet over the conversation: its Close is the step back.
-      await page.getByTestId('dashboard-navbar-close').filter({ visible: true }).click()
+      await page.getByTestId('dashboard-navbar-close').click()
       await expect(page).toHaveURL(conversation)
+      // Opened from Past, the conversation keeps the Past list beside it and opens its reservation under it; Blocked is a list of its own.
+      const lock = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+      const archive = (archived: boolean) => page.request.post(`/api/messages/${encodeURIComponent(stay.conversation_id)}/archive`, { data: { archived } })
+      try {
+        expect((await archive(true)).status()).toBe(200)
+        await page.setViewportSize(WIDE)
+        await open(page, `${messages}/past/${stay.conversation_id}`)
+        await expect(page).toHaveURL(new RegExp(`/messages/past/${stay.conversation_id}/reservation/[^/?]+$`))
+        await expect(page.getByRole('heading', { name: 'Past conversations', exact: true })).toBeVisible()
+        await expect(page.locator('#dashboard-panel-booking-details')).toBeVisible()
+        await open(page, `${messages}/blocked`)
+        await expect(page.getByRole('heading', { name: 'Blocked guests', exact: true })).toBeVisible()
+      } finally {
+        expect((await archive(false)).status()).toBe(200)
+        await lock()
+        await page.setViewportSize(EVIDENCE_PHONE)
+      }
     } finally {
       expect((await page.request.delete(`/api/dashboard/message-templates/${created.id}?org=${tenant.slug}&kind=quick_reply`, { data: { version: created.version } })).status()).toBe(200)
     }

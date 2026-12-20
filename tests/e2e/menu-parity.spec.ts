@@ -125,10 +125,10 @@ test('agreement chips insert at the selection and update the character count', a
     const initial = await page.request.get(template)
     expect(initial.status()).toBe(200)
     const original = await initial.json() as { text: string | null }
-    // Saving a template replaces an uploaded PDF (a listing has one agreement), so this writes only to a home that holds none.
+    // Saving a template replaces an uploaded PDF (a listing has one agreement), so this writes only to a home that holds none: its upload field is empty.
     const pdf = await page.request.get(resolveDashboardLevels(`${index}/pdf`).at(-1)!.documentPath)
     expect(pdf.status()).toBe(200)
-    expect((await pdf.json()).fields.find((field: { key: string }) => field.key === 'asset_id')?.value ?? null).toBeNull()
+    expect((await pdf.json()).fields.find((field: { key: string }) => field.key === 'asset_id')!.value).toBe('')
     await writeTemplate(page, info, index, template, original)
   } finally {
     await release()
@@ -163,11 +163,27 @@ async function writeTemplate(page: Page, info: TestInfo, index: string, template
 
     await page.goto(`${index}/template`)
     await expect(editor).toHaveText('HiTenant name there')
+    // A known token typed out whole becomes its chip as its last brace is typed.
+    await editor.press('End')
+    await editor.pressSequentially(' {{client_name}}')
+    await expect(editor.locator('[data-variable="{{client_name}}"]')).toHaveCount(2)
+    await expect(editor).toHaveText('HiTenant name there Tenant name')
+    await expect(page.getByText(`${'Hi{{client_name}} there {{client_name}}'.length} / 20,000`, { exact: true })).toBeVisible()
     await editor.fill('x'.repeat(20_000))
     await editor.press('End')
     await expect(chip).toBeDisabled()
     await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
     await picture(page, info, 'agreement-limit')
+    // A paste longer than the room left is cut to that room: the field holds the limit, not the paste refused.
+    await editor.fill('x'.repeat(19_990))
+    await editor.press('End')
+    await editor.evaluate(node => {
+      const data = new DataTransfer()
+      data.setData('text/plain', 'y'.repeat(50))
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
+    await expect(editor).toHaveText('x'.repeat(19_990) + 'y'.repeat(10))
   } finally {
     const restored = await page.request.put(template, { data: { text: original.text } })
     expect(restored.status(), await restored.text()).toBe(200)

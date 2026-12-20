@@ -6,9 +6,8 @@ import type { Href } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { preloadScreen } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
-import { resolveDashboardLevels } from '../../../shared/dashboard-route'
+import { CONVERSATION_LEVEL_ID, resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
-import { inboxScreenLink } from '../../../shared/inbox-screen'
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
@@ -279,19 +278,20 @@ export const platform: Platform = {
     }, [section, business])
     // An inbox reads again when a conversation of its mailbox changes; the conversation the reader has just left closes for its list.
     useEffect(() => realtime.subscribe((signal) => {
-      const inbox = /^\/dashboard\/[^/]+\/messages(?:\/([^/]+))?/.exec(pathname)
-      if (signal.kind !== 'event' || !inbox) return
+      if (signal.kind !== 'event' || levels.at(-1)?.tab !== 'messages') return
       const event = signal.event
       const slug = dashboardOrganizationSlug(pathname)
       if (slug && event.organization_id !== business) return
       if ('scheduled' in event && event.scheduled) return
       if ((event.type === 'CONVERSATION_LEAVE' || event.type === 'MESSAGE_ACK') && event.user_id !== userId) return
       if (event.type !== 'access.changed' && event.type !== 'CONVERSATION_LEAVE' && !('conversation_id' in event)) return
-      if (event.type === 'CONVERSATION_LEAVE' && inbox[1] !== undefined && decodeURIComponent(inbox[1]) === event.conversation_id) {
-        router.replace((inboxScreenLink(slug).to + (url.includes('?') ? url.slice(url.indexOf('?')) : '')) as Href)
+      // The open conversation and the mailbox list it was opened from are levels of the route table, whichever mailbox that is.
+      const open = levels.findIndex(level => level.id === CONVERSATION_LEVEL_ID || level.id === 'account-message')
+      if (event.type === 'CONVERSATION_LEAVE' && open > 0 && decodeURIComponent(levels[open]!.path.split('/').at(-1)!) === event.conversation_id) {
+        router.replace((levels[open - 1]!.path + (url.includes('?') ? url.slice(url.indexOf('?')) : '')) as Href)
       }
       afterWrites(() => { if (!echoes.has(event.event_id)) refresh() })
-    }), [pathname, url, business, userId])
+    }), [pathname, url, levels, business, userId])
     const shownUnread = useSyncExternalStore(unread.subscribe, unread.value)
     const colorScheme = useSyncExternalStore(services.followAppearance, services.colorScheme)
     return { unread: shownUnread, colorScheme, initialDocuments: arrive(url, sessionId), loaded: document => unread.loaded(document.has_unread) }

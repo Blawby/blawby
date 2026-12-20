@@ -44,6 +44,8 @@ const routeAction = z.object({ kind: z.literal('route'), to: z.string(), documen
   ])),
   presentation: z.enum(['page', 'dialog', 'external']), replace: z.optional(z.boolean()),
   return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))) })
+  // A dialog is a form drawn over its screen: its document is a form's, never a layout.
+  .check(z.refine(action => action.presentation !== 'dialog' || action.document?.kind !== 'layout', { message: 'A dialog opens a form document, not a layout' }))
 const scalar = z.union([z.string(), z.boolean(), z.int()])
 export interface ExpectedFields { [key: string]: string | number | boolean | ExpectedFields }
 const expectedFields: z.ZodMiniType<ExpectedFields> = z.record(z.string().check(z.minLength(1)), z.union([scalar, z.lazy(() => expectedFields)])).check(z.refine(fields => Object.keys(fields).length > 0))

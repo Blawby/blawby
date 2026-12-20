@@ -184,7 +184,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const cases: Destination[] = [
     { name: 'per-night', from: price, to: price + '/nightly', control: byId('catalog-nightly'), marker: 'input[aria-label^="Per night"]' },
     { name: 'monthly-discount', from: price, to: price + '/monthly', control: byId('catalog-monthly'), marker: 'input[aria-label^="Discount"]' },
-    { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: '#dashboard-panel-product-agreement-template textarea', editable: 'textarea[aria-label="Write your template"]:not([disabled]):not([readonly])' },
+    { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: '#dashboard-panel-product-agreement-template [role="textbox"][aria-label="Write your template"]', editable: '[role="textbox"][aria-label="Write your template"][contenteditable="true"]' },
     { name: 'inbox-thread', from: inbox + '?editMode=translations', to: threads[0], control: link(threads[0]), marker: '[aria-label^="Write a message"]' },
     { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: showReservation, marker: reservationHeading },
     { name: 'calendar-reservation', from: month, to: bar.to, control: link(bar.to), marker: reservationHeading },

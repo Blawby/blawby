@@ -3,7 +3,7 @@ import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../sh
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
-import { Editor, Extension, Node, mergeAttributes, nodeInputRule, type JSONContent } from '@tiptap/core'
+import { Editor, Extension, InputRule, Node, mergeAttributes, type JSONContent } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Slice, type Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
@@ -75,19 +75,22 @@ function textOf(content: Fragment): string {
  * Plain text with variables, as Airbnb's quick reply editor: the variables are chips inside the text, and the chips above the field put one at the caret.
  * TipTap with a paragraph a line and one inline node, no marks and no Markdown. An Expo DOM component: the page on web and a web view on iOS and Android run this one editor.
  */
-export default function TokenText({ label, invalid, required, describedBy, value, placeholder, editable, variables, maxLength, ink, onChange, onFocusChange, onFailure, fontCss }: {
+export default function TokenText({ label, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, onChange, onFocusChange, onFailure, fontCss }: {
   label: string
   required: boolean
   describedBy?: string
   invalid: boolean
   value: string
+  /** The number of this editor's change that `value` answers, when it answers one. */
+  echo?: number
   placeholder: string
   editable: boolean
   variables: Variable[]
   /** The stored text's limit: a variable whose token would pass it cannot be added. */
   maxLength?: number
   ink: TokenTextInk
-  onChange(text: string): Promise<void>
+  /** A change of the text, numbered so its answer can be told from a value set from elsewhere. */
+  onChange(text: string, change: number): Promise<void>
   onFocusChange?(active: boolean): Promise<void>
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
   fontCss?: string
@@ -95,18 +98,36 @@ export default function TokenText({ label, invalid, required, describedBy, value
 }) {
   const element = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
-  const latest = useRef({ onChange, onFocusChange, maxLength })
-  latest.current = { onChange, onFocusChange, maxLength }
-  // The texts this editor reported whose echo has not come back as the value yet. Echoes arrive in order, so one that comes back drops it and those
-  // before it; a value that is none of them (Cancel's reset, a refresh) is set in the editor.
-  const pending = useRef<string[]>([])
+  const latest = useRef({ onChange, onFocusChange, maxLength, variables, placeholder })
+  latest.current = { onChange, onFocusChange, maxLength, variables, placeholder }
+  // The changes this editor reported, by number, whose answer has not come back yet. A value that answers one of them is the editor's own text coming
+  // back; any other (Cancel's reset, a refresh, a saved value the server changed) is set in the editor.
+  const sent = useRef(new Map<number, string>())
+  const count = useRef(0)
+  const composing = useRef(false)
   const attributes = { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), ...describedBy ? { 'aria-describedby': describedBy } : {} }
   const shownAttributes = useRef(attributes)
+  const sliceOf = (schema: Editor['schema'], text: string) => new Slice(schema.nodeFromJSON(documentOf(text, latest.current.variables)).content, 1, 1)
   const editorProps = () => ({
     // Pasted text is read as this field reads its value: a paragraph a line, blank lines kept, and each token it offers a variable.
-    clipboardTextParser: (text: string, _context: unknown, _plain: boolean, view: { state: { schema: Editor['schema'] } }) =>
-      new Slice(view.state.schema.nodeFromJSON(documentOf(text.replace(/\r\n?/g, '\n'), variables)).content, 1, 1),
+    clipboardTextParser: (text: string, _context: unknown, _plain: boolean, view: { state: { schema: Editor['schema'] } }) => sliceOf(view.state.schema, text.replace(/\r\n?/g, '\n')),
     clipboardTextSerializer: (slice: Slice) => textOf(slice.content),
+    // A paste longer than the room left is cut to that room, never through a variable; the counter then reads the limit.
+    transformPasted: (slice: Slice, view: { state: Editor['state'] }) => {
+      const limit = latest.current.maxLength
+      if (limit === undefined) return slice
+      const { from, to } = view.state.selection
+      const room = limit - textOf(view.state.doc.content).length + textOf(view.state.doc.slice(from, to).content).length
+      const text = textOf(slice.content)
+      if (text.length <= room) return slice
+      let end = Math.max(0, room)
+      for (const variable of latest.current.variables) {
+        for (let at = text.indexOf(variable.value); at >= 0 && at < end; at = text.indexOf(variable.value, at + 1)) if (at + variable.value.length > end) end = at
+      }
+      return sliceOf(view.state.schema, text.slice(0, end))
+    },
+    // Letters being composed (an input method) are never refused partway; the limit applies to what is typed after.
+    handleDOMEvents: { compositionstart: () => { composing.current = true; return false }, compositionend: () => { composing.current = false; return false } },
   })
   // The field's attributes, read at each update; a change between updates is written to the element directly, as setting the editor's options again would
   // write its selection back over a caret moved by keys it has not read yet.
@@ -116,17 +137,21 @@ export default function TokenText({ label, invalid, required, describedBy, value
     name: 'limit',
     addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (transaction, state) => {
       const limit = latest.current.maxLength
-      if (!transaction.docChanged || limit === undefined || transaction.getMeta('stored')) return true
+      if (!transaction.docChanged || limit === undefined || transaction.getMeta('stored') || composing.current) return true
       const length = textOf(transaction.doc.content).length
       return length <= limit || length <= textOf(state.doc.content).length
     } })],
   })
-  // A token typed out whole becomes its variable as its last brace is typed; the text stored is the same.
+  // A token the field offers, typed out whole, becomes its variable as its last brace is typed; the text stored is the same.
   const Typed = Extension.create({
     name: 'typedVariables',
     addInputRules() {
-      return variables.map(variable => nodeInputRule({ find: new RegExp(variable.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'),
-        type: this.editor.schema.nodes.variable!, getAttributes: () => ({ value: variable.value, label: variable.label }) }))
+      const type = this.editor.schema.nodes.variable!
+      return [new InputRule({ find: /\{\{[^{}]*\}\}$/, handler: ({ state, range, match }) => {
+        const variable = latest.current.variables.find(item => item.value === match[0])
+        if (!variable) return null
+        state.tr.replaceWith(range.from, range.to, type.create({ value: variable.value, label: variable.label }))
+      } })]
     },
   })
 
@@ -134,7 +159,7 @@ export default function TokenText({ label, invalid, required, describedBy, value
     let created: Editor
     try { created = new Editor({
       element: element.current!,
-      content: documentOf(value, variables),
+      content: documentOf(value, latest.current.variables),
       editable,
       editorProps: editorProps(),
       extensions: [
@@ -144,17 +169,18 @@ export default function TokenText({ label, invalid, required, describedBy, value
         Attributes,
         Limit,
         Typed,
-        Placeholder.configure({ placeholder, showOnlyWhenEditable: false }),
+        Placeholder.configure({ placeholder: () => latest.current.placeholder, showOnlyWhenEditable: false }),
       ],
       // Only an edit of the text is reported: TipTap also updates when the editor turns editable, which is no change of the text.
       onUpdate: ({ editor: current, transaction, appendedTransactions }) => {
         if (!transaction.docChanged && !appendedTransactions.some(appended => appended.docChanged)) return
         const text = textOf(current.state.doc.content)
-        pending.current.push(text)
-        void latest.current.onChange(text)
+        count.current += 1
+        sent.current.set(count.current, text)
+        void latest.current.onChange(text, count.current)
       },
       onFocus: () => { void latest.current.onFocusChange?.(true) },
-      onBlur: () => { void latest.current.onFocusChange?.(false) },
+      onBlur: () => { sent.current.clear(); void latest.current.onFocusChange?.(false) },
     }) } catch (cause) {
       void onFailure(errorChainForTelemetry(cause, 'expo'))
       return
@@ -167,12 +193,11 @@ export default function TokenText({ label, invalid, required, describedBy, value
 
   useEffect(() => {
     if (!editor) return
-    const echoed = pending.current.indexOf(value)
-    if (echoed >= 0) { pending.current = pending.current.slice(echoed + 1); return }
-    if (value === textOf(editor.state.doc.content)) return
-    pending.current = []
+    const answered = echo !== undefined && sent.current.get(echo) === value
+    for (const change of sent.current.keys()) if (echo !== undefined && change <= echo) sent.current.delete(change)
+    if (answered || value === textOf(editor.state.doc.content)) return
     editor.chain().setMeta('stored', true).setContent(documentOf(value, variables), { emitUpdate: false }).run()
-  }, [editor, value])
+  }, [editor, value, echo])
   useEffect(() => { editor?.setEditable(editable, false) }, [editor, editable])
   useEffect(() => {
     shownAttributes.current = attributes

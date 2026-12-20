@@ -517,6 +517,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     (!publish?.targets || Boolean(lists[publish.targets.field]?.length)) &&
     formFields.every(field => { const count = countField(field); return !count.invalid && count.length <= count.limit })
   const headerSave = doc.save_in_header ? host.formCommit : undefined
+  // The number of each variable editor's last change, drawn back with the value it set, so the editor tells its own text from a value set elsewhere.
+  const echoes = useRef<Record<string, number>>({})
   const submit = useRef(() => {})
   submit.current = () => { void save() }
   const publishNow = useRef(() => {})
@@ -940,7 +942,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             <TokenText onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
               placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} variables={field.insertions.choices} maxLength={field.max_length}
               ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card, disabled: ink.disabled }}
-              onChange={async next => change(field, next)} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
+              echo={echoes.current[field.key]} onChange={async (next, number) => { echoes.current[field.key] = number; change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
               dom={{ matchContents: true, scrollEnabled: false }} />
           </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
@@ -1114,7 +1116,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={catalogExitIsEmpty(commit.exit.empty, { ...draft, ...lists }) ? commit.exit.empty?.label ?? commit.exit.label : commit.exit.label} onPress={() => void save(true)} /> : null}
-      {publish ? <Button ink={ink} primary label={publish.label} disabled={!canPublish} onPress={() => void save(false, undefined, false, true)} /> : null}
       {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); host.closed?.() }} /> : null}
       {doc.footer_action && footerAction ? <TextStep ink={ink} disabled={busy || Boolean(waiting)} label={doc.footer_action.label} onPress={() => footerAction(doc.footer_action!)} /> : null}
   </SheetFooter> : null)

@@ -128,7 +128,10 @@ const tables = {
 type Special = (context: RouteContext, slug: string) => Omit<DashboardRoute, 'tab'> | undefined
 const catalog = (documentPath: string, org: string): DashboardRoute => ({ screen: 'catalog', documentPath, org })
 const layout = (documentPath: string, org: string): DashboardRoute => ({ screen: 'layout', documentPath, org })
-const thread = (context: RouteContext, slug: string) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...context.query.intent ? { intent: context.query.intent } : {} }), slug)
+/** The mailboxes a conversation opens under, each with its own list beside it. */
+const CONVERSATION_ROOTS = [['messages', undefined], ['messages/past', 'past'], ['messages/blocked', 'blocked']] as const
+/** The level a business's conversation is, under whichever mailbox it was opened from. */
+export const CONVERSATION_LEVEL_ID = 'organization-messages-thread'
 
 
 /** The query of a selection of nights: the homes, its dates (one range, or several as `ranges`) and weekdays, and how a price changes. */
@@ -144,16 +147,17 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'messages/settings/quick-replies': { id: 'quick-replies', index: true, frame: true },
   'messages/settings/quick-replies/:template_id': { id: 'quick-reply', index: false },
   'messages/past': { id: 'messages-past', index: true, frame: true },
-  'messages/past/:conversation_id': { id: 'messages-past-thread', index: true, autoOpenOnce: true },
   'messages/blocked': { id: 'messages-blocked', index: true, frame: true },
-  'messages/blocked/:conversation_id': { id: 'messages-blocked-thread', index: true, autoOpenOnce: true },
-  'messages/:conversation_id/quick-replies': { id: 'conversation-quick-replies', index: false, aside: true },
-  'messages/:conversation_id/quick-replies/manage': { id: 'conversation-quick-replies-manage', index: true, frame: true },
-  'messages/:conversation_id/quick-replies/manage/:template_id': { id: 'conversation-quick-reply', index: false },
   'messages/scheduled': { id: 'scheduled-guest-messages', index: false, aside: true, query: ['conversation_id', 'product_id', 'offset'] },
-  'messages/:conversation_id/scheduled': { id: 'conversation-outbox', index: false, aside: true, query: ['offset'] },
   'messages/automatic/:template_id': { id: 'automatic-message-detail', index: false },
-  'messages/:conversation_id': { id: 'organization-messages-thread', index: true, tab: 'messages', autoOpenOnce: true },
+  // A conversation and what it opens are the same screens under each mailbox it is opened from.
+  ...Object.fromEntries(CONVERSATION_ROOTS.flatMap(([root]) => [
+    [`${root}/:conversation_id/quick-replies`, { id: 'conversation-quick-replies', index: false, aside: true }],
+    [`${root}/:conversation_id/quick-replies/manage`, { id: 'conversation-quick-replies-manage', index: true, frame: true }],
+    [`${root}/:conversation_id/quick-replies/manage/:template_id`, { id: 'conversation-quick-reply', index: false }],
+    [`${root}/:conversation_id/scheduled`, { id: 'conversation-outbox', index: false, aside: true, query: ['offset'] }],
+    [`${root}/:conversation_id`, { id: CONVERSATION_LEVEL_ID, index: true, tab: 'messages', autoOpenOnce: true }],
+  ] satisfies Array<[string, SpecialFlags]>)),
   calendar: { id: 'org-calendar', index: true, tab: 'calendar', query: BUSINESS_CALENDAR_QUERY },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
   'calendar/nights': { id: 'stay-nights', index: false, aside: true, query: NIGHTS_SELECTION },
@@ -194,20 +198,23 @@ const SPECIAL = ([
   ['messages/settings', (_context, slug) => layout(messagingSettingsLink(slug).document.endpoint, slug)],
   ['messages/settings/quick-replies', (context, slug) => layout(quickRepliesLink(slug, { offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
   ['messages/settings/quick-replies/:template_id', (context, slug) => catalog(automaticMessageFormReference(slug, context.params.template_id!, undefined, true).endpoint, slug)],
-  ...(['past', 'blocked'] as const).flatMap(mailbox => [
-    [`messages/${mailbox}`, (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>), mailbox)).document.endpoint, slug)],
-    [`messages/${mailbox}/:conversation_id`, (context, slug) => thread(context, slug)],
-  ] satisfies Array<[string, Special]>),
+  ...(['past', 'blocked'] as const).map(mailbox =>
+    [`messages/${mailbox}`, (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>), mailbox)).document.endpoint, slug)] satisfies [string, Special]),
   ['messages/automatic', (context, slug) => layout(automaticMessagesLink(slug, context.query.product_id, Number(context.query.offset ?? 0)).document.endpoint, slug)],
-  ['messages/:conversation_id/quick-replies', (context, slug) => layout(quickRepliesLink(slug, { conversationId: context.params.conversation_id!, offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
-  ['messages/:conversation_id/quick-replies/manage', (context, slug) => layout(quickRepliesLink(slug, { conversationId: context.params.conversation_id!, manage: true, offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
-  ['messages/:conversation_id/quick-replies/manage/:template_id', (context, slug) => catalog(automaticMessageFormReference(slug, context.params.template_id!, undefined, true, context.params.conversation_id!).endpoint, slug)],
+  ...CONVERSATION_ROOTS.flatMap(([root, mailbox]) => {
+    const under = (context: RouteContext) => ({ conversationId: context.params.conversation_id!, ...mailbox && { mailbox } })
+    return [
+      [`${root}/:conversation_id/quick-replies`, (context, slug) => layout(quickRepliesLink(slug, { ...under(context), offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
+      [`${root}/:conversation_id/quick-replies/manage`, (context, slug) => layout(quickRepliesLink(slug, { ...under(context), manage: true, offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
+      [`${root}/:conversation_id/quick-replies/manage/:template_id`, (context, slug) => catalog(automaticMessageFormReference(slug, context.params.template_id!, undefined, true, under(context)).endpoint, slug)],
+      [`${root}/:conversation_id/scheduled`, (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams({ ...context.query as Record<string, string>, conversation_id: context.params.conversation_id! })).document.endpoint, slug)],
+      [`${root}/:conversation_id`, (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...mailbox && { mailbox }, ...context.query.intent ? { intent: context.query.intent } : {} }), slug)],
+    ] satisfies Array<[string, Special]>
+  }),
   ['messages/scheduled', (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams(context.query as Record<string, string>)).document.endpoint, slug)],
-  ['messages/:conversation_id/scheduled', (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams({ ...context.query as Record<string, string>, conversation_id: context.params.conversation_id! })).document.endpoint, slug)],
   ['messages/automatic/:template_id', (context, slug) => context.query.view === 'screen'
     ? layout(automaticMessageReader(slug, context.params.template_id!, context.query.product_id).document.endpoint, slug)
     : catalog(automaticMessageFormReference(slug, context.params.template_id!, context.query.product_id).endpoint, slug)],
-  ['messages/:conversation_id', (context, slug) => thread(context, slug)],
   // A calendar with a day open beside it is that day's month, with the day as its date.
   ['calendar', (context, slug) => {
     const day = /\/calendar\/((\d{4}-\d{2})-\d{2})$/.exec(context.open ?? '')

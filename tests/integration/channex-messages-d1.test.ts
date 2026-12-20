@@ -409,7 +409,8 @@ test('a transferred Airbnb inquiry keeps one inbox conversation and its original
     assert.deepEqual(messages.map(message => message.body), ['Is the cabin available?', 'Can we bring a dog?'])
     assert.equal(messages[0]?.id, opening.id)
     const inbox = await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'current' })
-    assert.deepEqual(inbox.map(row => [row.id, row.preview]), [[original.conversation_id, 'Can we bring a dog?']])
+    // The guest's mirrored words are theirs, not Blawby's notice.
+    assert.deepEqual(inbox.map(row => [row.id, row.preview, row.preview_notice]), [[original.conversation_id, 'Can we bring a dog?', false]])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

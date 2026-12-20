@@ -140,7 +140,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : []],
     ...!post ? { require_one_of: ['title', 'body', 'media', 'call_to_action.url'], publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at',
       any_content: ['body', 'media', 'call_to_action.url'], targets: { field: 'targets', values: targets } } } : {},
-    allow_unchanged: Boolean(post), require_valid_save: true,
+    allow_unchanged: Boolean(post), require_valid_save: true, save_in_header: true,
     save_label: post?.status === 'published' ? t('save_changes') : t('save_draft'),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at } }

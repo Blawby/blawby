@@ -14,6 +14,13 @@ export type InboxScreenQuery = {
 
 const filterKeys = ['kind', 'unread', 'starred', 'q', 'search', 'location_id', 'offset', 'limit'] as const
 const mailboxPath = (slug: string | null) => '/dashboard/' + (slug === null ? 'account' : encodeURIComponent(slug)) + '/messages'
+/** A mailbox other than the current one, under which a conversation opened from its list stays. */
+export type ConversationMailbox = 'past' | 'blocked'
+export const CONVERSATION_MAILBOXES: readonly ConversationMailbox[] = ['past', 'blocked']
+/** A business's conversation, at the mailbox it was opened from. */
+export function conversationPath(slug: string, conversationId: string, mailbox?: ConversationMailbox): string {
+  return mailboxPath(slug) + (mailbox ? '/' + mailbox : '') + '/' + encodeURIComponent(conversationId)
+}
 
 export function inboxScreenPattern(slug: string | null) {
   return {
@@ -65,8 +72,8 @@ export function automaticMessagesLink(slug: string, productId?: string, offset =
  * Quick replies: the business's list under Messaging settings, or, under a conversation, the ones to send in it and (`manage`) the list opened from
  * there. Each is a page under where it was opened, so Back and Save return there.
  */
-export function quickRepliesLink(slug: string, { conversationId, manage, offset = 0 }: { conversationId?: string; manage?: true; offset?: number } = {}): DashboardDocumentLink {
-  const path = mailboxPath(slug) + (conversationId ? '/' + encodeURIComponent(conversationId) + '/quick-replies' + (manage ? '/manage' : '') : '/settings/quick-replies')
+export function quickRepliesLink(slug: string, { conversationId, mailbox, manage, offset = 0 }: { conversationId?: string; mailbox?: ConversationMailbox; manage?: true; offset?: number } = {}): DashboardDocumentLink {
+  const path = conversationId ? conversationPath(slug, conversationId, mailbox) + '/quick-replies' + (manage ? '/manage' : '') : mailboxPath(slug) + '/settings/quick-replies'
   const to = path + (offset ? '?' + new URLSearchParams({ offset: String(offset) }) : '')
   return { to, document: automaticMessagesReference(to) }
 }
@@ -86,12 +93,13 @@ export function automaticMessageReader(slug: string, id: string, productId?: str
 }
 
 /** The form that creates (`new`) or edits one automatic message, opened over the automatic messages list. */
-export function automaticMessageFormReference(slug: string, id: string, productId?: string, quickReply = false, conversationId?: string): DashboardDocumentLink['document'] {
+export function automaticMessageFormReference(slug: string, id: string, productId?: string, quickReply = false, under?: { conversationId: string; mailbox?: ConversationMailbox }): DashboardDocumentLink['document'] {
   const query = new URLSearchParams({ org: slug, view: 'form' })
   if (productId) query.set('product_id', productId)
   if (quickReply) query.set('kind', 'quick_reply')
   // A quick reply edited from a conversation's list returns to it.
-  if (conversationId) query.set('conversation_id', conversationId)
+  if (under) query.set('conversation_id', under.conversationId)
+  if (under?.mailbox) query.set('mailbox', under.mailbox)
   return { kind: 'catalog_screen', endpoint: '/api/dashboard/message-templates/' + encodeURIComponent(id) + '?' + query }
 }
 

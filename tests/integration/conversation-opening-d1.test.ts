@@ -93,7 +93,7 @@ test('a table booking opens with its own message and the guest note, written onc
     // A host's scheduled message is the host's words too, not a notice.
     await appendMessage(db, { conversationId: 'new', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: OWNER, eventName: SCHEDULED_MESSAGE_EVENT, body: 'See you at seven', occurredAt: '2026-11-04T07:00:00.000Z' })
     const scheduled = (await listConversations(db, ORG, { userId: OWNER, mailbox: 'current' }, new Date('2026-11-05T00:00:00.000Z'))).find(row => row.id === 'new')!
-    assert.deepEqual([scheduled.preview, scheduled.preview_notice], ['See you at seven', false])
+    assert.deepEqual([scheduled.preview_from, scheduled.preview, scheduled.preview_notice], ['You', 'See you at seven', false])
 
     // The live message writer updates the index; search reaches Past, short
     // Unicode terms, long terms beyond D1's GLOB limit, and separate words.

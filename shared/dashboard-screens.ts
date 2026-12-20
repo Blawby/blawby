@@ -54,7 +54,7 @@ const member = (path: string, section: string, extra: Partial<DashboardScreen> =
 
 /**
  * A reservation's screens. They open at `bookings/:booking_type/:record_id` (an order or a payment), at `bookings/:record_id` (a reservation),
- * beside a conversation at `messages/:conversation_id/reservation/:record_id`, where the record is the third pane, and under the Calendar at
+ * beside a conversation at `messages/:conversation_id/reservation/:record_id` (and under Past and Blocked), where the record is the third pane, and under the Calendar at
  * `calendar/reservation/:record_id`.
  */
 const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial<DashboardScreen>]> = [
@@ -75,7 +75,7 @@ const bookingScreens = (root: string, detail: Partial<DashboardScreen>): Dashboa
 const BOOKING_SCREENS: readonly DashboardScreen[] = [
   ...bookingScreens('bookings/:booking_type/:record_id', { validate: { param: 'booking_type', values: ['order', 'payment'] }, meta: { tab: 'today', back: '' } }),
   ...bookingScreens('bookings/:record_id', { validate: { param: 'record_id', values: ['order', 'payment', 'stay'], not: true }, meta: { tab: 'today', back: '' } }),
-  ...bookingScreens('messages/:conversation_id/reservation/:record_id', { meta: { thirdPane: true } }),
+  ...['messages', 'messages/past', 'messages/blocked'].flatMap(mailbox => bookingScreens(`${mailbox}/:conversation_id/reservation/:record_id`, { meta: { thirdPane: true } })),
   ...bookingScreens('calendar/reservation/:record_id', { query: BUSINESS_CALENDAR_QUERY }),
 ]
 

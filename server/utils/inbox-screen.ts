@@ -4,7 +4,7 @@ import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dash
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { automaticMessageReader, automaticMessagesLink, scheduledMessagesLink, quickRepliesLink, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type InboxScreenQuery } from '~/shared/inbox-screen'
+import { automaticMessageReader, automaticMessagesLink, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, CONVERSATION_MAILBOXES, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, guestMessageInsertions, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
@@ -23,7 +23,6 @@ import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
-import { guestConversationPath } from '~/shared/messages-contract'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { threadScreenPane } from '~/server/utils/thread-screen'
 import { dateTimeFormat, formatTimestampWithZone } from '~/utils/timezone'
@@ -110,7 +109,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
     },
     // The first conversation opens beside the list, and what it opens beside it: each reads the list's first row, as the CTE `opened`, in the
     // list's batch.
-    opens: () => fromOpened(threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org }))) }
+    opens: () => fromOpened(threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org, ...values.mailbox === 'past' || values.mailbox === 'blocked' ? { mailbox: values.mailbox } : {} }))) }
   const fromOpened = ({ opens, ...chosen }: MemberPane): MemberPane => ({ ...chosen,
     statements: chosen.statements.map(statement => statement.query.includes('FROM opened') ? withCte('opened', plan.first, statement) : statement),
     opens: typeof opens === 'function' ? () => fromOpened(opens()) : opens })
@@ -326,14 +325,15 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const url = new URL(path, 'https://blawby.invalid')
   // The business's automatic messages, its quick replies under Messaging settings, or those under one conversation: to send in it, or (`manage`) the list
   // opened from it.
-  const match = /^\/dashboard\/([^/]+)\/messages\/(?:(automatic)|settings\/quick-replies|([^/]+)\/quick-replies(\/manage)?)$/.exec(url.pathname)
+  const match = /^\/dashboard\/([^/]+)\/messages\/(?:(automatic)|settings\/quick-replies|(?:(past|blocked)\/)?([^/]+)\/quick-replies(\/manage)?)$/.exec(url.pathname)
   const quick = Boolean(match) && !match![2]
   const keys = quick ? ['offset'] : ['product_id', 'offset']
   if (!match || url.origin !== 'https://blawby.invalid' || url.hash || [...url.searchParams.keys()].some(key => !keys.includes(key) || url.searchParams.getAll(key).length !== 1)) throw bad('Invalid automatic messages link')
-  const under = match[3] === undefined ? undefined : decoded(match[3], 'Invalid automatic messages link')
+  const under = match[4] === undefined ? undefined : decoded(match[4], 'Invalid automatic messages link')
   if (under !== undefined && !under.trim()) throw bad('Choose one conversation')
+  const mailbox = match[3] as ConversationMailbox | undefined
   const productId = url.searchParams.get('product_id') ?? undefined
-  const manage = match[4] !== undefined
+  const manage = match[5] !== undefined
   const conversationId = under !== undefined && !manage ? under : null
   if (productId !== undefined && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
   const page = parseMessageListQuery({ limit: '50', offset: url.searchParams.get('offset') ?? '0' })
@@ -342,14 +342,18 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const { env, organization, rows, session } = await readDashboardMemberResources(event, { slug }, [
     plan.statement, messageOfferingsQuery({ sql: BATCH_VIEWER.organization }),
     ...(conversationId ? [conversationMessageVariablesQuery(conversationAccessQuery({ query: BATCH_VIEWER.user }, conversationId)), sourceLocaleQuery({ sql: BATCH_VIEWER.organization })] : []),
+    // Manage, opened from a conversation, is the reader's only while they can see that conversation, as its picker is.
+    ...(under !== undefined && manage ? [conversationAccessQuery({ query: BATCH_VIEWER.user }, under)] : []),
   ])
   const conversation = conversationId ? rows[2]!.results[0] as ConversationMessageVariablesRow | undefined : undefined
   if (conversationId && (!conversation || conversation.organization_id !== organization.id || conversation.viewer_role !== 'member' || conversation.kind === 'team')) conversationAccessDenied()
+  const opener = under !== undefined && manage ? rows[2]!.results[0] as ConversationAccessRow | undefined : undefined
+  if (under !== undefined && manage && (!opener || opener.organization_id !== organization.id || opener.viewer_role !== 'member' || opener.kind === 'team')) conversationAccessDenied()
   const sourceLocale = conversation ? sourceLocaleFromRows(organization.id, rows[3]!.results).locale : null
   const names = new Map(readMessageOfferings(rows[1]!.results as MessageOfferingRow[]).offerings.map(offering => [offering.id, offering.name]))
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const { templates, pagination } = plan.read(rows[0]!.results as Parameters<typeof plan.read>[0])
-  const base = (quick ? quickRepliesLink(slug, { conversationId: under, ...manage && { manage: true as const } }) : automaticMessagesLink(slug)).to
+  const base = (quick ? quickRepliesLink(slug, { conversationId: under, mailbox, ...manage && { manage: true as const } }) : automaticMessagesLink(slug)).to
   const outbox = inboxScreenLink(slug).to + '/scheduled' + (productId ? '?' + new URLSearchParams({ product_id: productId }) : '')
   const detail = (id: string): Link => ({
     ...link(base + '/' + encodeURIComponent(id) + (productId ? '?' + new URLSearchParams({ product_id: productId }) : ''), 'automatic_message_editor'),
@@ -392,7 +396,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     ])
     row.role = 'listitem'
     const editor = detail(template.id)
-    row.action = conversationId ? draft === null ? undefined : { ...link(guestConversationPath(slug, conversationId), 'conversation'), draft, replace: true }
+    row.action = conversationId ? draft === null ? undefined : { ...link(conversationPath(slug, conversationId, mailbox), 'conversation'), draft, replace: true }
       : access.manage ? editor : quick ? undefined : {
       kind: 'route', presentation: 'page', ...automaticMessageReader(slug, template.id, productId),
     }
@@ -404,11 +408,11 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     label('automatic-empty-title', t(quick ? 'no_quick_replies_yet' : 'no_automatic_messages_yet'), 'bold'),
   ]))
   if (pagination.next_offset !== null) body.push({ ...label('automatic-more', t(quick ? 'more_quick_replies' : 'more_automatic_messages'), 'action'), action: {
-    kind: 'append', list_id: 'automatic-list', control_id: 'automatic-more', document: (quick ? quickRepliesLink(slug, { conversationId: under, ...manage && { manage: true as const }, offset: pagination.next_offset }) : automaticMessagesLink(slug, productId, pagination.next_offset)).document,
+    kind: 'append', list_id: 'automatic-list', control_id: 'automatic-more', document: (quick ? quickRepliesLink(slug, { conversationId: under, mailbox, ...manage && { manage: true as const }, offset: pagination.next_offset }) : automaticMessagesLink(slug, productId, pagination.next_offset)).document,
   } })
   if (!quick) body.push({ ...label('automatic-outbox', t('sent_and_upcoming'), 'action'),
     action: { ...link(outbox, 'scheduled_messages'), query: productId ? { product_id: productId } : undefined } })
-  if (conversationId && access.manage) body.push({ ...label('quick-replies-manage', t('manage_quick_replies'), 'action'), action: { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { conversationId, manage: true }) } })
+  if (conversationId && access.manage) body.push({ ...label('quick-replies-manage', t('manage_quick_replies'), 'action'), action: { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { conversationId, mailbox, manage: true }) } })
   // Back is the route's own: to the conversation, the picker or Messaging settings it was opened from, as Airbnb's Manage quick replies.
   return { session_id: session.session.id, screen: { title, presentation: p, ...quick && { header_dismiss: true as const },
     layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
@@ -523,15 +527,20 @@ function messageChannelLabel(locale: string, channel: StayChannel): string {
 }
 
 /** Creating or editing an automatic message is one form; its offerings, moments and timing come from the workspace. */
-export async function readMessageTemplateForm(event: H3Event, slug: string, templateId: string, productId?: string, kind: MessageTemplateKind = 'automatic', conversationId?: string): Promise<CatalogScreenDocument> {
+export async function readMessageTemplateForm(event: H3Event, slug: string, templateId: string, productId?: string, kind: MessageTemplateKind = 'automatic', under?: { conversationId: string; mailbox?: ConversationMailbox }): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const text = words(locale)
   const creating = templateId === 'new'
   const quick = kind === 'quick_reply'
+  if (under && !quick) throw bad('Only a quick reply is edited from a conversation')
   const organizationScope = { sql: BATCH_VIEWER.organization }
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [
     messageOfferingsQuery(organizationScope), ...(creating ? [] : [messageTemplateQuery(organizationScope, templateId), { query: `SELECT count(*) AS count FROM scheduled_guest_messages WHERE organization_id = ${organizationScope.sql} AND template_id = ? AND status = 'pending'`, params: [templateId] }]),
+    // A quick reply edited from a conversation's list is the reader's only while they can see that conversation.
+    ...(under ? [conversationAccessQuery({ query: BATCH_VIEWER.user }, under.conversationId)] : []),
   ])
+  const opener = under ? rows.at(-1)!.results[0] as ConversationAccessRow | undefined : undefined
+  if (under && (!opener || opener.organization_id !== organization.id || opener.viewer_role !== 'member' || opener.kind === 'team')) conversationAccessDenied()
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only workspace managers can change automatic messages', data: { code: 'MESSAGING_ROLE_REQUIRED' } })
   const offerings = readMessageOfferings(rows[0]!.results as MessageOfferingRow[]).offerings
@@ -540,7 +549,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId))
     + '?' + new URLSearchParams({ org: slug, ...(quick && { kind }) })
   // A quick reply returns to the list it was opened from: under Messaging settings, or the conversation's Manage list.
-  const returnTo = (quick ? quickRepliesLink(slug, conversationId ? { conversationId, manage: true } : {}) : automaticMessagesLink(slug, productId)).to
+  const returnTo = (quick ? quickRepliesLink(slug, under ? { ...under, manage: true } : {}) : automaticMessagesLink(slug, productId)).to
   // A quick reply is deleted as one, scheduled or not; what the confirmation says follows whether it has sends waiting.
   const remove = text(quick ? 'delete_quick_reply' : 'delete_automatic_message')
   const title = template?.title ?? text(quick ? 'new_quick_reply' : 'new_automatic_message')

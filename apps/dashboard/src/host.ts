@@ -53,7 +53,6 @@ export interface DashboardHost {
   subscribeBeside?(listener: () => void): () => void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
-  /** A canvas puts its form's save action in the pane header. */
   /** The form's Save in the pane's header; a form that publishes adds Publish beside it as the primary action. */
   formCommit?(action: { label: string; disabled: boolean; busy: boolean; run(): void; publish?: { label: string; disabled: boolean; run(): void } } | undefined): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */

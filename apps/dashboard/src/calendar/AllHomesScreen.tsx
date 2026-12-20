@@ -21,6 +21,7 @@ import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCale
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
+import { AnchoredMenu } from '../MenuPopover'
 import { EmptyPanel } from '../catalog/Chrome'
 import { FailureCard } from '../FailureCard'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -38,7 +39,7 @@ type Props = { host: DashboardHost; documentPath: string; initialDocument?: unkn
   failure?: { message: string; retry: () => void }
   /** The calendar document's views, each the calendar at another route, with the one shown; a native host without that document switches its own modes. */
   filters?: { label: string; location?: CalendarDocument['location_filter'] }
-  views?: { choices: { value: string; label: string; to?: string }[]; active?: string } }
+  views?: { choices: { value: string; label: string; icon?: string; to?: string }[]; active?: string } }
 type RowPosition = { home: string; fraction: number; atEnd: boolean }
 type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
@@ -135,6 +136,7 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
     normal: { backgroundColor: colors.background },
     selected: { backgroundColor: colors.accent },
     today: { backgroundColor: colors.today_fill },
+    todayRing: { borderWidth: 2, borderColor: colors.accent },
     closed: { backgroundColor: colors.closed_fill },
 
     amount: { color: colors.secondary },
@@ -191,6 +193,8 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
     style={[styles.night, nightsStyle.size, styles.nightValue, checkoutInset > 0 && { paddingLeft: checkoutInset, paddingRight: 1 },
       active ? nightsStyle.selected : nightsStyle.normal]}>
     {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, blocked ? nightsStyle.closed : nightsStyle.today]} />}
+    {/* A blocked night keeps its home's today mark, the date the home's own month rings. */}
+    {!active && blocked && today && <View pointerEvents="none" testID={`calendar-today-${homeId}`} style={[StyleSheet.absoluteFill, nightsStyle.todayRing]} />}
     {!blocked && minimum ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, active ? nightsStyle.activeText : nightsStyle.minimum]}>{minimum}</Text> : null}
     {night?.sibling_closure ? <Text numberOfLines={3} style={[{ fontSize: 11, padding: 3 }, active ? nightsStyle.activeText : nightsStyle.amount]}>{night.sibling_closure.reason}</Text> : null}
@@ -278,11 +282,14 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const previousSearch = useRef(search)
   const searchQuery = search.trim()
   const [showSearch, setShowSearch] = useState(false)
+  // A query keeps its field: the host sees, edits and clears what they searched for, including after the calendar is read again.
+  const searchOpen = showSearch || search.length > 0
   const [showFilters, setShowFilters] = useState(false)
   const openingResult = useRef(false)
   const committedSearch = useRef<{ to: string } | undefined>(undefined)
   const observedSearch = useRef({ route: webRoute, query: routeSearch })
   const [picker, setPicker] = useState<'month' | 'view'>()
+  const viewAnchor = useRef<React.ComponentRef<typeof View>>(null)
   const [pickerYear, setPickerYear] = useState(() => Number(document.today.slice(0, 4)))
   // The nights the panel beside the grid edits are its address's: a link or a reload draws them, and closing the panel leaves them drawn as they were before it opened.
   const address = route === undefined ? undefined : new URL(route, host.apiBaseUrl)
@@ -752,7 +759,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (search.has('from')) search.set('from', firstDay)
     return `${path}?${search.toString()}`
   }
-  const hasViewPicker = routes ? routes.length > 1 : Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
+  const hasViewPicker = routes ? routes.length > 1 : Boolean(host.selectCalendarMode && modes.length > 1)
   const addStay = !refreshing && document.add_stay_to
   // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
   const searchingBookings = Boolean(searchQuery)
@@ -834,53 +841,59 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
             {wide && dateControls}
           </View>
           <View style={[styles.headerActions, !wide && styles.compactActions]}>
-            {hasViewPicker && <Control round label={labels.view} icon={List} colors={colors} size={controlSize}
-              disabled={refreshing} action={() => setPicker('view')} />}
-            {wide && addStay && <Control label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
+            {/* The calendar's actions are the same set in the same order in every view: view, add, settings, search, filters. */}
+            {hasViewPicker && <View ref={viewAnchor}><Control round label={labels.view} icon={List} colors={colors} size={controlSize}
+              disabled={refreshing} selected={picker === 'view'} action={() => setPicker('view')} /></View>}
+            {addStay && <Control round label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
             {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
-            <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} selected={showSearch} action={() => setShowSearch(value => !value)} />
+            <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} selected={searchOpen} action={() => {
+              if (searchOpen) updateSearch('')
+              setShowSearch(!searchOpen)
+            }} />
             {location && location.choices.length > 1 && <Control round label={filters!.label} icon={SlidersHorizontal} colors={colors} size={controlSize} selected={showFilters} action={() => setShowFilters(value => !value)} />}
           </View>
       </View>
       {!wide && <View style={styles.compactDates}>{dateControls}</View>}
       {showFilters && filterPanel}
-      {showSearch && <View style={styles.search}><SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} maxLength={200} autoFocus
+      <AnchoredMenu anchor={viewAnchor} open={picker === 'view' && !refreshing} close={dismissPicker} ink={colors} testID="calendar-view-menu"
+        choices={routes ? routes.map(view => ({ id: view.value, label: view.label, icon: view.icon, to: view.value === views!.active ? undefined : atVisibleMonth(view.to) }))
+          : modes.map(mode => ({ id: mode.id, label: mode.label }))}
+        choose={choice => {
+          dismissPicker()
+          const view = routes?.find(entry => entry.value === choice.id)
+          if (view) { if (view.value !== views!.active) void host.openRoute({ to: atVisibleMonth(view.to), presentation: 'page', replace: true }) }
+          else void pickMode(choice.id as ModeID)
+        }} />
+      {searchOpen && <View style={styles.search}><SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} maxLength={200} autoFocus
       close={search.length > 0 ? { label: labels.close, action: () => updateSearch('') } : undefined} /></View>}
     </View>
-    <Modal visible={Boolean(picker)} transparent animationType="fade" presentationStyle="overFullScreen"
-      accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>{picker ? <>
+    <Modal visible={picker === 'month'} transparent animationType="fade" presentationStyle="overFullScreen"
+      accessibilityLabel={labels.month} onRequestClose={dismissPicker}>{picker === 'month' ? <>
       <View style={styles.pickerBackdrop}>
         <Backdrop onPress={dismissPicker} color={colors.scrim} />
         <View accessibilityViewIsModal onAccessibilityEscape={dismissPicker} style={[styles.picker, { backgroundColor: colors.card }]}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pickerContent}>
             <View style={styles.pickerHeading}>
-              <Text accessibilityRole="header" style={[styles.month, { color: colors.text }]}>{picker === 'month' ? labels.month : labels.view}</Text>
+              <Text accessibilityRole="header" style={[styles.month, { color: colors.text }]}>{labels.month}</Text>
               <Control label={labels.close} icon={X} colors={colors} size={controlSize} action={dismissPicker} />
             </View>
-            {picker === 'month' ? <>
-              <View style={styles.pickerHeading}>
-                <Control label={labels.previous_year} icon={ChevronLeft} colors={colors} disabled={pickerYear <= 2} action={() => setPickerYear(year => year - 1)} />
-                <Text style={[styles.month, { color: colors.text }]}>
-                  {format.year.format(new Date(monthPickerStart + '-01-01T00:00:00Z'))}
-                </Text>
-                <Control label={labels.next_year} icon={ChevronRight} colors={colors} disabled={pickerYear >= 9998} action={() => setPickerYear(year => year + 1)} />
-              </View>
-              <View style={styles.pickerMonths}>
-                {Array.from({ length: 12 }, (_, index) => {
-                  const day = monthPickerStart + '-' + String(index + 1).padStart(2, '0') + '-01'
-                  const date = new Date(day + 'T00:00:00Z')
-                  const active = firstDay.slice(0, 7) === day.slice(0, 7)
-                  return <View key={day} style={styles.pickerMonth}>
-                    <Control label={format.monthBoundary.format(date)} colors={colors} size={controlSize} selected={active} action={() => pickDate(day)} />
-                  </View>
-                })}
-              </View>
-            </> : routes ? routes.map(view => <Control key={view.value} label={view.label} colors={colors} size={controlSize} disabled={refreshing}
-              selected={view.value === views!.active} action={() => { dismissPicker(); void host.openRoute({ to: atVisibleMonth(view.to), presentation: 'page', replace: true }) }} />)
-              : modes.map(mode => <Control key={mode.id} label={mode.label} colors={colors} size={controlSize} disabled={refreshing}
-              selected={mode.id === 'all_homes'} action={() => { void pickMode(mode.id) }} />)}
-            {!wide && addStay && (picker === 'view' || !hasViewPicker) && <Control label={labels.add_stay} colors={colors}
-              size={controlSize} action={() => { dismissPicker(); void open(addStay) }} />}
+            <View style={styles.pickerHeading}>
+              <Control label={labels.previous_year} icon={ChevronLeft} colors={colors} disabled={pickerYear <= 2} action={() => setPickerYear(year => year - 1)} />
+              <Text style={[styles.month, { color: colors.text }]}>
+                {format.year.format(new Date(monthPickerStart + '-01-01T00:00:00Z'))}
+              </Text>
+              <Control label={labels.next_year} icon={ChevronRight} colors={colors} disabled={pickerYear >= 9998} action={() => setPickerYear(year => year + 1)} />
+            </View>
+            <View style={styles.pickerMonths}>
+              {Array.from({ length: 12 }, (_, index) => {
+                const day = monthPickerStart + '-' + String(index + 1).padStart(2, '0') + '-01'
+                const date = new Date(day + 'T00:00:00Z')
+                const active = firstDay.slice(0, 7) === day.slice(0, 7)
+                return <View key={day} style={styles.pickerMonth}>
+                  <Control label={format.monthBoundary.format(date)} colors={colors} size={controlSize} selected={active} action={() => pickDate(day)} />
+                </View>
+              })}
+            </View>
           </ScrollView>
         </View>
       </View>

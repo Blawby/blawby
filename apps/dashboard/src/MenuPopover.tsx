@@ -1,5 +1,6 @@
-import React from 'react'
-import { Pressable, useWindowDimensions, View } from 'react-native'
+import React, { useLayoutEffect, useState } from 'react'
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Modal } from './Dialog'
 import { Text } from './Typography'
 import type { CatalogRow } from '../../../shared/catalog-screen'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -39,4 +40,28 @@ export function MenuPopover({ ink, choices, testID, top, choose, onLayout }: {
     })}
     </View>
   </View>
+}
+
+/** The menu hung from a button that is not its parent, as the header's + menu: below the button's end where it fits, else above it, closed by a press outside. */
+export function AnchoredMenu({ anchor, open, close, ink, choices, testID, choose }: {
+  anchor: React.RefObject<React.ComponentRef<typeof View> | null>; open: boolean; close(): void
+  ink: React.ComponentProps<typeof MenuPopover>['ink']; choices: MenuChoice[]; testID: string; choose(choice: MenuChoice): void
+}) {
+  const screen = useWindowDimensions()
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const [size, setSize] = useState<{ width: number; height: number }>()
+  useLayoutEffect(() => {
+    if (!open) { setAt(undefined); setSize(undefined); return }
+    anchor.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))
+  }, [open, anchor, screen.width, screen.height])
+  // The menu is as wide as its labels (MenuPopover), its end under the button's end, and kept 8 px inside both edges of the screen.
+  const frame = menuWidth(screen.width)
+  const left = at && size ? Math.max(8, Math.min(at.x + at.width - size.width, screen.width - 8 - size.width)) : 0
+  return <Modal visible={Boolean(open && at)} transparent animationType="none" onRequestClose={close}>{open && at ? <>
+    <Pressable accessible={false} onPress={close} style={StyleSheet.absoluteFill} />
+    <View style={{ position: 'absolute', left: left - frame + (size?.width ?? 0), width: frame, opacity: size ? 1 : 0,
+      top: !size || at.y + at.height + 4 + size.height <= screen.height - 8 ? at.y + at.height + 4 : Math.max(8, at.y - 4 - size.height) }}>
+      <MenuPopover ink={ink} choices={choices} testID={testID} top={0} onLayout={event => setSize({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })} choose={choose} />
+    </View>
+  </> : null}</Modal>
 }

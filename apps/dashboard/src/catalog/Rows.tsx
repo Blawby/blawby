@@ -161,7 +161,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     {row.avatar && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
-    {opens && (!card || row.status || valueCard && !row.value && row.summary_style !== 'title') && <ChevronRight size={20} color={ink.secondary} />}
+    {opens && (!card || row.status) && !valueCard && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
   // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
   if (cut) return <View style={line}>{body}

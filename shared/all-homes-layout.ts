@@ -1,4 +1,4 @@
-import { addLocalDays, calendarDayOffset } from './calendar-date'
+import { addLocalDays } from './calendar-date'
 import type { CalendarNight, CalendarPresentation, CalendarStay, HomeCalendarViewport } from './home-calendar-viewport'
 
 export function calendarNightSelects(night: CalendarNight, editable: boolean) {

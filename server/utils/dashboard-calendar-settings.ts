@@ -3,12 +3,11 @@ import { HTTPError, type H3Event } from 'nitro'
 import { accountAvailabilityPath, accountScreenReference } from '~/shared/account-screen'
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { businessCalendarLink } from '~/shared/business-calendar'
 import { changeNightPrice, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { calendarExportUrl, prepareConnectedCalendars } from '~/server/domain/stay-connected-calendars'
-import { prepareStayHomeCore, prepareStayHomeCores, stayAccessFor } from '~/server/domain/stays'
+import { prepareStayHomeCards, prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
 import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -62,9 +61,9 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
     const plan = prepareOrganizationPlan(managedOrg)
     const locationQueries = locationPlan?.queries ?? []
-    // From All Homes, Settings lists the homes whose calendar settings it opens, then the workspace's availability. Elsewhere it opens
-    // Availability beside it, read in its batch.
-    const homesPlan = section === '' && scope.view === 'homes' ? prepareStayHomeCores() : null
+    // From any workspace calendar view, Settings lists the homes the viewer manages, each opening its calendar settings, then the workspace's
+    // availability; read in its batch, with each home's cover photo as the homes list shows it.
+    const homesPlan = section === '' ? prepareStayHomeCards() : null
     const statements = [
       ...locationQueries, plan.query, calendarConnectionQuery(managedOrg),
       calendarCoverageQuery({ organization: managedOrg.sql, user: BATCH_VIEWER.user,
@@ -72,7 +71,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
       ...homesPlan?.queries ?? [],
     ]
     const own = statements.length - (homesPlan?.queries.length ?? 0)
-    return { slug, statements, ...section === '' && !homesPlan ? { opens: calendarSettingsLink(slug, scope, '/availability').to } : {}, read: async ({ rows, organization, env }) => {
+    return { slug, statements, read: async ({ rows, organization, env }) => {
     const location = locationPlan?.read(rows.slice(0, locationQueries.length), organization)
     const loc = location?.location.location
     const wide = isOrganizationWideRole(organization.role)
@@ -98,7 +97,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
         // With no homes, Settings opens Availability beside it, its one row.
         if (!homes.length) return { ...screen(text('settings'), [workspace]), auto_open: availability.to, back_to, back_label: text('done') }
         return { ...screen(text('settings'), [
-          ...homes.map(home => ({ id: home.product_id, label: home.internal_name, icon: 'i-lucide-house', symbol: 'house',
+          ...homes.map(home => ({ id: home.product_id, label: home.internal_name, image: home.photos[0]?.url ?? null, image_fit: 'cover' as const, icon: 'i-lucide-house', symbol: 'house',
             ...home.name !== home.internal_name ? { summary: home.name } : {},
             ...calendarSettingsLink(slug, { ...scope, product_id: home.product_id }, '/stay') })),
           workspace,
@@ -215,7 +214,6 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
   // The calendar's settings open the listing's own editors in place: they return here, and every screen under them keeps the Calendar tab.
   const inCalendar: CalendarSettingsContext = { back: index.to, link: path => calendarSettingsLink(slug, scope, `/stay/${path}`) }
   const plan = prepareStayHomeCore(product)
-  const calendar = businessCalendarLink(slug, scope).to
   return { slug, statements: plan.queries, read: async ({ rows, env, organization }) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
@@ -359,8 +357,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     }
     return {
       title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], row_style: 'cards', rows: fields[category as keyof typeof fields](),
-      // From All Homes, back is Settings' list of homes, its parent; from the home's own calendar, Done is that calendar.
-      ...scope.view === 'homes' ? { back_to: calendarSettingsLink(slug, { ...scope, product_id: undefined, category: undefined }).to } : { back_to: calendar, back_label: text('done') },
+      // Back is Settings' list of homes, its parent in the route table; its Done returns to the calendar the host came from.
+      back_to: calendarSettingsLink(slug, { ...scope, product_id: undefined, category: undefined }).to,
       filter_label: text('settings'), active_filter: category,
       filters: Object.entries(STAY_CATEGORIES).map(([value, label]) => ({ value, label: text(label), ...calendarSettingsLink(slug, { ...scope, category: value }, '/stay') })),
     }

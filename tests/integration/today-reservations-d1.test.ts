@@ -373,7 +373,8 @@ test('Today shows every booking type as one card for its own business, with the 
       const grid = catalogScreenDocumentSchema.parse(await response.json()).year_grid
       assert.ok(grid, 'the year view draws a year grid')
       assert.equal(grid.today, localToday)
-      assert.equal(grid.day_to, `/dashboard/${org}/calendar?view=month&month=YYYY-MM&date=YYYY-MM-DD`)
+      // A day keeps the year's search.
+      assert.equal(grid.day_to, `/dashboard/${org}/calendar?view=month&month=YYYY-MM&date=YYYY-MM-DD${q ? `&q=${q}` : ''}`)
       const dates = (pick: 'booked' | 'scheduled') => grid.months.flatMap(month => month[pick].map(day => `${month.key}-${String(day).padStart(2, '0')}`))
       return { booked: dates('booked'), scheduled: dates('scheduled') }
     }

@@ -1,4 +1,4 @@
-import React, { useId, useRef } from 'react'
+import React, { useId, useRef, useState } from 'react'
 import { Image, Platform, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
@@ -15,6 +15,9 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
   const link = useLink()
   const cards = useRef(new Map<number, React.ComponentRef<typeof View>>())
   const groupId = useId()
+  // A card is hovered only once the pointer moves over the group: the pointer resting where the host tapped to open this editor is not a
+  // hover, and its border would read as a choice where none is made.
+  const [pointing, setPointing] = useState(false)
   const choices = field.choices ?? []
   const selected = Math.max(0, choices.findIndex(choice => choice.value === value))
   const tiles = field.choice_layout === 'tiles'
@@ -25,7 +28,8 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
       <ToggleRow label={precise.label} hint={precise.description} value={value === precise.value} setValue={on => choose(choices[on ? 1 : 0]!.value)} disabled={disabled} last ink={ink} />
     </View>
   }
-  return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} aria-required={!field.optional} {...problemProps(problem, field.hint)} style={{ gap: 12 }}>
+  return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} aria-required={!field.optional} {...problemProps(problem, field.hint)} style={{ gap: 12 }}
+    onPointerMove={pointing ? undefined : () => setPointing(true)}>
     <View style={tiles || compact ? { flexDirection: 'row', flexWrap: 'wrap', gap: 10 } : { gap: 10 }}>
       {choices.map((choice, index) => {
         const checked = value === choice.value
@@ -63,7 +67,7 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
             ...(compact ? { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' } : {}),
             ...(tiles ? { flexBasis: '29%', flexGrow: 1, maxWidth: '32%', minHeight: 92 } : {}),
             ...(photo ? { aspectRatio: 1, overflow: 'hidden' as const } : {}),
-            borderRadius: 12, borderWidth: 2, borderColor: checked || focused ? ink.text : problem ? ink.accent : hovered && !off ? ink.secondary : ink.border,
+            borderRadius: 12, borderWidth: 2, borderColor: checked || focused ? ink.text : problem ? ink.accent : hovered && pointing && !off ? ink.secondary : ink.border,
             backgroundColor: checked ? ink.muted : ink.background, opacity: disabled ? 0.65 : 1 })}>
           {photo ? <Image aria-hidden source={{ uri: new URL(photo, origin).href }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
             : <>{choice.icon || (choice.image && !choice.price) ? <View aria-hidden style={{ width: 28, height: 28 }}>

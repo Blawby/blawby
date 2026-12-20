@@ -358,7 +358,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         </View>
         {!card.chart ? legend(12) : null}
         {/* A figure card ends in its value in large type, as Airbnb's Menu Earnings. */}
-        {card.value && card.value_style === 'figure' ? <Figure style={{ marginTop: 'auto', color: ink.text, fontSize: 32, lineHeight: 40, fontWeight: '700' as const }}>{card.value}</Figure> : null}
+        {card.value && card.value_style === 'figure' ? <Figure testID={`dashboard-menu-${card.id}-figure`} style={{ marginTop: 'auto', color: ink.text, fontSize: 32, lineHeight: 40, fontWeight: '700' as const }}>{card.value}</Figure> : null}
         {card.details ? <CardDetails details={card.details} ink={ink} dark={dark} /> : null}
         {card.switch_link ? <ToggleRow label={card.switch_link.label} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
       </>

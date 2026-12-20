@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from 'react'
-import { StyleSheet, Text as BrowserText, TextInput as BrowserTextInput, View } from 'react-native'
+import { StyleSheet, Text as BrowserText, TextInput as BrowserTextInput, View, type TextStyle } from 'react-native'
 
 // The dashboard page sets the inherited face. Override React Native Web's
 // top-level System reset and let nested text inherit the surrounding styles.
@@ -23,8 +23,9 @@ export function Figure({ minimumScale = 0.4, style, children, ...props }: Compon
   const { fontSize = 14, lineHeight, marginTop } = StyleSheet.flatten(style) ?? {}
   const scale = box && natural > box ? Math.max(minimumScale, box / natural) : 1
   return <View style={{ alignSelf: 'stretch', minWidth: 0, marginTop }} onLayout={event => setBox(event.nativeEvent.layout.width)}>
-    <Text aria-hidden numberOfLines={1} onLayout={event => setNatural(event.nativeEvent.layout.width)}
-      style={[style, { position: 'absolute', top: 0, left: 0, marginTop: 0, opacity: 0, pointerEvents: 'none' }]}>{children}</Text>
+    {/* Measured without React Native Web's one-line clamp, which caps a text at its box's width: on one line, at its own full width. */}
+    <Text aria-hidden onLayout={event => setNatural(event.nativeEvent.layout.width)}
+      style={[style, { position: 'absolute', top: 0, left: 0, marginTop: 0, opacity: 0, pointerEvents: 'none', whiteSpace: 'nowrap', maxWidth: 'none' } as TextStyle]}>{children}</Text>
     <Text {...props} numberOfLines={1} style={[style, { marginTop: 0, fontSize: fontSize * scale, ...(lineHeight ? { lineHeight: lineHeight * scale } : {}) }]}>{children}</Text>
   </View>
 }

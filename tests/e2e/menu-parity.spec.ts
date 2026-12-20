@@ -653,24 +653,37 @@ test('earnings performance expands the selected month and preserves the future e
 })
 
 
-test('the Menu\'s Earnings figure shows a seven-figure month whole on one line at 375 px', async ({ page, baseURL }, info) => {
+// The drawn text's fractional width, not the whole-pixel scroll and client widths, which can be equal while the text is cut.
+const figureIsWhole = (element: Element) => {
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  return range.getBoundingClientRect().width <= element.getBoundingClientRect().width
+}
+
+test('the Menu\'s Earnings figure shows an ordinary and a seven-figure month whole on one line at 375 px', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
   const sql = (command: string) => localSql(baseURL!, command)
   const fixture = 'menu-parity-long-figure'
   const now = new Date().toISOString()
+  const figure = page.getByTestId('dashboard-menu-earnings-figure')
   try {
-    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
-      VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123456789, '{"title":"Stay"}', 123456789, 0, '${now}', '${now}')`)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.setViewportSize({ width: 375, height: 812 })
+    // The fixture's own month: an ordinary two-decimal amount is whole too.
     await page.goto(`/dashboard/${tenant.slug}/menu`)
-    const figure = page.getByTestId('dashboard-menu-earnings-figure')
+    await expect(figure).toContainText(/\d\.\d\d/)
+    await page.evaluate(() => document.fonts.ready)
+    expect(await figure.evaluate(figureIsWhole)).toBe(true)
+    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
+      VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123456789, '{"title":"Stay"}', 123456789, 0, '${now}', '${now}')`)
+    await page.goto(`/dashboard/${tenant.slug}/menu`)
     await expect(figure).toBeVisible()
     // The amount is the whole of it, on one line, with nothing cut off: the type is smaller, not the number.
     await expect(figure).toContainText('1,234,')
     await expect(figure).not.toContainText('…')
-    expect(await figure.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await page.evaluate(() => document.fonts.ready)
+    expect(await figure.evaluate(figureIsWhole)).toBe(true)
     expect(await figure.evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeLessThan(32)
     await picture(page, info, 'menu-earnings-long-figure-375')
   } finally {

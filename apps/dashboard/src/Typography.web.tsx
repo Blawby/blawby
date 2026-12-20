@@ -15,7 +15,7 @@ export function TextInput({ style, ...props }: ComponentProps<typeof BrowserText
 
 /**
  * A figure (an amount, a count) on one line, its type scaled down to fit its box rather than wrapped or cut, never below `minimumScale` of its size.
- * React Native Web does not implement `adjustsFontSizeToFit`, so the drawn text itself is measured: while its content is wider than its box the
+ * React Native Web does not implement `adjustsFontSizeToFit`, so the drawn text itself is measured: while it is wider than its box the
  * type is scaled by the shortfall, again when the box resizes or the face loads.
  */
 export function Figure({ minimumScale = 0.4, style, children, ...props }: ComponentProps<typeof BrowserText> & { minimumScale?: number }) {
@@ -28,10 +28,16 @@ export function Figure({ minimumScale = 0.4, style, children, ...props }: Compon
       element.style.fontSize = `${value}px`
       if (typeof lineHeight === 'number') element.style.lineHeight = `${lineHeight * value / fontSize}px`
     }
+    // The drawn text's own fractional width against the box's: whole-pixel scroll and client widths can be equal while the text is a fraction
+    // wider and cut. The text ends at least a pixel inside.
+    const range = document.createRange()
     const fit = () => {
       size(fontSize)
-      for (let step = 0; step < 4 && element.scrollWidth > element.clientWidth; step++) {
-        const next = Math.max(fontSize * minimumScale, parseFloat(element.style.fontSize) * element.clientWidth / element.scrollWidth)
+      for (let step = 0; step < 4; step++) {
+        range.selectNodeContents(element)
+        const text = Math.ceil(range.getBoundingClientRect().width), box = Math.floor(element.getBoundingClientRect().width) - 1
+        if (text <= box) break
+        const next = Math.max(fontSize * minimumScale, parseFloat(element.style.fontSize) * box / text)
         size(next)
         if (next === fontSize * minimumScale) break
       }

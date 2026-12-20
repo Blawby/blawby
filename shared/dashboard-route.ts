@@ -270,7 +270,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     const { kind, location_id, collection_id } = context.query
     const scope = productId === 'new' ? { ...(kind && { kind }), ...(location_id && { location_id }), ...(collection_id && { collection_id }), from_new: 'true' } : { product_id: productId }
     return { route: catalog(locationsScreenEndpoint(slug, 'address', { ...scope, location_slug: decodeURIComponent(address[2]!) }), slug),
-      flags: { id: productId === 'new' ? 'new-product-location-address' : 'product-location-address', index: false } }
+      flags: { id: productId === 'new' ? 'new-product-location-address' : 'product-location-address', index: false }, under: `products/${productId}${address[1] ?? ''}` }
   }
   if (productId === 'new') return undefined
   // The product's editor is addressed by the business's slug, so the page's batch carries it.

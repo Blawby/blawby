@@ -148,6 +148,11 @@ const FAILURE_CAUSES: Record<ScheduledFailureCode, 'delivery' | 'plan' | 'messag
   MISSING_IDEMPOTENCY_KEY: 'state', IDEMPOTENCY_CONFLICT: 'state',
 }
 
+/** What caused a failure; `plan` means its message could not be made, so there is no text it would have sent. */
+export function scheduledFailureCause(code: ScheduledFailureCode) {
+  return FAILURE_CAUSES[code]
+}
+
 /** True when a row's automatic message changed or was deleted since the row was planned; m is the scheduled_guest_messages alias. */
 export function scheduledTemplateChangedSql(alias: string): string {
   return `(${alias}.template_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_templates t WHERE t.id = ${alias}.template_id AND t.version = ${alias}.template_version))`

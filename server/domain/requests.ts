@@ -270,20 +270,29 @@ export interface BookedRecord extends Omit<ThreadOperationalRecord, 'review_id' 
   fingerprint: string
 }
 
+type BookedWindow = { start: { date: string; instant: string | null }; end: { date: string; instant: string | null } }
+/** Why a booking's window cannot be read, as the error bookedRecordWindow raises. */
+export type BookedWindowFailure = { statusCode: number; code: 'INVALID_HOME_TIMEZONE' | 'INVALID_BOOKING_TIME'; message: string; field: string }
+
 /**
  * When a booking starts and ends, as its own clock reads it: each end's local
  * day, and its instant when one is stored (a nights booking at a home with no
- * check-in or checkout time has the day alone).
+ * check-in or checkout time has the day alone); or why it cannot be read.
  */
-export function bookedRecordWindow(record: Pick<BookedRecord, 'id' | 'timezone' | 'starts_at' | 'ends_at'>):
-  { start: { date: string; instant: string | null }; end: { date: string; instant: string | null } } {
-  if (!isValidTimezone(record.timezone) || /^[+-]/.test(record.timezone)) throw new HTTPError({ statusCode: 500, message: `The booking ${record.id} has no IANA timezone`, data: { code: 'INVALID_HOME_TIMEZONE', field: 'timezone' } })
-  const at = (value: string) => {
-    if (isBookingDay(value)) return { date: value, instant: null }
-    if (!isValidInstant(value)) throw new HTTPError({ statusCode: 500, message: `The booking ${record.id} has an invalid start or end time`, data: { code: 'INVALID_BOOKING_TIME', field: 'startsAt' } })
-    return { date: localDateAt(new Date(value), record.timezone), instant: value }
-  }
-  return { start: at(record.starts_at), end: at(record.ends_at) }
+export function readBookedRecordWindow(record: Pick<BookedRecord, 'id' | 'timezone' | 'starts_at' | 'ends_at'>): { window: BookedWindow } | { failure: BookedWindowFailure } {
+  if (!isValidTimezone(record.timezone) || /^[+-]/.test(record.timezone)) return { failure: { statusCode: 500, code: 'INVALID_HOME_TIMEZONE', message: `The booking ${record.id} has no IANA timezone`, field: 'timezone' } }
+  const at = (value: string) => isBookingDay(value) ? { date: value, instant: null }
+    : isValidInstant(value) ? { date: localDateAt(new Date(value), record.timezone), instant: value } : null
+  const start = at(record.starts_at)
+  const end = at(record.ends_at)
+  if (!start || !end) return { failure: { statusCode: 500, code: 'INVALID_BOOKING_TIME', message: `The booking ${record.id} has an invalid start or end time`, field: 'startsAt' } }
+  return { window: { start, end } }
+}
+
+export function bookedRecordWindow(record: Pick<BookedRecord, 'id' | 'timezone' | 'starts_at' | 'ends_at'>): BookedWindow {
+  const result = readBookedRecordWindow(record)
+  if ('failure' in result) throw new HTTPError({ statusCode: result.failure.statusCode, message: result.failure.message, data: { code: result.failure.code, field: result.failure.field } })
+  return result.window
 }
 
 export async function readBookedRecord(db: DbClient, organizationId: string, id: string): Promise<BookedRecord | null> {

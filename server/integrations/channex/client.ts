@@ -1,14 +1,49 @@
+import { z } from 'zod'
 import { HTTPError } from 'nitro'
 import { ChannexDataError, object, resource, string, type JsonRecord, type Resource } from './data'
 
 /**
- * The Channex API, as Blawby calls it: one platform key, JSON:API bodies,
+ * The Channex API, as Blawby calls it: one key per account, JSON:API bodies,
  * and no wildcard passthrough. A call that fails throws a ChannexError.
  */
 
 export interface ChannexEnv {
   CHANNEX_BASE_URL?: string
   CHANNEX_API_KEY?: string
+  CHANNEX_STAGING_ROUTE?: string
+}
+
+// The existing staging inventory stays on its own credentials during a
+// group transition. New inventory belongs to the primary account. Never
+// replay a failed request against another account.
+const stagingRoute = z.object({
+  group_id: z.uuid(),
+  primary_group_id: z.uuid(),
+  property_ids: z.array(z.uuid()).min(1),
+  channel_ids: z.array(z.uuid()).min(1),
+  api_key: z.string().trim().min(1),
+  webhook_secret: z.string().trim().min(1),
+}).strict()
+
+export function stagingAccount(env: ChannexEnv) {
+  if (env.CHANNEX_STAGING_ROUTE === undefined) return null
+  let route: z.infer<typeof stagingRoute>
+  try {
+    route = stagingRoute.parse(JSON.parse(env.CHANNEX_STAGING_ROUTE))
+  } catch {
+    throw new ChannexError('Invalid Channex staging route', 500)
+  }
+  if (env.CHANNEX_BASE_URL !== 'https://app.channex.io/api/v1' || !env.CHANNEX_API_KEY?.trim()
+    || env.CHANNEX_API_KEY.trim() === route.api_key || route.group_id === route.primary_group_id) {
+    throw new ChannexError('Channex account routing requires distinct production and staging credentials and groups', 500)
+  }
+  return { ...route, env: { CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: route.api_key } }
+}
+
+export function channexAccount(env: ChannexEnv, resourceId: string): ChannexEnv {
+  const stage = stagingAccount(env)
+  if (stage && (stage.property_ids.includes(resourceId) || stage.channel_ids.includes(resourceId))) return stage.env
+  return env
 }
 
 /**
@@ -120,7 +155,7 @@ export async function channexList(env: ChannexEnv, path: string, type: string, f
 export const VRBO_CHANNEL = 'VRB'
 
 export async function propertyChannels(env: ChannexEnv, propertyId: string, channelCode?: string) {
-  const channels = await channexList(env, '/channels', 'channel', {
+  const channels = await channexList(channexAccount(env, propertyId), '/channels', 'channel', {
     'filter[property_id]': propertyId,
     ...(channelCode ? { 'filter[channel]': channelCode } : {}),
   })

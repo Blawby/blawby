@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { queryAll, queryFirst, type DbClient } from '~/server/db'
 import { bookingDay } from '~/server/domain/requests'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import type { ChannexEnv } from '~/server/integrations/channex/client'
+import { channexAccount, stagingAccount, type ChannexEnv } from '~/server/integrations/channex/client'
 import { notifyBookingChangeOwner, stayParty } from '~/server/utils/notifications'
 import { stayChangeDifferences } from '~/server/notifications/events'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
@@ -119,7 +119,10 @@ async function alertOwners(db: DbClient, env: CloudflareEnv, thread: { id: strin
 export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, request: AlterationRequest): Promise<'recorded' | 'reconciled' | 'unchanged' | 'ignored'> {
   const mapping = await queryFirst<{ organization_id: string; product_id: string; enabled: number }>(db,
     CHANNEX_PROPERTY_HOME, [request.propertyId])
-  if (!mapping || mapping.enabled !== 1) return 'ignored'
+  if (!mapping || mapping.enabled !== 1) {
+    if (!request.outcome && env.CHANNEX_STAGING_ROUTE !== undefined) throw new Error('The pending change request property is awaiting account transfer')
+    return 'ignored'
+  }
   const dedupeKey = `${PREFIX}${request.id}`
   let entry = await findMessageByDedupeKey(db, dedupeKey)
   if (!entry && request.outcome) return 'ignored'
@@ -200,8 +203,11 @@ export async function runAlterationRequestFeed(db: DbClient, env: CloudflareEnv,
   let recorded = 0
   let reconciled = 0
   const failures: string[] = []
-  for (const request of await listAlterationRequests(env, propertyId)) {
+  const stage = stagingAccount(env)
+  const accounts = propertyId ? [channexAccount(env, propertyId)] : stage ? [env, stage.env] : [env]
+  for (const account of accounts) for (const request of await listAlterationRequests(account, propertyId)) {
     try {
+      if ((propertyId && propertyId !== request.propertyId) || (stage && stage.property_ids.includes(request.propertyId) !== (account !== env))) throw new Error('Change request is outside its property or account')
       const outcome = await takeAlterationRequest(db, env, request)
       if (outcome === 'recorded') recorded += 1
       if (outcome === 'reconciled') reconciled += 1
@@ -227,8 +233,10 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
   const wanted: Outcome = input.decision === 'accept' ? 'accepted' : 'declined'
   let decision = await findMessageByDedupeKey(db, `booking-change-decision:${entry.id}`)
   if (!decision) {
-    const current = await readAlterationRequest(env, proposal.live_feed_event_id)
-    const answered = current.outcome ?? (await resolveAlterationRequest(env, current.id, input.decision)).outcome
+    const account = channexAccount(env, proposal.property_id)
+    const current = await readAlterationRequest(account, proposal.live_feed_event_id)
+    if (current.id !== proposal.live_feed_event_id || current.propertyId !== proposal.property_id || current.bookingId !== proposal.booking_id) throw new Error('The change request does not match this reservation')
+    const answered = current.outcome ?? (await resolveAlterationRequest(account, current.id, input.decision)).outcome
     if (!answered) throw new HTTPError({ statusCode: 502, message: 'Channex accepted the answer but still lists the change request as waiting. Reload before answering again.', data: { code: 'CHANNEX_DECISION_NOT_RECORDED', field: 'resolution' } })
     decision = await recordOutcome(db, entry, proposal, answered, !current.outcome && answered === wanted ? input.actorUserId : null)
   }

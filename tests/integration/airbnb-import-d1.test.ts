@@ -684,6 +684,8 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual([refreshedRules?.guests_included, refreshedRules?.price_per_extra_person, refreshedRules?.standard_fees], [3, 20, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 }])
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
+    assert.equal((await connection.syncFullCalendar(productId)).channel_push.state, 'pushed')
+    assert.equal(channex.restrictions[today()]!.rate, '999.00')
     // The host stops allowing pets on Airbnb, and a refresh brings that in.
     channex.booking = { ...channex.booking, guest_controls: { ...(channex.booking.guest_controls as Record<string, unknown>), allows_pets_as_host: false } }
     await connection.refreshContent(LISTING)

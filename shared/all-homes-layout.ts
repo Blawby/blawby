@@ -150,6 +150,15 @@ export const allHomesVisual = {
   dueStripe: { band: 6, gap: 6, upcoming: 0.3, owed: 0.85 },
 } as const
 
+/**
+ * What a stay's labelled stretch says by the day columns it spans, the same in the first paint, All Homes and the Month: fewer than two shows the
+ * guest's initial in a circle, two or more the first name (the text control ellipsizes a long one), and three or more the channel's mark beside it.
+ */
+export function stayCaption(days: number) {
+  const span = Math.round(days * 100) / 100
+  return { name: span >= 2, mark: span >= 3 }
+}
+
 export function reservationCorners(bar: VisibleStay, part: BarPart) {
   const radius = part.height / 2
   return {

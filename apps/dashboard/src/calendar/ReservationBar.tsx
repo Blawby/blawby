@@ -5,7 +5,7 @@ import { TriangleAlert } from '../ScreenGlyphs'
 import type { ImageSourcePropType } from 'react-native'
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
-import { allHomesVisual, dueLabelPlace, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
+import { allHomesVisual, dueLabelPlace, reservationCorners, stayCaption, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
@@ -36,6 +36,9 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
   const inset = useMemo(() => travel > 0 ? offset.interpolate({
     inputRange: [from, from + travel], outputRange: [0, travel], extrapolate: 'clamp',
   }) : undefined, [offset, from, travel])
+  // A short stretch shows the guest's initial in a circle, never a clipped name; an overbooked stay is marked at every span.
+  const { name: fits, mark: withMarks } = stayCaption(width / cellWidth)
+  const initial = Array.from(name)[0]?.toLocaleUpperCase()
   return <>{parts.map((part, index) => {
     const { start: startRadius, end: endRadius } = reservationCorners(bar, part)
     const mark = Math.max(12, part.height - 8)
@@ -61,11 +64,13 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
           <Rect width={stripe.band} height={stripe.band + stripe.gap} fill={due.owed ? colors.accent : foreground} fillOpacity={due.owed ? stripe.owed : stripe.upcoming} /></Pattern></Defs>
         <Rect width="100%" height="100%" fill={`url(#${id})`} />
       </Svg>)}
-      {part === named ? <Animated.View pointerEvents="none" style={[styles.caption, { width }, inset && { transform: [{ translateX: inset }] }]}>
+      {part === named ? <Animated.View pointerEvents="none" style={[styles.caption, { width }, !fits && styles.initialCaption, inset && { transform: [{ translateX: inset }] }]}>
         {stay.overbooked ? <View testID={`stay-overbooked-${stay.booking_id}`}><TriangleAlert size={12} color={foreground} /></View> : null}
-        {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
+        {!withMarks ? null : channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={{ width: mark, height: mark, borderRadius: mark / 2 }} /> : null}
-        <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}><Text>{name}</Text>{labels.slice(1).map(label => <Text key={label}>{` · ${label}`}</Text>)}</Text>
+        {fits ? <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}><Text>{name}</Text>{labels.slice(1).map(label => <Text key={label}>{` · ${label}`}</Text>)}</Text>
+          : <View testID="calendar-reservation-initial" aria-hidden style={[styles.avatar, { backgroundColor: foreground }]}>
+            <Text style={[styles.avatarInitial, { color: fill }]}>{initial}</Text></View>}
         {/* A due from the first night is written after the caption, and moves with it, so the guest's name is shortened rather than covered. */}
         {dues.map(({ due, id, place }) => place && 'right' in place ? <Text key={id} testID={`stay-due-${stay.booking_id}`} numberOfLines={1}
           style={[styles.dueLabel, styles.dueInline, due.owed ? { backgroundColor: colors.accent, color: colors.on_accent } : { backgroundColor: colors.closed_fill, color: colors.text }]}>{due.label}</Text> : null)}
@@ -80,6 +85,9 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
 const styles = StyleSheet.create({
   bar: { position: 'absolute', overflow: 'hidden', justifyContent: 'center' },
   caption: allHomesVisual.reservationCaption,
+  initialCaption: { justifyContent: 'center', paddingHorizontal: 0 },
+  avatar: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  avatarInitial: { fontSize: 11, fontWeight: '700' },
   name: allHomesVisual.reservationName,
   initial: allHomesVisual.reservationInitial,
   stripes: { position: 'absolute', top: 0 },

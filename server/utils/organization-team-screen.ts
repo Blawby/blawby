@@ -51,11 +51,15 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
     LEFT JOIN listing_message_members g ON g.listing_id = p.id AND g.organization_id = p.organization_id
     LEFT JOIN member m ON m.id = g.member_id AND m.organizationId = p.organization_id
     WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' AND ${presentProductSql('p')} ORDER BY lower(name), p.id`, params: [] }
-  return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], homes], read: async ({ env, organization, userId, rows }) => {
+  // The list names each member as their approved public profile does, as guests and clients read them.
+  const identities = leaf === 'index' ? { query: `SELECT member_id, public_name, public_photo_url FROM member_scheduling
+    WHERE organization_id = ${BATCH_VIEWER.organization} AND public_approved = 1 AND length(trim(public_name)) > 0`, params: [] } : undefined
+  return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], ...identities ? [identities] : [], homes], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows)
     const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
     const assignments = (rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }>).filter(home => canManage || home.member_id === organization.memberId || home.assigned_member_id === organization.memberId)
-    const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
+    const published = new Map((identities ? rows[team.queries.length]!.results as Array<{ member_id: string; public_name: string; public_photo_url: string | null }> : []).map(row => [row.member_id, row]))
+    const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization, data, published)
       : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
     const homeRows = (memberId: string, available = false): CatalogRow[] => [...new Map(assignments.filter(home => available || home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, assignments.find(candidate => candidate.id === home.id && candidate.member_id === memberId) ?? home])).values()].map(home => ({
       id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'vertical.host') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale) : platformText(locale, 'cms.unassigned'),
@@ -126,13 +130,15 @@ function removeMember(t: (key: string, values?: Record<string, string | number>)
 }
 
 /** The list: members, then the invitations still open. */
-function teamIndexDocument(locale: string, slug: string, organizationId: string, data: TeamData): CatalogScreenDocument {
+function teamIndexDocument(locale: string, slug: string, organization: DashboardOrganizationRow, data: TeamData, published: Map<string, { public_name: string; public_photo_url: string | null }>): CatalogScreenDocument {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const organizationId = organization.id
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const members = data.members.map((member): CatalogRow => ({
-    id: member.id, group: 'members', label: (member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email, summary_lines: 1, label_lines: 1,
-    image: member.user.image, avatar: true, badge: { label: organizationRoleLabel(member.role, locale), tone: 'neutral' },
+    id: member.id, group: 'members', label: (published.get(member.id)?.public_name.trim() || member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email, summary_lines: 1, label_lines: 1,
+    // Name and photo are one identity: an approved profile without a photo shows its own initial, not the account's photo.
+    image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, badge: { label: organizationRoleLabel(member.role, locale), tone: 'neutral' },
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
     ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: member.user.name || member.user.email }),
       menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member) }] } : {},
@@ -151,6 +157,7 @@ function teamIndexDocument(locale: string, slug: string, organizationId: string,
   }))
   return { title: t('team'), presentation: dashboardPresentation, fields: [], empty_title: t('no_members_found_for_this_organization'), empty_illustration: '/images/empty-states/team.webp', empty_image_size: 112,
     ...data.inviteRoles.length ? { header_actions: [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', to: `${base}/invite` }] } : {},
-    groups: [{ id: 'members', label: t('members') }, ...data.canViewInvitations ? [{ id: 'invitations', label: t('pending_invitations'), empty_label: t('no_pending_invitations'), empty_illustration: '/images/empty-states/team.webp' }] : []],
+    // A law firm's team is its attorneys and legal staff.
+    groups: [{ id: 'members', label: organization.vertical === 'service' ? platformText(locale, 'vertical.service.team') : t('members') }, ...data.canViewInvitations ? [{ id: 'invitations', label: t('pending_invitations'), empty_label: t('no_pending_invitations'), empty_illustration: '/images/empty-states/team.webp' }] : []],
     rows: [...members, ...invitations] }
 }

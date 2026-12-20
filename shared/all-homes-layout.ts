@@ -152,7 +152,7 @@ export const allHomesVisual = {
   homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
   homeMinimum: { fontSize: 10, lineHeight: 13 },
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
-  nightAmount: { textAlign: 'center', fontSize: 12, maxWidth: '100%', fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
+  nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
   nightMinimum: { fontSize: 11, fontWeight: '600' },
   reservationCaption: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingRight: 8 },
   reservationName: { fontSize: 12, fontWeight: '600', flexShrink: 0 },
@@ -169,10 +169,13 @@ export const allHomesVisual = {
  */
 export function nightAmountFontSize(text: string, width: number): number {
   const { fontSize } = allHomesVisual.nightAmount
+  const room = width - allHomesVisual.nightValue.paddingHorizontal * 2
+  // Most prices fit at the full size even if every character were a letter: no per-character count.
+  if (text.length * 0.7 * fontSize <= room) return fontSize
   // Em widths in the system face, rounded up: separators and spaces, tabular digits and signs, and letters.
   const ems = [...text].reduce((sum, char) => sum + (/[\s.,'’]/.test(char) ? 0.3 : /\p{L}/u.test(char) ? 0.7 : 0.6), 0)
-  const room = width - allHomesVisual.nightValue.paddingHorizontal * 2
-  return ems ? Math.max(fontSize * 0.6, Math.min(fontSize, room / ems)) : fontSize
+  // Half pixels, rounded down: a cell draws one of a few sizes.
+  return Math.max(fontSize * 0.6, Math.min(fontSize, Math.floor(room / ems * 2) / 2))
 }
 
 /**

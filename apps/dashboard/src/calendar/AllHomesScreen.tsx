@@ -167,6 +167,14 @@ type NightProps = Pick<RowProps, 'nightsStyle' | 'colors' | 'labels' | 'press' |
   checkoutInset: number
   cellWidth: number
 }
+// One style object per smaller price size, shared by every cell that draws it; the full size adds none.
+const amountSizes = new Map<number, { fontSize: number }>()
+function amountSize(fontSize: number) {
+  if (fontSize === allHomesVisual.nightAmount.fontSize) return null
+  let style = amountSizes.get(fontSize)
+  if (!style) amountSizes.set(fontSize, style = { fontSize })
+  return style
+}
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
 const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, active, checkoutInset, cellWidth, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
   if (covered) {
@@ -203,7 +211,7 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
     {night?.sibling_closure ? <Text numberOfLines={3} style={[{ fontSize: 11, padding: 3 }, active ? nightsStyle.activeText : nightsStyle.amount]}>{night.sibling_closure.reason}</Text> : null}
     {/* A long price ("THB 12,500") is whole and smaller in its cell, never cut. */}
     {!night?.sibling_closure && (!blocked || price) && <Text numberOfLines={1}
-      style={[styles.nightAmount, { fontSize: nightAmountFontSize(shown ?? '', cellWidth - Math.max(0, checkoutInset - 1)) },
+      style={[styles.nightAmount, amountSize(nightAmountFontSize(shown ?? '', cellWidth - Math.max(0, checkoutInset - 1))),
         active ? nightsStyle.activeText : nightsStyle.amount, blocked && styles.struckPrice]}>{shown}</Text>}
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}

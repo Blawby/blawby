@@ -11,58 +11,67 @@ function resolveSchema(schema: JsonSchema, root: JsonSchema): JsonSchema {
   return schema
 }
 
-function schemaTypes(schema: JsonSchema, root: JsonSchema): string[] {
-  const resolved = resolveSchema(schema, root)
-  const branches = (resolved.anyOf ?? resolved.oneOf) as JsonSchema[] | undefined
-  if (resolved.type) return [resolved.type].flat() as string[]
-  return [...new Set((branches ?? []).flatMap(branch => schemaTypes(branch, root)))]
-}
-
-// The result's own fields with their types. What is inside them is in the result itself.
-function listedOutputSchema(schema: JsonSchema, root = schema): JsonSchema {
-  const branches = schema.anyOf as JsonSchema[] | undefined
-  return {
-    type: 'object',
-    ...(schema.properties ? {
-      properties: Object.fromEntries(Object.entries(schema.properties as Record<string, JsonSchema>).map(([name, value]) => {
-        const field = resolveSchema(value, root)
-        const types = schemaTypes(field, root)
-        return [name, {
-          ...(types.length ? { type: types.length === 1 ? types[0] : types } : {}),
-          ...(field.enum ? { enum: field.enum } : {}),
-          ...('const' in field ? { const: field.const } : {}),
-        }]
-      })),
-    } : {}),
-    ...((schema.required as string[] | undefined)?.length ? { required: schema.required } : {}),
-    ...(branches ? { anyOf: branches.map(branch => listedOutputSchema(resolveSchema(branch, root), root)) } : {}),
-  }
-}
-
 // A pattern that only refuses blank text says nothing a caller needs before it writes.
 const NOT_BLANK = new Set(['^[\\s\\S]*\\S[\\s\\S]*$', '^(?=[\\s\\S]*\\S)[^\\r\\n]*$'])
 
-/** A schema as one line: `{title, items?: [{label (What it says)}]}`. A field with no type shown is text; `?` marks an optional one. */
-function schemaLine(value: JsonSchema, root: JsonSchema): string {
+const KNOWN_PATTERNS = new Map([
+  ['^([01]\\d|2[0-3]):[0-5]\\d$', 'HH:MM'], ['^([01][0-9]|2[0-3]):[0-5][0-9]$', 'HH:MM'], ['^\\d{4}-\\d{2}-\\d{2}$', 'YYYY-MM-DD'], ['^[A-Z]{3}$', 'ISO 4217'],
+])
+
+// `0-24|48|72`, not every number between; `sky[_xs|_sm]`, not every size of one name.
+function enumLine(values: unknown[]): string {
+  const parts: string[] = []
+  const sizes = ['_xxs', '_xs', '_sm', '_md', '_lg']
+  if (values.some(value => values.includes(`${value}${sizes[0]}`))) {
+    const sized = values.filter(value => sizes.every(size => values.includes(`${value}${size}`)))
+    return enumLine(values.filter(value => !sized.some(base => sizes.some(size => value === `${base}${size}`))).map(value => sized.includes(value) ? `${value}[${sizes.join('|')}]` : value))
+  }
+  for (let at = 0; at < values.length; at++) {
+    let end = at
+    while (Number.isInteger(values[at]) && values[end + 1] === (values[end] as number) + 1) end++
+    parts.push(end - at > 2 ? `${values[at]}-${values[end]}` : String(values[at]))
+    if (end - at > 2) at = end
+  }
+  return parts.join('|')
+}
+
+/** Long values and shapes already written out, by where they were, so each is written once. */
+type Written = { tool: string; first: Map<string, { name: string; tool: string }> }
+const nowhere = (): Written => ({ tool: '', first: new Map() })
+function once(line: string, where: string, written: Written): string {
+  if (line.length < 100) return line
+  const first = written.first.get(line)
+  if (first) return `as ${first.name}${first.tool === written.tool ? '' : ` in ${first.tool}`}`
+  written.first.set(line, { name: where, tool: written.tool })
+  return line
+}
+
+/** A schema as one line: `{title, items?: [{label (What it says)}]}`. A field with no type shown is text; `?` marks an optional one, `??` one that also takes null. */
+function schemaLine(value: JsonSchema, root: JsonSchema, written: Written = nowhere(), where = ''): string {
   const schema = resolveSchema(value, root)
   if ('const' in schema) return JSON.stringify(schema.const)
-  if (schema.enum) return (schema.enum as unknown[]).map(String).join('|')
+  if (schema.enum) return once(enumLine(schema.enum as unknown[]), where, written)
   const branches = (schema.anyOf ?? schema.oneOf) as JsonSchema[] | undefined
-  if (branches && !schema.properties) return [...new Set(branches.map(branch => schemaLine(branch, root)))].join(' or ')
+  if (branches && !schema.properties) return [...new Set(branches.map(branch => schemaLine(branch, root, written, where)))].join(' or ')
   return [schema.type ?? 'any'].flat().map(type => {
-    if (type === 'array') return `[${schemaLine((schema.items ?? {}) as JsonSchema, root)}]`
+    if (type === 'null') return 'null'
+    if (type === 'array') return `[${schemaLine((schema.items ?? {}) as JsonSchema, root, written, where)}]`
     if (type === 'object' && schema.properties) {
       const required = new Set(schema.required as string[] | undefined)
-      return `{${Object.entries(schema.properties as Record<string, JsonSchema>).map(([name, field]) => {
-        const line = schemaLine(field, root)
+      return once(`{${Object.entries(schema.properties as Record<string, JsonSchema>).map(([name, field]) => {
+        const full = schemaLine(field, root, written, name)
+        const line = required.has(name) ? full : full.replace(/(?: or |\|)null$/, '')
         const note = field.description ?? resolveSchema(field, root).description
-        return `${name}${required.has(name) ? '' : '?'}${line === 'string' ? '' : `: ${line}`}${note ? ` (${note})` : ''}`
-      }).join(', ')}}`
+        return `${name}${required.has(name) ? '' : line === full ? '?' : '??'}${line === 'string' ? '' : `: ${line}`}${note ? ` (${once(note as string, name, written)})` : ''}`
+      }).join(', ')}}`, where, written)
     }
-    const limits = [['minimum', '>='], ['maximum', '<='], ['maxLength', 'max '], ['maxItems', 'max ']]
-      .filter(([key]) => schema[key!] !== undefined).map(([key, sign]) => `${sign}${schema[key!]}`)
-    const pattern = typeof schema.pattern === 'string' && !NOT_BLANK.has(schema.pattern) ? [schema.pattern] : []
-    return [schema.format ?? type, ...limits, ...pattern].join(' ')
+    const range = [schema.minimum, schema.maximum === Number.MAX_SAFE_INTEGER ? undefined : schema.maximum]
+    const limits = [
+      ...(range.every(limit => limit !== undefined) ? [range.join(' to ')] : range[0] !== undefined ? [`>=${range[0]}`] : range[1] !== undefined ? [`<=${range[1]}`] : []),
+      ...(schema.maxLength && Number(schema.maxLength) < 1000 ? [`max ${schema.maxLength}`] : []),
+      ...(typeof schema.pattern === 'string' && !NOT_BLANK.has(schema.pattern) ? [KNOWN_PATTERNS.get(schema.pattern) ?? schema.pattern] : []),
+    ]
+    return [...(type === 'string' && (schema.format || limits.length) ? [schema.format].filter(Boolean) : [type]), ...limits].join(' ')
   }).join(' or ')
 }
 
@@ -72,9 +81,10 @@ const isBlockData = (branches: unknown): branches is JsonSchema[] => Array.isArr
   && branches.every(branch => String(branch.$ref).startsWith('#/$defs/content_') && branch.title)
 
 function blockDataSchema(fields: [unknown, JsonSchema][], root: JsonSchema): JsonSchema {
-  return { type: 'object', description: `Fields by block type; ? marks an optional one, and a field with no type shown is text. ${
+  return { type: 'object', description: `${BLOCK_FIELDS}${
     fields.map(([type, data]) => `${type} ${schemaLine(data, root)}`).join('; ')}` }
 }
+const BLOCK_FIELDS = 'Fields by block type: ? is optional, ?? is optional or null, no type shown is text. '
 
 // Every block type repeats one wrapper around its own data, so the wrapper is listed once and the data by type.
 function listedInputSchema(value: unknown, root: JsonSchema): unknown {
@@ -96,7 +106,8 @@ function listedInputSchema(value: unknown, root: JsonSchema): unknown {
   }
   if (isBlockData(schema.anyOf)) return blockDataSchema(schema.anyOf.map(branch => [branch.title, branch]), root)
   return Object.fromEntries(Object.entries(schema)
-    .filter(([key, nested]) => !(key === 'pattern' && NOT_BLANK.has(nested as string)) && !(key === 'minLength' && nested === 1))
+    .filter(([key, nested]) => !(key === 'pattern' && NOT_BLANK.has(nested as string)) && !(key === 'minLength' && nested === 1)
+      && !(key === 'additionalProperties' && nested === false) && !(key === 'required' && Array.isArray(nested) && !nested.length))
     .map(([key, nested]) => [key, listedInputSchema(nested, root)]))
 }
 
@@ -112,19 +123,103 @@ function listedTranslationInput(schema: JsonSchema): JsonSchema {
   return { ...rest, properties: { ...properties, resource_type: { ...properties.resource_type, description: `Values each kind takes. ${kinds.join('; ')}.${properties.content_blocks ? ' content_blocks and updated_at are for content_document only.' : ''}` } } }
 }
 
-function listedInput(tool: McpCatalogToolSnapshot, createProduct: Record<string, JsonSchema>): JsonSchema {
+const size = (value: unknown) => JSON.stringify(value).length
+const hasFields = (schema: JsonSchema): boolean => Boolean(schema.properties || (schema.items && hasFields(schema.items as JsonSchema))
+  || [schema.anyOf, schema.oneOf].some(branches => (branches as JsonSchema[] | undefined)?.some(hasFields)) || schema.$ref)
+
+// A field whose contents are said in words: its type stays, for clients that build a form or a typed call from it.
+function describedField(schema: JsonSchema, description: string): JsonSchema {
+  const nullable = ((schema.anyOf ?? schema.oneOf) as JsonSchema[] | undefined)?.some(branch => branch.type === 'null')
+  const type = schema.type ?? (nullable ? ['object', 'null'] : 'object')
+  return {
+    type,
+    ...([type].flat().includes('array') ? { items: { type: (schema.items as JsonSchema | undefined)?.type ?? 'object' } } : {}),
+    ...(schema.maxItems ? { maxItems: schema.maxItems } : {}),
+    description,
+  }
+}
+
+// Page blocks are explained once, in append_content_block.
+function pointToBlocks(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(pointToBlocks)
+  if (!value || typeof value !== 'object') return value
+  const schema = value as JsonSchema
+  if (schema.$ref === '#/$defs/content_block_media') return { type: 'object', description: 'as media in append_content_block' }
+  if ((schema.description as string | undefined)?.startsWith?.(BLOCK_FIELDS)) return { type: 'object', description: 'the fields append_content_block lists for this type' }
+  const listed = Object.fromEntries(Object.entries(schema).map(([key, nested]) => [key, pointToBlocks(nested)]))
+  const wrapper = schema.properties as Record<string, JsonSchema> | undefined
+  return (wrapper?.data?.description as string | undefined)?.startsWith?.(BLOCK_FIELDS)
+    ? { ...listed, properties: { ...listed.properties as object, ...(wrapper!.type ? { type: { type: 'string', description: 'a type append_content_block lists' } } : {}) } } : listed
+}
+
+const withoutNull = (schema: JsonSchema): JsonSchema => {
+  const branches = (schema.anyOf as JsonSchema[] | undefined)?.filter(branch => branch.type !== 'null')
+  if (branches?.length === 1) return { ...branches[0], ...(schema.description ? { description: schema.description } : {}) }
+  return Array.isArray(schema.type) && schema.type.includes('null') ? { ...schema, type: schema.type.length === 2 ? schema.type[0] : schema.type.filter(type => type !== 'null') } : schema
+}
+
+// An update takes what its create tool takes, so only what differs is said.
+function asInCreate(name: string, field: JsonSchema, created: JsonSchema | undefined, createTool: string, root: JsonSchema): string | null {
+  const [fields, known] = [field, created].map(schema => schema?.properties as Record<string, JsonSchema> | undefined)
+  if (!fields || !known) return null
+  const own = Object.entries(fields).filter(([key, value]) => !known[key] || size(withoutNull(value)) !== size(withoutNull(known[key])))
+  const missing = Object.keys(known).filter(key => !fields[key])
+  const nullable = Object.entries(fields).some(([key, value]) => known[key] && size(value) !== size(known[key]))
+  return [`As ${name} in ${createTool}, with only the fields you change`, ...(missing.length ? [`without ${missing.join(', ')}`] : []), ...(nullable ? ['null clears one'] : []),
+    ...(own.length ? [`plus ${schemaLine({ type: 'object', properties: Object.fromEntries(own) }, root)}`] : [])].join('; ')
+}
+
+// The fields of a list's items that another tool already explains, each pointing there.
+const ITEMS_EXPLAINED_IN: Record<string, [field: string, tool: string]> = { batch_create_products: ['products', 'create_product'], replace_resource_localizations: ['items', 'put_resource_localization'] }
+
+function listedInput(tool: McpCatalogToolSnapshot, explained: Map<string, JsonSchema>, written: Written): JsonSchema {
   const isTranslation = (tool.inputSchema.allOf as { if?: JsonSchema }[] | undefined)?.every(rule => (rule.if?.properties as JsonSchema | undefined)?.resource_type)
-  const { $defs, ...schema } = listedInputSchema(isTranslation ? listedTranslationInput(tool.inputSchema) : tool.inputSchema, tool.inputSchema) as JsonSchema
-  const products = (schema.properties as Record<string, JsonSchema> | undefined)?.products
-  const fields = (products?.items as JsonSchema | undefined)?.properties as Record<string, JsonSchema> | undefined
-  // A list of products takes the product create_product takes.
-  for (const name of ['stay', 'details', 'variants']) {
-    if (fields?.[name] && JSON.stringify(fields[name]) === JSON.stringify(createProduct[name])) {
-      fields[name] = { type: fields[name].type, description: `Same as ${name} in create_product; read that tool before writing it.` }
+  const listed = listedInputSchema(isTranslation ? listedTranslationInput(tool.inputSchema) : tool.inputSchema, tool.inputSchema) as JsonSchema
+  const root = (tool.name === 'append_content_block' ? listed : pointToBlocks(listed)) as JsonSchema
+  const { $defs, ...schema } = root
+  const fields = schema.properties as Record<string, JsonSchema> | undefined
+  if (!fields) return schema
+  // The selected business and its ID are explained once, in the server's instructions.
+  if (fields.organization_id) fields.organization_id = { type: 'string' }
+  const createTool = tool.name.replace(/^update_/, 'create_')
+  const created = createTool === tool.name ? undefined : explained.get(createTool)?.properties as Record<string, JsonSchema> | undefined
+  const [list, source] = ITEMS_EXPLAINED_IN[tool.name] ?? []
+  if (list) {
+    const items = (fields[list]!.items as JsonSchema).properties as Record<string, JsonSchema>
+    const known = explained.get(source!)!.properties as Record<string, JsonSchema>
+    for (const [name, item] of Object.entries(items)) if (known[name] && size(item) > 200) items[name] = { type: item.type, description: `as ${name} in ${source}` }
+  }
+  for (const [name, field] of Object.entries(fields)) {
+    const values = (field.enum ?? (field.items as JsonSchema | undefined)?.enum) as unknown[] | undefined
+    const listedIn = values && once(enumLine(values), name, written)
+    if (listedIn?.startsWith('as ')) fields[name] = describedField({ ...field, items: field.items && { type: 'string' } }, `${field.description ? `${field.description} ` : ''}Values ${listedIn}.`)
+    if (!hasFields(field)) continue
+    const resolved = resolveSchema(field, root)
+    const note = (field.description ?? resolved.description) as string | undefined
+    const contents = [asInCreate(name, resolved, created?.[name], createTool, root), schemaLine(field, root, written, name)].filter(line => line !== null).sort((a, b) => a.length - b.length)[0]!
+    const line = describedField(resolved, note ? `${note} ${contents}` : contents)
+    if (size(line) < size(field) || JSON.stringify(field).includes('"$ref"')) fields[name] = line
+  }
+  return schema
+}
+
+// The tool that explains a value comes first, whatever order the catalog is in.
+const explains = (name: string) => name === 'create_product' ? 0 : name === 'update_product' ? 1 : name.startsWith('create_') ? 2 : 3
+const byExplaining = (a: { name: string }, b: { name: string }) => explains(a.name) - explains(b.name) || (a.name < b.name ? -1 : 1)
+
+// A long field is explained in the first tool that takes it, create tools first; the others name that tool.
+function withSharedFields<T extends { name: string; inputSchema: JsonSchema }>(tools: T[]): T[] {
+  const seen = new Map<string, string>()
+  for (const tool of [...tools].sort(byExplaining)) {
+    const fields = tool.inputSchema.properties as Record<string, JsonSchema> | undefined
+    for (const [name, field] of Object.entries(fields ?? {})) {
+      const key = JSON.stringify([name, field])
+      const source = seen.get(key)
+      if (!source) seen.set(key, tool.name)
+      else if (size(field) > 200) fields![name] = describedField(field, `As in ${source}.`)
     }
   }
-  const used = Object.entries(($defs ?? {}) as JsonSchema).filter(([name]) => JSON.stringify(schema).includes(`"#/$defs/${name}"`))
-  return used.length ? { ...schema, $defs: Object.fromEntries(used) } : schema
+  return tools
 }
 
 /** The blocks in a call, each with the one schema its type has, so a refusal can name the block instead of every type it is not. */
@@ -144,13 +239,18 @@ export function blocksInCall(value: unknown, schema: JsonSchema, root = schema, 
 
 /** What tools/list sends. Calls and results are checked against the full definitions. */
 export function listedMcpTools(tools: (McpCatalogToolSnapshot & { fileParams?: string[] })[]) {
-  const createProductTool = tools.find(tool => tool.name === 'create_product')!
-  const createProduct = (listedInputSchema(createProductTool.inputSchema, createProductTool.inputSchema) as JsonSchema)
-  return tools.map(tool => ({
-    name: tool.name, title: tool.title, description: tool.description,
-    inputSchema: listedInput(tool, createProduct.properties as Record<string, JsonSchema>),
-    outputSchema: listedOutputSchema(tool.outputSchema ?? {}),
-    annotations: tool.annotations, securitySchemes: tool.securitySchemes,
-    _meta: { securitySchemes: tool.securitySchemes, ...(tool.fileParams?.length ? { 'openai/fileParams': tool.fileParams } : {}) },
+  const explained = new Map(tools.map(tool => [tool.name, listedInputSchema(tool.inputSchema, tool.inputSchema) as JsonSchema]))
+  const first = nowhere().first
+  const inputs = new Map([...tools].sort(byExplaining).map(tool => [tool.name, listedInput(tool, explained, { tool: tool.name, first })]))
+  return withSharedFields(tools.map((tool) => {
+    const { title: _title, idempotentHint, ...hints } = (tool.annotations ?? {}) as Record<string, unknown>
+    return {
+      name: tool.name, title: tool.title, description: tool.description,
+      inputSchema: inputs.get(tool.name)!,
+      // The result carries its own field names; the full contract is in the docs.
+      outputSchema: { type: 'object' as const },
+      annotations: { ...hints, ...(idempotentHint ? { idempotentHint } : {}) }, securitySchemes: tool.securitySchemes,
+      ...(tool.fileParams?.length ? { _meta: { 'openai/fileParams': tool.fileParams } } : {}),
+    }
   }))
 }

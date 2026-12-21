@@ -9,7 +9,7 @@ import { createPost, deletePost, getPost, listPosts, updatePost, type Post } fro
 import { failureOf, getSocialConnections, parsePublishTargets, publishPost, reconcilePostPublication, SOCIAL_CHANNELS } from '~/server/utils/social-publication'
 import { MetaGraphError } from '~/server/utils/meta-graph'
 import { DiscordError } from '~/server/utils/discord-bot'
-import { listChannelPosts, getChannelPost, deleteChannelPost, listDiscordChannels, parseChannelTarget, sendDiscordMessage } from '~/server/utils/social-channel-posts'
+import { listChannelPosts, deleteChannelPost, listDiscordChannels, parseChannelTarget, sendDiscordMessage } from '~/server/utils/social-channel-posts'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { findOrganizationById } from '~/server/utils/member-access'
 import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render'
@@ -26,8 +26,8 @@ const publishTargetSchema = {
       type: 'object', additionalProperties: false,
       properties: {
         channel: { enum: [...SOCIAL_CHANNELS] },
-        target_id: { type: 'string', description: 'The Page, professional account or Discord channel id from get_social_connections.' },
-        connection_revision: { type: 'string', description: 'The connection_revision get_social_connections returned with it.' },
+        target_id: { type: 'string', description: 'From get_social_connections.' },
+        connection_revision: { type: 'string', description: 'Returned with it.' },
       },
       required: ['channel', 'target_id', 'connection_revision'],
     },
@@ -53,11 +53,11 @@ const socialConnectionObject = {
 
 const channelTargetProperties = {
   channel: { type: 'string', enum: [...SOCIAL_CHANNELS] },
-  target_id: { type: 'string', description: 'The exact target_id returned by get_social_connections.' },
-  connection_revision: { type: 'string', description: 'The connection_revision returned with that target.' },
+  target_id: { type: 'string', description: 'From get_social_connections.' },
+  connection_revision: { type: 'string', description: 'Returned with that target.' },
 } as const
 const channelTargetRequired = ['channel', 'target_id', 'connection_revision']
-const discordChannelInput = { type: 'string', description: 'Discord only, optional: a channel in the connected server from list_discord_channels. Without it, the connected channel.' }
+const discordChannelInput = { type: 'string', description: 'Discord: from list_discord_channels; defaults to the connected channel.' }
 const discordTargetProperties = { ...channelTargetProperties, channel: { type: 'string', enum: ['discord'] } } as const
 const channelPostObject = {
   type: 'object', additionalProperties: false,
@@ -81,7 +81,7 @@ const channelPostObject = {
 export const POSTS_TOOLS: McpToolDefinition[] = [
   organizationTool({
     name: 'get_social_connections',
-    description: "Read the site's saved website, Facebook Page, Instagram and Discord publishing destinations before selecting a target. Returns target_id, connection_revision, supported formats and operations, setup links and saved setup problems. A channel operation checks access through its provider.",
+    description: 'Read the site’s Facebook, Instagram and Discord connections, with the target_id and connection_revision other tools need.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {},
@@ -96,21 +96,14 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'list_channel_posts',
-    description: 'Read live posts directly from the explicitly selected connected Facebook Page, Instagram professional account or Discord channel. For Discord this is every message in the channel, or in another channel of the connected server named by discord_channel_id, with its author, so requests posted there can become tasks with create_task. Does not import website posts or media. Read get_social_connections first and supply the exact channel, target_id and connection_revision. next_after is the provider\'s cursor; pass it as after for the next page.',
+    description: 'Read live posts from a connected Facebook Page or Instagram account, or every message in a Discord channel. Needs channel, target_id and connection_revision from get_social_connections. Pass next_after as after for more.',
     domain: 'posts', minimumRole: 'admin', inputSchema: { ...channelTargetProperties, discord_channel_id: discordChannelInput, after: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
     required: channelTargetRequired,
     outputSchema: { type: 'object', properties: { posts: { type: 'array', items: channelPostObject }, next_after: { type: ['string', 'null'] } }, required: ['posts', 'next_after'] },
   }),
   organizationTool({
-    name: 'get_channel_post',
-    description: "Read one post from the selected connected Facebook Page, Instagram professional account or Discord channel when the user wants its current caption, media, link or, for Discord, its author. Use provider_post_id from list_channel_posts with the exact target from get_social_connections. Website content is unchanged.",
-    domain: 'posts', minimumRole: 'admin', inputSchema: { ...channelTargetProperties, discord_channel_id: discordChannelInput, provider_post_id: { type: 'string' } },
-    required: [...channelTargetRequired, 'provider_post_id'],
-    outputSchema: { type: 'object', properties: { post: channelPostObject }, required: ['post'] },
-  }),
-  organizationTool({
     name: 'list_discord_channels',
-    description: 'List the text and announcement channels the Blawby bot can see in the connected Discord server, to read with list_channel_posts or write to with send_discord_message. Read get_social_connections first and supply its Discord target_id and connection_revision.',
+    description: 'List the connected Discord server’s channels. Needs target_id and connection_revision from get_social_connections.',
     domain: 'posts', minimumRole: 'admin', inputSchema: discordTargetProperties,
     required: channelTargetRequired,
     outputSchema: { type: 'object', properties: { channels: { type: 'array', items: { type: 'object', additionalProperties: false,
@@ -119,17 +112,17 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'send_discord_message',
-    description: 'Send a message as the Blawby bot to a channel in the connected Discord server, optionally replying to one message there. Only when the user asked to send it. Read get_social_connections first; discord_channel_id comes from list_discord_channels. Reuse idempotency_key only to retry the same message: Discord returns the message already sent for a retry within a few minutes; after that, read list_channel_posts before sending again.',
+    description: 'Send a message as the Blawby bot to a Discord channel, only when the user asks. If a retry comes minutes later, check list_channel_posts first.',
     domain: 'posts', minimumRole: 'admin',
     inputSchema: { ...discordTargetProperties, discord_channel_id: discordChannelInput, content: { type: 'string', minLength: 1, maxLength: 2000 },
-      reply_to_message_id: { type: 'string', description: 'Optional: the provider_post_id of a message in that channel to reply to.' },
+      reply_to_message_id: { type: 'string', description: 'The provider_post_id to reply to.' },
       idempotency_key: { type: 'string', minLength: 8, maxLength: 128, pattern: '^[a-zA-Z0-9_-]{8,128}$' } },
     required: [...channelTargetRequired, 'content', 'idempotency_key'],
     outputSchema: { type: 'object', properties: { post: channelPostObject }, required: ['post'] },
   }),
   organizationTool({
     name: 'delete_channel_post',
-    description: 'Permanently delete exactly the provider_post_id on the explicitly selected connected Facebook Page, or the Blawby bot\'s message in the connected Discord channel. Keeps the website post and marks its publication receipt removed. Read get_social_connections and list_channel_posts first. Instagram deletion is unavailable with this app\'s Instagram Login connection; delete Instagram posts in Instagram. Use delete_post to remove website content separately.',
+    description: 'Permanently delete a Facebook Page post or one of the Blawby bot’s Discord messages. The website post stays. Instagram posts can only be deleted in Instagram.',
     domain: 'posts', minimumRole: 'admin', inputSchema: { ...channelTargetProperties, channel: { type: 'string', enum: ['facebook', 'discord'] }, provider_post_id: { type: 'string' } },
     required: [...channelTargetRequired, 'provider_post_id'],
     outputSchema: { type: 'object', properties: {
@@ -139,7 +132,7 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'list_posts',
-    description: "List draft or published short website posts when the user wants to find announcements to review or edit. Results are paginated, newest change first. Filter by location_id for one location. Use list_channel_posts for live Facebook or Instagram posts.",
+    description: 'List short website posts, newest change first. Live social posts are in list_channel_posts.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {
@@ -155,7 +148,7 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'get_post',
-    description: "Read a short website post before editing or publishing it. Returns its caption, call to action, ordered media, website status, draft preview link and stored Facebook, Instagram or Discord publication receipts. Use get_channel_post for current provider content.",
+    description: 'Read a short website post, its preview link and where it was published.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: { post_id: { type: 'string' } },
@@ -164,13 +157,13 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'create_post',
-    description: "Create a draft short post when the user wants an announcement, event notice or offer. Supports a plain-text caption, ordered media, optional title, location and call to action. It stays private until publish_post. Creating a draft completes any accepted task to create a post. Use a new idempotency_key for each post and reuse it only for retries of that request. Long-form articles use create_blog_post.",
+    description: 'Create a draft short post, such as an announcement or offer. Publish it with publish_post. For articles use create_blog_post.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {
-      idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'A value you make up once for this post, such as a UUID, and reuse only to retry this same request.' },
+      idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'Make one up; reuse only to retry.' },
       ...postUpdateProperties,
-      visibility: { ...postUpdateProperties.visibility, default: 'listed', description: 'New drafts default to listed. Listed posts appear in feeds after publication; unlisted posts are reachable only by their URL. This setting does not publish the draft.' },
+      visibility: { ...postUpdateProperties.visibility, default: 'listed', description: 'unlisted: by URL only. Does not publish.' },
       slug: postSlugSchema,
       media: postMediaSchema,
     },
@@ -179,14 +172,14 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'update_post',
-    description: 'Change at least one supplied website post field. Use the current updated_at from get_post. Omitted fields retain their values; null clears a nullable field. Published social posts are unchanged.',
+    description: 'Edit a website post. Published social posts don’t change.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {
       post_id: { type: 'string' },
-      updated_at: { type: 'string', description: 'Current post.updated_at from get_post. A stale revision refuses the change.' },
+      updated_at: { type: 'string', description: 'From get_post.' },
       ...postUpdateProperties,
-      location_id: { ...postUpdateProperties.location_id, description: 'Omit to retain the current scope. A location ID scopes the post there; null makes it organization-wide.' },
+      location_id: { ...postUpdateProperties.location_id, description: 'Omit to keep; null: the whole organization.' },
       anyOf: Object.keys(postUpdateProperties).map(field => ({ required: [field] })),
     },
     required: ['post_id', 'updated_at'],
@@ -194,25 +187,25 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'publish_post',
-    description: 'Publish the post to the selected website or social destinations, returning one result per target with its status: published, already_published, failed with the provider error, or skipped. Publish again after a failure once its cause is fixed. A provider_unreachable failure may still have reached the destination: find its post there and pass that provider_post_id to reconcile_post_publication before publishing again.',
+    description: 'Publish a post to the website, Facebook, Instagram or Discord, with one result per destination. After provider_unreachable, look for the post there and use reconcile_post_publication before trying again.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {
       post_id: { type: 'string' },
       updated_at: { type: 'string', description: 'The post\'s updated_at as you last read it.' },
-      targets: { type: 'array', minItems: 1, maxItems: 1 + SOCIAL_CHANNELS.length, items: publishTargetSchema, description: 'One entry per destination, each channel at most once.' },
+      targets: { type: 'array', minItems: 1, maxItems: 1 + SOCIAL_CHANNELS.length, items: publishTargetSchema, description: 'Each channel once.' },
     },
     required: ['post_id', 'updated_at', 'targets'],
     outputSchema: postPublishResultObject,
   }),
   organizationTool({
     name: 'reconcile_post_publication',
-    description: 'Read an existing social publication on its destination and refresh its receipt without publishing. Supply provider_post_id only for the exact post on the connected destination.',
+    description: 'Check a social post on its destination and update its status, without publishing. provider_post_id must be that exact post.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {
-      publication_id: { type: 'string', description: 'The publication id from get_post or a publish_post outcome.' },
-      provider_post_id: { type: 'string', description: 'Optional: the Facebook post id, Instagram media id or Discord message id it became.' },
+      publication_id: { type: 'string', description: 'From get_post.' },
+      provider_post_id: { type: 'string', description: 'The provider’s ID for the post, if known.' },
     },
     required: ['publication_id'],
     outputSchema: {
@@ -224,7 +217,7 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'delete_post',
-    description: 'Delete a post from the website. Its Facebook, Instagram and Discord posts are not deleted; use delete_channel_post for an explicit supported channel deletion.',
+    description: 'Delete a website post. Its social posts stay; delete those with delete_channel_post.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: { post_id: { type: 'string' } },
@@ -346,7 +339,6 @@ export async function handlePostsTools(ctx: McpExecutorContext): Promise<unknown
       return renderStructuredResponse(result, withMcpLink('Publication confirmed.', 'View post', result.publication.public_url))
     }
     case 'list_channel_posts':
-    case 'get_channel_post':
     case 'delete_channel_post':
     case 'list_discord_channels':
     case 'send_discord_message': {
@@ -357,9 +349,6 @@ export async function handlePostsTools(ctx: McpExecutorContext): Promise<unknown
           return await listChannelPosts(env, organization.organizationId, target, {
             after: optionalString(args, 'after') ?? null, limit: args.limit === undefined ? 25 : args.limit as number,
           }, discordChannelId)
-        }
-        if (toolName === 'get_channel_post') {
-          return { post: await getChannelPost(env, organization.organizationId, target, requiredString(args, 'provider_post_id'), discordChannelId) }
         }
         if (toolName === 'list_discord_channels') return await listDiscordChannels(env, organization.organizationId, target)
         if (toolName === 'send_discord_message') {

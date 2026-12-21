@@ -5,7 +5,7 @@ import { Miniflare } from 'miniflare'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { countActiveHomes, getOrganizationBillingStatus, getOrganizationSubscriptionPrice, homesQuote, parseHomesAdding } from '../../server/utils/billing.ts'
 import { createLocation, deleteLocation, updateLocation } from '../../server/utils/location-management.ts'
-import { createProduct, deleteProduct, getProduct, reconcileProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
+import { createProduct, deleteProduct, getProduct, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
 import { returnExtrasToDraftsForPlanEnd } from '../../server/utils/billing-plan-end.ts'
@@ -161,9 +161,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.deepEqual(await Promise.all(activationBoundaryTables.map(table => db.prepare(`SELECT * FROM ${table} WHERE organization_id = 'inn' ORDER BY rowid`).all().then(result => result.results))), beforePublication)
     assert.deepEqual(stripeRequests, stripeBeforePublication)
     assert.equal(await counts('inn'), 0)
-    await reconcileProducts(db, { env, organizationId: 'inn', actor, allowHomeActivation: false, idempotencyKey: 'draft-home-edit', products: [
-      { product_id: villas[0]!.product_id, kind: 'stay', name: villas[0]!.name, description: 'Edited while still a draft' },
-    ] })
+    await updateProduct(db, { env, organizationId: 'inn', productId: villas[0]!.product_id, actor, allowHomeActivation: false, patch: { description: 'Edited while still a draft' } })
     assert.equal(await db.prepare('SELECT description FROM products WHERE organization_id = ? AND id = ?').bind('inn', villas[0]!.product_id).first('description'), 'Edited while still a draft')
     assert.equal(await counts('inn'), 0)
     // Publishing makes each live, billed and reported.
@@ -207,13 +205,6 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     const beforeReactivation = await Promise.all(activationBoundaryTables.map(table => db.prepare(`SELECT * FROM ${table} WHERE organization_id = 'inn' ORDER BY rowid`).all().then(result => result.results)))
     const stripeBeforeReactivation = stripeRequests.slice()
     await assert.rejects(updateProduct(db, { env, organizationId: 'inn', productId: villas[2]!.product_id, actor, patch: { active: true, name: 'Refused activation' }, allowHomeActivation: false }), dashboardRequired)
-    assert.deepEqual(await Promise.all(activationBoundaryTables.map(table => db.prepare(`SELECT * FROM ${table} WHERE organization_id = 'inn' ORDER BY rowid`).all().then(result => result.results))), beforeReactivation)
-    assert.deepEqual(stripeRequests, stripeBeforeReactivation)
-    // A mixed catalog write is refused whole, including its unrelated dish edit.
-    await assert.rejects(reconcileProducts(db, { env, organizationId: 'inn', actor, allowHomeActivation: false, idempotencyKey: 'refused-home-reactivation', products: [
-      { product_id: villas[2]!.product_id, kind: 'stay', name: 'Refused reconcile activation', active: true },
-      { product_id: soup.id, kind: 'dish', name: 'Refused soup edit' },
-    ] }), dashboardRequired)
     assert.deepEqual(await Promise.all(activationBoundaryTables.map(table => db.prepare(`SELECT * FROM ${table} WHERE organization_id = 'inn' ORDER BY rowid`).all().then(result => result.results))), beforeReactivation)
     assert.deepEqual(stripeRequests, stripeBeforeReactivation)
     assert.equal(await counts('inn'), 3)

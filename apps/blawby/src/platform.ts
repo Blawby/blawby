@@ -30,7 +30,6 @@ import '@formatjs/intl-displaynames/locale-data/zh-Hant.js'
 import { useState } from 'react'
 import { AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
 import * as Network from 'expo-network'
-import { clearInitialURL } from 'expo-linking'
 import { ApplicationReleaseType, getIosApplicationReleaseTypeAsync, getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import * as Notifications from 'expo-notifications'
 import { reportExpoError } from './error-report'
@@ -263,8 +262,8 @@ export const platform: Platform = {
     const result = await WebBrowser.openAuthSessionAsync(url, redirect, { preferEphemeralSession: true })
     return result.type === 'success' ? result.url : undefined
   },
-  // The signed-out app shows its sign-in screen (app/_layout.tsx); the next sign-in opens where that session belongs, not at a link this one followed.
-  async ended() { clearInitialURL() },
+  // The signed-out app shows its sign-in screen (app/_layout.tsx).
+  async ended() {},
   // Another session or business starts its own stack: nothing the previous one had open, a sheet included, stays under it.
   async land(to) {
     if (router.canDismiss()) router.dismissAll()

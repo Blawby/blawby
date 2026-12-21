@@ -1980,6 +1980,8 @@
   "cms.up_to_value_1_value_2_per_value_3": "Fino a {value_1} {value_2} per {value_3}",
   "cms.any_party_the_times_have_room_for": "Qualsiasi gruppo per cui gli orari hanno posto",
   "cms.continue_your_listing": "Continua il tuo annuncio",
+  "cms.remove_this_listing": "Rimuovere questo annuncio?",
+  "cms.remove_unfinished_listing_detail": "Il tuo annuncio incompleto e le tue risposte verranno eliminati. Non è possibile annullare.",
   "cms.pick_up_where_you_left_off": "Riprendi da dove eri rimasto.",
   "cms.how_would_you_like_to_add_a_home": "Come vuoi aggiungere un alloggio?",
   "cms.start_with_the_location_and_listing_details": "Inizia dalla posizione e dai dettagli dell’annuncio.",

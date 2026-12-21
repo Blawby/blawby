@@ -1071,6 +1071,19 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     if (step.id === 'visibility') expect(flow.draft?.answers.stay_map_sharing).toBe('specific')
     if (step.id === 'discounts') expect(flow.draft?.answers).toMatchObject({ weekly_percent_enabled: 1, weekly_percent: 10 })
   }
+
+  // The unfinished listing is removed from its card's menu, asked first; inside the setup the same Remove listing sits beside Save & exit.
+  await page.goto(setup)
+  await expect(page.getByRole('button', { name: 'Remove listing', exact: true })).toBeVisible()
+  await page.goto(catalog)
+  await page.getByTestId('catalog-intro').getByRole('button', { name: 'More options', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Remove listing', exact: true }).click()
+  const confirm = page.getByRole('dialog')
+  await expect(confirm.getByText('Remove this listing?', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-setup-remove-375.png') })
+  await confirm.getByRole('button', { name: 'Remove listing', exact: true }).click()
+  await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
+  expect((await read()).draft).toBeNull()
 })
 
 test('homes that share availability close each other\'s nights in both calendars at 375 px', async ({ page, baseURL }, testInfo) => {

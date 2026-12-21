@@ -2011,6 +2011,8 @@
   "cms.up_to_value_1_value_2_per_value_3": "{value_3}ごとに{value_2}最大{value_1}人",
   "cms.any_party_the_times_have_room_for": "時間枠に空きがあればどの人数でも",
   "cms.continue_your_listing": "リスティングの作成を続ける",
+  "cms.remove_this_listing": "このリスティングを削除しますか？",
+  "cms.remove_unfinished_listing_detail": "未完成のリスティングと回答が削除されます。元に戻すことはできません。",
   "cms.pick_up_where_you_left_off": "中断したところから再開できます。",
   "cms.how_would_you_like_to_add_a_home": "宿泊先をどの方法で追加しますか？",
   "cms.start_with_the_location_and_listing_details": "所在地とリスティングの詳細から始めます。",

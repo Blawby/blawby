@@ -1980,6 +1980,8 @@
   "cms.up_to_value_1_value_2_per_value_3": "{value_3}당 {value_2} 최대 {value_1}명",
   "cms.any_party_the_times_have_room_for": "시간대에 자리가 있는 모든 인원",
   "cms.continue_your_listing": "숙소 등록 계속하기",
+  "cms.remove_this_listing": "이 숙소를 삭제할까요?",
+  "cms.remove_unfinished_listing_detail": "완료되지 않은 숙소와 입력한 답변이 삭제됩니다. 되돌릴 수 없습니다.",
   "cms.pick_up_where_you_left_off": "중단한 곳에서 이어서 하세요.",
   "cms.how_would_you_like_to_add_a_home": "숙소를 어떻게 추가하시겠어요?",
   "cms.start_with_the_location_and_listing_details": "위치와 숙소 세부 정보부터 시작하세요.",

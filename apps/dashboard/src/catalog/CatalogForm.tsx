@@ -389,7 +389,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const introduction = step?.introduction && !introduced.includes(step.id) ? step.introduction : undefined
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
-  const title = step?.title
+  // The page is named for what is on screen: a stage's introduction before the step it introduces.
+  const title = introduction?.title ?? step?.title
   useEffect(() => { retitle?.(title) }, [retitle, title])
   const [fileNames, setFileNames] = useState<Record<string, string>>({})
   const formFields = [...doc.fields, ...steps?.flatMap(entry => entry.controls ?? []) ?? []]
@@ -986,7 +987,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           const values = { ...pin && center && next[center] && { [pin.key]: '' }, ...next }
           for (const key of Object.keys(values)) touched.current.add(key)
           setDraft(current => ({ ...current, ...values }))
-        }} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        }} manual={step && field.place.manual_label ? () => void save() : undefined} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />

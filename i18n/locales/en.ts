@@ -3259,6 +3259,8 @@ export default {
     "up_to_value_1_value_2_per_value_3": "Up to {value_1} {value_2} per {value_3}",
     "any_party_the_times_have_room_for": "Any party the times have room for",
     "continue_your_listing": "Continue your listing",
+    "remove_this_listing": "Remove this listing?",
+    "remove_unfinished_listing_detail": "Your unfinished listing and its answers are deleted. You can’t undo this.",
     "pick_up_where_you_left_off": "Pick up where you left off.",
     "how_would_you_like_to_add_a_home": "How would you like to add a home?",
     "start_with_the_location_and_listing_details": "Start with the location and listing details.",

@@ -1,5 +1,5 @@
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { isOrganizationWideRole, listUserOrganizations, resolveUserOrganization } from '~/server/utils/member-access'
+import { listUserOrganizations, resolveUserOrganization } from '~/server/utils/member-access'
 import { buyerActivities } from '~/server/domain/payments/buyer'
 import { readActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { WEBSITE_ONBOARDING_EXIT_PATH, WEBSITE_ONBOARDING_PATH } from '~/shared/onboarding-flow'
@@ -31,10 +31,9 @@ export type PostLoginRoute =
   | { kind: 'choose', destination: '/dashboard/select-organization' }
   | { kind: 'onboard', destination: typeof WEBSITE_ONBOARDING_PATH | typeof WEBSITE_ONBOARDING_EXIT_PATH }
 
-function organizationDestination(organization: { id: string; slug: string; role: string }): PostLoginDestination {
-  return isOrganizationWideRole(organization.role)
-    ? `/dashboard/${encodeURIComponent(organization.slug)}`
-    : `/dashboard/account/profile/calendar?organization_id=${encodeURIComponent(organization.id)}`
+/** Every member, whatever their role, starts on their workspace's Today: its tabs offer only what their role opens. */
+function organizationDestination(organization: { slug: string }): PostLoginDestination {
+  return `/dashboard/${encodeURIComponent(organization.slug)}`
 }
 
 export async function resolvePostLoginRoute(
@@ -60,7 +59,5 @@ export async function resolvePostLoginRoute(
   if (organizations.length > 1) return { kind: 'choose', destination: '/dashboard/select-organization' }
 
   const only = organizations[0]!
-  const membership = await resolveUserOrganization(env, { userId, organizationId: only.id })
-  if (!membership) throw new Error('Organization membership changed during sign-in; retry')
-  return { kind: 'activate', organizationId: only.id, destination: organizationDestination(membership) }
+  return { kind: 'activate', organizationId: only.id, destination: organizationDestination(only) }
 }

@@ -2011,6 +2011,8 @@
   "cms.up_to_value_1_value_2_per_value_3": "{value_2}สูงสุด {value_1} คนต่อ{value_3}",
   "cms.any_party_the_times_have_room_for": "ทุกกลุ่มที่เวลานั้นยังมีที่ว่าง",
   "cms.continue_your_listing": "ดำเนินการลงประกาศต่อ",
+  "cms.remove_this_listing": "ลบที่พักนี้ใช่ไหม",
+  "cms.remove_unfinished_listing_detail": "ที่พักที่ยังไม่เสร็จและคำตอบของคุณจะถูกลบ ไม่สามารถย้อนกลับได้",
   "cms.pick_up_where_you_left_off": "ทำต่อจากที่ค้างไว้",
   "cms.how_would_you_like_to_add_a_home": "คุณต้องการเพิ่มที่พักอย่างไร",
   "cms.start_with_the_location_and_listing_details": "เริ่มจากที่ตั้งและรายละเอียดประกาศ",

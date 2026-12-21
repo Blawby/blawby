@@ -159,7 +159,7 @@ export interface WorkspaceTabsDescription {
 export interface ShellWorkspace extends WorkspaceTabsDescription {
   organization_name?: string
   chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; more_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
-    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; unreachable_label: string; write_failure_label: string; empty_date_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
+    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; not_found_label: string; not_found_detail: string; unreachable_label: string; write_failure_label: string; empty_date_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
   sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
 }
 export interface ShellProps {

@@ -26,6 +26,7 @@ import completeTaskRoute from '../../server/api/organizations/[organization_id]/
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
 import { applySchema } from './support/schema.ts'
+import { prepareDashboardWorkspaceAccess } from '../../server/utils/dashboard-context-service.ts'
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
 import { setHomeCleaning } from '../../server/domain/home-cleaning.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
@@ -97,6 +98,17 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       stay: { location_id: 'cabin-site', check_in_time: '15:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-cleaner' },
     } })
     const manager: StayAccess = { organizationId: ORG, actorId: 'owner', manage: true }
+    // The tabs are the member's own: a cleaner, whose role opens no Calendar or Catalog, is offered neither, and the owner both.
+    await db.prepare(`INSERT INTO user (id, name, email, "emailVerified", createdAt, updatedAt) VALUES ('sweeper', 'Sam Sweeper', 'sweeper@example.test', 1, 0, 0)`).run()
+    await db.prepare(`INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-sweeper', ?, 'sweeper', 'cleaner', 0)`).bind(ORG).run()
+    const tabs = async (userId: string) => {
+      const access = prepareDashboardWorkspaceAccess(ORG, userId, false, 'en', new Date())
+      const { calendar, workspaces } = access.read(await executeBatch(db, access.queries, { operation: 'Read the workspace tabs' }), ORG)
+      return { calendar: calendar.default_mode, tabs: workspaces[0]!.workspace.sections.map(section => section.id) }
+    }
+    assert.deepEqual(await tabs('sweeper'), { calendar: null, tabs: ['today', 'messages', 'menu'] })
+    assert.deepEqual(await tabs('owner'), { calendar: 'all_homes', tabs: ['today', 'calendar', 'catalog', 'messages', 'menu'] })
+    await db.prepare("DELETE FROM member WHERE id = 'm-sweeper'").run()
     const principal = (userId: string, role: string, memberId = 'm-' + userId) => memberAccessPrincipal({ userId, role, memberId, organizationId: ORG } as never, { env })
     const owner = principal('owner', 'owner', 'm-owner')
     const cleaner = principal('cleaner', 'member', 'm-cleaner')

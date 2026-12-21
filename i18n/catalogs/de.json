@@ -1980,6 +1980,8 @@
   "cms.up_to_value_1_value_2_per_value_3": "Bis zu {value_1} {value_2} pro {value_3}",
   "cms.any_party_the_times_have_room_for": "Jede Gruppe, für die die Zeiten Platz haben",
   "cms.continue_your_listing": "Inserat fortsetzen",
+  "cms.remove_this_listing": "Dieses Inserat entfernen?",
+  "cms.remove_unfinished_listing_detail": "Dein unfertiges Inserat und deine Antworten werden gelöscht. Das lässt sich nicht rückgängig machen.",
   "cms.pick_up_where_you_left_off": "Machen Sie dort weiter, wo Sie aufgehört haben.",
   "cms.how_would_you_like_to_add_a_home": "Wie möchten Sie eine Unterkunft hinzufügen?",
   "cms.start_with_the_location_and_listing_details": "Beginnen Sie mit dem Standort und den Details des Inserats.",

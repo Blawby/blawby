@@ -1980,6 +1980,8 @@
   "cms.up_to_value_1_value_2_per_value_3": "每{value_3}最多 {value_1} 位{value_2}",
   "cms.any_party_the_times_have_room_for": "時段有空位即可接受任何人數",
   "cms.continue_your_listing": "繼續建立房源",
+  "cms.remove_this_listing": "要刪除此房源嗎？",
+  "cms.remove_unfinished_listing_detail": "你未完成的房源及填寫的內容將被刪除。此操作無法復原。",
   "cms.pick_up_where_you_left_off": "從上次中斷的地方繼續。",
   "cms.how_would_you_like_to_add_a_home": "你想如何新增房源？",
   "cms.start_with_the_location_and_listing_details": "從位置和房源詳情開始。",

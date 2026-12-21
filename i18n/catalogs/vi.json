@@ -2011,6 +2011,8 @@
   "cms.up_to_value_1_value_2_per_value_3": "Tối đa {value_1} {value_2} mỗi {value_3}",
   "cms.any_party_the_times_have_room_for": "Mọi nhóm mà khung giờ còn chỗ",
   "cms.continue_your_listing": "Tiếp tục mục cho thuê của bạn",
+  "cms.remove_this_listing": "Xóa mục cho thuê này?",
+  "cms.remove_unfinished_listing_detail": "Mục cho thuê chưa hoàn tất và các câu trả lời của bạn sẽ bị xóa. Không thể hoàn tác.",
   "cms.pick_up_where_you_left_off": "Tiếp tục từ chỗ bạn đã dừng.",
   "cms.how_would_you_like_to_add_a_home": "Bạn muốn thêm chỗ ở bằng cách nào?",
   "cms.start_with_the_location_and_listing_details": "Bắt đầu với vị trí và thông tin chi tiết của mục cho thuê.",

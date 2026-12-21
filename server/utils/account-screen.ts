@@ -37,7 +37,7 @@ import { formatPhone } from '~/utils/phone'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
+import { personalWorkspace } from '~/server/utils/workspace-description'
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 
@@ -399,7 +399,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
             to: `${ACCOUNT_MENU_PATH}/organizations`, native: 'account-organizations', document: accountScreenReference(ACCOUNT_WORKSPACE_PICKER.to) })
         } else if (organization) {
           const label = platformText(locale, 'cms_metadata.menu.switch_to', { name: organization.name })
-          const to = describeWorkspace(organization, locale).sections[0]!.to
+          const to = `/dashboard/${encodeURIComponent(organization.slug)}`
           rows.push({ id: 'switch-organization', label, icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
             action: { kind: 'switch_workspace', label, organization_id: organization.id, to } })
         } else {

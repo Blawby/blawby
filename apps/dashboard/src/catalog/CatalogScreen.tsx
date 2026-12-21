@@ -392,7 +392,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} headless={headless} />}
       <Gallery doc={doc} ink={ink} />
       <Artwork doc={doc} />
-      {!((doc.date_grid || doc.year_grid) && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} />}
+      {!((doc.date_grid || doc.year_grid) && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />}
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
@@ -404,7 +404,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} reveal={revealAbove} hideTitle={Boolean(doc.business_calendar?.header)}
-        aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
+        aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} /> : undefined} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
       {doc.link_cards_before_fields && <LinkCards doc={doc} host={host} ink={ink} />}

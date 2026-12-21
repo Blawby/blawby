@@ -15,7 +15,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * A search of Google Maps places through the server's Autocomplete and Place Details operations. One session token covers a search and the
  * details of the chosen prediction; choosing a place fills the address fields the document names.
  */
-export function PlaceControl({ field, value, host, setValues, disabled, ink }: { field: CatalogField; value: string; host: DashboardHost; setValues(next: Record<string, string>): void; disabled: boolean; ink: CatalogInk }) {
+export function PlaceControl({ field, value, host, setValues, manual, disabled, ink }: { field: CatalogField; value: string; host: DashboardHost; setValues(next: Record<string, string>): void
+  /** Opens the address fields the search fills, for a place Google has no street address for. */
+  manual?(): void; disabled: boolean; ink: CatalogInk }) {
   const say = useMessage(undefined, host)
   const place = field.place!
   const [text, setText] = useState(value)
@@ -23,6 +25,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{ message: string; retry(): void }>()
   const [locationMessage, setLocationMessage] = useState('')
+  const [streetless, setStreetless] = useState(false)
   const token = useRef<string | null>(null)
   const latest = useRef(0)
   const chosen = useRef<string | null>(null)
@@ -35,7 +38,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     chosen.current = null
     if (timer.current) clearTimeout(timer.current)
     const request = ++latest.current
-    setSuggestions(undefined); setFailure(undefined)
+    setSuggestions(undefined); setFailure(undefined); setStreetless(false)
     if (next.trim().length < place.min_length) { setBusy(false); return }
     setBusy(true)
     timer.current = setTimeout(() => void search(next.trim(), request), 250)
@@ -54,17 +57,20 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     chosen.current = suggestion.name
     if (timer.current) clearTimeout(timer.current)
     const request = ++latest.current
-    setSuggestions(undefined); setFailure(undefined); setBusy(true); setText(suggestion.name)
+    setSuggestions(undefined); setFailure(undefined); setStreetless(false); setBusy(true); setText(suggestion.name)
     try {
       const details = await host.request(place.details_path, 'POST', { google_place_id: suggestion.google_place_id, session_token: session, purpose: place.purpose })
       if (!isRecord(details)) throw new Said(place.details_failed_label)
-      const address = details.address
-      if (!isRecord(address) || typeof address.regionCode !== 'string' || !Array.isArray(address.addressLines)) throw new Said(place.no_address_label)
+      const address = isRecord(details.address) ? details.address : {}
+      const lines = Array.isArray(address.addressLines) ? address.addressLines.map(String) : []
+      // A place with no street address (a road, an area) still fills its country, town and pin, and the reader enters the street.
+      const complete = typeof address.regionCode === 'string' && Array.isArray(address.addressLines)
+      if (!complete && !(manual && place.manual_label)) throw new Said(place.no_address_label)
       const t = place.targets
       const fill: Record<string, string> = { [field.key]: suggestion.name }
-      if (t.country) fill[t.country] = address.regionCode
-      if (t.address) fill[t.address] = t.address_line_2 ? String(address.addressLines[0] ?? '') : address.addressLines.join(', ')
-      if (t.address_line_2) fill[t.address_line_2] = address.addressLines.slice(1).join(', ')
+      if (t.country) fill[t.country] = typeof address.regionCode === 'string' ? address.regionCode : ''
+      if (t.address) fill[t.address] = t.address_line_2 ? lines[0] ?? '' : lines.join(', ')
+      if (t.address_line_2) fill[t.address_line_2] = lines.slice(1).join(', ')
       if (t.name) fill[t.name] = suggestion.name
       if (t.place_id) fill[t.place_id] = suggestion.google_place_id
       if (t.city) fill[t.city] = typeof address.locality === 'string' ? address.locality : ''
@@ -85,7 +91,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
           }
         }
       }
-      if (request === latest.current) setValues(fill)
+      if (request === latest.current) { setValues(fill); setStreetless(!complete) }
     } catch (cause) { chosen.current = null; if (request === latest.current) setFailure({ message: say(cause, 'read', place.details_failed_label), retry: () => void choose(suggestion) }) } finally { if (request === latest.current) setBusy(false) }
   }
   async function currentLocation() {
@@ -111,5 +117,10 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     {!busy && suggestions !== undefined && !suggestions.length && !failure && text.trim().length >= place.min_length && text !== chosen.current ? <Text style={{ color: ink.secondary }}>{place.empty_label}</Text> : null}
     {suggestions?.length ? <Text style={{ color: ink.secondary, textAlign: 'right', fontSize: 12 }}>{place.attribution}</Text> : null}
     {!!failure && <ReadFailure {...failure} color={ink.accent} />}
+    {streetless && manual && place.manual_label ? <View accessibilityRole="alert" style={{ gap: 8 }}>
+      <Text style={{ color: ink.accent }}>{place.no_address_label}</Text>
+      <Pressable testID="place-manual" accessibilityRole="button" disabled={disabled} onPress={manual} style={{ minHeight: 48, justifyContent: 'center' }}>
+        <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{place.manual_label}</Text></Pressable>
+    </View> : null}
   </View>
 }

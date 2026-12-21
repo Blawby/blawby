@@ -1980,6 +1980,8 @@
   "cms.up_to_value_1_value_2_per_value_3": "Jusqu’à {value_1} {value_2} par {value_3}",
   "cms.any_party_the_times_have_room_for": "Tout groupe pour lequel les créneaux ont de la place",
   "cms.continue_your_listing": "Reprendre votre annonce",
+  "cms.remove_this_listing": "Supprimer cette annonce ?",
+  "cms.remove_unfinished_listing_detail": "Votre annonce inachevée et vos réponses seront supprimées. Cette action est irréversible.",
   "cms.pick_up_where_you_left_off": "Reprenez là où vous vous êtes arrêté.",
   "cms.how_would_you_like_to_add_a_home": "Comment souhaitez-vous ajouter un logement ?",
   "cms.start_with_the_location_and_listing_details": "Commencez par l’emplacement et les détails de l’annonce.",

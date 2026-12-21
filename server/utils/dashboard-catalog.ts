@@ -27,6 +27,7 @@ import { productScreenPane, readProductScreen } from '~/server/utils/product-scr
 import { productCreatePane } from '~/server/utils/product-create-screen'
 import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
 import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
+import { removeUnfinishedListing } from '~/server/utils/stay-home-setup-draft'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { prepareStayHomeDraftTargets, stayHomeStatus } from '~/server/domain/stays'
@@ -495,7 +496,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   const resume = listings?.resume_home_setup
-  const resumeRow = resume && { ...addHome, label: t('continue_your_listing'), summary: resume.place || t('pick_up_where_you_left_off'), to: resume.to }
+  const resumeRow = resume && { ...addHome, label: t('continue_your_listing'), summary: resume.place || t('pick_up_where_you_left_off'), to: resume.to,
+    menu_label: t('more_options'), menu: [{ id: 'remove-listing', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: removeUnfinishedListing(locale, slug) }] }
   if (listings && setup) {
     document.intro = { title: t('how_would_you_like_to_add_a_home'), rows: [
       resumeRow || { ...addHome, label: t('add_your_first_home'), summary: t('start_with_the_location_and_listing_details'), to: setup.manual_to },

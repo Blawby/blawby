@@ -114,7 +114,7 @@ function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'time
 }
 
 /** Post and schedule only the tasks recorded by the write. */
-export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean): Promise<void> {
+export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, actorUserId: string | null): Promise<void> {
   const now = new Date()
   // A repair reported by a guest carries the active photos of their message, read with the task.
   const tasks = await queryAll<TaskRow & { job_booking_id: string | null; report_photo_ids: string }>(db, `SELECT t.*, ${jobBookingIdSql('t')} AS job_booking_id,
@@ -156,7 +156,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     [organizationId, d1JsonStringSet([...threads.keys()])])) seatUsers.set(seat.thread_id, [...seatUsers.get(seat.thread_id) ?? [], seat.user_id])
   }
   const hostUsers = members.filter(member => isOrganizationWideRole(member.role)).map(member => member.userId)
-  const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; criticalEmail?: boolean }) => {
+  const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; criticalEmail?: boolean; readByUserIds?: readonly string[] }) => {
     const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds, senderName: organization.name, threadId, ...delivery, guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, result.messageId))
     return result
@@ -220,7 +220,9 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         const details = view ? `${jobPhrase(view, about, '')}${view.sheet.date ? `, ${view.sheet.date}` : ''}` : 'this job'
         const label = { open: 'No longer yours', done: 'Completed', skipped: 'Skipped', cancelled: 'Cancelled' }[task.status]
         const body = `${label}: ${details}.`
-        await post(task, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body, seated.filter(userId => !hostUsers.includes(userId)), threadId)
+        // The person whose change to the stay cancelled its clean already knows: the notice is read for them.
+        await post(task, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body, seated.filter(userId => !hostUsers.includes(userId) && userId !== actorUserId), threadId,
+          { readByUserIds: actorUserId && seated.includes(actorUserId) ? [actorUserId] : [] })
       }
       if (task.status !== 'open' || !view || !task.assigned_member_id) {
         await executeBatch(db, plannedSendQueries(task, plan, stamp), { operation: 'Cancel job reminders' })

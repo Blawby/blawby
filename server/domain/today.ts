@@ -620,15 +620,18 @@ function money(record: BookedRecordInRange, locale: string, now: Date): string |
   }
   if (record.status === 'pending') return record.total_minor === null ? null : format(record.total_minor)
   let { total_minor: total, paid_minor: paid } = record
-  if (record.rent_schedule_json && record.offline_payments_json && record.online_payments_json) {
+  // Whether the guest still owes is the stay's own ledger: a refund the host sent is money given back, not a balance.
+  let owes = total !== null && paid < total
+  if (total !== null && record.offline_payments_json && record.online_payments_json) {
     const amounts = stayMoney(ledgerStay(record), {
       offline_payments_json: record.offline_payments_json, online_payments_json: record.online_payments_json,
       rent_schedule_json: record.rent_schedule_json, rent_due_day: record.rent_due_day, installments_json: record.installments_json ?? null,
     }, now)
     paid = amounts.paid_minor
+    owes = amounts.balance_minor > 0
     if (amounts.ongoing_rent) total = null
   }
-  if (paid > 0) return total !== null && paid < total
+  if (paid > 0) return total !== null && owes
     ? platformText(locale, 'cms_metadata.today.paid_of_total_paid', { paid: format(paid), total: format(total) })
     : platformText(locale, 'cms_metadata.today.amount_paid', { amount: format(paid) })
   return null

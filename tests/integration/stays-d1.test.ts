@@ -775,13 +775,28 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     const paid = await recordStayPayment(db, env, manager, stay.id, { amount_minor: 25_000, method: 'bank_transfer', paid_on: '2026-11-02', idempotency_key: 'pay-5' })
     assert.deepEqual([paid.stay.paid_minor, paid.stay.payment_status], [45_000, 'paid'])
     assert.deepEqual([await balanceTask(), await owes()], ['done', []])
-    const refunded = await recordStayPayment(db, env, manager, stay.id, { amount_minor: -5_000, method: 'cash', paid_on: '2026-11-03', note: 'Early checkout', idempotency_key: 'pay-6' })
-    assert.equal(refunded.stay.payment_status, 'partial')
-    assert.deepEqual([await balanceTask(), await owes()], ['open', [['balance', 5_000]]])
+    // A refund the host sends on a stay paid in full is money given back, not a balance: it stays paid in full and owes nothing.
+    const refunded = await recordStayPayment(db, env, manager, stay.id, { amount_minor: -5_000, method: 'cash', paid_on: '2026-11-03', note: 'Goodwill', idempotency_key: 'pay-6' })
+    assert.deepEqual([refunded.stay.payment_status, refunded.stay.paid_minor, refunded.stay.refunded_minor, refunded.stay.balance_minor], ['paid', 40_000, 5_000, 0])
+    assert.deepEqual([await balanceTask(), await owes()], ['done', []])
     const removed = await deleteStayPayment(db, env, manager, stay.id, refunded.payment.id)
     assert.deepEqual([removed.paid_minor, removed.payment_status], [45_000, 'paid'])
     assert.deepEqual([await balanceTask(), await owes()], ['done', []])
     await assert.rejects(deleteStayPayment(db, env, manager, stay.id, 'missing'), code('PAYMENT_NOT_FOUND'))
+    // A refund comes out of what was paid above the total first: 10,000 over, 15,000 refunded is the excess plus 5,000 given back. It reads paid, owing nothing.
+    const over = await recordStayPayment(db, env, manager, stay.id, { amount_minor: 10_000, method: 'cash', paid_on: '2026-11-04', idempotency_key: 'pay-7' })
+    assert.deepEqual([over.stay.payment_status, over.stay.paid_minor], ['overpaid', 55_000])
+    const back = await recordStayPayment(db, env, manager, stay.id, { amount_minor: -15_000, method: 'cash', paid_on: '2026-11-05', idempotency_key: 'pay-8' })
+    assert.deepEqual([back.stay.payment_status, back.stay.paid_minor, back.stay.refunded_minor, back.stay.balance_minor], ['paid', 40_000, 15_000, 0])
+    assert.deepEqual([await balanceTask(), await owes()], ['done', []])
+    for (const receipt of [back.payment, over.payment]) await deleteStayPayment(db, env, manager, stay.id, receipt.id)
+    // A month paid past its rent and refunded the difference carries nothing into the next: February still owes all of it.
+    const months = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'months', check_in_date: '2027-01-01', check_out_date: '2027-03-01', ...guest, total_minor: 590_000 })
+    await recordStayPayment(db, env, manager, months.id, { amount_minor: 465_000, period_start: '2027-01-01', method: 'cash', paid_on: '2027-01-01', idempotency_key: 'jan-paid' })
+    const excess = await recordStayPayment(db, env, manager, months.id, { amount_minor: -155_000, period_start: '2027-01-01', method: 'cash', paid_on: '2027-01-02', idempotency_key: 'jan-excess' })
+    assert.deepEqual(excess.stay.installments?.map(period => [period.period_start, period.amount_minor, period.paid_minor, period.status]),
+      [['2027-01-01', 310_000, 310_000, 'paid'], ['2027-02-01', 280_000, 0, 'upcoming']])
+    assert.deepEqual([excess.stay.paid_minor, excess.stay.refunded_minor, excess.stay.balance_minor], [310_000, 155_000, 280_000])
 
     // The deposit is a liability: it never counts as paid, and only what is held can go back or be kept.
     const depositor = { organizationId: ORG, actorId: OWNER }
@@ -1569,9 +1584,11 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       assert.equal(response.status, 422, await response.clone().text())
       assert.equal((await response.json()).data.code, expected)
     }
-    const accepted = async (response: Response, nights: number) => {
+    const accepted = async (response: Response, nights: number, confirmation_mode?: 'instant' | 'review') => {
       assert.equal(response.status, 200, await response.clone().text())
-      assert.equal((await response.json()).quote.nights, nights)
+      const { quote } = await response.json()
+      assert.equal(quote.nights, nights)
+      if (confirmation_mode) assert.equal(quote.confirmation_mode, confirmation_mode)
     }
     const cases = [
       { from: 10, to: 39, boundary: [10, 38], field: 'allow_rtb_above_max_nights', code: 'STAY_MAX_NIGHTS' },
@@ -1583,19 +1600,30 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     t.mock.timers.setTime(localDateTimeToInstant(date(7), '16:00', 'America/Denver', 'earlier').getTime() - 168 * 3_600_000)
     await saveRules(cabin.id, rules)
     await saveRules(instant.id, { ...rules, ...Object.fromEntries(cases.map(({ field }) => [field, true])) })
+    // Requests for longer stays are offered on Instant Book too, as Airbnb's: a stay beyond the maximum becomes a request the host approves,
+    // one within it still books instantly, and the calendar, the quote and the booking write apply the same rule.
     for (const { from, to, boundary, field, code } of cases) {
-      await refusal(await quote(instant.slug, from, to), code)
-      await refusal(await submit(instant.slug, 'instant', from, to, `instant-${code}`), code)
-      await accepted(await quote(instant.slug, ...boundary), boundary[1] - boundary[0])
+      const longer = code === 'STAY_MAX_NIGHTS'
+      if (longer) {
+        await accepted(await quote(instant.slug, from, to), to - from, 'review')
+        const asInstant = await submit(instant.slug, 'instant', from, to, `instant-${code}`)
+        assert.equal(asInstant.status, 409, await asInstant.clone().text())
+        assert.equal((await asInstant.json()).data.code, 'STAY_BOOKING_MODE_CHANGED')
+      } else {
+        await refusal(await quote(instant.slug, from, to), code)
+        await refusal(await submit(instant.slug, 'instant', from, to, `instant-${code}`), code)
+      }
+      await accepted(await quote(instant.slug, ...boundary), boundary[1] - boundary[0], 'instant')
       const first = (await calendar(instant.slug, from, to)).nights[0]
-      assert.equal(first?.closed_to_arrival, code !== 'STAY_MAX_NIGHTS')
-      assert.equal(first?.arrival_refusal, code === 'STAY_MAX_NIGHTS' ? undefined : code)
-      assert.equal(first?.max_stay, 28)
+      assert.equal(first?.closed_to_arrival, !longer)
+      assert.equal(first?.arrival_refusal, longer ? undefined : code)
+      // The Instant Book home takes requests for longer stays throughout: no night of it has a maximum a guest is refused at.
+      assert.equal(first?.max_stay, null)
       assert.equal((await calendar(instant.slug, ...boundary)).nights[0]?.closed_to_arrival, false)
       await refusal(await quote(cabin.slug, from, to), code)
       await refusal(await submit(cabin.slug, 'review', from, to, code), code)
       await saveRules(cabin.id, { ...rules, [field]: true })
-      await accepted(await quote(cabin.slug, from, to), to - from)
+      await accepted(await quote(cabin.slug, from, to), to - from, 'review')
       const allowed = (await calendar(cabin.slug, from, to)).nights[0]
       assert.equal(allowed?.closed_to_arrival, false)
       assert.equal(allowed?.available, true)
@@ -1616,6 +1644,11 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await refusal(await quote(instant.slug, 7, 9), 'STAY_ADVANCE_NOTICE_REQUIRED')
     await saveRules(cabin.id, { default_max_nights: 27, allow_rtb_above_max_nights: true })
     await refusal(await quote(cabin.slug, 10, 38), 'STAY_MAX_NIGHTS')
+    // An Instant Book home that does not take requests for longer stays refuses one, at the quote and the booking write.
+    await saveRules(instant.id, { ...rules, allow_rtb_above_max_nights: false })
+    await refusal(await quote(instant.slug, 10, 39), 'STAY_MAX_NIGHTS')
+    await refusal(await submit(instant.slug, 'instant', 10, 39, 'instant-longer-refused'), 'STAY_MAX_NIGHTS')
+    assert.equal((await calendar(instant.slug, 10, 39)).nights[0]?.max_stay, 28)
     await saveRules(cabin.id, {})
     await saveRules(instant.id, { turnover_days: 2 })
     await createStay(db, env, manager, { product_id: instant.id, idempotency_key: 'preparation-stay', check_in_date: date(20), check_out_date: date(22), ...guest })

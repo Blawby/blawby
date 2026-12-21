@@ -139,6 +139,20 @@ test('a home saves its booking method and each request exception at 375 px', asy
   const home = `/dashboard/${slug}/products/${productId}`
   const evidence = '.github/pr-evidence/booking-method-and-requests'
   await mkdir(evidence, { recursive: true })
+  const availability = `${home}/availability`
+  // Requests for longer stays are offered beside Maximum nights on an Instant Book home too, as Airbnb's, and stay on under Approve all reservations.
+  const longer = page.getByRole('switch', { name: 'Allow requests for longer stays', exact: true })
+  await page.goto(`${availability}/maximum-nights`)
+  await page.getByRole('spinbutton', { name: 'Maximum nights', exact: true }).fill('28')
+  await expect(longer).not.toBeChecked()
+  await longer.click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === availability)
+  await page.goto(`${availability}/maximum-nights`)
+  await expect(longer).toBeChecked()
+  await longer.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${evidence}/maximum-nights-instant-375.png`, animations: 'disabled' })
+  await page.goto(home)
   await page.getByRole('link', { name: /^Booking settings/ }).click()
   const instant = page.getByRole('radio', { name: 'Instant Book', exact: true })
   const review = page.getByRole('radio', { name: 'Approve all reservations', exact: true })
@@ -151,15 +165,14 @@ test('a home saves its booking method and each request exception at 375 px', asy
   await expect(review).toBeChecked()
   await page.screenshot({ path: `${evidence}/booking-settings-375.png`, animations: 'disabled' })
 
-  const availability = `${home}/availability`
+  await page.goto(`${availability}/maximum-nights`)
+  await expect(longer).toBeChecked()
   for (const { path, label, choice } of [
-    { path: 'maximum-nights', label: 'Allow requests for longer stays', choice: null },
     { path: 'advance-notice', label: 'Allow requests inside the advance notice period', choice: 'At least 2 days' },
     { path: 'availability-window', label: 'Allow requests beyond the availability window', choice: '3 months' },
   ]) {
     await page.goto(`${availability}/${path}`)
-    if (choice) await page.getByRole('radio', { name: choice, exact: true }).click()
-    else await page.getByRole('spinbutton', { name: 'Maximum nights', exact: true }).fill('28')
+    await page.getByRole('radio', { name: choice, exact: true }).click()
     const exception = page.getByRole('switch', { name: label, exact: true })
     await expect(exception).not.toBeChecked()
     await exception.click()

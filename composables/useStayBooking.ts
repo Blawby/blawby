@@ -1,5 +1,5 @@
 import type { MaybeRefOrGetter } from 'vue'
-import type { LodgingConfirmationMode } from '~/shared/lodging-booking'
+import { isLodgingConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import type { PublicProduct } from '~/server/types/products'
 import type { PublicProductLocation } from '~/server/utils/public-products'
 import type { PublicStayCalendar, PublicStayNight, StayQuote, StayRate } from '~/server/domain/stays'
@@ -350,7 +350,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       const response = await publicApiRequest<{ quote: StayQuote }>(`/api/public/products/${encodeURIComponent(context.value.product.slug)}/quote`, {
         query: { check_in_date: checkIn.value, check_out_date: checkOut.value, adults: adults.value, children: children.value, infants: infants.value, rate: rate.value },
         validate: (value): value is { quote: StayQuote } => isRecord(value) && isRecord(value.quote) && Number.isSafeInteger(value.quote.total_minor) && Array.isArray(value.quote.nightly)
-          && Array.isArray(value.quote.nightly_groups) && isRecord(value.quote.price_summary) && ['stay', 'month'].includes(String(value.quote.price_summary.basis))
+          && isLodgingConfirmationMode(value.quote.confirmation_mode) && Array.isArray(value.quote.nightly_groups) && isRecord(value.quote.price_summary) && ['stay', 'month'].includes(String(value.quote.price_summary.basis))
           && Number.isSafeInteger(value.quote.price_summary.amount_minor) && Number.isSafeInteger(value.quote.price_summary.display_amount_minor),
       })
       // A later choice replaced this one while it was in flight.
@@ -407,8 +407,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     formQuestions.clear()
     try {
       const guest = { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null }
-      const confirmationMode = context.value.confirmationMode
-      if (!confirmationMode) throw new Error('The home has no booking policy')
+      const confirmationMode = quote.value.confirmation_mode
       const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, rate.value, guest.name, guest.email, guest.phone, guest.notes, formQuestions.submission()])
       if (fingerprint !== requestFingerprint) {
         requestKey = crypto.randomUUID()
@@ -464,7 +463,8 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   }
 
   const checkout = computed(() => context.value.checkout)
-  const needsApproval = computed(() => checkout.value && context.value.confirmationMode === 'review')
+  // The quote says whether these dates are a request: every stay at a home that reviews reservations, and a stay longer than the home's maximum where it takes requests for one.
+  const needsApproval = computed(() => checkout.value && (quote.value?.confirmation_mode ?? context.value.confirmationMode) === 'review')
   const actionLabel = computed(() => t(!checkout.value ? 'stay.send_enquiry' : needsApproval.value ? 'stay.request_to_book' : 'stay.reserve'))
   /** The contact form, told which home, which nights and how many guests the enquiry is about. */
   const enquiryPath = computed(() => {

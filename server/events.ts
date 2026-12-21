@@ -24,7 +24,7 @@ export type DomainEvent =
   /** Already-redacted operational telemetry and the related MCP usage. */
   | { type: 'mcp.telemetry'; record: McpToolCallEvent }
   /** A job was created, given out, moved or closed in this business: its conversation, its post and its reminders follow. */
-  | { type: 'jobs.changed'; organization_id: string; task_ids: string[]; /** Post without alerting anyone: the jobs are not news (an import, or work that already existed). */ quiet?: boolean }
+  | { type: 'jobs.changed'; organization_id: string; task_ids: string[]; /** Post without alerting anyone: the jobs are not news (an import, or work that already existed). */ quiet?: boolean; /** The member whose write changed the jobs has read their notices; absent when a guest, channel or Blawby made it. */ actor_user_id?: string }
   /** A saved stay's guest messages, nights and dashboard publication. */
   | {
       type: 'stay.changed'
@@ -38,6 +38,8 @@ export type DomainEvent =
       review_due_at?: number | null
       push_ranges: ReadonlyArray<readonly [string, string]>
       prior_homes?: ReadonlyArray<{ product_id: string; location_id: string }>
+      /** The member whose write changed the stay; absent when a guest, channel or Blawby made it. */
+      actor_user_id?: string
       quiet: boolean
       task_ids: string[]
       guest_cancellation_refund_minor?: number
@@ -205,7 +207,7 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'stay.changed' || event.type === 'jobs.changed') {
     if (event.task_ids.length) {
       const { postJobs } = await import('~/server/domain/cleaner-jobs')
-      await postJobs(env, env.DB, event.organization_id, event.task_ids, event.quiet === true)
+      await postJobs(env, env.DB, event.organization_id, event.task_ids, event.quiet === true, event.actor_user_id ?? null)
     }
     if (event.type === 'jobs.changed') {
       const { publishBusinessInvalidation } = await import('~/server/cloudflare/guest-inbox-events')

@@ -16,7 +16,7 @@ export interface PaymentDisplay {
  surcharge_amount:number
  receipt_url:string|null
 }
-export interface PaymentRefundDisplay {id:string;amount:number|null;status:string;note:string|null}
+export interface PaymentRefundDisplay {id:string;amount:number|null;status:string;note:string|null;created_at:string}
 export function paymentDisplay(value:unknown):PaymentDisplay {
  if(!value||typeof value!=='object'||!('id' in value)||typeof value.id!=='string'||!('currency' in value)||!isCurrencyCode(value.currency)||!('amount' in value)||typeof value.amount!=='number'||!Number.isSafeInteger(value.amount)||value.amount<0||!('captured_amount' in value)||typeof value.captured_amount!=='number'||!Number.isSafeInteger(value.captured_amount)||value.captured_amount<0||!('refunded_amount' in value)||typeof value.refunded_amount!=='number'||!Number.isSafeInteger(value.refunded_amount)||value.refunded_amount<0||!('surcharge_amount' in value)||typeof value.surcharge_amount!=='number'||!Number.isSafeInteger(value.surcharge_amount)||value.surcharge_amount<0||!('receipt_url' in value)||(value.receipt_url!==null&&typeof value.receipt_url!=='string'))throw new Error('Invalid payment detail')
  if(value.refunded_amount>value.captured_amount||value.surcharge_amount>value.captured_amount)throw new Error('Invalid payment state')
@@ -27,7 +27,8 @@ export function paymentRefundsDisplay(value:unknown):PaymentRefundDisplay[] {
  return value.map((refund:unknown)=>{
   if(!refund||typeof refund!=='object'||!('id' in refund)||typeof refund.id!=='string'||!('amount' in refund)||!(refund.amount===null||(typeof refund.amount==='number'&&Number.isSafeInteger(refund.amount)&&refund.amount>0))||!('status' in refund)||typeof refund.status!=='string')throw new Error('Invalid payment refund')
   if(!['queued','creating','pending','requires_action','succeeded','failed','canceled'].includes(refund.status))throw new Error('Invalid payment refund state')
-  return {id:refund.id,amount:refund.amount as number|null,status:refund.status,note:'note' in refund&&typeof refund.note==='string'?refund.note:null}
+  if(!('created_at' in refund)||typeof refund.created_at!=='string')throw new Error('Invalid payment refund date')
+  return {id:refund.id,amount:refund.amount as number|null,status:refund.status,note:'note' in refund&&typeof refund.note==='string'?refund.note:null,created_at:refund.created_at}
  })
 }
 /** One catalog currency formatter for payment principal and fee projections. */
@@ -56,15 +57,20 @@ export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRef
     amount: money(payment.captured_amount),
     ...(payment.surcharge_amount ? { detail: platformText(locale, 'cms.includes_a_value_1_card_surcharge', { value_1: money(payment.surcharge_amount) }) } : {}),
   }]
-  if (payment.refunded_amount) lines.push({ id: 'amount-refunded', label: platformText(locale, 'cms.refunded'), amount: money(payment.refunded_amount) })
+  // Each refund reads once: its state, its amount and the day it was sent, with the host's note. A refund made outside Blawby
+  // (in Stripe's dashboard) has no row of its own and reads as Refunded.
+  const sent = refunds.filter(refund => refund.status === 'succeeded')
+  const whole = sent.find(refund => refund.amount === null)
+  const named = sent.reduce((sum, refund) => sum + (refund.amount ?? 0), 0)
+  const outside = whole ? 0 : payment.refunded_amount - named
+  if (outside > 0) lines.push({ id: 'amount-refunded', label: platformText(locale, 'cms.refunded'), amount: money(outside) })
+  const day = (at: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(at))
   for (const refund of refunds) {
-    if (refund.status === 'succeeded' && !refund.note) continue
     const label = platformText(locale, refund.status === 'succeeded' ? 'cms.refund_sent' : refund.status === 'failed' ? 'cms.refund_failed'
       : refund.status === 'canceled' ? 'cms.refund_cancelled' : 'cms.refund_on_its_way')
-    lines.push({
-      id: refund.id, label, amount: refund.amount === null ? platformText(locale, 'cms.everything_still_held_for_this_payment') : money(refund.amount),
-      ...(refund.note ? { detail: `“${refund.note}”` } : {}),
-    })
+    const amount = refund.amount !== null ? money(refund.amount) : refund === whole ? money(payment.refunded_amount - named)
+      : platformText(locale, 'cms.everything_still_held_for_this_payment')
+    lines.push({ id: refund.id, label, amount, detail: [day(refund.created_at), refund.note ? `“${refund.note}”` : null].filter(Boolean).join(' · ') })
   }
   return lines
 }

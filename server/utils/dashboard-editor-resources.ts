@@ -11,7 +11,6 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { prepareDashboardOffering } from '~/server/utils/dashboard-offering'
 import { publishedHostProfilesQuery } from '~/server/utils/public-provider'
-import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { HTTPError } from 'nitro';
 
 import type { H3Event } from 'nitro'
@@ -35,9 +34,6 @@ import { publicLocationSocialMediaFromPlacements, preparePublicSocialMedia } fro
 import { parseLocationPayload } from '~/server/utils/location-payload'
 import type { Product } from '~/server/types/products'
 import { hydrateProductMedia, prepareOrganizationProduct, prepareProductPublicPresentation, prepareLocationProductSummary } from '~/server/utils/product-management'
-import { requireWebsiteAccess } from '~/server/utils/tenant-pages-api'
-import { prepareBlogList } from '~/server/utils/content/publishing'
-import { isArticleCollection } from '~/utils/article-collections'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { catalogLabel, catalogSummary, presentationForProduct } from '~/utils/product-presentation'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
@@ -200,21 +196,6 @@ export function prepareDashboardLocationOverview(target: { id: string } | { slug
       settings: row('settings', capabilities.locationVocabulary === 'office/service area' ? 'Office settings' : 'Location settings', loc.status === 'active' ? 'Published' : 'Draft', { native: 'business-location-status' }),
     }
   } }
-}
-
-export async function loadDashboardBlogPosts(
-  event: H3Event,
-  organizationId: string,
-  input: { status?: string | null; collection?: string | null; limit?: number; cursor?: string },
-) {
-  const { db } = await requireWebsiteAccess(event, organizationId)
-  const collection = input.collection ?? null
-  if (collection !== null && !isArticleCollection(collection)) throw new HTTPError({ statusCode: 400, statusMessage: 'collection must be blog or docs' })
-  const resource = { resource: `blog-posts:${organizationId}:${input.status ?? ''}:${collection ?? ''}` }
-  const list = prepareBlogList(organizationId, input.status, mcpPageWindow({
-    ...(input.limit === undefined ? {} : { limit: input.limit }), ...(input.cursor ? { cursor: input.cursor } : {}),
-  }, resource), collection)
-  return list.read(await executeBatch(db, list.queries, { operation: 'Read blog index' }), resource)
 }
 
 export type ProductEditorContext = {

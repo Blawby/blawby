@@ -373,9 +373,9 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const olderStart = shiftInstant(input.from, -14), olderEnd = shiftInstant(fromLatest, 12)
   const newerStart = shiftInstant(addLocalDays(throughEarliest, 1), -14), newerEnd = shiftInstant(addLocalDays(input.through, 1), 12)
   const location = input.location_id ?? null, type = input.earnings_type ?? null
-  // A checkout that charged nothing (abandoned, or never captured) is not a transaction, whatever it was for.
+  // A checkout that never became a booking or order and charged nothing is not a transaction; a payment on a booking or order is listed in any state.
   const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json
-      FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND captured_amount > 0
+      FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (subject_id IS NULL AND captured_amount = 0)
         AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))
     UNION ALL
     SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL

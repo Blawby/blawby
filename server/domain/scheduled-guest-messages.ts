@@ -263,7 +263,7 @@ async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string):
   const arrived = arrival.instant === null ? arrival.date < new Intl.DateTimeFormat('en-CA', { timeZone: stay.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now)) : arrival.instant <= now
   if (stay.status !== 'confirmed' || instructions === null || stay.conversation_id === null || arrived) {
     if (existing?.status === 'pending') {
-      const code = stay.status === 'cancelled' ? 'stay_cancelled' : stay.status !== 'confirmed' ? CHECK_IN_NOT_CONFIRMED : instructions === null ? CHECK_IN_NO_INSTRUCTIONS
+      const code = stay.status !== 'confirmed' ? CHECK_IN_NOT_CONFIRMED : instructions === null ? CHECK_IN_NO_INSTRUCTIONS
         : stay.conversation_id === null ? CHECK_IN_NO_CONVERSATION : null
       await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ?`,
         [code === null ? 'skipped' : 'cancelled', code === null ? 'Check-in had already passed.' : null, code, now, existing.id, existing.updated_at])

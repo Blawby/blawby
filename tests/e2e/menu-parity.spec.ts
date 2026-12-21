@@ -766,7 +766,7 @@ test('the Menu\'s Earnings figure shows an ordinary and a seven-figure month who
   }
 })
 
-test('a month\'s Transactions link lists a payment made just after midnight on its first day in the business\'s clock, and no checkout that charged nothing', async ({ page, baseURL }, info) => {
+test('a month\'s Transactions link lists a payment made just after midnight on its first day in the business\'s clock, and no checkout abandoned before it became a booking', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
   const sql = (command: string) => localSql(baseURL!, command)
@@ -789,7 +789,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await expect(page).toHaveURL(new RegExp(`/earnings/transactions\\?from=${month}-01&through=${last}$`))
     const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
     await expect(visibleRow(page, fixture)).toContainText(`Paid · ${day}`)
-    // A checkout abandoned before anything was charged is not a transaction.
+    // A checkout that charged nothing and never became a booking (no subject) is not a transaction.
     await expect(page.getByTestId(`catalog-${fixture}-abandoned`)).toHaveCount(0)
     await picture(page, info, 'row-07-transactions-local-day')
   } finally {

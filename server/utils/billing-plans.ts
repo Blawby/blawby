@@ -259,7 +259,7 @@ export async function fetchStripeProducts(
 
   // Each plan is sold with its metered prices; a catalog without them cannot sell the plans as published.
   try {
-    selectMeteredPrices(catalog)
+    selectMeteredPrices(catalog, 'offer', ['homes', 'ad_spend'])
   } catch (error) {
     throw new BillingPlansError('BILLING_PLANS_INVALID_CATALOG', error instanceof Error ? error.message : 'Invalid metered price catalog', error)
   }

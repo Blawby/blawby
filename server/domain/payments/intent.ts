@@ -1,3 +1,4 @@
+import { paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { postalAddressText } from '~/shared/goods'
 import type { StayInstallment } from '~/shared/stay-installments'
 import { stripeMetadataId } from './stripe-metadata'
@@ -163,7 +164,7 @@ function snapshotOf(payment: Payment) {
       installments: (snapshot.installments ?? null) as StayInstallment[] | null,
       // Stripe Tax adds tax on top of each later month's invoice, as it did today's.
       later_payments_add_tax: snapshot.automatic_tax === true && snapshot.price!.tax_behavior === 'exclusive' } : null,
-    stayGuest: stay?.guest ?? null, approval: approvedStayBooking(snapshot),
+    stayGuest: stay?.guest ?? null, approval: approvedStayBooking(snapshot), fee_mode: paymentFeeMode(snapshot),
     automatic_tax: snapshot.automatic_tax, tax_code: snapshot.tax_code as string | null, tax_behavior: snapshot.price!.tax_behavior as Price['tax_behavior'],
     order: orderSnapshotOf(snapshot),
   }
@@ -306,6 +307,10 @@ export async function reviewPayment(db: DbClient, env: CloudflareEnv, organizati
       surcharge = Math.min(Math.floor(amount * rate / 10_000), native.maximum_amount as number)
     }
   }
+  if (snapshot.fee_mode === 'standard') {
+    const applicationFee = paymentApplicationFee(snapshot.fee_mode, amount + surcharge)
+    await stripe.paymentIntents.update(intent.id, { application_fee_amount: applicationFee }, { stripeAccount: payment.stripe_account_id })
+  }
   const review: PaymentReview = { payment_method_id: method.id, subtotal: payment.amount, tax: tax?.tax_amount_exclusive ?? 0, tax_included: tax?.tax_amount_inclusive ?? 0, surcharge, total: amount + surcharge, reviewed_at: new Date().toISOString() }
   if (review.total !== review.subtotal + review.tax + review.surcharge) throw new Error('Stripe Tax returned a total that does not add up')
   if (snapshot.approval && tax && !tax.id) throw new Error('Stripe Tax returned a calculation without an ID')
@@ -360,7 +365,10 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
   if (state !== 'open') throw new HTTPError({ statusCode: 409, statusMessage: state === 'paid' ? 'This payment is already complete' : state === 'processing' || state === 'verifying' ? 'This payment is already in progress' : 'This payment can no longer be confirmed; start the booking again', data: { code: `payment_${state}` } })
   const review = parseReview(payment.review_json)
   if (!review || review.payment_method_id !== input.payment_method_id || review.total !== input.total) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
-  const { approval, stay, automatic_tax, order } = snapshotOf(payment)
+  const { approval, stay, automatic_tax, order, fee_mode } = snapshotOf(payment)
+  if ((current.application_fee_amount ?? 0) !== paymentApplicationFee(fee_mode, review.total)) {
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Review the updated payment total before confirming.' })
+  }
   if (approval && review.confirmation_started_at) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is already in progress', data: { code: 'payment_in_progress' } })
   if (approval && automatic_tax && !review.tax_calculation_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
   const attached = typeof current.payment_method === 'string' ? current.payment_method : current.payment_method?.id
@@ -402,7 +410,7 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
   let confirmed: Stripe.PaymentIntent
   try {
     confirmed = await stripe.paymentIntents.confirm(current.id, {
-      expand: ['latest_charge', 'payment_method'],
+      expand: ['latest_charge.balance_transaction', 'payment_method'],
       // A method that leaves the site comes back to this pay page, which completes the return there.
       return_url: new URL(`/pay/${encodeURIComponent(payment.id)}?claim=${encodeURIComponent(claim)}`, siteOrigin).toString(),
       // A concurrent review can change the attached method before Stripe receives this confirmation.

@@ -41,10 +41,11 @@ function priceProductId(price: Stripe.Price): string {
  */
 export type MeteredPrices = Record<BillingMeterKey, Stripe.Price>
 
-export function selectMeteredPrices(
+export function selectMeteredPrices<K extends BillingMeterKey = BillingMeterKey>(
   { products, prices, meters }: StripeCatalog, generation: 'offer' | 'legacy' | 'blawby' = 'offer',
-): MeteredPrices {
-  return Object.fromEntries(BILLING_METER_KEYS.map(key => {
+  keys: readonly K[] = BILLING_METER_KEYS as readonly K[],
+): Record<K, Stripe.Price> {
+  return Object.fromEntries(keys.map(key => {
     const definition = BILLING_METERS[key]
     const matching = products.filter(product => product.active && product.metadata?.product_family === key)
     if (matching.length !== 1) throw new Error(`Stripe catalog has ${matching.length} active ${definition.name} products; exactly one is required`)
@@ -66,7 +67,7 @@ export function selectMeteredPrices(
       throw new Error(`Stripe product ${product.id} must bill ${definition.name} monthly on the ${eventName} meter at the published rate`)
     }
     return [key, price]
-  })) as MeteredPrices
+  })) as Record<K, Stripe.Price>
 }
 
 /** A plan subscription's one plan item. Products must be expanded. */

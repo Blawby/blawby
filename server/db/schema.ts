@@ -1971,9 +1971,12 @@ export const stripe_connected_accounts = sqliteTable("stripe_connected_accounts"
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	stripe_account_id: text().unique(),
-	// The country Stripe reports for the account. Stripe's hosted onboarding has
-	// the owner choose it, so it is null until Stripe has one.
+	// The onboarding country, confirmed against the merchant account at Stripe.
 	country: text(),
+	// Existing accounts were enrolled in Separate fee billing.
+	fee_mode: text({ enum: ['standard', 'separate'] }).default('separate').notNull(),
+	fee_terms_version: text(),
+	fee_terms_accepted_by: text(),
 	livemode: integer({ mode: "boolean" }).notNull(),
 	// 'creating' | 'creation_failed' | 'action_required' | 'pending_review' |
 	// 'restricted' | 'ready'. Derived only from an Accounts v2 retrieval.
@@ -3166,6 +3169,7 @@ export const payments = sqliteTable("payments", {
  location_id: text(),
  currency: text().notNull(),
  amount: integer().notNull(),
+ capture_balance_json: text(),
  price_snapshot_json: text().notNull(),
  tax_amount: integer().default(0).notNull(),
  /** The credit-card surcharge Stripe applied, read from the PaymentIntent at settlement. */
@@ -3382,6 +3386,7 @@ export const payment_cost_snapshots = sqliteTable("payment_cost_snapshots", {
 export const payment_servicing_tenants = sqliteTable("payment_servicing_tenants", {
  organization_id: text().notNull(),
  stripe_account_id: text().notNull(),
+ fee_mode: text({ enum: ['standard', 'separate'] }).default('separate').notNull(),
  livemode: integer({mode:"boolean"}).notNull(),
  retained_at: text().notNull(),
 },t=>[primaryKey({columns:[t.stripe_account_id,t.livemode]})]);

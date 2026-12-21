@@ -1,3 +1,4 @@
+import { PAYMENTS_FEE_TERMS_HEADING, PAYMENTS_FEE_TERMS_PATH, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 import { HTTPError } from 'nitro';
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
@@ -33,7 +34,7 @@ import { isSingleMediaPlacement, mediaStillUrl, resolveOwnerPicture } from '~/sh
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { assertLocationGridSupported, loadOrganizationSite } from '~/server/utils/content/publishing'
 import { siteAllowsPageDocumentAt, sitePageDocumentPaths } from '~/shared/tenant-page-paths'
-import { hasPublicLocationPages, isPlatformSite, isPublicLocationPath, resolvePublicSite, type PublicSiteDefinition } from '~/utils/site-routing'
+import { PLATFORM_SITE, hasPublicLocationPages, isPlatformSite, isPublicLocationPath, resolvePublicSite, type PublicSiteDefinition } from '~/utils/site-routing'
 import { CLAIMED_PUBLIC_ROUTES } from '#claimed-public-routes'
 import { formatTenantLocalePath, localePath } from '~/utils/tenant-locale-path'
 import { creationRequestHash, organizationEventQuery } from '~/server/utils/organization-events'
@@ -532,6 +533,20 @@ async function readTenantPageSnapshot(db: DbClient, variantId: string, scope?: T
 
 export async function getTenantPageById(db: DbClient, variantId: string, scope?: TenantPageScope): Promise<TenantPageDto> {
   return (await readTenantPageSnapshot(db, variantId, scope, true)).page
+}
+
+/** Enrollment recognizes the version in the published Blawby Terms document at its source URL. */
+export const publishedPaymentTermsQuery: BatchQuery = {
+  query: `SELECT 1 AS published FROM organization o
+    JOIN content_documents p ON p.organization_id = o.id AND p.kind = 'page' AND p.row_role = 'root'
+    JOIN organization_locales l ON l.organization_id = o.id AND l.locale = p.locale AND l.is_source = 1 AND l.status = 'published'
+    JOIN content_blocks b ON b.document_id = p.id AND b.type = 'markdown'
+    WHERE o.slug = ? AND o.theme_id = ? AND o.status = 'active' AND o.onboarding_status = 'active' AND p.path = ?
+      AND ${publicTenantPageSql('p')} AND instr(json_extract(b.data_json, '$.markdown'), ?) > 0
+    GROUP BY p.id
+    HAVING count(*) = 1 AND max(instr(json_extract(b.data_json, '$.markdown'), ?)) > 0`,
+  params: [PLATFORM_SITE.slug, PLATFORM_SITE.themeId, PAYMENTS_FEE_TERMS_PATH, `## ${PAYMENTS_FEE_TERMS_HEADING}\n`,
+    `## ${PAYMENTS_FEE_TERMS_HEADING}\n\nVersion ${PAYMENTS_FEE_TERMS_VERSION}\n`],
 }
 
 export async function getPublishedTenantPage(db: DbClient, organizationId: string, path: string, locale?: string | null): Promise<TenantPageDto | null> {

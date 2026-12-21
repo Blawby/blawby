@@ -1,5 +1,6 @@
+import { captureBalanceJson, paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { isStayInstallments, stayCheckoutAmount } from '~/shared/stay-installments'
-import { activateRentAutopay, recordInstallmentPayment, scheduleStayInstallments } from './installments'
+import { STAY_INVOICE_COLLECT_AT, activateRentAutopay, recordInstallmentPayment, scheduleStayInstallments } from './installments'
 import { recordMembershipPayment } from '~/server/domain/memberships'
 import { stripeMetadataId } from './stripe-metadata'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
@@ -88,10 +89,11 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
   // The intent is the one this purchase opened, on this account and mode; what it charged is Stripe's.
   const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
   if (!isRecord(snapshot)) throw new Error('Payment has no frozen purchase')
+  const feeMode = paymentFeeMode(snapshot)
   const approval = approvedStayBooking(snapshot)
   const now = new Date().toISOString()
   const account = { stripeAccount: payment.stripe_account_id }
-  const expand = ['latest_charge', 'payment_method']
+  const expand = ['latest_charge.balance_transaction', 'payment_method']
   const debitInitiated = reported.next_action?.type === 'verify_with_microdeposits' ||
     (reported.status === 'processing' &&
       ((typeof reported.payment_method === 'object' && reported.payment_method?.type === 'us_bank_account') ||
@@ -148,7 +150,7 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
     }
   }
   if (intent.status === 'requires_capture') {
-    intent = await stripe.paymentIntents.capture(intent.id, { expand }, { ...account, idempotencyKey: `krabiclaw-capture:${payment.id}` })
+    intent = await stripe.paymentIntents.capture(intent.id, { expand, ...(feeMode === 'standard' ? { application_fee_amount: paymentApplicationFee(feeMode, intent.amount_capturable) } : {}) }, { ...account, idempotencyKey: `krabiclaw-capture:${payment.id}` })
   }
   // A paid order whose bank debit or card then failed is never charged: Stripe closes it, and the cancelled branch undoes the order.
   if (failed && payment.subject_type === 'order' && orderStatus === 'paid') {
@@ -183,9 +185,9 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
   if (intent.status !== 'succeeded') return { intent }
 
   let bookingId = hold?.status === 'converted' ? hold.converted_booking_id : null
-  if (intent.application_fee_amount) throw new Error('Direct charges carry no application fee')
   const charge = intent.latest_charge
-  if (!charge || typeof charge === 'string' || charge.livemode !== Boolean(payment.livemode) || charge.payment_intent !== intent.id || charge.amount !== intent.amount_received) throw new Error('Captured charge financial scope mismatch')
+  if (!charge || typeof charge === 'string' || charge.livemode !== Boolean(payment.livemode) || charge.payment_intent !== intent.id || charge.amount_captured !== intent.amount_received) throw new Error('Captured charge financial scope mismatch')
+  if ((charge.application_fee_amount ?? 0) !== paymentApplicationFee(feeMode, intent.amount_received)) throw new Error('Stripe charge application fee does not match the payment contract')
   const matchesCapture = (row: Payment) => row.stripe_charge_id === charge.id && row.captured_amount === intent.amount_received
   if (payment.captured_amount && !matchesCapture(payment)) throw new Error('Stored capture does not match Stripe')
   const captureQueries: BatchQuery[] = []
@@ -195,14 +197,14 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
     const calculation=taxCalculation?await stripe.tax.calculations.retrieve(taxCalculation,{},{stripeAccount:payment.stripe_account_id}):null
     const taxAmount=calculation?calculation.tax_amount_exclusive+calculation.tax_amount_inclusive:0
     captureQueries.push(
-      { query: `UPDATE payments SET stripe_charge_id=?,receipt_url=?,surcharge_amount=?,captured_amount=?,tax_amount=?,updated_at=?
+      { query: `UPDATE payments SET stripe_charge_id=?,receipt_url=?,surcharge_amount=?,captured_amount=?,tax_amount=?,capture_balance_json=COALESCE(?,capture_balance_json),updated_at=?
          WHERE id=? AND organization_id=? AND captured_amount=0
          RETURNING *, EXISTS (SELECT 1 FROM payment_servicing_tenants s
            WHERE s.organization_id=payments.organization_id AND s.stripe_account_id=payments.stripe_account_id AND s.livemode=payments.livemode
              AND NOT EXISTS (SELECT 1 FROM organization o WHERE o.id=payments.organization_id)) AS retained_without_organization,
            (SELECT (${checkoutHoldSql}) FROM payments p WHERE p.id=payments.id AND p.organization_id=payments.organization_id) AS checkout_hold`,
       params: [charge.id, charge.receipt_url, (intent as Stripe.PaymentIntent & { amount_details?: { surcharge?: { amount?: number } } }).amount_details?.surcharge?.amount ?? 0,
-        intent.amount_received, taxAmount, now, payment.id, payment.organization_id] },
+        intent.amount_received, taxAmount, captureBalanceJson(charge), now, payment.id, payment.organization_id] },
     )
   }
   let conversion: Awaited<ReturnType<typeof saveCheckoutBooking>> | undefined
@@ -334,6 +336,7 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
     if (!payment.stripe_charge_id || !payment.stripe_payment_intent_id || !payment.captured_amount) throw new Error('Captured payment has no Stripe charge')
     const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
     if (!isRecord(snapshot)) throw new Error('Captured payment has no pricing snapshot')
+    if (paymentFeeMode(snapshot) === 'standard') return
     const sourceId = `capture:${payment.stripe_account_id}:${payment.livemode}:${payment.stripe_payment_intent_id}`
     const basis = paymentsBillingBasis(payment.captured_amount, payment.currency, snapshot.billing_fx)
     const occurredAt = snapshot.invoice_id
@@ -485,7 +488,9 @@ export function confirmationHoldUntil(startedAt: string): string {
 export function paymentEventKey(event:Pick<Stripe.Event,'id'|'account'|'livemode'>):string{return `payments:${event.account??'unscoped'}:${Number(event.livemode)}:${event.id}`}
 export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe.Event,env:CloudflareEnv) {
   const rentEnrollment = event.type === 'checkout.session.completed' && event.data.object.metadata?.blawby_rent_autopay === '1'
-  if(!rentEnrollment && !['payment_intent.','refund.','charge.dispute.','payout.','invoice.paid'].some(prefix=>event.type.startsWith(prefix)))return
+  const installmentFailure = (event.type === 'invoice.payment_failed' || event.type === 'invoice.payment_action_required')
+    && Boolean(event.data.object.from_invoice && event.data.object.metadata?.[STAY_INVOICE_COLLECT_AT])
+  if(!rentEnrollment && !installmentFailure && event.type !== 'charge.updated' && !['payment_intent.','refund.','charge.dispute.','payout.','invoice.paid'].some(prefix=>event.type.startsWith(prefix)))return
   const object=event.data.object as {id?:string;metadata?:Record<string,string>|null}
   const payload=JSON.stringify({id:event.id,type:event.type,account:event.account,livemode:event.livemode,data:{object:{id:object.id,metadata:{blawby_payment_id:object.metadata?.blawby_payment_id,krabiclaw_payment_id:object.metadata?.krabiclaw_payment_id}}}})
   await processStripeWebhookEvent(db,{id:paymentEventKey(event),type:event.type,payload,processor:'tenant_payments'},async()=>{
@@ -499,9 +504,42 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
       await activateRentAutopay(db, stripe, env, connected.organization_id, event.account, event.data.object)
       return
     }
+    if (event.type === 'charge.updated') {
+      const reported = event.data.object
+      const intentId = typeof reported.payment_intent === 'string' ? reported.payment_intent : reported.payment_intent?.id
+      if (!intentId || !reported.captured || !reported.balance_transaction) return
+      if (!await queryFirst(db, `SELECT 1 FROM payments WHERE organization_id=? AND stripe_account_id=?
+        AND livemode=? AND stripe_payment_intent_id=? AND (stripe_charge_id=? OR stripe_charge_id IS NULL)`,
+      [connected.organization_id, event.account, Number(event.livemode), intentId, reported.id])) return
+      const charge = await stripe.charges.retrieve(reported.id, { expand: ['balance_transaction'] }, { stripeAccount: event.account })
+      const balance = captureBalanceJson(charge)
+      if (!balance || charge.livemode !== event.livemode || charge.payment_intent !== intentId) throw new Error('Stripe charge balance does not match its payment')
+      await execute(db, `UPDATE payments SET capture_balance_json=?
+        WHERE organization_id=? AND stripe_account_id=? AND livemode=? AND stripe_payment_intent_id=?
+          AND (stripe_charge_id=? OR stripe_charge_id IS NULL)`,
+      [balance, connected.organization_id, event.account, Number(event.livemode), intentId, charge.id])
+      return
+    }
     if(event.type.startsWith('payout.')) {
       if(event.type!=='payout.paid'&&event.type!=='payout.failed')return
       await reconcilePayoutEvent(db,stripe,env,{organizationId:connected.organization_id,stripeAccountId:event.account,livemode:event.livemode},event)
+      return
+    }
+    if (installmentFailure) {
+      const reported = event.data.object as Stripe.Invoice
+      const invoice = await stripe.invoices.retrieve(reported.id, {}, { stripeAccount: event.account })
+      if (invoice.status !== 'open') return
+      const id = invoice.metadata?.blawby_payment_id
+      if (!id || !invoice.from_invoice || !invoice.automatic_tax.enabled) throw new Error('Stripe reported an invalid revised installment')
+      const payment = await requirePayment(db, connected.organization_id, id)
+      if (payment.subject_type !== 'booking' || payment.subject_id !== invoice.metadata?.blawby_booking_id
+        || payment.stripe_account_id !== event.account || Boolean(payment.livemode) !== invoice.livemode
+        || paymentFeeMode(JSON.parse(payment.price_snapshot_json)) !== 'standard') {
+        throw new Error('Stripe installment failure is outside its original payment scope')
+      }
+      await publishPaymentNotification(env, payment, {
+        kind: 'payment_failed', nativeId: invoice.id, status: event.type, amount: invoice.amount_remaining, hostedInvoiceId: invoice.id,
+      })
       return
     }
     // A long stay's later month, collected by Stripe from the guest's saved card.
@@ -519,7 +557,7 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
       if (!id) return
       const payment = await requirePayment(db,connected.organization_id,id)
       if (payment.stripe_account_id!==event.account || Boolean(payment.livemode)!==event.livemode) throw new Error('Payment event account mismatch')
-      await reconcilePaymentIntent(db,stripe,payment,await stripe.paymentIntents.retrieve(object.id,{expand:['latest_charge','payment_method']}, {stripeAccount:event.account}),env)
+      await reconcilePaymentIntent(db,stripe,payment,await stripe.paymentIntents.retrieve(object.id,{expand:['latest_charge.balance_transaction','payment_method']}, {stripeAccount:event.account}),env)
       return
     }
     if (event.type.startsWith('refund.')) {

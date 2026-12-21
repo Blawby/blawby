@@ -1,38 +1,39 @@
 import { withAppDelegate, type ConfigPlugin } from 'expo/config-plugins'
+import { mergeContents } from '@expo/config-plugins/build/utils/generateCode'
 
 // The App Store update over Blawby's earlier SwiftUI app keeps that app's saved scene session, which names
 // SwiftUI.AppSceneDelegate. iOS reconnects it with that delegate instead of asking for this app's configuration,
-// so no window or React Native would start: a black screen on every launch. The scene is handed to this app's
-// SceneDelegate as it connects; if UIKit already called the earlier delegate, this app starts in it the same way.
+// and an iPhone cannot discard the session. Before it connects, that delegate's connect call hands the scene to this
+// app's SceneDelegate with the connection's options, so the link, web address or quick action that started the app
+// reaches it as it would on a fresh install.
 const adopt = `
 extension AppDelegate {
   func adoptEarlierAppScenes() {
-    NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: nil) { [weak self] note in
-      guard let self, let scene = note.object as? UIWindowScene, !(scene.delegate is ExpoAppSceneDelegate) else { return }
+    let connect = #selector(UIWindowSceneDelegate.scene(_:willConnectTo:options:))
+    let adopt: @convention(block) (AnyObject, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void = { [weak self] _, scene, session, options in
       let delegate = SceneDelegate()
-      self.earlierAppSceneDelegate = delegate
+      self?.earlierAppSceneDelegate = delegate
       scene.delegate = delegate
-      DispatchQueue.main.async {
-        guard delegate.window == nil, let factory = self.reactNativeFactory else { return }
-        let window = UIWindow(windowScene: scene)
-        delegate.window = window
-        self.window = window
-        factory.startReactNative(withModuleName: self.reactNativeFactoryModuleName, in: window, initialProperties: nil, launchOptions: nil)
-      }
+      delegate.scene(scene, willConnectTo: session, options: options)
+    }
+    for session in UIApplication.shared.openSessions {
+      guard let earlier = session.configuration.delegateClass, !(earlier is ExpoAppSceneDelegate.Type) else { continue }
+      class_replaceMethod(earlier, connect, imp_implementationWithBlock(adopt), "v@:@@@")
     }
   }
 }
 `
 
-const anchor = '    return super.application(application, didFinishLaunchingWithOptions: launchOptions)'
-// The app delegate keeps the handed-over delegate, so the scene's links, notification taps and quick actions keep reaching it.
-const property = '  var reactNativeFactory: RCTReactNativeFactory?\n'
+// Each part is a tagged section of the generated file, so prebuild over an existing ios folder replaces it rather than adding it twice.
+const sections = [
+  // The app delegate keeps the handed-over delegate, so the scene's links, notification taps and quick actions keep reaching it.
+  { tag: 'earlier-app-scenes-property', newSrc: '  var earlierAppSceneDelegate: SceneDelegate?', anchor: /^\s*var reactNativeFactory: RCTReactNativeFactory\?$/, offset: 1 },
+  { tag: 'earlier-app-scenes-call', newSrc: '    adoptEarlierAppScenes()', anchor: /^\s*return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\)$/, offset: 0 },
+  { tag: 'earlier-app-scenes-extension', newSrc: adopt, anchor: /^class ReactNativeDelegate: /, offset: 0 },
+]
 
 export const withEarlierAppScenes: ConfigPlugin = config => withAppDelegate(config, delegate => {
   if (delegate.modResults.language !== 'swift') throw new Error('The scene hand-over expects a Swift AppDelegate')
-  const contents = delegate.modResults.contents
-  if (contents.split(anchor).length !== 2) throw new Error('AppDelegate.swift no longer returns super.application(_:didFinishLaunchingWithOptions:) once')
-  if (contents.split(property).length !== 2) throw new Error('AppDelegate.swift no longer declares reactNativeFactory once')
-  delegate.modResults.contents = contents.replace(property, `${property}  var earlierAppSceneDelegate: SceneDelegate?\n`).replace(anchor, `    adoptEarlierAppScenes()\n${anchor}`) + adopt
+  delegate.modResults.contents = sections.reduce((src, section) => mergeContents({ src, comment: '//', ...section }).contents, delegate.modResults.contents)
   return delegate
 })

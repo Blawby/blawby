@@ -1,3 +1,5 @@
+import { clearInitialURL } from 'expo-linking'
+
 // Stripe and Airbnb return to these addresses to end an auth session that WebBrowser is waiting on. Android also hands the address to the app,
 // so the router lets it go instead of opening it as a screen.
 const sessionReturns = ['blawby://billing/', 'krabiclaw://airbnb/callback']
@@ -10,7 +12,18 @@ export function nativeInvitationRoute(id: string) {
   return '/invitation?id=' + encodeURIComponent(id)
 }
 
+/** The dashboard address a link to the app names, by Blawby's scheme or the website's address; nothing for any other link. */
+export function linkedDashboardPath(url: string | null) {
+  const path = url && /^(?:(?:blawby|krabiclaw):\/\/|https:\/\/(?:staging\.)?blawby\.com\/)(dashboard(?:[/?]|$)[^#]*)/.exec(url)?.[1]
+  return path ? '/' + path : undefined
+}
+
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
+  // Expo keeps the latest link as the app's linking address. The router takes a link that reaches the running app, so the landing
+  // (app/index.tsx) only ever reads the one that started it.
+  if (!initial) clearInitialURL()
+  // A dashboard link that starts the app opens where the app lands (app/index.tsx), which follows it once someone is signed in.
+  if (initial && linkedDashboardPath(path)) return '/'
   const prefix = /^(?:blawby|krabiclaw):\/\/invitation(?=[/?#]|$)/.exec(path)
   if (prefix) {
     const query = /^\/?\?([^#]*)$/.exec(path.slice(prefix[0].length))

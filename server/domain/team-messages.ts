@@ -10,7 +10,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
 import { getStay, stayAccessFor } from '~/server/domain/stays'
 import type { JobSubject } from '~/server/domain/tasks'
-import { appendMessage, participantGuard, type ConversationGuard, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { appendMessage, participantGuard, readThroughQuery, type ConversationGuard, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { messagePhotoPlacements, messagePreview } from '~/server/domain/guest-threads/attachments'
 
 /**
@@ -417,6 +417,8 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   photoAssetIds?: readonly string[]
   /** The source record must still match when the message is written. */
   guard?: ConversationGuard
+  /** Who made the change the post reports: it is read for them as it is written, so it does not mark their conversation unread. */
+  readByUserIds?: readonly string[]
 }): Promise<{ threadId: string; messageId: string; created: boolean }> {
   const body = input.body.trim()
   if (!body || body.length > MAX_BODY) throw new Error(`An automatic team message must be 1 to ${MAX_BODY} characters`)
@@ -446,7 +448,8 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   const row = await appendMessage(db, {
     id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     payload: { key: input.idempotencyKey }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
-  }, messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()))
+  }, [...messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()),
+    ...(input.readByUserIds ?? []).map(userId => readThroughQuery({ conversationId: threadId, organizationId: input.organizationId, userId, messageId, now: new Date().toISOString() }))])
   const created = row.id === messageId
   if (created) {
     const seated = await queryAll<{ user_id: string }>(db, `SELECT seat.user_id FROM conversation_participants seat

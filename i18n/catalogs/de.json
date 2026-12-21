@@ -3352,7 +3352,6 @@
   "cms.the_price_is_paid": "Der Preis wird bezahlt",
   "cms.the_product_this_page_shows": "Das Produkt, das diese Seite zeigt",
   "cms.blawby_payment_fee_returned": "Blawby-Zahlungsgebühr erstattet",
-  "cms.refund_returns_proportional_blawby_fee": "Die Rückerstattung erfolgt aus Ihrem Stripe-Guthaben. Bei erfolgreicher Rückerstattung erstattet Blawby den anteiligen Teil seiner Gebühr.",
   "cms.refund_returns_blawby_fee_on_eligible_payments": "Die Rückerstattungen erfolgen aus Ihrem Stripe-Guthaben. Blawby erstattet seine Gebühr anteilig für Zahlungen, die unter die aktualisierten Zahlungsbedingungen fallen.",
   "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "Die Rückerstattung wird aus Ihrem Stripe-Guthaben bezahlt. Gebühren von Blawby Payments werden nach einer Rückerstattung oder Zahlungsanfechtung nicht zurückgezahlt.",
   "cms.the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part": "Die erstattbare Kaution, die für jeden neuen Aufenthalt verlangt wird. Du erhältst sie, behältst gegebenenfalls einen Teil ein und gibst sie je Aufenthalt zurück; sie ist nie Teil der Miete.",

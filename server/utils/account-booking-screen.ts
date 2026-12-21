@@ -188,6 +188,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor) })
     if (channel === 'direct') {
       add({ id: 'paid', group: 'payments', label: t('paid'), value: money(stay.paid_minor) })
+      if (stay.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(stay.refunded_minor) })
       add({ id: 'balance', group: 'payments', label: t('balance'), value: money(stay.balance_minor) })
     }
     for (const period of stay.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,

@@ -3352,7 +3352,6 @@
   "cms.the_price_is_paid": "Le prix est payé",
   "cms.the_product_this_page_shows": "Le produit présenté sur cette page",
   "cms.blawby_payment_fee_returned": "Frais de paiement Blawby remboursés",
-  "cms.refund_returns_proportional_blawby_fee": "Le remboursement est prélevé sur votre solde Stripe. Blawby restitue la part proportionnelle de ses frais lorsque le remboursement aboutit.",
   "cms.refund_returns_blawby_fee_on_eligible_payments": "Les remboursements sont prélevés sur votre solde Stripe. Blawby restitue une part proportionnelle de ses frais pour les paiements soumis aux conditions de paiement révisées.",
   "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "Le remboursement est prélevé sur votre solde Stripe. Les frais Blawby Payments ne sont pas restitués après un remboursement ou un litige.",
   "cms.the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part": "Le dépôt remboursable demandé pour chaque nouveau séjour. Vous le recevez, en conservez éventuellement une partie et le restituez pour chaque séjour ; il ne fait jamais partie du loyer.",

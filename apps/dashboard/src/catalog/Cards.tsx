@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, ScrollView, View } from 'react-native'
 import { Figure, Text, TextInput } from '../Typography'
-import { Modal } from '../Dialog'
+import { dialogSurface, Modal } from '../Dialog'
 import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -389,7 +389,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
     })}
     <Modal visible={Boolean(dialog)} transparent animationType="fade" onRequestClose={() => setOpened(undefined)}>
       {dialog && shown ? <Pressable accessibilityLabel={dialog.title} onPress={() => setOpened(undefined)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
-        <View role="dialog" accessibilityLabel={dialog.title} accessibilityViewIsModal style={{ gap: 16, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
+        <View role="dialog" accessibilityLabel={dialog.title} accessibilityViewIsModal style={{ ...dialogSurface(ink), gap: 16 }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{dialog.title}</Text>
           {dialog.steps.map(step => {
             return <View key={step.label} style={{ flexDirection: 'row', gap: 12 }}>

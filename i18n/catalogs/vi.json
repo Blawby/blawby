@@ -3119,6 +3119,7 @@
   "cms.stay_setup_rooms_detail": "Cho khách biết chỗ ở đón được bao nhiêu người và họ có thể dùng những không gian nào.",
   "cms.stay_setup_amenities": "Cho khách biết chỗ ở có những tiện nghi gì",
   "cms.stay_setup_photos": "Thêm ảnh chỗ ở",
+  "cms.stay_setup_photos_detail": "Bạn cần {count} ảnh để tiếp tục. Bạn có thể thêm hoặc thay đổi ảnh sau.",
   "cms.stay_setup_title": "Đặt tiêu đề cho chỗ ở",
   "cms.stay_setup_title_detail": "Chọn tiêu đề ngắn giúp khách nhận ra chỗ ở của bạn.",
   "cms.stay_setup_highlights": "Chỗ ở của bạn có gì nổi bật?",

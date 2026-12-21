@@ -12,7 +12,7 @@ import { prepareSettingsPayload, prepareWebsiteSettings } from '~/server/utils/o
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { siteNavigationLabelKey, siteNavigationLabels } from '~/utils/site-navigation'
-import { formQuestionsSummary } from '~/utils/form-question-editing'
+import { formQuestionsSummary } from '~/server/utils/form-question-editing'
 import { consultationChoiceDefinitions, websitePreferencesRows, websiteSettingsDisplay } from '~/shared/organization-settings'
 import { SITE_PALETTE_MODES, SITE_PALETTE_ROLES, STARTER_PALETTES } from '~/shared/site-palette'
 import { organizationFontOptions } from '~/shared/organization-fonts'

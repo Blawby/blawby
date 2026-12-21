@@ -616,7 +616,7 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
 type PurchaseScope = { organizationId: string | { sql: string }; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
 type PurchaseRow = {
   organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string;
-  organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null;
+  organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null; timezone: string;
   buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null;
   conversation_id: string | null; subject_type: string; subject_id: string | null; order_status: string | null;
   delivery_method: OrderFulfillment['delivery_method'] | null; ready_at: string | null; fulfilled_at: string | null
@@ -632,7 +632,9 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
            o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
            ${PAYER_NAME_SQL} AS buyer_name, ${PAYER_EMAIL_SQL} AS buyer_email,
-           ${PAYER_IMAGE_SQL} AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id
+           ${PAYER_IMAGE_SQL} AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id,
+           -- A purchase's day is its place's, or the business's when it was bought online.
+           COALESCE(l.timezone, s.timezone) AS timezone
     FROM payments p
     JOIN organization s ON s.id = p.organization_id
     LEFT JOIN business_locations l ON l.id = p.location_id AND l.organization_id = p.organization_id
@@ -690,13 +692,13 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
         guest_phone: null,
         guest_image_url: payment.buyer_image,
         party_size: null,
-        booking_date: localDateOf({ starts_at: payment.created_at, timezone: 'UTC' }),
+        booking_date: localDateOf({ starts_at: payment.created_at, timezone: payment.timezone }),
         booking_time: null,
         booking_end_time: null,
         booking_end_date: null,
         starts_at: null,
         ends_at: null,
-        timezone: 'UTC',
+        timezone: payment.timezone,
         status: paymentStateLabel(receipt.payment),
         complete: true,
         notes: null,

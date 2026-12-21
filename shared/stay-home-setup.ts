@@ -19,6 +19,8 @@ export function staySetupNightlyRates(base: string, currency: CurrencyCode, adju
 }
 
 export const STAY_SETUP_TITLE_LIMIT = 50
+/** Airbnb's host flow asks for five photos before its next step. */
+export const STAY_SETUP_MIN_PHOTOS = 5
 export const STAY_SETUP_DESCRIPTION_LIMIT = 500
 
 const choice = z.object({ value: z.string(), label: z.string(), icon: z.string() })
@@ -50,7 +52,7 @@ const step = z.discriminatedUnion('id', [
   z.object({ id: z.literal('pin'), title: z.string(), action: z.string() }),
   z.object({ id: z.literal('visibility'), title: z.string(), action: z.string() }),
   z.object({ id: z.literal('amenities'), title: z.string(), action: z.string(), groups: z.array(z.object({ label: z.string(), choices: z.array(z.extend(choice, { symbol: z.string() })) })) }),
-  z.object({ id: z.literal('photos'), title: z.string(), action: z.string(), max_photos: z.int().check(z.positive()) }),
+  z.extend(actionStep, { id: z.literal('photos'), min_photos: z.int().check(z.positive()), max_photos: z.int().check(z.positive()) }),
   z.extend(actionStep, { id: z.literal('rooms'), counts: z.array(count) }),
   z.extend(actionStep, { id: z.enum(['title', 'description']), name_label: z.string(), max_length: z.int().check(z.positive()) }),
 ])

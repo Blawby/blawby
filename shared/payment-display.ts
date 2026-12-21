@@ -50,7 +50,7 @@ export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|
 
 export const paymentReceiptLabel = (locale = 'en') => platformText(locale, 'cms.get_receipt')
 
-export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRefundDisplay[], locale = 'en') {
+export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRefundDisplay[], locale: string, timeZone: string) {
   const money = (amount: number) => paymentMoney(amount, payment.currency, locale)
   const lines: { id: string; label: string; amount: string; detail?: string }[] = [{
     id: 'amount-paid',
@@ -70,7 +70,7 @@ export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRef
       : refund.status === 'canceled' ? 'cms.refund_cancelled' : 'cms.refund_on_its_way')
     const amount = refund.amount !== null ? money(refund.amount) : refund === whole ? money(payment.refunded_amount - named)
       : platformText(locale, 'cms.everything_still_held_for_this_payment')
-    lines.push({ id: refund.id, label, amount, detail: [formatTimestamp(refund.created_at, locale, 'UTC', { dateStyle: 'medium' }), refund.note ? `“${refund.note}”` : null].filter(Boolean).join(' · ') })
+    lines.push({ id: refund.id, label, amount, detail: [formatTimestamp(refund.created_at, locale, timeZone, { dateStyle: 'medium' }), refund.note ? `“${refund.note}”` : null].filter(Boolean).join(' · ') })
   }
   return lines
 }
@@ -81,12 +81,12 @@ export function paymentTransactionPath(organizationSlug: string, paymentId: stri
   return bookingId ? `${base}/${encodeURIComponent(bookingId)}` : `${base}/payment/${encodeURIComponent(paymentId)}`
 }
 
-/** A payment's rows on a booking or purchase screen: what was paid, refunded or is still refunding, then its receipt. `to` opens the payment from its first line; a screen with one payment names its rows without the payment's id (`own`). */
-export function paymentRows({ payment, refunds }: { payment: PaymentDisplay; refunds: PaymentRefundDisplay[] }, locale: string, { group = 'payments', to, own = false }: { group?: string; to?: string; own?: boolean } = {}): CatalogRow[] {
+/** A payment's rows on a booking or purchase screen: what was paid, refunded or is still refunding, then its receipt. Days read in `timeZone`, the record's own. `to` opens the payment from its first line; a screen with one payment names its rows without the payment's id (`own`). */
+export function paymentRows({ payment, refunds }: { payment: PaymentDisplay; refunds: PaymentRefundDisplay[] }, locale: string, timeZone: string, { group = 'payments', to, own = false }: { group?: string; to?: string; own?: boolean } = {}): CatalogRow[] {
   const id = (part: string) => own ? part : `${payment.id}-${part}`
   return [
     // A line's amount sits at its end, so the day a refund was sent and the host's note read under its label.
-    ...paymentDisplayLines(payment, refunds, locale).map((line, at) => ({ id: id(line.id), group, label: line.label, value: line.amount, value_align: 'end' as const,
+    ...paymentDisplayLines(payment, refunds, locale, timeZone).map((line, at) => ({ id: id(line.id), group, label: line.label, value: line.amount, value_align: 'end' as const,
       ...(line.detail ? { summary: line.detail } : {}), ...(to && at === 0 ? { to } : {}) })),
     ...(payment.receipt_url ? [{ id: id('receipt'), group, label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', symbol: 'receipt', external_url: payment.receipt_url }] : []),
   ]

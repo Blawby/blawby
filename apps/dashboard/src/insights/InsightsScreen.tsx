@@ -7,7 +7,7 @@ import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
-import { Modal } from '../Dialog'
+import { dialogSurface, Modal } from '../Dialog'
 import { OutlineButton, SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
 import { DocumentSheet } from '../DocumentSheet'
@@ -335,7 +335,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <Backdrop onPress={() => setListingPicker(undefined)} color={colors.scrim} />
           <View role="dialog" accessibilityViewIsModal accessibilityLabel={listingPicker.choice.label}
-            style={{ width: 480, maxWidth: '96%', maxHeight: '88%', borderRadius: 16, backgroundColor: colors.background, overflow: 'hidden' }}>
+            style={{ ...dialogSurface(colors), width: 480, maxWidth: '96%', maxHeight: '88%', padding: 0, gap: 0, overflow: 'hidden' }}>
             <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{listingPicker.choice.label}</Text>
               <View style={styles.row}>
@@ -400,7 +400,9 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
             const expanded = !scored || expandedReview === review.id
             const rating = [review.author, '★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')
             return <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}
-              style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.card }]}>
+              style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.muted, paddingStart: 10 }]}>
+              {/* The review a link named is marked as a list's selected row is: muted, with the accent bar at its start. */}
+              {focused === review.id ? <View aria-hidden testID="insights-review-focused" style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: colors.accent }} /> : null}
               {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
                 onPress={() => setToggled({ focused, review: expanded ? null : review.id })}>
                 <Text style={{ color: colors.text, ...strongText }}>{[review.author, `★ ${review.category_rating}`].filter(Boolean).join(' · ')}</Text>

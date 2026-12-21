@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
-import { Modal } from '../Dialog'
+import { dialogSurface, Modal } from '../Dialog'
 import { PageSheet } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -92,7 +92,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
     </View>
     <Modal visible={Boolean(asking?.choices)} transparent animationType="fade" onRequestClose={() => { if (!busy) setAsking(undefined) }}>{asking?.choices ? <>
       <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
-        <View role="dialog" accessibilityLabel={asking.label} accessibilityViewIsModal style={{ maxHeight: '90%', gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
+        <View role="dialog" accessibilityLabel={asking.label} accessibilityViewIsModal style={{ ...dialogSurface(ink), maxHeight: '90%' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, fontWeight: '600' as const }}>{asking.label}</Text>
           <ScrollView contentContainerStyle={{ gap: 8 }}>
             {asking.choices.map(option => <Pressable key={option.value} accessibilityRole="radio" aria-checked={choice === option.value} disabled={busy} onPress={() => setChoice(option.value)}

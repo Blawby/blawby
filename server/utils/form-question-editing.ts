@@ -1,4 +1,4 @@
-import { memoize } from '../shared/memoize'
+import { memoize } from '~/shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import type { FormQuestion, FormQuestionType } from '~/shared/form-questions'
 

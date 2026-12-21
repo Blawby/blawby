@@ -77,11 +77,12 @@ export interface BuyerPaymentEntry {
   /** The visit this paid for, when it still exists. */
   starts_at: string | null
   ends_at: string | null
-  timezone: string | null
+  /** The zone its days read in: the visit's, or that of the place (or business) it was paid to. */
+  timezone: string
 }
 export function isBuyerPaymentEntry(value: unknown): value is BuyerPaymentEntry {
   return record(value) && typeof value.id === 'string' && (value.kind === 'paid' || value.kind === 'refunded') && isValidInstant(value.created_at)
-    && nullableString(value.image_url) && nullableString(value.starts_at) && nullableString(value.ends_at) && nullableString(value.timezone)
+    && nullableString(value.image_url) && nullableString(value.starts_at) && nullableString(value.ends_at) && typeof value.timezone === 'string' && isValidTimezone(value.timezone)
     && typeof value.title === 'string' && !!value.title.trim() && nullableString(value.organization_name)
     && typeof value.amount === 'number' && Number.isSafeInteger(value.amount) && (value.kind === 'paid' ? value.amount > 0 : value.amount < 0)
     && isCurrencyCode(value.currency) && isAccountActivityPath(value.to)

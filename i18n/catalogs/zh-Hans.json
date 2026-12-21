@@ -3084,6 +3084,7 @@
   "cms.stay_setup_rooms_detail": "告诉房客可入住的人数和可使用的空间。",
   "cms.stay_setup_amenities": "告诉房客您的房源提供哪些设施",
   "cms.stay_setup_photos": "添加房源照片",
+  "cms.stay_setup_photos_detail": "需要 {count} 张照片才能继续。之后可以添加更多或更改。",
   "cms.stay_setup_title": "为房源起个标题",
   "cms.stay_setup_title_detail": "选择一个简短的标题，方便房客识别您的房源。",
   "cms.stay_setup_highlights": "您的房源有哪些亮点？",

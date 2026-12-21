@@ -849,7 +849,6 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
   // A search reads only the bookings whose details the viewer may read, since it matches their guests.
   const calendar = range.includeCalendarGrants && viewer.role && !range.search ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
-  const privateColumn = (expression: string) => range.guest ? expression : `CASE WHEN ${known} THEN ${expression} END`
   // What was paid toward the booking's total, and what it owes, only for the people who manage the business.
   // A deposit, held or kept for damage, is not payment for the booking.
   const management = range.includePayments && viewer.role ? roleMatchesSql(viewer.role, rolesAllowing({ payments: ['read'] })) : null
@@ -861,33 +860,39 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     const first = `${addLocalDays(range.from, -1)}T00:00:00.000Z`
     const last = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
     const tracksMoney = 'b.total_minor IS NOT NULL'
-    const gridColumns = `b.id, b.product_id, b.booked_product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
+    // The page's stays, each once: the bookings on its homes, and those moved off one partway through. Their columns, and whether the
+    // viewer reads each one's details, are worked out once below; a column list copied into each arm was planned once per arm.
+    const live = `b.organization_id = ${viewer.organization} AND b.product_session_id IS NULL AND b.status <> 'cancelled'`
+    return {
+      query: `WITH grid_ids AS MATERIALIZED (
+        SELECT b.rowid AS booking_rowid FROM (${homes.query}) page_home
+        CROSS JOIN bookings b INDEXED BY bookings_product_window_idx ON b.product_id = page_home.product_id
+          AND b.starts_at >= ? AND b.starts_at <= ? AND b.ends_at >= ?
+        WHERE ${live}
+        UNION
+        -- A guest moved off a page home partway through a stay left their slept nights on it.
+        SELECT b.rowid FROM (SELECT DISTINCT moved_night.organization_id, moved_night.product_id, moved_night.booking_id FROM (${homes.query}) page_home
+          JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?) moved_night
+        JOIN bookings b ON b.organization_id = moved_night.organization_id AND b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
+        WHERE ${live}
+      ), grid_bookings AS MATERIALIZED (
+        SELECT b.id, b.product_id, b.booked_product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
           b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency,
           json_extract(b.rent_settings_json, '$.rent_due_day') AS rent_due_day,
           json_extract(b.rent_settings_json, '$.rent_schedule') AS rent_schedule_json,
           CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
             CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END
           END AS request_status,
-          ${privateColumn("json_extract(r.payload_json, '$.guest.name')")} AS guest_name, r.id AS conversation_id,
-          ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${known} AS viewer_can_read_details`
-    const gridJoins = `LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+          CASE WHEN k.viewer_known THEN json_extract(r.payload_json, '$.guest.name') END AS guest_name, r.id AS conversation_id,
+          ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, k.viewer_known AS viewer_can_read_details
+        FROM (-- LIMIT keeps SQLite from flattening this into the query around it, which would copy viewer_known into every place it is read.
+          SELECT b.rowid AS booking_rowid, ${known} AS viewer_known, ${calendar} AS viewer_calendar FROM grid_ids page
+          CROSS JOIN bookings b ON b.rowid = page.booking_rowid
+          LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+          LIMIT -1) k
+        CROSS JOIN bookings b ON b.rowid = k.booking_rowid
         JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-        WHERE b.organization_id = ${viewer.organization} AND b.product_session_id IS NULL AND b.status <> 'cancelled'
-          AND (${known} OR ${calendar})`
-    return {
-      query: `WITH grid_bookings AS MATERIALIZED (
-        SELECT ${gridColumns}
-        FROM (${homes.query}) page_home
-        CROSS JOIN bookings b INDEXED BY bookings_product_window_idx ON b.product_id = page_home.product_id
-          AND b.starts_at >= ? AND b.starts_at <= ? AND b.ends_at >= ?
-        ${gridJoins}
-        UNION
-        -- A guest moved off a page home partway through a stay left their slept nights on it.
-        SELECT ${gridColumns}
-        FROM (SELECT DISTINCT moved_night.organization_id, moved_night.product_id, moved_night.booking_id FROM (${homes.query}) page_home
-          JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?) moved_night
-        JOIN bookings b ON b.organization_id = moved_night.organization_id AND b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
-        ${gridJoins}
+        WHERE k.viewer_known OR k.viewer_calendar
       ), grid_receipts AS (
         SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
@@ -973,7 +978,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${paid} AS paid_minor${owed},
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
           WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, r.id AS conversation_id,
-        ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
+        ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
         ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
           AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}
       ${records}

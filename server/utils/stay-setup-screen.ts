@@ -86,7 +86,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
           choices: step.groups.flatMap(group => group.choices.map(choice => ({ value: choice.value, label: choice.label, group: group.label, icon: choice.icon }))) })
         break
       case 'photos':
-        own.push({ key: key('photo_ids'), label: t('photo'), kind: 'photos', value: '', optional: true, values: draft?.photos.map(photo => photo.asset_id) ?? [], max_items: step.max_photos, upload,
+        own.push({ key: key('photo_ids'), label: t('photo'), kind: 'photos', value: '', values: draft?.photos.map(photo => photo.asset_id) ?? [], min_items: step.min_photos, max_items: step.max_photos, upload,
           display_urls: Object.fromEntries((draft?.photos ?? []).map(photo => [photo.asset_id, photo.public_url])) })
         break
       case 'title':

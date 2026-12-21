@@ -9,7 +9,7 @@ import type { AccountPane } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { formatCalendarDate, isValidCalendarDate, localDateAt, formatTimestamp } from '~/utils/timezone'
-import { todayIllustration } from '~/utils/today-illustration'
+import { todayIllustration } from '~/server/utils/today-illustration'
 import { heldNights } from '~/shared/year-calendar'
 
 const modes = ['list', 'month', 'year'] as const satisfies readonly CalendarMode[]

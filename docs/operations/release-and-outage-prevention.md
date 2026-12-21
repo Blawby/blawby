@@ -116,7 +116,7 @@ Retire an old route or field once supported builds no longer use it.
 
    A new workspace vertical is not such a change. The app reads each
    workspace's `workspace` description (its label and sections,
-   `utils/workspace-description.ts`) and keeps no list of verticals. Add the
+   `server/utils/workspace-description.ts`) and keeps no list of verticals. Add the
    vertical on the server and seed a business of it (`iOS contract` fails
    until one exists), then confirm in a current Simulator build that the
    workspace shows its label and sections.

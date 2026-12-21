@@ -6,7 +6,7 @@ import type { ViewerTerms } from '~/server/utils/member-access'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { parsePostalAddress } from '~/utils/postal-address'
 import { isCurrencyCode } from '~/shared/currencies'
-import { stayHomeDraftInput, STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_TITLE_LIMIT, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, type StayHomeDraftInput, type StayHomeSetupResponse } from '~/shared/stay-home-setup'
+import { stayHomeDraftInput, STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_MIN_PHOTOS, STAY_SETUP_TITLE_LIMIT, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, type StayHomeDraftInput, type StayHomeSetupResponse } from '~/shared/stay-home-setup'
 import { stayAmenities, stayAmenityGroups, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { MAX_STAY_NIGHTS, type StayPricingRule } from '~/shared/bookings'
@@ -75,7 +75,7 @@ export function stayHomeSetupSteps(locale = 'en') {
       groups: Object.values(stayAmenityGroups(locale)).map(group => ({
         label: group.label, choices: group.amenities.map(value => ({ value, label: stayAmenities(locale)[value].label, icon: stayAmenities(locale)[value].icon, symbol: stayAmenities(locale)[value].symbol })),
       })) },
-    { id: 'photos', title: t('stay_setup_photos'), action: t('next'), max_photos: MAX_ORDERED_MEDIA_ASSETS },
+    { id: 'photos', title: t('stay_setup_photos'), detail: t('stay_setup_photos_detail', { count: STAY_SETUP_MIN_PHOTOS }), action: t('next'), min_photos: STAY_SETUP_MIN_PHOTOS, max_photos: MAX_ORDERED_MEDIA_ASSETS },
     { id: 'title', title: t('stay_setup_title'), detail: t('stay_setup_title_detail'), action: t('next'), name_label: t('listing_title'), max_length: STAY_SETUP_TITLE_LIMIT },
     { id: 'highlights', title: t('stay_setup_highlights'), detail: t('stay_setup_highlights_detail'), action: t('next'),
       choices: highlightChoices.map(({ value, icon }) => ({ value, label: t(`stay_setup_highlight_${value}`), icon })), max_selections: 2 },

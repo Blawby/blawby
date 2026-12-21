@@ -1,4 +1,4 @@
-import { organizationLocationIndex } from '~/utils/workspace-description'
+import { organizationLocationIndex } from '~/server/utils/workspace-description'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import type { LocationRecord } from '~/server/utils/location-management'
 import { oncePerRequest } from '~/server/utils/request-scope'

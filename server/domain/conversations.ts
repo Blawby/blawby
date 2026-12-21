@@ -51,12 +51,15 @@ function sessionGuestSeatsFrom(conversation: string): string {
  * seated as one on a contact or booking conversation, or a guest of a
  * session's (`sessionGuestSeatsFrom`). The one statement of a guest's place.
  */
-export function guestSeatSql(conversation: string, user: string): string {
+export function guestSeatSql(conversation: string, user: string, kind?: 'booking'): string {
+  const seated = `EXISTS (SELECT 1 FROM conversation_participants guest_seat WHERE guest_seat.conversation_id = ${conversation}.id
+      AND guest_seat.organization_id = ${conversation}.organization_id AND guest_seat.user_id = ${user} AND guest_seat.role = 'guest')`
+  // A booking's own conversation seats its guests; the statement that already knows the kind is not given the other kinds' cases to plan.
+  if (kind === 'booking') return seated
   return `(CASE ${conversation}.kind
     WHEN 'team' THEN 0
     WHEN 'session' THEN EXISTS (SELECT 1 FROM ${sessionGuestSeatsFrom(conversation)} AND booked_seat.user_id = ${user})
-    ELSE EXISTS (SELECT 1 FROM conversation_participants guest_seat WHERE guest_seat.conversation_id = ${conversation}.id
-      AND guest_seat.organization_id = ${conversation}.organization_id AND guest_seat.user_id = ${user} AND guest_seat.role = 'guest') END)`
+    ELSE ${seated} END)`
 }
 
 /** Everyone who reads one conversation as its guest, by the same rule as `guestSeatSql`. */
@@ -579,9 +582,11 @@ export const guestConversationSql = (alias: string) => `${alias}.kind IN ('conta
 export type ParticipantRole = 'guest' | 'member'
 
 /** The current booking product, a session's own, or the channel's home for a guest who has not booked. */
-export function conversationProductSql(conversation: string): string {
+export function conversationProductSql(conversation: string, kind?: 'booking'): string {
+  const booked = `(SELECT b.product_id FROM bookings b WHERE b.organization_id = ${conversation}.organization_id AND b.id = ${conversation}.booking_id)`
+  if (kind === 'booking') return booked
   return `COALESCE(
-    (SELECT b.product_id FROM bookings b WHERE b.organization_id = ${conversation}.organization_id AND b.id = ${conversation}.booking_id),
+    ${booked},
     (SELECT s.product_id FROM product_sessions s WHERE s.organization_id = ${conversation}.organization_id AND s.id = ${conversation}.product_session_id),
     (SELECT t.product_id FROM channel_threads t WHERE t.organization_id = ${conversation}.organization_id
       AND t.conversation_id = ${conversation}.id AND ${conversation}.booking_id IS NULL)
@@ -592,8 +597,8 @@ export function conversationProductSql(conversation: string): string {
  * Staff access to guest conversations follows current membership and responsibility or a listing grant. `guest` is whether the member
  * is the conversation's guest, when the statement has already read it.
  */
-export function guestConversationMemberSql(conversation: string, member: string, guest = guestSeatSql(conversation, `${member}.userId`)): string {
-  const product = conversationProductSql(conversation)
+export function guestConversationMemberSql(conversation: string, member: string, guest = guestSeatSql(conversation, `${member}.userId`), kind?: 'booking'): string {
+  const product = conversationProductSql(conversation, kind)
   return `(${guestConversationSql(conversation)} AND ${member}.organizationId = ${conversation}.organization_id
     AND NOT ${guest}
     AND (${roleMatchesSql(`${member}.role`, workspaceGuestMessagingRoles)}
@@ -603,8 +608,10 @@ export function guestConversationMemberSql(conversation: string, member: string,
       OR ${listingGrantSql(`${conversation}.organization_id`, product, `${member}.id`, 'reply', `${member}.role`)}))`
 }
 
-/** Workspace access for a trusted SQL expression naming the authenticated user. */
-export function conversationMemberSql(conversation: string, userExpression: string, kind?: 'team'): string {
+/** Workspace access for a trusted SQL expression naming the authenticated user. `kind` is the conversation's, when the statement reads only that kind. */
+export function conversationMemberSql(conversation: string, userExpression: string, kind?: 'team' | 'booking'): string {
+  if (kind === 'booking') return `EXISTS (SELECT 1 FROM member staff WHERE staff.organizationId = ${conversation}.organization_id AND staff.userId = ${userExpression}
+    AND ${guestConversationMemberSql(conversation, 'staff', guestSeatSql(conversation, 'staff.userId', 'booking'), 'booking')})`
   return `EXISTS (SELECT 1 FROM member staff WHERE staff.organizationId = ${conversation}.organization_id AND staff.userId = ${userExpression}
     AND (${kind === 'team' ? '' : guestConversationMemberSql(conversation, 'staff') + ' OR '}(${conversation}.kind = 'team'
       AND EXISTS (SELECT 1 FROM conversation_participants seat

@@ -147,7 +147,7 @@ export function apiPath(path: string, origin: string) {
   return url.pathname + url.search
 }
 
-/** The part of the server's workspace description the tabs draw (`utils/workspace-description.ts`). */
+/** The part of the server's workspace description the tabs draw (`server/utils/workspace-description.ts`). */
 export interface WorkspaceTabsDescription {
   presentation: DashboardPresentation
   navigation: { height: number; icon_size: number; gap: number; font_family: 'Poppins' | 'Jost'; font_size: number; font_weight: number; selected_font_weight: number
@@ -155,7 +155,7 @@ export interface WorkspaceTabsDescription {
   sections: Array<{ id: string; label: string; icon: string; to: string; indicator?: 'unread_conversations' }>
 }
 
-/** The part of the server's workspace description the shell draws (`utils/workspace-description.ts`). */
+/** The part of the server's workspace description the shell draws (`server/utils/workspace-description.ts`). */
 export interface ShellWorkspace extends WorkspaceTabsDescription {
   organization_name?: string
   chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; more_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string

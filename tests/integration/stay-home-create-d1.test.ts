@@ -310,6 +310,9 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const answers = { address, city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug', confirmation_mode: 'review',
       property_type: 'house', listing_type: 'entire_place', stay_map_sharing: 'general', bedrooms: 1, beds: 1, bathrooms: 1, base_price: '120' }
     const key = 'guided-slug-retry'
+    // Airbnb publishes no listing with fewer than five photos, so the final submit carries five from the library.
+    const photo_ids = ['guided-1', 'guided-2', 'guided-3', 'guided-4', 'guided-5']
+    await db.batch(photo_ids.map(id => db.prepare("INSERT INTO media_assets (id, organization_id, kind, provider, source, public_url, mime_type, status) VALUES (?, ?, 'image', 'cloudflare_r2', 'uploaded', ?, 'image/jpeg', 'active')").bind(id, ORG, `https://media.example.test/${id}.jpg`)))
     await db.prepare("UPDATE organization SET subdomain = 'demo' WHERE id = ?").bind(ORG).run()
     assert.equal((await guided({ step: 'booking', answers: { ...answers, confirmation_mode: 'instant' } })).status, 200)
     const demoChange = await guided({ step: 'booking', answers })
@@ -320,17 +323,22 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal((await guided({ action: 'exit', step: 'disclosures', answers, idempotency_key: key })).status, 200)
     const initial = (await guided({})).body.draft as { revision: string }
     const beforeRefusal = [await count('business_locations'), await count('products')]
-    const rejected = await guided({ step: 'disclosures', answers, idempotency_key: key, revision: initial.revision })
+    const fewer = await guided({ step: 'disclosures', answers: { ...answers, photo_ids: photo_ids.slice(0, 4) }, idempotency_key: key, revision: initial.revision })
+    assert.deepEqual(refusal(fewer), { status: 422, code: 'VALIDATION_ERROR', field: 'photo_ids' })
+    assert.equal(fewer.body.message, 'You’ll need 5 photos to continue. You can add more or change them later.')
+    const rejected = await guided({ step: 'disclosures', answers: { ...answers, photo_ids }, idempotency_key: key, revision: initial.revision })
     assert.deepEqual(refusal(rejected), { status: 409, error: 'Unable to allocate a unique location slug after 10 attempts.', code: 'LOCATION_SLUG_CONFLICT', field: 'slug' })
     assert.deepEqual([await count('business_locations'), await count('products')], beforeRefusal)
     const reopened = await guided({})
     assert.partialDeepStrictEqual(reopened.body.draft, { revision: initial.revision, answers })
     assert.equal(Object.hasOwn(reopened.body.draft as object, 'finishing'), false)
-    const saved = await guided({ step: 'disclosures', answers: { ...answers, name: 'New cabin' }, idempotency_key: key, revision: initial.revision })
+    const saved = await guided({ step: 'disclosures', answers: { ...answers, name: 'New cabin', photo_ids }, idempotency_key: key, revision: initial.revision })
     assert.equal(saved.status, 201, JSON.stringify(saved.body))
     const newHome = await getProduct(db, ORG, (saved.body.home as { product_id: string }).product_id)
     assert.equal(newHome.name, 'New cabin')
     assert.equal(newHome.stay?.confirmation_mode, 'review')
+    // Read back through the placements the home's pages draw (the cover, then the gallery), not the setup's own response.
+    assert.deepEqual((await db.prepare("SELECT asset_id FROM media_placements WHERE owner_type = 'product' AND owner_id = ? AND slot IN ('image', 'gallery') AND status = 'active' ORDER BY slot = 'image' DESC, sort_order").bind(newHome.id).all<{ asset_id: string }>()).results.map(row => row.asset_id), photo_ids)
     assert.equal((await guided({})).body.draft, null)
 
     // Remove listing deletes an unfinished home: its setup wrote one draft row, none is left, and the guide opens empty.

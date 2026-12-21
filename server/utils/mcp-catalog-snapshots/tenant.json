@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:deb9be3ba23a02e1e84651c809ff734b49a980d4627ec52ec618fe23b0bcad0d",
-  "documentationFingerprint": "sha256:ea29d6f4e579737af32ac3c6eac2b55c9c0e0ac81d351daf5cec547ab79d1616",
+  "fingerprint": "sha256:595a4323f74ce75fadbe295cf8929cc77ca04dee2595d3a7e875a48025aa178a",
+  "documentationFingerprint": "sha256:e5711a4379cec8d171f44e3f0bf20883431258c1fd1af66309433ee2d170925c",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -77797,7 +77797,6 @@
           },
           "role": {
             "enum": [
-              "member",
               "owner",
               "admin",
               "property_manager",
@@ -77807,7 +77806,8 @@
               "kitchen",
               "host",
               "attorney",
-              "paralegal"
+              "paralegal",
+              "member"
             ],
             "type": "string"
           }
@@ -135069,7 +135069,6 @@
           },
           "role": {
             "enum": [
-              "member",
               "owner",
               "admin",
               "property_manager",
@@ -135079,7 +135078,8 @@
               "kitchen",
               "host",
               "attorney",
-              "paralegal"
+              "paralegal",
+              "member"
             ],
             "type": "string"
           }

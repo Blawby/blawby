@@ -90,7 +90,7 @@ function taskList(event: H3Event, slug: string, list: TaskListQuery, { sections,
   const items: CatalogRow[] = sections.flatMap(section => section.tasks.map(task => {
     const summary = history
       ? [t(taskStatusLabelKey(task)), formatTimestamp(task.outcome!.closed_at, locale, task.timezone, { dateStyle: 'medium', timeStyle: 'short' }), task.sheet.heading, task.place]
-      : [task.overdue, task.when, task.place, task.status_line]
+      : [task.overdue, task.overdue && task.kind === 'order_fulfillment' ? null : task.when, task.place, task.status_line]
     return {
       id: task.id, label: task.title, group: section.id, image: task.image_url, ...(task.overdue ? { badge: { label: t('overdue'), tone: 'error' as const } } : {}),
       summary: [...new Set(summary.filter(Boolean))].join(' · '),

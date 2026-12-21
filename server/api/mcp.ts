@@ -37,6 +37,9 @@ import { BLAWBY_BUG_REPORT_URL, BLAWBY_FEATURE_REQUEST_URL } from "~/shared/open
 
 const TENANT_CATALOG_FINGERPRINT = catalogFingerprint(MCP_PUBLIC_TOOLS);
 
+// Preparing a schema walks all of it, so each is prepared once per isolate and shared by every request.
+const outputSchemas = new Map(MCP_PUBLIC_TOOLS.map(tool => [tool.name, fromJsonSchema<Record<string, unknown>>(tool.outputSchema as JsonSchemaType)]));
+
 async function logMcpEvent(event: H3Event, env: ReturnType<typeof cloudflareEnv>, input: LogMcpToolCallEventInput) {
   if (!env.DB) return;
   const executionContext = event.context.mcpExecutionContext as { organizationId: string; locationId: string | null } | undefined;
@@ -128,7 +131,7 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
       title: toolDef.title,
       description: toolDef.description,
       inputSchema: mcpToolInputSchema(event, toolDef, mcpUser),
-      outputSchema: fromJsonSchema<Record<string, unknown>>(toolDef.outputSchema as JsonSchemaType),
+      outputSchema: outputSchemas.get(toolDef.name)!,
       annotations: toolDef.annotations,
       _meta: {
         securitySchemes: toolDef.securitySchemes,

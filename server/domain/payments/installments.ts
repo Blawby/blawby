@@ -30,6 +30,9 @@ const BOOKING_KEY = 'blawby_booking_id'
 const openRentLink = `subject_type='booking' AND captured_amount=0
   AND json_extract(price_snapshot_json, '$.rent_link') = 1`
 
+export const openStayRentInvoiceSql = (booking: string) => `EXISTS (SELECT 1 FROM payments WHERE
+  organization_id=${booking}.organization_id AND subject_id=${booking}.id AND ${openRentLink})`
+
 type AuthorizedRent = { sessionId: string; customer: string; paymentMethod: string; stripeAccount: string; maxMinor: number; expectedMinor: number; expectedDate: string }
 type RentInvoiceInput = { organizationId: string; bookingId: string; periodStart: string; sendKey: string | null; allowFuture?: boolean }
 

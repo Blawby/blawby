@@ -1,4 +1,4 @@
-import { rentBooking, rentSettings } from '~/server/domain/rent-settings'
+import { rentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
@@ -33,7 +33,7 @@ import { liveHomeSql } from '~/server/utils/billing'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
-import { cancelStayInstallments, refreshRentAutopay, rentInvoicesClosed, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
+import { cancelStayInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
 import { enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal } from '~/shared/stay-installments'
 import { bookingDues, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
@@ -1942,7 +1942,7 @@ export function stayDetailQuery(access: StayAccess, stayId: string): BatchQuery 
 
 /** `stay` is the stay's ID, or a SQL term for it a batch resolves (the guest's owned stay). */
 export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean, scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
-  const paymentColumns = manage ? `, ${stayMoneyColumns('s')}` : ''
+  const paymentColumns = manage ? `, ${stayMoneyColumns('s')}, s.rent_settings_json, ${openStayRentInvoiceSql('s')} AS open_rent_invoice` : ''
   return {
     query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before ${paymentColumns}
       FROM ${STAY_FROM}
@@ -1953,7 +1953,7 @@ export function stayDetailSelection(organization: BatchQuery, stay: string | Bat
 
 export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
     & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; rent_due_day?: number | null; turnover_before: string | null }
   const stay = mapStay(record)
   const today = localDateAt(now, stay.timezone)
@@ -3283,7 +3283,8 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     stayTurnoverHomeQuery({ query: '?', params: [access.organizationId] }, stayId, typeof input.check_in_date === 'string' ? input.check_in_date : null),
     ...nightsRange ? stayExtensionNightsQueries({ query: '?', params: [access.organizationId] }, stayId, nightsRange.from, nightsRange.to) : [],
   ], { operation: 'Read stay for edit' })
-  const currentRow = (prepared ? prepared.current : currentResult?.results[0]) as (Record<string, unknown> & StayMoneyRow) | undefined
+  const currentRow = (prepared ? prepared.current : currentResult?.results[0]) as (Record<string, unknown> & StayMoneyRow
+    & { rent_settings_json: string | null; open_rent_invoice: number }) | undefined
   const current = stayDetailFrom(access, currentRow)
   if (current.id !== stayId || (access.listingId && current.product_id !== access.listingId)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
   if (isChannelManagedStay(current)) channelOwned(current, 'belongs to')
@@ -3342,11 +3343,10 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const rentChanged = dueChanged || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor
     || before.guest_email !== fields.guest_email || before.guest_name !== fields.guest_name
   if (rentChanged) {
-    const rent = await rentBooking(db, access.organizationId, stayId)
-    if (rent && rentSettings(rent.rent_settings_json).autopay) {
+    if (rentSettings(currentRow!.rent_settings_json).autopay) {
       fail(409, 'RENT_AUTOPAY_ACTIVE', 'Stop automatic rent payments before changing the dates, rent, or tenant.', 'booking_id')
     }
-    await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
+    if (currentRow!.open_rent_invoice) await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
   }
   const ranges = nightsChanged ? [[before.check_in_date, before.check_out_date], [fields.check_in_date, fields.check_out_date]] as const : []
   const today = localDateAt(new Date(now), home.timezone)
@@ -3806,7 +3806,7 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
   const { has_cancellation_home, check_in_time, confirmed_at, ...stayRow } = row
   const stay = mapStay(stayRow)
   const payments = paymentRows!.results as unknown as Payment[]
-  if (!payments[0]) fail(409, 'STAY_NOT_PAID_ONLINE', 'This stay was not paid on the site. Contact the host to cancel it.', 'booking_id')
+  if (!payments[0] || JSON.parse(payments[0].price_snapshot_json).rent_link === true) fail(409, 'STAY_NOT_PAID_ONLINE', 'This stay was not paid on the site. Contact the host to cancel it.', 'booking_id')
   return { stay, payments, home: has_cancellation_home ? { check_in_time } : null, confirmed_at }
   }
 }
@@ -4003,7 +4003,8 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
   const agreement = agreementQueries({ booking: { sql: stayId, params: [] }, organization: { sql: organization, params: [] } }, true)
   const queries: BatchQuery[] = [{
     query: `SELECT s.id, r.id AS conversation_id, s.organization_id, s.product_id,
-           EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND captured_amount > 0) AS paid_online,
+           EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND captured_amount > 0
+             AND json_extract(price_snapshot_json, '$.rent_link') IS NOT 1) AS paid_online,
            CASE WHEN s.status='pending' AND ${stayRequestRespondBySql('s')} IS NOT NULL THEN NOT (${noStayRequestPaymentInFlightSql('r.id')}) ELSE 0 END AS payment_processing
       ${ownership}`,
     params: [now.toISOString(), activityId, ...buyer.params],
@@ -4038,7 +4039,7 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
       ...(stay.request_status === 'awaiting_payment' && (paymentProcessing || (stay.pay_by !== null && stay.pay_by > now.toISOString()))
         ? [paymentProcessing ? 'view_payment' : 'pay'] : []),
     ]
-    return { organization_id: owned.organization_id, stay: { ...stay, agreement, deposit, available_actions: availableActions }, home: house, cancellation, ...(missingConfirmation ? { cancellation_error: 'confirmation_time' as const } : {}), payment_processing: paymentProcessing }
+    return { organization_id: owned.organization_id, stay: { ...stay, private_notes: null, agreement, deposit, available_actions: availableActions }, home: house, cancellation, ...(missingConfirmation ? { cancellation_error: 'confirmation_time' as const } : {}), payment_processing: paymentProcessing }
   }
 }
 

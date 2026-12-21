@@ -3,7 +3,7 @@ import { AD_SPEND_RATE, BUSINESS_PLAN_ID } from '~/shared/billing-model'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { linkedAccountAccessToken, type CloudflareEnv } from '~/server/utils/auth'
 import { getOrganizationBillingStatus, getStripe } from '~/server/utils/billing'
-import { paymentUsagePricing } from '~/server/domain/payments/usage'
+import { subscriptionMeterRate } from '~/server/domain/payments/usage'
 import { readIntegration } from '~/server/utils/organization-integrations'
 import { getGoogleAdsCustomer } from '~/server/utils/google-ads'
 
@@ -54,8 +54,7 @@ async function managedAdsRequirements(db: DbClient, env: CloudflareEnv, organiza
   const [billing, ads] = await Promise.all([getOrganizationBillingStatus(env, db, organizationId), readIntegration(db, organizationId, 'google_ads')])
   const subscription = billing.stripeSubscriptionId ? await getStripe(env).subscriptions.retrieve(billing.stripeSubscriptionId, { expand: ['items.data.price.product'] }) : null
   if (billing.plan === BUSINESS_PLAN_ID && !subscription) throw new HTTPError({ statusCode: 409, message: 'Business subscription is missing', data: { code: 'PAYMENT_PRICING_UNAVAILABLE', field: 'stripeSubscriptionId' } })
-  const pricing = billing.plan === BUSINESS_PLAN_ID && subscription ? paymentUsagePricing(subscription) : null
-  const business_plan = pricing?.ad_spend_rate === AD_SPEND_RATE
+  const business_plan = billing.plan === BUSINESS_PLAN_ID && subscription !== null && subscriptionMeterRate(subscription, 'ad_spend') === AD_SPEND_RATE
   let default_payment_method = false
   if (subscription && billing.stripeCustomerId) {
     const customer = await getStripe(env).customers.retrieve(billing.stripeCustomerId)

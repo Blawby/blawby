@@ -58,7 +58,7 @@ export async function buyStay(db: D1Database, env: CloudflareEnv, input: {
     billing_details: { email: input.guest.email }, receipt_url: null }
   const authorized = { id: intentId, livemode: false, currency: input.currency.toLowerCase(), amount: authorizedAmount, amount_details: { surcharge: { amount: surcharge } }, created,
     status: 'requires_capture', metadata: { krabiclaw_payment_id: paymentId }, latest_charge: charge } as Stripe.PaymentIntent
-  const stripe = { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: capturedAmount, latest_charge: { ...charge, amount: capturedAmount } }) } } as unknown as Stripe
+  const stripe = { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: capturedAmount, latest_charge: { ...charge, amount_captured: capturedAmount } }) } } as unknown as Stripe
   await reconcilePaymentIntent(db, stripe, await requirePayment(db, input.organizationId, paymentId), authorized, env)
   const { subject_id: stayId } = await requirePayment(db, input.organizationId, paymentId)
   if (!stayId) throw new Error(`The checkout for ${input.id} did not convert into a stay`)

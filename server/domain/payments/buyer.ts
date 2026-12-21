@@ -109,7 +109,7 @@ export function prepareBuyerActivities(userId: string | BatchQuery) {
   return {activities}
  }}
 }
-/** The account’s payments and completed refunds, newest first. */
+/** The account’s payments and completed refunds, newest first. The released Android app reads them through /api/account/payments. */
 export async function buyerPayments(db:DbClient,userId:string):Promise<{entries:BuyerPaymentEntry[]}> {
  const plan=prepareBuyerPayments(userId)
  return plan.read(await executeBatch(db,plan.queries,{operation:'Read buyer payments, refunds and pictures'}))

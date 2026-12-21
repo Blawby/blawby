@@ -65,6 +65,18 @@ export const HOME_PRICE = 400
 /** Business's Payments fee: a share of the payment volume it captures. */
 export const PAYMENTS_FEE_RATE = 0.014
 
+export const PAYMENTS_FEE_MODES = ['standard', 'separate'] as const
+export type PaymentsFeeMode = typeof PAYMENTS_FEE_MODES[number]
+export const PAYMENTS_FEE_TERMS_VERSION = '2026-12-21'
+export const PAYMENTS_FEE_TERMS_PATH = '/policies/terms'
+export const PAYMENTS_FEE_TERMS_ANCHOR = 'blawby-payments-terms'
+export const PAYMENTS_PRICING_ANCHOR = 'blawby-payments'
+export const PAYMENTS_FEE_TERMS_HEADING = 'Blawby Payments terms'
+
+export function isPaymentsFeeMode(value: unknown): value is PaymentsFeeMode {
+  return value === 'standard' || value === 'separate'
+}
+
 /** Managed ads' share of the connected Google Ads account's spend. */
 export const AD_SPEND_RATE = 0.1
 
@@ -113,11 +125,18 @@ export function pricingNotice(betaSpotsLeft: number): string {
 }
 
 /** The fee as the pricing page and the plan screen state it. */
-export const PAYMENTS_FEE = `${ratePercent(PAYMENTS_FEE_RATE)}% of payment volume, plus Stripe fees`
+export const PAYMENTS_FEE = `${ratePercent(PAYMENTS_FEE_RATE)}% per payment, plus Stripe processing fees`
+
+export const PAYMENTS_FEE_COLLECTION_LINES = [
+  'Standard deducts both fees from each payment.',
+  `Separate fee billing: ${ratePercent(PAYMENTS_FEE_RATE)}% of captured volume, billed monthly.`,
+  'Stripe costs for your account are billed on the same Business subscription.',
+] as const
+export const PAYMENTS_FEE_COLLECTION = PAYMENTS_FEE_COLLECTION_LINES.join(' ')
 
 /** What Business adds to Growth, each with its one line: what an upgrade gains and a change to Growth ends. */
 export const BUSINESS_ADDITIONS = Object.freeze([
-  { id: 'payments', label: 'Online payments and direct stay booking', summary: PAYMENTS_FEE },
+  { id: 'payments', label: 'Blawby Payments and direct stay booking', summary: `${PAYMENTS_FEE}. ${PAYMENTS_FEE_COLLECTION}` },
   { id: 'google-ads', label: 'Google Ads campaigns', summary: 'List and inspect campaigns; create Search campaigns and update status or budgets' },
   { id: 'calendar-sync', label: 'Google Calendar sync', summary: 'Busy on your calendar? Booked out on your website. New bookings show up on your calendar' },
   { id: 'airbnb-sync', label: 'Airbnb sync', summary: 'Reservations, nightly rates and open dates stay in step with Airbnb' },

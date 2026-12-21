@@ -1,9 +1,16 @@
+import { readFileSync } from 'node:fs'
 import type { SeedClient } from '../client.ts'
 
 export async function seedPlatform(owner: SeedClient, platformOrganizationId: string) {
   const tool = <T>(name: string, args: Record<string, unknown>) => owner.tool<T>(platformOrganizationId, name, args)
 
   const { pages } = await tool<{ pages: Array<{ id: string; path: string }> }>('list_site_pages', { locale: 'en' })
+  const terms = pages.find(page => page.path === '/policies/terms')
+  if (!terms) throw new Error('The platform site has no Terms of Service page')
+  await tool('append_content_block', {
+    document_id: terms.id, type: 'markdown',
+    data: { markdown: readFileSync(new URL('../../../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' },
+  })
   const home = pages.find(page => page.path === '/')
   if (!home) throw new Error('The platform site has no home page')
   const { page } = await tool<{ page: { blocks: Array<{ id: string; type: string; updated_at: string }> } }>('get_site_page', { variant_id: home.id })

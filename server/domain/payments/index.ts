@@ -60,6 +60,7 @@ export interface Payment {
   currency: string
   amount: number
   price_snapshot_json: string
+  capture_balance_json: string | null
   tax_amount: number
   captured_amount: number
   refunded_amount: number
@@ -110,17 +111,25 @@ export async function requirePayment(db: DbClient, organizationId: string, payme
 }
 type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null; created_at: string }
 
+// The paying account when it has a name of its own: an anonymous checkout's account carries a placeholder, not a person.
+const PAYER_ACCOUNT_SQL = (field: 'name' | 'email' | 'image') => `(SELECT pu.${field} FROM user pu WHERE pu.id = p.buyer_user_id AND COALESCE(pu."isAnonymous", 0) = 0 AND TRIM(COALESCE(pu.name, '')) <> '')`
+// The guest the payment's reservation, order or membership carries, from the conversation its checkout or subject opened.
+const PAYMENT_GUEST_SQL = (field: 'name' | 'email') => `(SELECT json_extract(pc.payload_json, '$.guest.${field}') FROM conversations pc WHERE pc.organization_id = p.organization_id AND pc.id = COALESCE(
+    (SELECT ph.conversation_id FROM payment_checkout_holds ph WHERE ph.payment_id = p.id AND ph.organization_id = p.organization_id),
+    CASE p.subject_type
+      WHEN 'booking' THEN (SELECT bc.id FROM conversations bc WHERE bc.organization_id = p.organization_id AND bc.booking_id = p.subject_id AND bc.kind = 'booking' ORDER BY bc.created_at, bc.id LIMIT 1)
+      WHEN 'order' THEN (SELECT po.conversation_id FROM orders po WHERE po.id = p.subject_id AND po.organization_id = p.organization_id)
+      WHEN 'membership' THEN (SELECT json_extract(pf.price_snapshot_json, '$.membership.conversation_id') FROM payments pf WHERE pf.organization_id = p.organization_id
+        AND pf.subject_type = 'membership' AND pf.subject_id = p.subject_id AND json_type(pf.price_snapshot_json, '$.membership.conversation_id') = 'text' LIMIT 1) END))`
+
 /**
- * The name of whoever paid the payment `p`: the guest of its order's or membership's conversation, the membership's member, or the buyer's account.
- * The purchase and every receipt of it name the payer from this one expression.
+ * The person named on the payment `p`: the paying account when it has a name; otherwise the guest its reservation, order or membership carries.
+ * PAYER_EMAIL_SQL and PAYER_IMAGE_SQL are always that same person's. Transactions, a payment's detail and receipts, the refund form and its approval, and the payment
+ * tools all name the payer from these.
  */
-export const PAYER_NAME_SQL = `COALESCE(
-  (SELECT json_extract(pc.payload_json, '$.guest.name') FROM conversations pc WHERE pc.organization_id = p.organization_id AND pc.id = CASE p.subject_type
-    WHEN 'order' THEN (SELECT po.conversation_id FROM orders po WHERE po.id = p.subject_id AND po.organization_id = p.organization_id)
-    WHEN 'membership' THEN (SELECT json_extract(pf.price_snapshot_json, '$.membership.conversation_id') FROM payments pf WHERE pf.organization_id = p.organization_id
-      AND pf.subject_type = 'membership' AND pf.subject_id = p.subject_id AND json_type(pf.price_snapshot_json, '$.membership.conversation_id') = 'text' LIMIT 1) END),
-  json_extract(p.price_snapshot_json, '$.membership.member_name'),
-  (SELECT pu.name FROM user pu WHERE pu.id = p.buyer_user_id))`
+export const PAYER_NAME_SQL = `COALESCE(${PAYER_ACCOUNT_SQL('name')}, ${PAYMENT_GUEST_SQL('name')}, json_extract(p.price_snapshot_json, '$.membership.member_name'))`
+export const PAYER_IMAGE_SQL = PAYER_ACCOUNT_SQL('image')
+export const PAYER_EMAIL_SQL = `CASE WHEN ${PAYER_ACCOUNT_SQL('name')} IS NOT NULL THEN ${PAYER_ACCOUNT_SQL('email')} ELSE ${PAYMENT_GUEST_SQL('email')} END`
 
 /** The receipt fields shown for an authorized booking or standalone purchase, with who paid it. */
 export function paymentReceiptsQuery(organizationId: string | { sql: string }, scope: { bookingId: string | { sql: string } } | { paymentId: string | { sql: string } }, buyerUserId?: string | BatchQuery) {

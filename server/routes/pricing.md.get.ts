@@ -4,7 +4,7 @@ import { useRuntimeConfig } from 'nitro/runtime-config'
 import { cloudflareEnv, textResponse } from '~/server/utils/api-response'
 import { getCachedPlans, type EnvWithOrganizationCache, type Plan } from '~/server/utils/billing-plans'
 import { TENANT_TYPES } from '~/utils/tenant-routing'
-import { BASIC_HOMES, BUSINESS_PLAN_ID, homePrice, nextHomePrice, PAYMENTS_FEE, pricingNotice, services } from '~/shared/billing-model'
+import { BASIC_HOMES, BUSINESS_PLAN_ID, homePrice, nextHomePrice, PAYMENTS_FEE, PAYMENTS_FEE_COLLECTION, pricingNotice, services } from '~/shared/billing-model'
 import { PRICING_COMPARISON, comparisonValue } from '~/shared/pricing-comparison'
 import { getPublishedTenantPage } from '~/server/utils/content/pages'
 import { renderContentBlocksForLlm, resolvePublicOrigin } from '~/server/utils/platform-llm'
@@ -32,9 +32,9 @@ export function renderPlansMarkdown(plans: Plan[], origin: string): string {
     const betaHomes = betaSpotsLeft > 0 ? ` (beta price; ${nextHomePrice()} per home per month once the beta spots are taken)` : ''
     lines.push(`- **Listings**: ${monthlyPrice ? `${homePrice()}${betaHomes}` : `${BASIC_HOMES} included`}. A listing is a place to stay.`)
     if (plan.id === BUSINESS_PLAN_ID) {
-      lines.push(`- **Payments fees**: ${PAYMENTS_FEE}.`)
+      lines.push(`- **Blawby Payments**: ${PAYMENTS_FEE}. ${PAYMENTS_FEE_COLLECTION}`)
     }
-    if (monthlyPrice) lines.push('- **Billing**: Listings and fees are billed on your subscription invoice at the end of each month.')
+    if (monthlyPrice) lines.push('- **Billing**: Additional homes are billed on your subscription invoice at the end of each month.')
     lines.push(`- **Tagline**: ${plan.tagline}`)
 
     if (plan.limits) {

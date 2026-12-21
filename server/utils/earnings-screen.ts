@@ -25,7 +25,9 @@ export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance',
 
 type Refund = { id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null }
-type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string }
+type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
+  title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null
+  payments: Array<{ id: string; amount: number; created_at: string }> }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
 /** The refunds whose money has left the balance for the buyer (Stripe deducts a pending refund at once), and the disputes whose funds Stripe has withdrawn and not returned: these read as negative amounts. */
@@ -275,8 +277,12 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const transaction = paymentTransactionPath(slug, approval.payment_id, approval.subject_type === 'booking' ? approval.subject_id : null)
     const documents = [...new Set([purchase, transaction].flatMap(path => resolveDashboardLevels(path).map(level => level.documentPath)))]
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
-      rows: [...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
-      save_label: t(button), save_destructive: true, commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
+      // Who receives the money and what it paid for, as the refunds list names them, before the reason they will read.
+      // A declined or cancelled booking refunds every payment it holds money on: each is named by the day it was paid, with what it gets back.
+      rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name }] : [], { id: 'subject', label: t('cms.for'), value: when(approval) },
+        ...approval.payments.length > 1 ? approval.payments.map(entry => ({ id: `payment-${entry.id}`, label: formatCalendarDate(bookingDay(entry.created_at, approval.timezone!), locale, { dateStyle: 'medium' }), value: money(entry.amount, approval.currency) })) : [],
+        ...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
+      save_label: t(button), save_destructive: true, cancel_label: t('cms.cancel'), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }
 
   const { locationId, type, from, through, view: period } = transactionsPeriod(event)
@@ -316,7 +322,13 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
         label: row.buyer_name ?? when(row), ...(row.buyer_name ? { summary: when(row) } : {}),
         // A recorded entry is what the host recorded, signed; a card payment is what the buyer paid, with what went back as its state.
-        lines: [`${row.kind === 'offline' ? transactionStateLabel(row, locale) : paymentState(row, transactionStateLabel(row, locale))} · ${shortDate(row.day)}`],
+        lines: [`${row.kind === 'offline' ? transactionStateLabel(row, locale) : paymentState(row, transactionStateLabel(row, locale))} · ${shortDate(row.day)}`,
+          ...(row.capture_balance ? [
+            `${t('cms.payment_fees_deducted')} · ${money(row.capture_balance.deducted_fee_amount, row.capture_balance.currency)}`,
+            `${t('cms.payment_net_credited')} · ${money(row.capture_balance.net, row.capture_balance.currency)}`,
+          ] : []),
+          ...(row.separately_billed_costs?.map(cost => `${t('cms.processing_fees_billed_separately')} · ${money(cost.amount, cost.currency)}`) ?? []),
+        ],
         value: money(row.kind === 'offline' ? row.captured_amount - row.refunded_amount : row.captured_amount, row.currency), value_detail: row.currency, to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
@@ -324,7 +336,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       ...data.totals.flatMap(total => [
         { id: `paid-${total.currency}`, group: 'total', label: t('cms.paid'), value_align: 'end' as const, value: money(total.paid, total.currency), value_detail: total.currency },
         { id: `refunded-${total.currency}`, group: 'total', label: t('cms.refunded'), value_align: 'end' as const, value: money(-total.refunded, total.currency), value_detail: total.currency },
-        { id: `total-${total.currency}`, group: 'total', label: t('cms.net'), value_align: 'end' as const, value: money(total.net, total.currency), value_detail: total.currency }]),
+        { id: `total-${total.currency}`, group: 'total', label: t('cms.net_before_payment_fees'), value_align: 'end' as const, value: money(total.net, total.currency), value_detail: total.currency }]),
       ...(data.payments.length ? [{ id: 'export', group: 'export', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
         path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } }] : []),
     ] })

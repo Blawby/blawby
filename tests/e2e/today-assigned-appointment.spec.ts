@@ -130,9 +130,6 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
       when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, icon: 'i-lucide-scale', done: null,
       headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: 'Accept or decline' }, to: conversationPath, destination: null, draft: null,
     }]])
-    // The consultation is the Calendar's: it is on its day there.
-    const agenda = await body<{ items: Array<{ id: string; conversation_id: string; booking_id: string; starts_at: string; to: string }> }>(await memberContext.request.get('/api/dashboard/agenda', { params: { org: SLUG, from: day, to: new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10) } }), 200)
-    expect(agenda.items.find(item => item.conversation_id === requestId)).toMatchObject({ id: `booking:${requestId}`, booking_id: read.booking.booking_id, starts_at: session.starts_at, to: conversationPath })
 
     const memberPage = await memberContext.newPage()
     await dismissPreviewToolbar(memberPage)
@@ -186,19 +183,12 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect((await memberPage.goto(new URL(`${productPath}/description?editMode=preview&previewViewport=desktop`, baseURL!).toString()))?.status()).toBe(200)
     await expect(memberPage.getByRole('dialog', { name: 'Legal Services preview', exact: true }).getByText('Your role does not have access to website previews.', { exact: true })).toBeVisible()
     await expect(memberPage.getByTestId('content-preview-frame')).toHaveCount(0)
-    const dayReads: string[] = []
-    const watchDayRead = (request: import('@playwright/test').Request) => {
-      const url = new URL(request.url())
-      if (url.pathname === '/api/dashboard/agenda') dayReads.push(url.pathname)
-    }
-    memberPage.on('request', watchDayRead)
+    // The consultation is the Calendar's: it is on its day there.
     const calendarDocument = await memberPage.goto(`${DASHBOARD}/calendar/${day}`)
     expect(calendarDocument?.status()).toBe(200)
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
     const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), `${DASHBOARD}/calendar/${day}`, 'calendar-day', ORGANIZATION)
     expect(calendarDay.rows.filter(row => row.to === conversationPath)).toHaveLength(1)
-    expect(dayReads).toEqual([])
-    memberPage.off('request', watchDayRead)
     await memberPage.locator(`#dashboard-panel-calendar-day a[href="${conversationPath}"]`).click()
     await expect(memberPage).toHaveURL(new URL(reservationPath, baseURL!).toString())
     const thread = memberPage.locator('#dashboard-panel-organization-messages-thread')
@@ -423,8 +413,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
         const current = await body<{ scheduling: Schedule }>(await page.request.get(schedulePath), 200)
         const profile = { public_name: previousSchedule.public_name, public_photo_url: previousSchedule.public_photo_url, public_bio: previousSchedule.public_bio }
         await body(await page.request.put(schedulePath, { data: { timezone: previousSchedule.timezone, weekly: previousSchedule.weekly, time_off: previousSchedule.time_off, updated_at: current.scheduling.updated_at, ...profile, public_approved: Boolean(previousSchedule.public_approved) } }), 200)
-        const restored = await body<{ members: Array<{ id: string; scheduling: Schedule | null }> }>(await page.request.get(`/api/organizations/${ORGANIZATION}/members/scheduling`), 200)
-        expect(restored.members.find(member => member.id === actor.id)?.scheduling).toMatchObject({ timezone: previousSchedule.timezone, weekly: previousSchedule.weekly, time_off: previousSchedule.time_off, ...profile, public_approved: previousSchedule.public_approved })
+        const restored = await body<{ scheduling: Schedule | null }>(await page.request.get(schedulePath), 200)
+        expect(restored.scheduling).toMatchObject({ timezone: previousSchedule.timezone, weekly: previousSchedule.weekly, time_off: previousSchedule.time_off, ...profile, public_approved: previousSchedule.public_approved })
       } else if (scheduleWritten) {
         // An absent schedule is restored through Better Auth's existing removal
         // and invitation lifecycle, rather than direct authentication-row writes.

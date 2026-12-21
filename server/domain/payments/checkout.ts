@@ -17,6 +17,7 @@ import { conversionOriginSnapshotQuery } from '~/server/utils/organization-conve
 import { approvedStayBooking, assertMinorAmount, type ApprovedStayBooking, type Payment } from './index'
 import { isCurrencyCode } from '~/shared/currencies'
 import { quotePaymentsBillingFx, requireBillingFxQuote } from './fx'
+import { paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import type { CheckoutStay, StayQuote } from '~/server/domain/stays'
 import type { readCheckoutSeller } from '~/server/utils/billing-access'
 import { STRIPE_METADATA_KEY } from './stripe-metadata'
@@ -134,7 +135,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   let purchaseQuantity = 1
   /** A session's price for the party and what is paid now: the whole price, or a deposit toward it (#2179). */
   let charge: { total_minor: number; due_now_minor: number } | null = null
-  let connected: Pick<StripeConnectedAccount, 'stripe_account_id' | 'livemode'> | undefined
+  let connected: Pick<StripeConnectedAccount, 'stripe_account_id' | 'livemode' | 'fee_mode'> | undefined
   let projectionTitle: string
   let projectionTaxCode: string | null
   let automaticTax: boolean | undefined
@@ -185,11 +186,11 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
       installments = (snapshot.installments ?? null) as StayInstallment[] | null
       policy = snapshot.policy as unknown as BookingPolicy
     }
-    connected = { stripe_account_id: frozen.stripe_account_id, livemode: frozen.livemode === 1 }
+    connected = { stripe_account_id: frozen.stripe_account_id, livemode: frozen.livemode === 1, fee_mode: paymentFeeMode(snapshot) }
     projectionTitle=snapshot.title
     projectionTaxCode=snapshot.tax_code
     price = frozenPrice
-    requireBillingFxQuote(snapshot.billing_fx, frozenPrice.currency)
+    if (connected.fee_mode === 'separate') requireBillingFxQuote(snapshot.billing_fx, frozenPrice.currency)
     automaticTax = snapshot.automatic_tax
     methodConfigurationId=snapshot.method_configuration_id
   } else if (input.unit === 'slot') {
@@ -254,7 +255,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   const stripe = acceptance?.stripe ?? paymentsStripe(env, connected.livemode)
   const surcharge = acceptance ? acceptance.surchargeBasisPoints : validatedSurchargeBasisPoints(previous!.surcharge_basis_points)
   if (!previous) {
-    const billingFx = await quotePaymentsBillingFx(stripe, price.currency)
+    const billingFx = connected.fee_mode === 'separate' ? await quotePaymentsBillingFx(stripe, price.currency) : undefined
     let hold: BatchQuery
     const session = input.unit === 'slot' ? input.terms?.resolved.session : undefined
     if (input.unit === 'slot') {
@@ -268,7 +269,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?)`,
         params: [holdId,input.organizationId,stay.product_id,stay.location_id,stay.timezone,input.buyerUserId,approval?.conversationId ?? null,id,stay.adults+stay.children,amount,price.currency,stay.check_in_date,stay.check_out_date,expiresAt,now] }
     }
-    const purchase = { title: projectionTitle, tax_code: projectionTaxCode, price, quantity: purchaseQuantity, automatic_tax: automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: input.requestFingerprint, billing_fx: billingFx,
+    const purchase = { title: projectionTitle, tax_code: projectionTaxCode, price, quantity: purchaseQuantity, automatic_tax: automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: input.requestFingerprint, fee_mode: connected.fee_mode, billing_fx: billingFx,
       policy, ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
     const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
     try { await executeBatch(db,[
@@ -301,7 +302,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
  */
 export async function openPaymentIntent(db: DbClient, stripe: Stripe, input: {
   paymentId: string; organizationId: string; idempotencyKey: string; retry: boolean; amount: number; currency: string
-  connected: Pick<StripeConnectedAccount, 'stripe_account_id' | 'livemode'>; methodConfigurationId: string; surcharge: number | null
+  connected: Pick<StripeConnectedAccount, 'stripe_account_id' | 'livemode' | 'fee_mode'>; methodConfigurationId: string; surcharge: number | null
   description: string; buyerUserId: string | null; buyer: ConnectedBuyer | null
   /** A long stay's later months are charged to the card saved with its first, on the guest's Customer at this business. */
   saveCard: boolean
@@ -324,7 +325,7 @@ export async function openPaymentIntent(db: DbClient, stripe: Stripe, input: {
       // Cards and Link are authorized before the purchase is saved. ACH clears asynchronously.
       payment_method_options: { card: { capture_method: 'manual' }, link: { capture_method: 'manual' } },
       ...(monthly ? { setup_future_usage: 'off_session' } : {}),
-      application_fee_amount: 0,
+      application_fee_amount: paymentApplicationFee(connected.fee_mode, input.amount),
       description: input.description,
       metadata: { [STRIPE_METADATA_KEY.payment]: id },
       // Stripe reports, per card, whether a surcharge may apply and how much at most; the amount is set when the buyer confirms.

@@ -1,8 +1,8 @@
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { businessMonth, businessMonthCandidates, paymentBuyerNameSql, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
-import { authorizePayments, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
+import { authorizePayments, PAYER_NAME_SQL, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
 import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -20,8 +20,12 @@ import { localDateAt } from '~/utils/timezone'
 function transactionsCsv(rows: TransactionRow[], locale: string) {
   const t = (key: string) => platformText(locale, key)
   const cell = (value: string | number) => `"${(typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !/^-\d+(?:\.\d+)?$/.test(value) ? `'${value}` : String(value)).replace(/"/g, '""')}"`
-  return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id')],
-    ...rows.map(row => [row.day, transactionStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id])]
+  return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id'), t('cms.payment_fees_deducted'), t('cms.payment_net_credited'), t('cms.settlement_currency'), t('cms.processing_fees_billed_separately')],
+    ...rows.map(row => [row.day, transactionStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id,
+      row.capture_balance ? minorAmountToMajor(row.capture_balance.deducted_fee_amount, row.capture_balance.currency) : '',
+      row.capture_balance ? minorAmountToMajor(row.capture_balance.net, row.capture_balance.currency) : '',
+      row.capture_balance?.currency ?? '',
+      row.separately_billed_costs?.map(cost => `${minorAmountToMajor(cost.amount, cost.currency)} ${cost.currency}`).join(' / ') ?? ''])]
     .map(line => line.map(cell).join(',')).join('\n')
 }
 
@@ -144,7 +148,7 @@ type FinancialPage = { rows: Array<{ id: string }>; next_cursor: string | null; 
 
 /** A page of a business's refunds or disputes, newest first, each with the buyer, what was paid for and the booking's dates; after a cursor, a statement first says the cursor is the business's. */
 function financialPageQueries(table: 'payment_refunds' | 'payment_disputes', organization: string, after: string | undefined) {
-  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id,json_extract(p.price_snapshot_json,'$.title') AS title,${paymentBuyerNameSql('p.id')} AS buyer_name,b.starts_at,b.ends_at,b.timezone
+  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id,json_extract(p.price_snapshot_json,'$.title') AS title,${PAYER_NAME_SQL} AS buyer_name,b.starts_at,b.ends_at,b.timezone
     FROM ${table} r JOIN payments p ON p.id=r.payment_id LEFT JOIN bookings b ON p.subject_type='booking' AND b.id=p.subject_id AND b.organization_id=p.organization_id WHERE p.organization_id=${organization}`
   if (!after) return [{ query: `${page} ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`, params: [] }]
   const cursor = `(SELECT c.updated_at FROM ${table} c JOIN payments cp ON cp.id=c.payment_id WHERE cp.organization_id=${organization} AND c.id=?)`
@@ -226,18 +230,23 @@ export async function readRefundAuthorization(event: H3Event, id: unknown) {
 }
 
 /**
- * A refund authorization the viewer was asked to approve: the amount, or, for the full remainder, what Stripe still holds on the charge, read from
- * stored rows: the captured amount less every refund that has not failed or been canceled. Pending ones count, as Stripe's `amount_refunded` does,
- * and so does one still being created: its row is written before Stripe is asked, so the next approval cannot offer money already refunded.
+ * A refund authorization the viewer was asked to approve, with who paid and what they paid for, as the refunds list names them. A refund's amount is
+ * its own, or, for the full remainder, what Stripe still holds on the charge, read from stored rows: the captured amount less every refund that has
+ * not failed or been canceled. Pending ones count, as Stripe's `amount_refunded` does, and so does one still being created: its row is written
+ * before Stripe is asked, so the next approval cannot offer money already refunded. Declining or cancelling a booking refunds every payment still
+ * holding money on it (visit-refund.ts), so its `payments` are those rows, read by the same selection, and its amount is their total.
  */
 export function prepareRefundAuthorization(id: string) {
- const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,p.captured_amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status NOT IN ('failed','canceled')),0) AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
+ const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,json_extract(p.price_snapshot_json,'$.title') AS title,${PAYER_NAME_SQL} AS buyer_name,b.starts_at,b.ends_at,b.timezone,p.created_at,CASE WHEN a.action='refund' THEN NULL ELSE (SELECT json_group_array(json_object('id',v.id,'amount',v.captured_amount-v.refunded_amount,'created_at',v.created_at)) FROM (SELECT id,captured_amount,refunded_amount,created_at FROM payments WHERE organization_id=p.organization_id AND subject_type='booking' AND subject_id=p.subject_id AND captured_amount>refunded_amount ORDER BY created_at, id) v) END AS booking_payments,p.captured_amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status NOT IN ('failed','canceled')),0) AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id LEFT JOIN bookings b ON p.subject_type='booking' AND b.id=p.subject_id AND b.organization_id=p.organization_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
  return { queries: [approval], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env }))
   await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'refund')
-  const found = rows[0]!.results[0] as { id: string; action: string; amount: number | null; note: string | null; payment_id: string; expires_at: string; currency: string; subject_type: string; subject_id: string | null; remaining: number } | undefined
+  const found = rows[0]!.results[0] as { id: string; action: string; amount: number | null; note: string | null; payment_id: string; expires_at: string; currency: string; subject_type: string; subject_id: string | null
+    title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null; created_at: string; booking_payments: string | null; remaining: number } | undefined
   if (!found) throw new HTTPError({ statusCode: 404, statusMessage: 'Refund authorization is unavailable' })
-  const { remaining, ...row } = found
-  return row.amount !== null ? row : { ...row, amount: remaining }
+  const { remaining, created_at, booking_payments, ...row } = found
+  const amount = row.amount ?? remaining
+  const payments = booking_payments === null ? [{ id: row.payment_id, amount, created_at }] : JSON.parse(booking_payments) as Array<{ id: string; amount: number; created_at: string }>
+  return { ...row, amount: booking_payments === null ? amount : payments.reduce((sum, entry) => sum + entry.amount, 0), payments }
  } }
 }

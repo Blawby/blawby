@@ -2737,8 +2737,9 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
 
   // The business's record of the purchase is named by what it costs and who paid; paid, never captured or refunded is the line beneath, with its day.
   await db.prepare("UPDATE member SET role='owner' WHERE id='host-member'").run()
-  const purchaseFacts = await db.prepare("SELECT p.amount, p.created_at, json_extract(c.payload_json, '$.guest.name') AS payer FROM payments p JOIN conversations c ON c.id = ? WHERE p.id = ?")
-    .bind(pickup.conversation_id, pickupCheckout.payment_id).first<{ amount: number; created_at: string; payer: string }>()
+  // Who paid is the account the payment records as its buyer; the name typed at checkout is the guest's.
+  const purchaseFacts = await db.prepare("SELECT p.amount, p.created_at, u.name AS payer FROM payments p JOIN user u ON u.id = p.buyer_user_id WHERE p.id = ?")
+    .bind(pickupCheckout.payment_id).first<{ amount: number; created_at: string; payer: string }>()
   assert.equal(purchaseFacts?.amount, 3000)
   assert.ok(purchaseFacts.payer)
   const purchasedOn = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(purchaseFacts.created_at))

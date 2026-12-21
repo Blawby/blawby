@@ -475,24 +475,15 @@ export default defineNuxtConfig({
       output: {
         strictExecutionOrder: true,
       },
-      // A locale catalog stays outside the Worker's script: Wrangler uploads it as a Data module (wrangler.toml rules).
-      plugins: [{
-        name: 'catalog-text',
-        resolveId: {
-          filter: { id: /\/i18n\/catalogs\/[^/]+\.json$/ },
-          async handler(this: { resolve: (id: string, importer?: string, options?: { skipSelf: boolean }) => Promise<{ id: string } | null> }, id: string, importer?: string) {
-            const resolved = await this.resolve(id, importer, { skipSelf: true })
-            if (!resolved) throw new Error(`Locale catalog ${id} could not be resolved`)
-            return { id: resolved.id, external: true }
-          },
-        },
-      }],
     },
     // Leave the resolved WASM import for Wrangler, which uploads .wasm as a precompiled
     // module. Nitro's Rollup pass cannot parse the binary, and Workers cannot compile raw
     // R2 bytes at runtime.
+    // The Worker's catalogs (shared/platform-catalogs.workerd.ts) stay outside its script too: Wrangler uploads each as a Data module
+    // (wrangler.toml rules). Node's copy imports them as JSON and is bundled with them.
     rollupConfig: {
-      external: [workerWasmExternal]
+      external: (id: string, importer: string | undefined) => workerWasmExternal.test(id)
+        || /\/i18n\/catalogs\/[^/]+\.json$/.test(id) && Boolean(importer?.endsWith('/shared/platform-catalogs.workerd.ts')),
     },
     // The dashboard's web app (scripts/build-expo-web.mjs): its scripts and images are static files, and its page is the dashboard route's.
     publicAssets: [{ dir: resolve(import.meta.dirname, '.expo-web/public'), baseURL: '/', maxAge: 31536000 }],

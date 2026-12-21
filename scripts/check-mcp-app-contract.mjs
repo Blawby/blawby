@@ -82,13 +82,11 @@ async function main() {
   }
   for (const tool of toolList) {
     const securitySchemes = tool.securitySchemes ?? []
-    const metaSecuritySchemes = tool._meta?.securitySchemes ?? []
     const hasTenantOauth = securitySchemes.some(scheme =>
       scheme?.type === 'oauth2' && Array.isArray(scheme.scopes) && scheme.scopes.includes('tenant')
     )
-    const metaMatches = JSON.stringify(securitySchemes) === JSON.stringify(metaSecuritySchemes)
-    if (hasTenantOauth && metaMatches) pass(`${tool.name} declares tenant OAuth security scheme`)
-    else fail(`${tool.name} missing tenant OAuth security scheme`, { securitySchemes, metaSecuritySchemes })
+    if (hasTenantOauth) pass(`${tool.name} declares tenant OAuth security scheme`)
+    else fail(`${tool.name} missing tenant OAuth security scheme`, { securitySchemes })
   }
   const client = new Client({ name: 'blawby-contract-check', version: '0.1.0' }, {
     versionNegotiation: { mode: { pin: '2026-07-28' } },

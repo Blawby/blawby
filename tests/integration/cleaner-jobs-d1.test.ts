@@ -381,6 +381,12 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const sameDayArrival = await required()
     assert.deepEqual([sameDayArrival.arrival, sameDayArrival.items.find(item => item.id === towels)!.required], [{ guests: 4, check_in_date: day(12) }, 4])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:20'))
+    // The cleaner's job message opens the home's checklist.
+    const annThread = (await teamThreads(cook)).find(item => item.booking_id === ann.id)!
+    const offered = await conversationPageFor(db, env, cook, annThread.id)
+    const assignment = offered.entries.find(entry => entry.type === 'message' && entry.job)
+    assert.ok(assignment)
+    assert.deepEqual(offered.job_checklists, [assignment.id])
     const submit = async (body: FormData) => app.request(Object.assign(new Request(`https://proof.example/api/organizations/${ORG}/tasks/${annTurnover.id}/complete`, {
       method: 'POST', headers: { authorization: `Bearer ${token}` }, body,
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
@@ -407,9 +413,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const accepted = await submit(answers(true))
     assert.equal(accepted.status, 200, await accepted.clone().text())
     assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'done')
-    const annThread = (await teamThreads(cook)).find(item => item.booking_id === ann.id)!
-    const submitted = (await conversationPageFor(db, env, cook, annThread.id)).entries.filter(entry => entry.type === 'message' && !entry.automatic)
+    const submitted = (await conversationPageFor(db, env, owner, annThread.id)).entries.filter(entry => entry.type === 'message' && !entry.automatic)
     assert.equal(submitted.length, 1, 'one message carries the whole checklist')
+    // The host reads who submitted it, to follow up with them.
+    assert.equal(submitted[0]?.type === 'message' && submitted[0].assigned_user_id, cook.userId)
     const submittedCard = submitted[0]!.type === 'message' ? submitted[0]!.checklist! : null
     assert.deepEqual(submittedCard && [submittedCard.summary, submittedCard.items[0]!.id, submittedCard.items[0]!.shortage, submittedCard.items.find(item => item.id === towels)!.required], ['3 of 4 done · 1 short', paper, 1, 4])
     assert.match((await cyCard(at(day(9), '09:00')))!.line ?? '', /Ready · shortage flagged/)

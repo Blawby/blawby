@@ -14,8 +14,8 @@ import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
 import { SurfaceBack } from '../SaveBar'
 import { useBreakpoints } from '../shell/breakpoints'
-import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
-import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
+import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
+import { ChecklistCard, ChecklistDetail, ChecklistSheet } from './ThreadChecklist'
 import { ThreadOrder } from './ThreadOrder'
 import { ThreadSheet } from './ThreadSheet'
 
@@ -135,6 +135,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     return () => document.removeEventListener('visibilitychange', change)
   }, [])
   const [checklist, setChecklist] = useState<{ checklist: TaskChecklist; path: string } | null>(null)
+  const [submitted, setSubmitted] = useState<{ checklist: ChecklistSubmissionView; sentAt: string; assignee?: string } | null>(null)
   const [viewer, setViewer] = useState<{ photos: string[]; at: number } | null>(null)
   const [photos, setPhotos] = useState<PickedPhoto[]>([])
   const [suggestions, setSuggestions] = useState<string[]>([])
@@ -272,6 +273,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   // Instagram and Facebook replies carry text only; every other conversation, a team's included, carries photos.
   const photosAllowed = Boolean(host.photos) && channel !== 'instagram' && channel !== 'facebook'
   const composer = useRef<React.ComponentRef<typeof TextInput>>(null)
+  // The host follows up with the cleaner who submitted a checklist by their first name; the cleaner reading their own has no one to message.
+  const firstName = (userId: string | undefined) => userId && userId !== data.viewer_user_id ? conversation.participants.find(person => person.id === userId)?.name.trim().split(/\s+/)[0] : undefined
   const [composerHeight, setComposerHeight] = useState(44)
   const composerBox = { padding: 12, borderWidth: 1, fontSize: 14, lineHeight: 20 } as const
   // A paste into the composer adds the images copied with it, where the device pastes files.
@@ -445,7 +448,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <Text style={{ ...text, fontWeight: '600', fontSize: 16 }}>{entry.body}</Text>
         <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2', { value_1: n, value_2: entry.photos.length })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} />
         {page.job_responses?.[entry.id] ? <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.accept'), () => void respond(entry.id, 'accept'), closing)}{button(L('cms.can_t_do_it'), () => setDeclining(entry.id), closing)}</View> : null}
-        {page.job_actions?.[entry.id] ? button(L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
+        {page.job_actions?.[entry.id] ? button(page.job_checklists?.includes(entry.id) ? L('cms.open_checklist') : L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
       </View>
       : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
     // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
@@ -470,7 +473,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
-        {entry.checklist ? <ChecklistCard checklist={entry.checklist} sentAt={entry.sent_at} locale={data.locale} ink={ink} L={L} view={photo => setViewer({ photos: [photo.url], at: 0 })} />
+        {entry.checklist ? <ChecklistCard checklist={entry.checklist} ink={ink} L={L} open={() => setSubmitted({ checklist: entry.checklist!, sentAt: entry.sent_at, assignee: firstName(entry.assigned_user_id) })} />
           : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })}
             open={at => setViewer({ photos: entry.photos.map(photo => Platform.OS === 'android' ? photo.preview_url ?? photo.url : photo.url), at })} ink={ink} /> : null}
         {entry.body && !entry.checklist ? <View testID={`conversation-bubble:${entry.id}`} style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? entry.id.startsWith('pending:') ? ink.secondary : ink.text : ink.secondary }}>
@@ -595,6 +598,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <FormSheet host={host} endpoint={opened ?? undefined} refresh={refresh} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} />
     <ThreadSheet visible={sheet} manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={() => refresh(true)} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} />
     {checklist ? <ChecklistSheet photoUpload={data.photo_upload} checklist={checklist.checklist} path={checklist.path} locale={data.locale} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh(true) }} /> : null}
+    {submitted ? <ChecklistDetail {...submitted} locale={data.locale} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setSubmitted(null)}
+      message={name => { setSubmitted(null); setDraft(current => current.trim() ? current : L('cms.checklist_message_greeting', { name })); composer.current?.focus() }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.report_this_message')}</Text>

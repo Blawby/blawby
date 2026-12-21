@@ -366,6 +366,8 @@ async function resolveOwnerRecipients(
     category: NotificationCategory
     emailPurpose: NotificationMessage['emailPurpose']
     emailOptInOnly?: boolean
+    /** Email that goes out whatever the member chose for the category: work someone must act on. */
+    criticalEmail?: boolean
     /** The team member a booking is assigned to hears about it alongside the owners. */
     assignedMemberId?: string | null
     memberIds?: string[]
@@ -385,13 +387,13 @@ async function resolveOwnerRecipients(
   const members = listed.filter(member => !silenced.has(member.userId))
   const recipients = await Promise.all(members.map(async (member) => {
     const { setting, emailExplicitlyEnabled } = await resolveNotificationPreference(db, member.userId, opts.category)
-    const wantsEmail = setting.email && (!opts.emailOptInOnly || emailExplicitlyEnabled)
+    const wantsEmail = opts.criticalEmail || (setting.email && (!opts.emailOptInOnly || emailExplicitlyEnabled))
     const pushDevices = setting.push ? await listUserDevices(db, member.userId) : []
     const unsubscribe = wantsEmail ? await buildUnsubscribeUrls(env, { userId: member.userId, category: opts.category }, opts.emailPurpose) : null
     return {
       userId: member.userId,
       email: wantsEmail ? member.email : null,
-      emailRequired: isMandatoryEmailCategory(opts.category),
+      emailRequired: Boolean(opts.criticalEmail) || isMandatoryEmailCategory(opts.category),
       phone: messagingEnabled && setting.whatsapp ? member.phone : null,
       unsubscribeUrl: unsubscribe?.pageUrl ?? null,
       unsubscribeOneClickUrl: unsubscribe?.oneClickUrl ?? null,
@@ -829,6 +831,7 @@ export async function notifyOwner(
      */
     message: MemberAlertMessage
     emailOptInOnly?: boolean
+    criticalEmail?: boolean
     /** The approved template the same facts are mapped onto. */
     whatsappTemplate?: WhatsAppTemplate
     submissionType?: 'contact' | 'booking' | 'invitation' | null
@@ -899,6 +902,7 @@ export async function notifyOwner(
     category: opts.message.category,
     emailPurpose: opts.message.emailPurpose,
     emailOptInOnly: opts.emailOptInOnly,
+    criticalEmail: opts.criticalEmail,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
     requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
@@ -1074,6 +1078,7 @@ export async function notifyContactSubmitted(
       submissionType: 'contact',
       submissionId: opts.contactId,
       template: 'new_contact_msg',
+      criticalEmail: true,
       title: ownerMessage.title,
       payload,
       message: ownerMessage,
@@ -1809,6 +1814,7 @@ export async function notifyGuestThreadReply(
     organizationId: opts.organizationId,
     category: ownerMessage.category,
     emailPurpose: ownerMessage.emailPurpose,
+    criticalEmail: support,
     requestId: opts.threadId,
     guestMessage: true,
     messageConversationId: opts.threadId,
@@ -1984,6 +1990,7 @@ export async function notifyAirbnbInquiry(env: NotificationEnv, db: DbClient, in
   })
   await notifyOwner(env, db, {
     organizationId: thread.organization_id, organizationName: message.organizationName, locationId: thread.location_id,
+    criticalEmail: true,
     template: 'channel_inquiry', title: message.title, payload: { request_id: thread.id, live_feed_event_id: input.inquiry.id, deep_link: replyUrl },
     source: { conversationId: thread.id, messageId: asked.id }, message, whatsappTemplate: 'guest_thread_reply_whatsapp',
   })
@@ -1999,6 +2006,7 @@ export interface TeamMessageNotificationInput {
   messagePreview: string
   /** The conversation's other members, as users. */
   recipientUserIds: string[]
+  criticalEmail?: boolean
 }
 
 /** Team participants use the ordinary channel preferences and recorded delivery paths. */
@@ -2015,6 +2023,7 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
     organizationLogoUrl: await organizationLogo(db, input.organizationId) }
   const recipients = (await resolveOwnerRecipients(env, db, {
     organizationId: input.organizationId, category: message.category, emailPurpose: message.emailPurpose,
+    criticalEmail: input.criticalEmail,
     memberIds: members.filter(member => recipientIds.has(member.userId)).map(member => member.id),
     messageConversationId: input.threadId,
   })).filter(recipient => recipientIds.has(recipient.userId))

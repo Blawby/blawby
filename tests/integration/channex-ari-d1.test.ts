@@ -330,6 +330,40 @@ test('daily Channex pull imports corroborated night changes once and preserves h
   }
 })
 
+test('explicit reopening repairs a remote stop-sell and later nights wait for rollover', async () => {
+  const { runtime, db, env, connected } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const open = { product_id: connected, from: day(2), to: day(3), closed: false }
+    await setStayNights(db, env, manager, open)
+    channex.take()
+    const remote = channex.inventory.get('rate-1')![day(2)] as { stop_sell_manual: boolean }
+    remote.stop_sell_manual = true
+    await setStayNights(db, env, manager, open)
+    assert.deepEqual(channex.take(), [{ path: '/restrictions', values: [
+      { property_id: 'prop-1', rate_plan_id: 'rate-1', date_from: day(2), date_to: day(2), stop_sell: false },
+    ] }])
+    assert.equal((channex.inventory.get('rate-1')![day(2)] as { stop_sell_manual: boolean }).stop_sell_manual, false)
+
+    const future = { product_id: connected, from: day(501), to: day(503), closed: true }
+    await setStayNights(db, env, manager, future)
+    const calendar = await readHomeCalendar(db, manager, { productId: connected, from: future.from, to: future.to })
+    assert.deepEqual(calendar.nights.map(n => [n.closed, n.channel]), [[true, null], [true, null]])
+    assert.deepEqual(channex.take(), [])
+    mock.timers.setTime(localDateTimeToInstant(day(2), '03:00', TZ, 'compatible').getTime())
+    await deliverPendingChannelNights(env, ORG, Date.now())
+    const inventory = channex.inventory.get('rate-1')!
+    assert.equal((inventory[future.from] as { stop_sell_manual: boolean }).stop_sell_manual, true)
+    assert.equal(inventory[day(500)], undefined)
+  } finally {
+    mock.timers.setTime(NOW)
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
 test('night changes on a connected home reach Channex, and what it took is on each night', async () => {
   const { runtime, db, env, queue, connected, unpriced, local } = await boot()
   const channex = new FakeChannex()

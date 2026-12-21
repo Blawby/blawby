@@ -537,6 +537,19 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
         for (const row of rows) insert.run(...targetColumns.map(name => row[name]))
         assert(digest(rows, targetColumns) === digest(target.prepare(`SELECT * FROM ${qi(table)}`).all(), targetColumns), `${table}: target copy differs`)
       }
+      // v31 production keeps a member's chosen busy calendars on member_scheduling; the target keeps one row per calendar,
+      // as migrations-history/v31/0013_living_power_man.sql moved them on staging. Their busy times are read again from Google.
+      if (names.includes('member_scheduling') && columns(stage, 'member_scheduling').includes('calendar_ids_json')) {
+        const selected = stage.prepare(`SELECT ms.member_id, ms.organization_id, c.value AS calendar_id, ms.calendar_account_id AS account_id FROM member_scheduling ms
+          JOIN member m ON m.id = ms.member_id AND m.organizationId = ms.organization_id
+          JOIN account a ON a.id = ms.calendar_account_id AND a.userId = m.userId AND a.providerId = 'google'
+          JOIN json_each(ms.calendar_ids_json) c
+          WHERE c.key = (SELECT min(d.key) FROM json_each(ms.calendar_ids_json) d WHERE d.value = c.value)
+          ORDER BY ms.member_id, c.key`).all()
+        const insert = target.prepare('INSERT INTO member_busy_calendars (member_id, organization_id, calendar_id, account_id) VALUES (?, ?, ?, ?)')
+        for (const row of selected) insert.run(row.member_id, row.organization_id, row.calendar_id, row.account_id)
+        manifest.transforms.push({ name: 'member_busy_calendars', changes: selected.length })
+      }
     })()
     manifest.tables = names.map(table => ({ table, source_rows: sourceTables.includes(table) ? count(source, table) : 0, target_rows: count(target, table) }))
     const violations = target.pragma('foreign_key_check')

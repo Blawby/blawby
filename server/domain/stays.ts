@@ -4405,6 +4405,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   const instant = new Date()
   const now = instant.toISOString()
   const localToday = homeToday(home.timezone, instant)
+  const channelEnd = addLocalDays(localToday, STAY_CALENDAR_DAYS)
   if (options?.requireCurrentOrFuture && dates[0]! < localToday) {
     fail(422, 'STAY_NIGHT_IN_PAST', 'Choose today or a future night in the home’s timezone', 'from')
   }
@@ -4507,7 +4508,13 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     }] : []),
     ...prices,
     audit.after,
-    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now, null, reset || patch.closed !== undefined ? 'unit' : 'home')] : []),
+    // An explicit open or close supersedes a stale stop-sell receipt, even if the direct calendar already agreed.
+    ...(patch.closed !== undefined ? [{
+      query: `UPDATE channel_night_pushes SET sent_json = json_remove(sent_json, '$.stop_sell')
+        WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date IN (${datesSql}) AND date >= ? AND date < ?`,
+      params: [access.organizationId, home.product_id, nights, localToday, channelEnd],
+    }] : []),
+    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday && day < channelEnd), now, null, reset || patch.closed !== undefined ? 'unit' : 'home')] : []),
   ]
   /** Throws the refusal a failed commit means for this home; returns when the failure says nothing about it. */
   const refusal = async (cause: unknown) => {

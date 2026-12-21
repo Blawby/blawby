@@ -26,6 +26,7 @@ const columnLabels: Record<HostawayExportField, string> = {
   departureDate: 'hostaway_checkout', channelName: 'booking_channels', status: 'status', totalPrice: 'total', currency: 'insights_currency',
   adults: 'hostaway_adults', children: 'hostaway_children', infants: 'hostaway_infants', confirmationCode: 'hostaway_confirmation',
   channelReservationId: 'hostaway_channel_confirmation', guestEmail: 'email', phone: 'phone', hostNote: 'private_note',
+  monthlyRate: 'monthly_rent', paidAmount: 'import_rent_already_paid', paidDate: 'date_received',
 }
 
 function guide(locale: string) {
@@ -41,8 +42,13 @@ function guide(locale: string) {
     { key: 'paused', label: t('hostaway_paused'), value: 'false', kind: 'toggle', accepted_value: 'true' },
   ])
   Object.assign(by('upload'), {
-    instructions: [t('hostaway_pause'), t('hostaway_download'), t('hostaway_include'), t('hostaway_sequence')],
-    rows: [{ id: 'export-help', label: t('hostaway_export_instructions'), external_url: EXPORT_HELP, icon: 'i-lucide-book-open' }],
+    instructions: [t('hostaway_pause'), t('hostaway_download'), t('hostaway_include'), t('hostaway_sequence'), t('lease_csv_help')],
+    rows: [
+      { id: 'export-help', label: t('hostaway_export_instructions'), external_url: EXPORT_HELP, icon: 'i-lucide-book-open' },
+      { id: 'lease-export-template', label: t('lease_csv_template'),
+        action: { kind: 'download', label: t('lease_csv_template'), filename: 'lease-import.csv',
+          text: 'lease_id,property,tenant_name,tenant_email,lease_start,lease_end,channel,status,total,currency,adults,monthly_rent,paid_amount,paid_on\n' } },
+    ],
   })
   return { steps, by, controls, t }
 }

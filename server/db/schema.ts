@@ -1218,6 +1218,8 @@ export const bookings = sqliteTable("bookings", {
 	// answered (shared/form-questions.ts).
 	answers: text().default("[]").notNull(),
 	private_notes: text(),
+	// Lease-only settings for reminders and the connected Checkout enrollment. Stripe owns the payment method and invoices.
+	rent_settings_json: text(),
 	// The terms the guest agreed to when booking (server/utils/booking-policy-summary.ts
 	// BookingPolicy), not the product's mutable settings.
 	policy_json: text().notNull(),

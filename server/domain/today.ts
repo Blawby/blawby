@@ -463,12 +463,14 @@ async function presentToday(
     const amount = formatMinorAmount(total, row.currency as CurrencyCode, locale, total % (10 ** currencyFractionDigits(row.currency)) === 0 ? 0 : undefined)
     const place = [row.product_name, row.unit === 'nights' ? null : row.location_id === null ? platformText(locale, 'cms.online') : row.location_title].filter(Boolean).join(' · ')
     const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
+    const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), icon: 'i-lucide-credit-card', headline,
-      line: [place, amount].filter(Boolean).join(' · '),
-      action: opens && guest ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: platformText(locale, 'cms_metadata.today.amount_to_collect', { amount }) } : { title: platformText(locale, 'cms_metadata.today.open_the_reservation'), detail: platformText(locale, 'cms_metadata.today.amount_to_collect', { amount }) },
-      to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
+      line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, oldest.period_end, locale) : amount].filter(Boolean).join(' · '),
+      action: { title: rentPeriod ? platformText(locale, 'cms.send_payment_link') : opens && guest ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : platformText(locale, 'cms_metadata.today.open_the_reservation'),
+        detail: platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: rentPeriod ? formatMinorAmount(oldest.owed_minor, row.currency as CurrencyCode, locale) : amount }) },
+      to: rentPeriod ? `${bookingEditorPath(viewer.slug, bookingId)}/payment?period_start=${rentPeriod}` : recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
   }
 
   let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS

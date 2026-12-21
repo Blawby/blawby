@@ -1,0 +1,70 @@
+import { HTTPError } from 'nitro'
+import { z } from 'zod'
+import { execute, queryFirst, type DbClient } from '~/server/db'
+import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
+import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
+
+export const rentSettingsSchema = z.object({
+  reminders_enabled_at: z.string().optional(),
+  reminder_opt_out_email: z.string().optional(),
+  autopay: z.object({
+    session_id: z.string(),
+    stripe_account_id: z.string(),
+    livemode: z.boolean(),
+    period_start: z.string(),
+    activated_at: z.string().optional(),
+    stopping_at: z.string().optional(),
+  }).optional(),
+})
+export type RentSettings = z.infer<typeof rentSettingsSchema>
+
+export function rentSettings(value: string | null): RentSettings {
+  return value === null ? {} : rentSettingsSchema.parse(JSON.parse(value))
+}
+
+export interface RentBooking {
+  version: number
+  location_id: string | null
+  user_id: string | null
+  status: string
+  owner: 'app' | 'channel'
+  channel: StayChannel
+  rent_settings_json: string | null
+  conversation_id: string
+  guest_email: string | null
+  guest_name: string | null
+  home_name: string
+  organization_name: string
+}
+
+export function rentBooking(db: DbClient, organizationId: string, bookingId: string) {
+  return queryFirst<RentBooking>(db, `SELECT b.version, b.location_id, b.user_id, b.status, b.owner, b.channel, b.rent_settings_json,
+    c.id AS conversation_id, json_extract(c.payload_json,'$.guest.email') AS guest_email, json_extract(c.payload_json,'$.guest.name') AS guest_name,
+    coalesce(h.internal_name,p.name) AS home_name, o.name AS organization_name
+    FROM bookings b JOIN conversations c ON c.organization_id=b.organization_id AND c.booking_id=b.id AND c.kind='booking'
+    JOIN organization o ON o.id=b.organization_id JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
+    LEFT JOIN product_stay_configs h ON h.product_id=b.product_id AND h.organization_id=b.organization_id
+    WHERE b.organization_id=? AND b.id=? AND b.product_session_id IS NULL`, [organizationId, bookingId])
+}
+
+export async function rentState(db: DbClient, organizationId: string, bookingId: string, now = new Date()) {
+  const [booking, stay] = await Promise.all([rentBooking(db, organizationId, bookingId), readStayMoney(db, organizationId, bookingId)])
+  if (!booking || !stay || stay.status !== 'confirmed' || isChannelManagedStay(stay) || stay.installments_json !== null) return null
+  const money = stayMoney(stay, stay, now)
+  if (!money.installments) return null
+  return { booking, stay, money, periods: money.installments, settings: rentSettings(booking.rent_settings_json) }
+}
+
+export async function writeRentSetting(db: DbClient, input: {
+  organizationId: string; bookingId: string; version: number; key: keyof RentSettings;
+  value: NonNullable<RentSettings[keyof RentSettings]> | null; expectedSession?: string | null
+}) {
+  const key = '$.' + input.key
+  const result = await execute(db, `UPDATE bookings SET rent_settings_json=CASE WHEN ? IS NULL
+    THEN json_remove(coalesce(rent_settings_json,'{}'), ?) ELSE json_set(coalesce(rent_settings_json,'{}'), ?, json(?)) END
+    WHERE organization_id=? AND id=? AND version=? AND status='confirmed'
+    ${input.expectedSession === undefined ? '' : "AND json_extract(rent_settings_json,'$.autopay.session_id') IS ?"}`,
+  [input.value === null ? null : JSON.stringify(input.value), key, key, JSON.stringify(input.value),
+    input.organizationId, input.bookingId, input.version, ...(input.expectedSession === undefined ? [] : [input.expectedSession])])
+  if (result.meta.changes !== 1) throw new HTTPError({ statusCode: 409, message: 'The reservation changed. Reload it and try again.' })
+}

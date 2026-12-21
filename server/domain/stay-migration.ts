@@ -5,6 +5,7 @@ import { createStay, listStayHomes, requireManager, setStayNightsAtHomes, update
 import { hostawayAccount, hostawayExportReservations, readHostawayCredentials, readHostawayExport, type ExportReservation, type HostawayCalendarDay, type HostawayListing, type HostawayReservation } from '~/server/integrations/hostaway'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookingDay } from '~/server/domain/requests'
+import { monthlyRateTotal } from '~/shared/stay-installments'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { STAY_BOOKING_LEAD_TIMES, STAY_CALENDAR_DAYS, STAY_GAP_NIGHTS, parseStayCalendarRules, type StayCalendarRules, type StayPricingRule } from '~/shared/bookings'
 import type { StayChannel } from '~/shared/stay-channels'
@@ -45,6 +46,15 @@ function ranges<T>(days: Array<{ date: string; value: T }>): Array<MigrationRang
   return out
 }
 /** Hostaway keeps a discount as the share of the price paid: 0.85 is 15% off. */
+function importedRent(source: Reservation, currency: StayHome['currency']) {
+  const scale = 10 ** currencyFractionDigits(currency)
+  const monthly = 'monthlyRate' in source && source.monthlyRate ? Math.round(source.monthlyRate * scale) : null
+  const paid = 'paidAmount' in source && source.paidAmount && source.paidDate
+    ? { amount_minor: Math.round(source.paidAmount * scale), paid_on: source.paidDate, method: 'other' }
+    : null
+  return { monthly, paid }
+}
+
 function percent(factor: number | string | null): number | null {
   const value = factor === null || factor === '' ? NaN : Number(factor)
   const off = Math.round((1 - value) * 100)
@@ -207,11 +217,18 @@ async function plan(db: DbClient, access: StayAccess, body: unknown, draft?: Exp
             : bookingDay(own.starts_at, own.timezone) !== stay.arrivalDate || bookingDay(own.ends_at, own.timezone) !== stay.departureDate ? 'Already in Blawby with other dates; change the stay to match Hostaway' : null
         row.state = issue ? 'needs_attention' : 'existing'; row.issue = issue; return row
       }
+      const rent = home ? importedRent(stay, home.currency) : null
       const issue = !home ? 'Choose the Blawby home for this listing'
         : !channel ? `Blawby does not take ${stay.channelName} bookings`
           : channel !== 'direct' && !code ? 'Hostaway has no channel confirmation code for this booking'
             : !stay.guestName ? 'Hostaway has no guest name for this booking'
-              : stay.totalPrice === null ? 'Hostaway has no total for this booking'
+              : stay.totalPrice === null ? 'The export has no total for this booking'
+              : rent?.monthly !== null && rent?.monthly !== undefined && (channel !== 'direct'
+                || nights(stay.arrivalDate, stay.departureDate).length < 28
+                || monthlyRateTotal({ check_in_date: stay.arrivalDate, check_out_date: stay.departureDate, monthly_rate_minor: rent.monthly }) !== Math.round(stay.totalPrice * 10 ** currencyFractionDigits(home.currency)))
+                ? 'The monthly rent, dates, and total must agree for a direct lease'
+              : rent?.paid && (channel !== 'direct' || rent.paid.paid_on > today(home.timezone))
+                ? 'Record only payments already received for a direct lease'
               : Math.max(1, stay.adults ?? stay.numberOfGuests ?? 1) + (stay.children ?? 0) > home.max_guests ? `More guests than this home's ${home.max_guests}`
               : stay.currency !== home.currency ? `Priced in ${stay.currency ?? 'no currency'}; this home is in ${home.currency}`
                 : csv && blockDates.some(date => date >= stay.arrivalDate && date < stay.departureDate) ? 'This stay overlaps a blocked date in the move'
@@ -289,11 +306,12 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
       if (writes >= WRITES_PER_CALL) break
       const source = listing.reservations.find(reservation => String(reservation.id) === stay.source_id)!
       const total = Math.round(source.totalPrice! * 10 ** currencyFractionDigits(home.currency))
+      const rent = importedRent(source, home.currency)
       const code = stay.channel === 'airbnb' ? source.confirmationCode || source.channelReservationId : stay.channel === 'direct' ? null : source.channelReservationId
       await createStay(db, env, access, {
         product_id: home.product_id, idempotency_key: keyFor(stay.source_id), guest_name: stay.guest_name, guest_email: source.guestEmail || null, guest_phone: source.phone || null,
         check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: Math.max(1, source.adults ?? source.numberOfGuests ?? 1), children: source.children ?? 0, infants: source.infants ?? 0,
-        total_minor: total, private_notes: source.hostNote || null,
+        total_minor: total, monthly_rate_minor: rent.monthly, ...(rent.paid ? { payment: rent.paid } : {}), private_notes: source.hostNote || null,
       }, { imported: { source: 'hostaway', source_id: stay.source_id, channel: stay.channel!, channel_booking_id: code } })
       writes++
     }

@@ -1,3 +1,4 @@
+import { planRentReminders, RENT_REMINDER_TITLE, rentReminderMessage } from '~/server/domain/rent-reminders'
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { expireStayDeliveryTasks, messageDeliveryTaskQueries } from './tasks'
@@ -300,6 +301,7 @@ export async function planSourceMessages(db: DbClient, organizationId: string, b
     const stay = await queryFirst<CheckInStay>(db, `${CHECK_IN_STAYS_SQL} AND br.organization_id = ? AND br.id = ?`, [organizationId, row.id])
     if (!stay) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The stay’s home is missing; its messages could not be planned', 'source')
     await planCheckInMessage(db, stay, now)
+    await planRentReminders(db, organizationId, bookingId, now)
   }
   const templates = await queryAllPages<MessageTemplateRow>(db, 'SELECT * FROM message_templates WHERE organization_id = ? AND schedule_json IS NOT NULL ORDER BY id', [organizationId])
   for (const template of templates) await plan(db, template, row, now)
@@ -422,11 +424,19 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
   }
   const current = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [row.organization_id, row.id])
   if (!current || current.status !== 'pending' || current.due_at === null || current.due_at > now) return 'not_due'
+  const body = current.template_title === RENT_REMINDER_TITLE && current.booking_id
+    ? await rentReminderMessage(db, env, current.organization_id, current.booking_id, current.id, now)
+    : current.body
+  if (body === null) {
+    await execute(db, `UPDATE scheduled_guest_messages SET status='skipped', reason='Rent reminder is no longer needed', updated_at=?
+      WHERE id=? AND status='pending' AND updated_at=?`, [now, current.id, current.updated_at])
+    return 'not_due'
+  }
   const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ?
     AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
     [now, now, current.id, current.updated_at])
   if (claim.meta.changes !== 1) return 'not_due'
-  return await deliverClaimed(db, env, { ...current, status: 'sending' as const, started_at: now, updated_at: now }, 'pending')
+  return await deliverClaimed(db, env, { ...current, body, status: 'sending' as const, started_at: now, updated_at: now }, 'pending')
 }
 
 /**
@@ -514,12 +524,15 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
     || scheduledFailureRemedy({ ...row, error_code: row.error_code, template_changed: template_changed === 1 }) !== 'resend') {
     messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message whose provider call or delivery failed can be sent again; any other failure is fixed at its cause', 'status')
   }
+  const body = found.template_title === RENT_REMINDER_TITLE && found.booking_id
+    ? await rentReminderMessage(db, env, found.organization_id, found.booking_id, found.id, now) : found.body
+  if (body === null) messagingError(409, 'RENT_REMINDER_NOT_NEEDED', 'This rent reminder is no longer needed', 'status')
   // The same guard as the outbox's claim: an automatic message whose template changed since it was planned is not sent as it was.
   const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL AND updated_at = ?
     AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
   [now, now, access.organizationId, messageId, found.updated_at])
   if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message or its automatic message changed; open it again', 'updated_at')
-  await deliverClaimed(db, env, { ...found, status: 'sending', started_at: now, updated_at: now }, 'failed')
+  await deliverClaimed(db, env, { ...found, body, status: 'sending', started_at: now, updated_at: now }, 'failed')
   const saved = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
   if (!saved) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')
   return scheduledGuestMessage(saved)

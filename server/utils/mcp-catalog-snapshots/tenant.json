@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:53fef970e159378450972dce951a80131f87c9da8aae53074bd718189dd2f8e6",
-  "documentationFingerprint": "sha256:3b119789c8e0488531e91150971580059e4501c56732968cc74c675cbff26ce1",
+  "fingerprint": "sha256:4aa6ff5885b2c31143746678ca4a9f6782330670adfd102b2e3f91bbeab8b249",
+  "documentationFingerprint": "sha256:c70616699e2175191b06b7a6c096bfeba9e97a3c26dd3f0e6a2b7b8afa12ab09",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -61063,7 +61063,7 @@
         "additionalProperties": false,
         "properties": {
           "airbnb_finish": {
-            "description": "Owners and admins of a home syncing with Airbnb: the fields to finish on Airbnb, as airbnb_unsynced names them. The result then carries airbnb_finish for exactly these fields. Omit for a plain read.",
+            "description": "Owners and admins of a home syncing with Airbnb: when the host asks to apply an already saved change in Airbnb, name the requested fields here as airbnb_unsynced names them. Use check_in_method for saved check-in instructions. The result carries airbnb_finish for exactly those fields. Omit for a plain read.",
             "items": {
               "enum": [
                 "name",
@@ -61107,7 +61107,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "airbnb_finish": {
-            "description": "For a home syncing with Airbnb, read by its owners and admins: each listing field asked for (or, after a save, each one Airbnb did not receive), with Blawby’s value, the page of each synced listing’s Airbnb editor that holds it and the steps there. Add to the Airbnb page what it lacks; before removing or replacing anything already on Airbnb, show the host and ask. If Airbnb shows the field locked, unlock it in the listing’s Preferences first. Never type a password: the host types it. Photos are the files as uploaded, to upload as files. Empty for a home not syncing.",
+            "description": "For a home syncing with Airbnb, read by its owners and admins: each listing field asked for (or, after a save, each one Airbnb did not receive), with Blawby’s value, each synced Airbnb editor URL, browser instructions in steps, and help_url for the host. Use the host’s signed-in Airbnb browser through the ChatGPT or Claude extension only when the host requested an Airbnb edit. Review replacements or removals with the host and verify after saving. If browser access is unavailable, give the host help_url for extension setup or manual steps, and report the Airbnb edit as pending. The host handles sign-in, passwords and locked fields. Photos are the files as uploaded. Empty for a home not syncing.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -139797,7 +139797,7 @@
                 ]
               },
               "airbnb_finish": {
-                "description": "For a home syncing with Airbnb, read by its owners and admins: each listing field asked for (or, after a save, each one Airbnb did not receive), with Blawby’s value, the page of each synced listing’s Airbnb editor that holds it and the steps there. Add to the Airbnb page what it lacks; before removing or replacing anything already on Airbnb, show the host and ask. If Airbnb shows the field locked, unlock it in the listing’s Preferences first. Never type a password: the host types it. Photos are the files as uploaded, to upload as files. Empty for a home not syncing.",
+                "description": "For a home syncing with Airbnb, read by its owners and admins: each listing field asked for (or, after a save, each one Airbnb did not receive), with Blawby’s value, each synced Airbnb editor URL, browser instructions in steps, and help_url for the host. Use the host’s signed-in Airbnb browser through the ChatGPT or Claude extension only when the host requested an Airbnb edit. Review replacements or removals with the host and verify after saving. If browser access is unavailable, give the host help_url for extension setup or manual steps, and report the Airbnb edit as pending. The host handles sign-in, passwords and locked fields. Photos are the files as uploaded. Empty for a home not syncing.",
                 "items": {
                   "additionalProperties": false,
                   "properties": {
@@ -151735,7 +151735,7 @@
     {
       "name": "update_stay_arrival_guide",
       "title": "Update stay arrival guide",
-      "description": "Save one home's private arrival guide: check-in method, instructions and photos, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.",
+      "description": "Save one home's private arrival guide: check-in method, instructions and photos, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, check-in method or text, Wi-Fi, directions and house manual return airbnb_unsynced and airbnb_finish. Follow airbnb_finish only if the host also asked to update Airbnb. With no browser access, give the host the returned help_url for ChatGPT or Claude extension setup or manual editing, and say the Airbnb change is pending. Check-in photos and checkout instructions are saved only in Blawby.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -151906,7 +151906,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "airbnb_finish": {
-            "description": "For a home syncing with Airbnb, read by its owners and admins: each listing field asked for (or, after a save, each one Airbnb did not receive), with Blawby’s value, the page of each synced listing’s Airbnb editor that holds it and the steps there. Add to the Airbnb page what it lacks; before removing or replacing anything already on Airbnb, show the host and ask. If Airbnb shows the field locked, unlock it in the listing’s Preferences first. Never type a password: the host types it. Photos are the files as uploaded, to upload as files. Empty for a home not syncing.",
+            "description": "For a home syncing with Airbnb, read by its owners and admins: each listing field asked for (or, after a save, each one Airbnb did not receive), with Blawby’s value, each synced Airbnb editor URL, browser instructions in steps, and help_url for the host. Use the host’s signed-in Airbnb browser through the ChatGPT or Claude extension only when the host requested an Airbnb edit. Review replacements or removals with the host and verify after saving. If browser access is unavailable, give the host help_url for extension setup or manual steps, and report the Airbnb edit as pending. The host handles sign-in, passwords and locked fields. Photos are the files as uploaded. Empty for a home not syncing.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -152832,7 +152832,7 @@
       },
       "toolContracts": {
         "create_product": "sha256:6d1550779a7309ae4344e2900d7c17480f46772bc41b70bb5e90227d95aec0db",
-        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
+        "get_product": "sha256:f573ab06c120764221c4cfd78156a2b64b2149ba76810c2d772bc4bfe873a5a2",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
         "list_location_products": "sha256:480875776c104f109d2db16f6152aaa788d06187ea6a75ab61592710c1886097",
@@ -152842,7 +152842,7 @@
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:8d8b4635380666c1e463edd4f7c73fb821b62984d062071ba0632088664bc32f",
         "update_menu": "sha256:84dafc8662d28e32e5cd22d8a5d30d30f8f500432f6b59db8b0828884fa3a8e6",
-        "update_product": "sha256:824d4803350d62041dada5e206a8e76bd9153de2ab8c0f1e0ddcb2969796dc6c"
+        "update_product": "sha256:ad06a96d20aac3069f15e6b389fdc91f18bfb5eceab75c96b0c1483e55e7ffa0"
       }
     },
     {
@@ -152887,7 +152887,7 @@
       "toolContracts": {
         "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "create_product": "sha256:6d1550779a7309ae4344e2900d7c17480f46772bc41b70bb5e90227d95aec0db",
-        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
+        "get_product": "sha256:f573ab06c120764221c4cfd78156a2b64b2149ba76810c2d772bc4bfe873a5a2",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
@@ -152954,7 +152954,7 @@
         "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
-        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
+        "get_product": "sha256:f573ab06c120764221c4cfd78156a2b64b2149ba76810c2d772bc4bfe873a5a2",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:1d67ef21d2f5bb65697f5ccd578c8531794f88b21556e288e1b78fe8d33ec92a",
@@ -152996,14 +152996,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
-        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
+        "get_product": "sha256:f573ab06c120764221c4cfd78156a2b64b2149ba76810c2d772bc4bfe873a5a2",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:03d5ab930fab100098190ff24188d17488a8fe3670dc015ac7b66b0c14af70bc",
-        "update_product": "sha256:824d4803350d62041dada5e206a8e76bd9153de2ab8c0f1e0ddcb2969796dc6c"
+        "update_product": "sha256:ad06a96d20aac3069f15e6b389fdc91f18bfb5eceab75c96b0c1483e55e7ffa0"
       }
     },
     {
@@ -153022,7 +153022,7 @@
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:f9f07e8c1e7e057c6dd5a11da60f2f774950704994eb2f3a6163443bce3d66f3",
-        "update_product": "sha256:824d4803350d62041dada5e206a8e76bd9153de2ab8c0f1e0ddcb2969796dc6c",
+        "update_product": "sha256:ad06a96d20aac3069f15e6b389fdc91f18bfb5eceab75c96b0c1483e55e7ffa0",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -153038,14 +153038,14 @@
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:a9369775ee0da2b397a53aa3677d2371dbd7becbc35a0b2b9fc590a93f4f1fd7",
-        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
+        "get_product": "sha256:f573ab06c120764221c4cfd78156a2b64b2149ba76810c2d772bc4bfe873a5a2",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
-        "update_product": "sha256:824d4803350d62041dada5e206a8e76bd9153de2ab8c0f1e0ddcb2969796dc6c"
+        "update_product": "sha256:ad06a96d20aac3069f15e6b389fdc91f18bfb5eceab75c96b0c1483e55e7ffa0"
       }
     }
   ]

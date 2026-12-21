@@ -61,7 +61,7 @@ const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial
   ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement' }], ['agreement/sign', 'sign', { component: 'agreement' }],
   ['cancel', 'cancel'], ['change', 'change'], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
   ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'], ['extension', 'extension', { query: ['from', 'to', 'version'] }],
-  ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['manage', 'manage'], ['payment', 'payment'], ['private-note', 'private-note'], ['refund', 'refund'], ['guest-review', 'guest-review'],
+  ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['manage', 'manage'], ['payment', 'payment', { query: ['period_start', 'rent_action'] }], ['private-note', 'private-note'], ['refund', 'refund'], ['guest-review', 'guest-review'],
 ]
 /** A reservation is the same screen under every root it opens at, so its panes carry the same ids. */
 const bookingScreens = (root: string, detail: Partial<DashboardScreen>): DashboardScreen[] => [

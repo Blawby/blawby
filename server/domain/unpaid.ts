@@ -38,7 +38,8 @@ export const stayMoneyColumns = (alias: string, when = '1') => `
     CASE WHEN ${when} THEN (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id ORDER BY created_at, id LIMIT 1) END AS installments_json,
     CASE WHEN ${when} THEN (SELECT json_group_array(json_object('payment_id', id, 'period_start', json_extract(price_snapshot_json, '$.installment.period_start'), 'currency', currency, 'amount_minor', amount, 'captured_minor', captured_amount,
       'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))
-      FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id ORDER BY created_at, id)
+      FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id
+        AND (captured_amount > 0 OR json_extract(price_snapshot_json, '$.rent_link') IS NOT 1) ORDER BY created_at, id)
     ) END AS online_payments_json`
 
 /** Totals by installment for the calendar's overdue indicator. Receipt details belong to the reservation. */
@@ -80,7 +81,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
  * first day has passed in the home's clock without being paid.
  */
 function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], now: Date): StayLedgerPeriod[] | null {
-  const periods = plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, online.length > 0)
+  const periods = plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, online.some(payment => payment.period_start === null))
   if (!periods) return null
   const today = localDateAt(now, stay.timezone)
   // A payment naming no month is the checkout's, which paid the first.

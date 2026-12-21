@@ -2901,18 +2901,26 @@ test('the calendar of one home opens its year, month, night editor and booking l
   await open(page, route('month', month))
   await expect(page.getByRole('heading', { name: 'Cabin 02', exact: true })).toBeVisible()
   await saveDashboardFixesEvidence(page, testInfo, 'calendar-single-home-heading.png')
-  // A night low in the month opens Selected nights without reading the calendar again, and the grid scrolls it above the sheet.
+  // A night low in the month opens Selected nights with one read of them and the screens it reads ahead, without reading the calendar again,
+  // and the grid scrolls it above the sheet.
   const late = calendar.homes[0]!.nights.filter(item => item.date > today && item.available && item.date.startsWith(month)).at(-1)!
   const gridReads: string[] = []
-  const countRead = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname === '/api/dashboard/bookings/calendar') gridReads.push(request.url()) }
+  const nightReads: URL[] = []
+  const countRead = (request: import('@playwright/test').Request) => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/dashboard/bookings/calendar') gridReads.push(request.url())
+    if (url.pathname === '/api/dashboard/stay-homes/nights' && request.method() === 'GET') nightReads.push(url)
+  }
   page.on('request', countRead)
   await page.getByTestId(`month-${month}`).getByTestId(`day-${late.date}`).getByRole('link').first().click()
   const nights = page.locator('#dashboard-panel-stay-nights')
   await expect(nights.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
   const lateDay = page.getByTestId(`month-${month}`).getByTestId(`day-${late.date}`)
   await expect.poll(async () => (await lateDay.boundingBox())!.y + (await lateDay.boundingBox())!.height).toBeLessThanOrEqual((await nights.boundingBox())!.y)
+  await expect.poll(() => nightReads.map(url => url.searchParams.get('concern'))).toEqual([null, 'price', 'minimum'])
   page.off('request', countRead)
   expect(gridReads).toEqual([])
+  expect(nightReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual(Array(3).fill([late.date, addLocalDays(late.date, 1)]))
   await page.screenshot({ path: testInfo.outputPath('calendar-single-home-selected-night-375.png') })
   // Cancel on the nightly price returns to Selected nights with the same nights chosen.
   await nights.getByTestId('dashboard-menu-night-price').click()

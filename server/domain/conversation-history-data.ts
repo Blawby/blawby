@@ -27,7 +27,8 @@ export function groupConversationEntries(entries: Exclude<ConversationEntry, { t
     }
     if (entry.type === 'message') {
       const sameSender = previous?.author === entry.author && previous.author_user_id === entry.author_user_id && previous.side === entry.side
-      entry.time = sameSender && previous && !previous.automatic && !entry.automatic ? null : dates.time(instant)
+      // A submitted checklist keeps its own time: its photos were taken then, and say so in the same words.
+      entry.time = sameSender && previous && !previous.automatic && !entry.automatic && !entry.checklist ? null : dates.time(instant)
       previous = entry
     } else previous = undefined
     rows.push(entry)

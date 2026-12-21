@@ -97,8 +97,17 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
 function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, now: Date): StayLedgerPeriod[] | null {
   const today = localDateAt(now, stay.timezone)
   const existing = plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, online.some(payment => payment.period_start === null))
+  const projection = schedule?.stopped_on ?? today
   const scheduled = schedule && stay.monthly_rate_minor && dueDay
-    ? contractualRentPeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor }, dueDay, schedule, rentProjectionEnd(today < schedule.first_due_on ? schedule.first_due_on : today)) : null
+    ? contractualRentPeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor }, dueDay, { ...schedule, stopped_on: undefined },
+      rentProjectionEnd(projection < schedule.first_due_on ? schedule.first_due_on : projection))?.flatMap(period => {
+      if (!schedule.stopped_on || period.due_on <= schedule.stopped_on) return [period]
+      // Rent collected in advance stays attached to its installment after the remaining future balance is cancelled.
+      const prepaid = online.filter(payment => payment.period_start === period.period_start)
+        .reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
+        + offline.filter(payment => payment.period_start === period.period_start).reduce((sum, payment) => sum + payment.amount_minor, 0)
+      return prepaid > 0 ? [{ ...period, amount_minor: Math.min(prepaid, period.amount_minor) }] : []
+    }) : null
   if (schedule && !scheduled) throw new Error('The signed rent schedule does not match its reservation')
   const periods = scheduled ?? existing
   if (!periods) return null

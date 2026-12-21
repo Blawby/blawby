@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { addLocalDays, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '../../shared/prices'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
@@ -644,7 +644,7 @@ test('existing stays keep contractual rent independent of the calendar block', {
     assert.equal(fixedRead.installments?.at(-1)?.period_end, '2027-08-16')
     assert.equal((await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.find(row => row.booking_id === fixed.id)?.items.some(item => item.owed_since === '2026-08-16'), false)
 
-    const today = new Date().toISOString().slice(0, 10)
+    const today = localDateAt(new Date(), 'America/Denver')
     const first = today.slice(0, 8) + '01'
     const second = first.slice(0, 8) + '15'
     const previous = new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10)
@@ -670,9 +670,12 @@ test('existing stays keep contractual rent independent of the calendar block', {
     assert.equal((await getStay(db, manager, ongoing.id)).check_out_date, blockEnd)
     assert.equal(await db.prepare('SELECT MAX(date) AS day FROM stay_nights WHERE booking_id=?').bind(ongoing.id).first('day'),
       addLocalDays(blockEnd, -1))
+    await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: 'advance-baselane-receipt',
+      amount_minor: 45000, period_start: blockEnd, method: 'other', paid_on: today })
     const stopped = await endOngoingRent(db, env, ORG, ongoing.id)
     assert.equal((await endOngoingRent(db, env, ORG, ongoing.id)).stopped_on, stopped.stopped_on)
-    assert.ok((await rentState(db, ORG, ongoing.id))?.periods.every(period => period.due_on <= stopped.stopped_on))
+    assert.deepEqual((await rentState(db, ORG, ongoing.id))?.periods.map(period => [period.due_on, period.amount_minor, period.paid_minor]),
+      [[first, 90000, 90000], ...(second <= stopped.stopped_on ? [[second, 90000, 0]] : []), [blockEnd, 45000, 45000]])
     assert.ok(!(await tasks()).some(task => task.dedupe_key.endsWith(rolled) && task.status === 'open'))
     assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM scheduled_guest_messages WHERE booking_id=?').bind(ongoing.id).first('n'), 0)
   } finally { await runtime.dispose() }

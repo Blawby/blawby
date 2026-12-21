@@ -1270,7 +1270,7 @@ function fakeStripe(t: TestContext, handle: (url: URL, init: RequestInit | undef
  return calls
 }
 test('a rent link for a manually entered stay closes only its own month after Stripe confirms payment', { timeout: 120_000 }, async t => {
- const { db, runtime, env: bootEnv } = await boot()
+ const { db, runtime, env: bootEnv, events } = await boot()
  try {
   const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
     NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_proof', STRIPE_PAYMENTS_METHOD_CONFIGURATION: 'pmc_proof' } as CloudflareEnv
@@ -1289,17 +1289,19 @@ test('a rent link for a manually entered stay closes only its own month after St
   assert.deepEqual(await owes(), [310000, 280000])
 
   let metadata: Record<string, string> = {}
+  let description: string | null = null
   let status = 'draft'
   let sent = false
   const created = Date.parse(NOW) / 1000
   const url = 'https://invoice.stripe.com/i/rent-proof'
-  fakeStripe(t, (request, init) => {
+  const stripeCalls = fakeStripe(t, (request, init) => {
    const body = new URLSearchParams(String(init?.body))
    switch (request.pathname) {
     case '/v1/customers': return Response.json({ id: 'cus_rent' })
     case '/v1/invoices':
      metadata = Object.fromEntries([...body].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]))
      assert.equal(body.get('collection_method'), 'send_invoice')
+     description = body.get('description')
      return Response.json({ id: 'in_rent', status })
     case '/v1/invoiceitems':
      assert.equal(body.get('amount'), '310000')
@@ -1308,12 +1310,15 @@ test('a rent link for a manually entered stay closes only its own month after St
      status = 'open'
      return Response.json({ id: 'in_rent', status, hosted_invoice_url: url, amount_remaining: 310000 })
     case '/v1/invoices/in_rent':
-     return Response.json({ id: 'in_rent', livemode: false, status, hosted_invoice_url: url, currency: 'usd', metadata, customer_email: 'tenant@mail-fixture.blawby.com',
+     return Response.json({ id: 'in_rent', livemode: false, status, hosted_invoice_url: url, currency: 'usd', description, metadata, customer_email: 'tenant@mail-fixture.blawby.com',
       amount_paid: status === 'paid' ? 310000 : 0, amount_remaining: status === 'paid' ? 0 : 310000, status_transitions: { paid_at: created },
       payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_rent' } }] } })
     case '/v1/invoices/in_rent/send':
      sent = true
      return Response.json({ id: 'in_rent', status })
+    case '/v1/charges/ch_rent':
+     return Response.json({ id: 'ch_rent', livemode: false, currency: 'usd', payment_intent: 'pi_rent', amount: 310000,
+      created, receipt_url: 'https://pay.stripe.com/receipts/rent', billing_details: {} })
     case '/v1/payment_intents/pi_rent':
      return Response.json({ id: 'pi_rent', currency: 'usd', created, status: 'succeeded',
       latest_charge: { id: 'ch_rent', amount: 310000, created, receipt_url: 'https://pay.stripe.com/receipts/rent', billing_details: { email: null } } })
@@ -1332,6 +1337,10 @@ test('a rent link for a manually entered stay closes only its own month after St
   assert.deepEqual(await owes(), [280000])
   assert.deepEqual((await db.prepare("SELECT status FROM tasks WHERE subject_id='manual-rent' ORDER BY due_at").all()).results, [{ status: 'done' }, { status: 'open' }])
   assert.deepEqual((await db.prepare("SELECT captured_amount FROM payments WHERE subject_id='manual-rent'").all()).results, [{ captured_amount: 310000 }])
+  await events.drain(env, 'payment.captured')
+  assert.deepEqual(stripeCalls.billed, ['krabiclaw_captured_volume:310000'])
+  assert.deepEqual((await db.prepare("SELECT conversation_id FROM messages WHERE event_name='payment.payment_captured'").all()).results,
+    [{ conversation_id: 'rent-conversation' }])
  } finally { await runtime.dispose() }
 })
 

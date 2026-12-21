@@ -68,7 +68,7 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   // What a later check-out added is read beside the stay: its home and the nights the address names, [from, to).
   const added = leaf === 'extension' ? extensionRange(getQuery(event)) : null
   const nights = added ? stayExtensionNightsQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, added.from, added.to) : null
-  const rent = leaf === 'payment' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] }] : null
+  const rent = leaf === 'payment' || leaf === 'dates' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] }] : null
   return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
     added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null),
   change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], Boolean(change))
@@ -153,16 +153,18 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const recordedArrival = isBookingDay(night.starts_at) ? '' : dateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
     const total = 'total_minor' in night ? night.total_minor : undefined
     const rate = 'monthly_rate_minor' in night ? night.monthly_rate_minor ?? null : null
-    return form(t(total === undefined ? 'what_do_you_want_to_change' : 'change_dates_guests_and_price'), [
+    const schedule = rentSettings('rent_settings_json' in read ? read.rent_settings_json : rentData).rent_schedule
+    const mayPrice = total !== undefined && !schedule
+    return form(t(mayPrice ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), [
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date, today: localDateAt(new Date(), night.timezone) },
-      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date, not_before: { field: 'check_in_date', days: 1 }, today: localDateAt(new Date(), night.timezone) },
+      { key: 'check_out_date', label: t(schedule?.last_due_on === null ? 'rent_calendar_block_ends' : 'checkout'), kind: 'date', value: night.check_out_date, not_before: { field: 'check_in_date', days: 1 }, today: localDateAt(new Date(), night.timezone) },
       { key: 'adults', label: t('adults'), kind: 'number', value: String(night.adults), min: 1 },
       { key: 'children', label: t('children'), kind: 'number', value: String(night.children), min: 0 },
       { key: 'infants', label: t('infants'), kind: 'number', value: String(night.infants), min: 0, max: 99 },
       // The arrival a host recorded, blank while the guest arrives at the home's check-in time.
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: recordedArrival === (read.home?.check_in_time ?? null) ? '' : recordedArrival, optional: true, empty_as_null: true,
         placeholder: read.home?.check_in_time ? t('at_check_in_value_1', { value_1: clockLabel(locale, read.home.check_in_time) }) : t('at_check_in') },
-      ...(total === undefined ? [] : stayPrice(t, currency, total, rate)),
+      ...(mayPrice ? stayPrice(t, currency, total, rate) : []),
     // A reader who prices the stay is asked next what a later check-out adds to it: the save names that screen, or the stay's page.
     ], { kind: 'submit_request', path: `${path}/move?${new URLSearchParams({ org: slug, back })}`, method: 'POST', base: { version: night.version }, ...(total === undefined ? { return_to: back } : { return_key: 'to' }),
       override: overlapOverride(t, read.may_overbook === true && t('save_anyway')) }, { allow_unchanged: false })
@@ -323,7 +325,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       }
       if (settings.autopay) actions.push(request('rent-autopay-stop', t('stop_rent_autopay'), { operation: 'stop_autopay' }))
     }
-    if (canConfirm && !selected && !settings.autopay) {
+    if (canConfirm && !selected && !settings.autopay && !settings.rent_schedule?.stopped_on) {
       const termsQuery = { rent_action: 'terms' }
       actions.push({ id: 'rent-lease-terms', label: t('confirm_lease_terms'),
         to: childAddress(back, 'payment', termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', termsQuery) } })

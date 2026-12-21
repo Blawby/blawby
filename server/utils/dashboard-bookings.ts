@@ -174,13 +174,13 @@ export function prepareDashboardBookingChangeRead(bookingId: string) {
 }
 
 type StayDatesRow = Pick<Stay, 'starts_at' | 'ends_at' | 'timezone' | 'adults' | 'children' | 'infants' | 'currency' | 'total_minor' | 'monthly_rate_minor' | 'version'>
-  & { check_in_time: StayHome['check_in_time'] }
+  & { check_in_time: StayHome['check_in_time']; rent_settings_json: string | null }
 
 /** The dates editor reads the stay's current terms and its home's check-in time. */
 export function prepareDashboardBookingDatesRead(bookingId: string) {
   const { readable, merge } = bookingDetailReadParts(bookingId)
   const facts = merge([{ query: `WITH stay AS (${readable} AND unit = 'nights')
-    SELECT b.starts_at, b.ends_at, b.timezone, b.adults, b.children, b.infants, b.currency, b.total_minor, b.monthly_rate_minor, b.version, c.check_in_time
+    SELECT b.starts_at, b.ends_at, b.timezone, b.adults, b.children, b.infants, b.currency, b.total_minor, b.monthly_rate_minor, b.version, b.rent_settings_json, c.check_in_time
     FROM stay
     JOIN bookings b ON b.organization_id = stay.organization_id AND b.id = stay.booking_id
     JOIN product_stay_configs h ON h.organization_id = stay.organization_id AND h.product_id = stay.product_id
@@ -192,12 +192,12 @@ export function prepareDashboardBookingDatesRead(bookingId: string) {
       const { access, booking: scope } = await bookingAccessFrom(event, member.env, member.organization, accessRows, 'read')
       const row = dates?.results[0] as StayDatesRow | undefined
       if (!access.manage || !row) throw new HTTPError({ statusCode: 404, message: 'This reservation has no dates to change' })
-      const { check_in_time, total_minor, monthly_rate_minor, ...booking } = row
+      const { check_in_time, total_minor, monthly_rate_minor, rent_settings_json, ...booking } = row
       if (booking.adults === null || booking.children === null || booking.infants === null || total_minor === null || booking.currency === null) {
         throw new Error(`Stay ${bookingId} has no party breakdown or total`)
       }
       return { booking: { ...booking, ...(scope.can_read_payments ? { total_minor, monthly_rate_minor } : {}), unit: 'nights' as const, check_in_date: bookingDay(booking.starts_at, booking.timezone),
-        check_out_date: bookingDay(booking.ends_at, booking.timezone) }, home: { check_in_time }, may_overbook: !access.operationalOnly }
+        check_out_date: bookingDay(booking.ends_at, booking.timezone) }, home: { check_in_time }, rent_settings_json, may_overbook: !access.operationalOnly }
     },
   }
 }

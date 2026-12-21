@@ -52,7 +52,7 @@ test('weekend prices migrate to signed two-decimal adjustments against the curre
   }
 })
 
-test('transfers keep the recorded order of existing night claims', async () => {
+test('transfers keep the recorded order of existing night claims and each member\'s chosen busy calendars', async () => {
   const { transferDatabaseExport } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'
   const archived = readdirSync(archive).filter(name => name.endsWith('.sql')).sort()
@@ -71,6 +71,7 @@ test('transfers keep the recorded order of existing night claims', async () => {
       const targetPath = join(directory, `${environment}-target.sqlite`)
       const source = new Database(sourcePath)
       const recordedMove = environment.startsWith('v31')
+      let selectionOnScheduling = false
       try {
         for (const file of history) source.exec(readFileSync(file, 'utf8'))
         source.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')
@@ -86,14 +87,37 @@ test('transfers keep the recorded order of existing night claims', async () => {
             ('moved', 'org', 'cabin', 'night', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD', '2026-01-01T00:00:00.000Z'),
             ('holder', 'org', 'cabin', 'night', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD', '2026-01-02T00:00:00.000Z');
           INSERT INTO stay_nights (organization_id, product_id, date, booking_id) VALUES ('org', 'cabin', '2099-01-05', 'moved'), ('org', 'cabin', '2099-01-05', 'holder');
-          INSERT INTO usage_events (id, organization_id, provider_occurred_at, resource, source, provider, quantity, unit, idempotency_key, delivery_at)
-            VALUES ('receipt', 'org', '2026-12-01T00:00:00.000Z', 'stripe_cost', 'payments', 'stripe', 124, 'USD', 'posted-debit', '2026-12-01T01:00:00.000Z');
-          INSERT INTO payment_fee_reports (id, livemode, interval_start, interval_end, status, created_at, updated_at)
-            VALUES ('fees:1:1', 1, 0, 1, 'processed', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+          INSERT INTO usage_events (id, organization_id, provider_occurred_at, resource, source, provider, quantity, unit, idempotency_key)
+            VALUES ('receipt', 'org', '2026-12-01T00:00:00.000Z', 'stripe_cost', 'payments', 'stripe', 124, 'USD', 'posted-debit');
         `)
+        // v31 production and staging retired the Stripe delivery tracking in a hotfix; the v32 chain before 0025 still has it.
+        if (source.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'payment_fee_reports'").get()) {
+          source.exec(`
+            UPDATE usage_events SET delivery_at = '2026-12-01T01:00:00.000Z' WHERE id = 'receipt';
+            INSERT INTO payment_fee_reports (id, livemode, interval_start, interval_end, status, created_at, updated_at)
+              VALUES ('fees:1:1', 1, 0, 1, 'processed', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+          `)
+        }
         if (recordedMove) source.exec("UPDATE bookings SET nights_held_at = '2026-01-03T00:00:00.000Z' WHERE id = 'moved'")
+        selectionOnScheduling = Boolean(source.prepare("SELECT 1 FROM pragma_table_info('member_scheduling') WHERE name = 'calendar_ids_json'").get())
+        source.exec(`
+          INSERT INTO user (id, name, email) VALUES ('host', 'Host', 'host@example.test'), ('mate', 'Mate', 'mate@example.test');
+          INSERT INTO member (id, organizationId, userId, role) VALUES ('member', 'org', 'host', 'owner'), ('teammate', 'org', 'mate', 'member');
+          INSERT INTO account (id, accountId, providerId, userId) VALUES ('google', 'subject', 'google', 'host');
+        `)
+        // v31 production keeps the selection on member_scheduling; v31 staging and v32 keep one row per calendar.
+        // The teammate's selection names an account that is not theirs: it has nothing to read and is listed, not carried.
+        if (selectionOnScheduling) {
+          source.exec(`INSERT INTO member_scheduling (member_id, organization_id, calendar_account_id, calendar_ids_json, updated_at, updated_by)
+            VALUES ('member', 'org', 'google', '["work","family","work"]', '2026-01-01T00:00:00.000Z', 'fixture'),
+              ('teammate', 'org', 'google', '["shared","team"]', '2026-01-01T00:00:00.000Z', 'fixture')`)
+        } else {
+          source.exec("INSERT INTO member_busy_calendars (member_id, organization_id, calendar_id, account_id) VALUES ('member', 'org', 'work', 'google'), ('member', 'org', 'family', 'google')")
+        }
       } finally { source.close() }
-      await transferDatabaseExport(sourcePath, targetPath)
+      const manifest = await transferDatabaseExport(sourcePath, targetPath)
+      assert.deepEqual(manifest.transforms.find((transform: { name: string }) => transform.name === 'member_busy_calendars')?.dropped,
+        selectionOnScheduling ? [{ member_id: 'teammate', calendars: 2 }] : undefined, environment)
       const target = new Database(targetPath, { readonly: true, fileMustExist: true })
       try {
         assert.deepEqual(target.prepare('SELECT booking_id AS id, held_order FROM occupied_stay_nights ORDER BY held_order').all(), recordedMove ? [
@@ -102,6 +126,10 @@ test('transfers keep the recorded order of existing night claims', async () => {
         ] : [
           { id: 'moved', held_order: Date.parse('2026-01-01T00:00:00.000Z') },
           { id: 'holder', held_order: Date.parse('2026-01-02T00:00:00.000Z') },
+        ], environment)
+        assert.deepEqual(target.prepare('SELECT member_id, organization_id, calendar_id, account_id, channel_id, sync_token FROM member_busy_calendars ORDER BY calendar_id').all(), [
+          { member_id: 'member', organization_id: 'org', calendar_id: 'family', account_id: 'google', channel_id: null, sync_token: null },
+          { member_id: 'member', organization_id: 'org', calendar_id: 'work', account_id: 'google', channel_id: null, sync_token: null },
         ], environment)
         // The retired Stripe delivery tracking is not carried; the usage receipt it marked is.
         assert.deepEqual(target.prepare('SELECT id, organization_id, quantity, unit, idempotency_key FROM usage_events').all(), [

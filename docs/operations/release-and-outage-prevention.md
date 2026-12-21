@@ -188,6 +188,13 @@ only inserts rows the initial copy did not hold, so it never overwrites a write
 already made on the replacement; it names every row that changed or was deleted
 on the source since the initial copy, and those are carried over by hand.
 
+A transfer carries each member's chosen Google busy calendars without a watch
+channel; the transfer report lists any selection whose Google account is no
+longer the member's, which is not carried. The deploy that repoints the binding
+runs `adopt-pending-work`, whose business wake opens each business's channels.
+After the delta load, run `node scripts/adopt-pending-work.mjs main` once more so
+calendars the delta carried open theirs too.
+
 Before dropping a table or writer, remove every runtime reader and writer, map
 any records the canonical schema still needs, and fail on unmapped records
 rather than discarding them. When a change turns a computed value into stored

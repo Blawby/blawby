@@ -373,7 +373,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(withPayments.channel_booking_url ? { external_url: withPayments.channel_booking_url } : {}) })
     else {
       add({ id: 'paid', group: 'payments', label: t('paid'), value: money(withPayments.paid_minor) })
-      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(Math.max(withPayments.total_minor - withPayments.paid_minor, 0)) })
+      if (withPayments.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(withPayments.refunded_minor) })
+      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(withPayments.balance_minor) })
       for (const period of withPayments.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
         summary: t('due_value_1', { value_1: day(period.period_start) }), value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
         badge: { label: t(period.status), tone: period.status === 'paid' ? 'success' : period.status === 'partial' ? 'warning' : period.status === 'overdue' ? 'error' : 'neutral' } })

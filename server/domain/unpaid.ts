@@ -60,6 +60,10 @@ export interface StayMoney {
   installments: StayLedgerPeriod[] | null
   /** What the guest paid for the stay, net of refunds. A deposit, held or kept for damage, is not payment for the nights. */
   paid_minor: number
+  /** What the host gave back of it. */
+  refunded_minor: number
+  /** What the guest still owes: the total less everything they paid. A refund the host sends is money given back, never a new balance. */
+  balance_minor: number
   payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null
 }
 
@@ -67,10 +71,16 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const payments = JSON.parse(row.offline_payments_json) as StayPayment[]
   const online = JSON.parse(row.online_payments_json) as StayOnlinePayment[]
   // Counting what was kept from a deposit turned a stay paid in full into an overpaid one.
-  const paid = payments.reduce((sum, payment) => sum + payment.amount_minor, 0) + online.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
+  // A refund is Stripe's on a payment, or one the host recorded outside Stripe as a negative payment.
+  const refunded = online.reduce((sum, payment) => sum + payment.refunded_minor, 0) - payments.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0)
+  const received = payments.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0) + online.reduce((sum, payment) => sum + payment.captured_minor, 0)
+  const paid = received - refunded
+  // A refund lowers what was paid and what is owed alike: a stay paid in full stays paid in full after one. A stay paid past its total
+  // (shortened and not yet refunded) is overpaid.
   const status = isChannelManagedStay(stay) ? null
-    : paid === stay.total_minor ? 'paid' : paid === 0 ? 'unpaid' : paid < stay.total_minor ? 'partial' : 'overpaid'
-  return { payments, online_payments: online, installments: stayLedger(stay, row.installments_json, online, payments, now), paid_minor: paid, payment_status: status }
+    : received < stay.total_minor ? received === 0 ? 'unpaid' : 'partial' : paid > stay.total_minor ? 'overpaid' : 'paid'
+  return { payments, online_payments: online, installments: stayLedger(stay, row.installments_json, online, payments, now), paid_minor: paid, refunded_minor: refunded,
+    balance_minor: Math.max(stay.total_minor - received, 0), payment_status: status }
 }
 
 /**
@@ -86,11 +96,12 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
   // A payment naming no month is the checkout's, which paid the first.
   const monthOf = (payment: StayOnlinePayment) => payment.period_start ?? periods[0]!.period_start
   const starts = new Set(periods.map(period => period.period_start))
+  // A month is paid by what the guest paid toward it; a refund the host sent later does not make it owed again.
   const named = periods.map(period => online.filter(payment => monthOf(payment) === period.period_start)
-    .reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
-    + offline.filter(payment => payment.period_start === period.period_start).reduce((sum, payment) => sum + payment.amount_minor, 0))
+    .reduce((sum, payment) => sum + payment.captured_minor, 0)
+    + offline.filter(payment => payment.period_start === period.period_start).reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0))
   // A receipt recorded for the stay as a whole, or for a month its dates no longer have, pays the oldest months first; what is left over (or refunded) is the last month's.
-  let unassigned = offline.filter(payment => payment.period_start === null || !starts.has(payment.period_start)).reduce((sum, payment) => sum + payment.amount_minor, 0)
+  let unassigned = offline.filter(payment => payment.period_start === null || !starts.has(payment.period_start)).reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0)
   return periods.map((period, index) => {
     const applied = Math.max(0, Math.min(unassigned, period.amount_minor - named[index]!))
     unassigned -= applied
@@ -140,7 +151,7 @@ const dayStart = (day: string, timezone: string) => localDateTimeToInstant(day, 
 const shortDay = (day: string) => formatCalendarDate(day, 'en', { month: 'short', day: 'numeric' })
 
 /** What a stay or a session paid by a deposit still has to pay: each unpaid month of a stay paid monthly, or the rest of its total from its first day. Nothing for a channel's, a request or a cancelled booking. */
-export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, money: Pick<StayMoney, 'installments' | 'paid_minor'>, now = new Date()): Due[] {
+export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, money: Pick<StayMoney, 'installments' | 'balance_minor'>, now = new Date()): Due[] {
   if (stay.status !== 'confirmed' || isChannelManagedStay(stay)) return []
   const today = localDateAt(now, stay.timezone)
   const balance = (owed: number): Due[] => owed > 0 ? [{ key: 'balance', reason: 'balance', label: 'Balance', period_start: null, period_end: null, owed_minor: owed,
@@ -154,7 +165,7 @@ export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, mo
     // A total raised past the plan the checkout froze (a longer stay agreed later) owes the difference as the stay's balance;
     // one lowered below it owes no more than the new total leaves, the latest months first forgiven.
     const planned = money.installments.reduce((sum, period) => sum + period.amount_minor, 0)
-    let left = Math.max(stay.total_minor - money.paid_minor, 0)
+    let left = money.balance_minor
     const capped = months.flatMap((due) => {
       const owed = Math.min(due.owed_minor, left)
       left -= owed
@@ -162,7 +173,7 @@ export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, mo
     })
     return [...capped, ...balance(Math.min(stay.total_minor - planned, left))]
   }
-  return balance(stay.total_minor - money.paid_minor)
+  return balance(money.balance_minor)
 }
 
 /** The deposit or retainer still to be received. Required minus received: a deposit returned at checkout was paid, not owed again. */
@@ -202,7 +213,7 @@ const DEPOSIT_KEY = 'deposit'
  */
 export function stayPaymentTaskQueries(input: {
   organizationId: string; stay: LedgerStay & { id: string; product_id: string; status: DueBooking['status'] }
-  money: Pick<StayMoney, 'installments' | 'paid_minor'>; now: string; guard?: BatchQuery
+  money: Pick<StayMoney, 'installments' | 'balance_minor'>; now: string; guard?: BatchQuery
 }): BatchQuery[] {
   const { organizationId, stay, now } = input
   const rows = JSON.stringify(stayDues(stay, input.money, new Date(now)).map(due => ({ id: crypto.randomUUID(), key: due.key, due_at: due.due_at })))
@@ -269,7 +280,7 @@ export async function readStayMoney(db: DbClient, organizationId: string, bookin
 export function sessionBalance(booking: LedgerStay & StayMoneyRow & { currency: string }) {
   const money = stayMoney(booking, booking)
   return {
-    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, owed_minor: Math.max(booking.total_minor - money.paid_minor, 0),
+    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, owed_minor: money.balance_minor,
     payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })),
   }
 }

@@ -240,9 +240,18 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:00'))
     const mayThread = (await teamThreads(cook)).find(item => item.booking_id === may.id)!
     assert.equal((await automatic(mayThread.id)).length, 1)
+    for (const userId of ['owner', 'cook']) await markConversationRead(db, { organizationId: ORG, conversationId: mayThread.id, userId })
     await cancelStay(db, env, manager, may.id, { version: may.version, reason: 'Guest asked', financial_writes_allowed: false })
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:05'))
-    assert.deepEqual((await automatic(mayThread.id)).map(message => message.key), [jobKey({ id: (await taskRow(`turnover:${may.id}`))!.id, product_id: cabin.id }), `cancelled:${(await taskRow(`turnover:${may.id}`))!.id}`])
+    // The job's change is delivered again: the cancellation is still one notice.
+    const mayTask = (await taskRow(`turnover:${may.id}`))!
+    await queue.binding.send({ type: 'jobs.changed', organization_id: ORG, task_ids: [mayTask.id] })
+    await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:06'))
+    assert.deepEqual((await automatic(mayThread.id)).map(message => message.key), [jobKey({ id: mayTask.id, product_id: cabin.id }), `cancelled:${mayTask.id}`])
+    assert.equal(await db.prepare("SELECT COUNT(*) AS notices FROM messages WHERE organization_id = ? AND json_extract(payload_json, '$.key') = ?").bind(ORG, `cancelled:${mayTask.id}`).first('notices'), 1)
+    // The owner who cancelled the stay is not shown their own cancellation as unread; the cleaner is.
+    assert.equal(await isUnread(db, owner, mayThread.id), false)
+    assert.equal(await isUnread(db, cook, mayThread.id), true)
 
     // A job the owner takes for themselves has its conversation too, with the hosts alone: the job is posted there and its morning reminder follows, once.
     const leeTurnover = (await taskRow(`turnover:${lee.id}`))!

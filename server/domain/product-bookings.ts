@@ -705,8 +705,13 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const existing = await replayRequest(saved!.results[0] as SavedRequest | undefined)
   if (existing) return existing
   const retrying = attempts!.results[0] as CheckoutAttempt | undefined
-  const policy = retrying ? null : home.confirmation_mode
-  const quoteOptions = { checkInventory: policy === 'review' }
+  // The quote's refusals name the rule a guest's choice breaks; they come before rate limits and payment setup.
+  // A stay the host approves is held to the nights still open; a checkout's own hold checks them when it is written.
+  const quoted = (checkInventory: boolean) => quoteStayAvailability(home, request, nights, { checkInventory })
+  const instant = retrying ? null : quoted(home.confirmation_mode === 'review')
+  const quote = instant?.confirmation_mode === 'review' && home.confirmation_mode === 'instant' ? quoted(true) : instant
+  // A request is a request because of this home or this stay; the guest is shown which before sending it.
+  const policy = quote?.confirmation_mode ?? null
   if (policy && (body.confirmation_mode !== undefined || policy === 'review') && body.confirmation_mode !== policy) {
     stayBookingError(409, 'STAY_BOOKING_MODE_CHANGED', 'Refresh this listing to see the host’s current booking settings.', 'confirmation_mode')
   }
@@ -717,11 +722,8 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const questions = retrying ? null : await localizeStoredFormQuestions(db, { kind: 'booking', organizationId, productId }, translatedLocale, home)
   const answers = questions ? validateFormAnswers(questions, { answers: body.answers, questionsRevision: body.questions_revision, revisionRequired: false }) : []
   const guest = { name, email, phone, notes, answers }
-  // The quote's refusals name the rule a guest's choice breaks; they come before rate limits and payment setup.
-  let quote: ReturnType<typeof quoteStayAvailability> | null = null
   let buyer: Awaited<ReturnType<typeof ensureInteractionUser>> | undefined
   try {
-    if (!retrying) quote = quoteStayAvailability(home, request, nights, quoteOptions)
     if (!await publicPurchaseNetworkAllowed(db, event)) stayBookingError(429, 'RATE_LIMITED', PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, 'guest_email')
     buyer = await ensureInteractionUser(event, env)
     if (!retrying && !await publicPurchaseBuyerAllowed(db, organizationId, 'stay', buyer.id)) {

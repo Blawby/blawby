@@ -156,8 +156,8 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     [organizationId, d1JsonStringSet([...threads.keys()])])) seatUsers.set(seat.thread_id, [...seatUsers.get(seat.thread_id) ?? [], seat.user_id])
   }
   const hostUsers = members.filter(member => isOrganizationWideRole(member.role)).map(member => member.userId)
-  const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, photoAssetIds?: readonly string[]) => {
-    const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds, senderName: organization.name, threadId, photoAssetIds, guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
+  const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, photoAssetIds?: readonly string[], readByUserIds?: readonly string[]) => {
+    const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds, senderName: organization.name, threadId, photoAssetIds, readByUserIds, guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, result.messageId))
     return result
   }
@@ -220,7 +220,10 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         const details = view ? `${jobPhrase(view, about, '')}${view.sheet.date ? `, ${view.sheet.date}` : ''}` : 'this job'
         const label = { open: 'No longer yours', done: 'Completed', skipped: 'Skipped', cancelled: 'Cancelled' }[task.status]
         const body = `${label}: ${details}.`
-        await post(task, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body, seated.filter(userId => !hostUsers.includes(userId)), threadId)
+        // The person whose change to the stay cancelled its clean already knows: the notice is read for them.
+        const canceller = task.status === 'cancelled' && subject?.unit === 'nights' ? await stayChangedBy(db, organizationId, subject.id) : null
+        await post(task, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body, seated.filter(userId => !hostUsers.includes(userId) && userId !== canceller), threadId, undefined,
+          canceller && seated.includes(canceller) ? [canceller] : [])
       }
       if (task.status !== 'open' || !view || !task.assigned_member_id) {
         await executeBatch(db, plannedSendQueries(task, plan, stamp), { operation: 'Cancel job reminders' })
@@ -258,6 +261,14 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     }
   }
   if (failures.length) throw new AggregateError(failures, `${failures.length} jobs of ${organizationId} could not be posted in their conversations: ${failures.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`)
+}
+
+/** Who made the stay's latest recorded change (its cancellation, move or new dates), from the stay's own activity record; null when Blawby or a channel made it. */
+async function stayChangedBy(db: DbClient, organizationId: string, stayId: string): Promise<string | null> {
+  return (await queryFirst<{ actor_user_id: string | null }>(db, `SELECT actor_user_id FROM activity_entries
+    WHERE organization_id = ? AND event_name IN ('stay.cancelled', 'stay.moved', 'stay.updated')
+      AND json_extract(payload_json, '$.entityType') = 'stay' AND json_extract(payload_json, '$.entityId') = ?
+    ORDER BY occurred_at DESC, rowid DESC LIMIT 1`, [organizationId, stayId]))?.actor_user_id ?? null
 }
 
 /**

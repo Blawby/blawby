@@ -606,7 +606,7 @@ function todaySections(cards: Card[], range: Range, locale: string) {
 }
 
 /** What an owner or admin reads of a booking's money, only when there is some: "$1,240 paid", "$200 of $380 paid", "free", a request's price. */
-function money(record: Pick<BookedRecordInRange, 'status' | 'unit' | 'owner' | 'channel' | 'total_minor' | 'currency' | 'paid_minor' | 'id'>, locale: string): string | null {
+function money(record: Pick<BookedRecordInRange, 'status' | 'unit' | 'owner' | 'channel' | 'total_minor' | 'currency' | 'paid_minor' | 'online_payments_json' | 'id'>, locale: string): string | null {
   if (record.unit === 'nights' && record.total_minor === 0) return null
   if (record.unit === 'nights' && isChannelManagedStay(record)) return record.channel === 'direct' ? null : platformText(locale, 'cms_metadata.today.paid_through_channel', { channel: STAY_CHANNEL_LABELS[record.channel] })
   if (record.total_minor === 0) return platformText(locale, 'cms_metadata.today.free')
@@ -616,7 +616,12 @@ function money(record: Pick<BookedRecordInRange, 'status' | 'unit' | 'owner' | '
     return formatMinorAmount(amount, record.currency, locale, whole ? 0 : undefined)
   }
   if (record.status === 'pending') return record.total_minor === null ? null : format(record.total_minor)
-  if (record.paid_minor > 0) return record.total_minor !== null && record.paid_minor < record.total_minor ? platformText(locale, 'cms_metadata.today.paid_of_total_paid', { paid: format(record.paid_minor), total: format(record.total_minor) }) : platformText(locale, 'cms_metadata.today.amount_paid', { amount: format(record.paid_minor) })
+  if (record.paid_minor > 0) {
+    if (!record.online_payments_json) throw new Error(`Booking ${record.id} was read paid without its payments`)
+    // A refund the host sent is money given back, not a balance: a stay paid in full reads as paid after one.
+    const refunded = (JSON.parse(record.online_payments_json) as Array<{ refunded_minor: number }>).reduce((sum, payment) => sum + payment.refunded_minor, 0)
+    return record.total_minor !== null && record.paid_minor + refunded < record.total_minor ? platformText(locale, 'cms_metadata.today.paid_of_total_paid', { paid: format(record.paid_minor), total: format(record.total_minor) }) : platformText(locale, 'cms_metadata.today.amount_paid', { amount: format(record.paid_minor) })
+  }
   return null
 }
 

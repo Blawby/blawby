@@ -9,6 +9,7 @@ import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings, listingCalenda
 import { HTTPError } from 'nitro'
 import { stayWeekendPrice, AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, STAY_REQUEST_EXCEPTION_FIELDS, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
+import { stayRequestExceptionOffered } from '~/shared/lodging-booking'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays, localDateTimeToInstant } from '~/utils/timezone'
 
@@ -770,8 +771,8 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
   if (Object.keys(settings).length || price.confirmation_mode === 'instant') {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
-    if (price.confirmation_mode === 'instant') {
-      for (const field of STAY_REQUEST_EXCEPTION_FIELDS) if (settings[field] !== undefined || availability[field] === true) settings[field] = false
+    for (const field of STAY_REQUEST_EXCEPTION_FIELDS) {
+      if (!stayRequestExceptionOffered(price, field) && (settings[field] !== undefined || availability[field] === true)) settings[field] = false
     }
     const maximum = settings.default_max_nights ?? availability.default_max_nights
     if (typeof maximum === 'number' && maximum < LONG_TERM_STAY_NIGHTS && (Object.hasOwn(settings, 'allow_rtb_above_max_nights') || Object.hasOwn(availability, 'allow_rtb_above_max_nights'))) settings.allow_rtb_above_max_nights = false

@@ -234,6 +234,10 @@ export interface StayDetail extends Stay {
   /** A stay paid monthly: each month, what it is due, what was paid toward it, and where it stands. Null for a stay paid at once. */
   installments: StayLedgerPeriod[] | null
   paid_minor: number
+  /** What the host refunded of it. */
+  refunded_minor: number
+  /** What the guest still owes: a refund the host sends never adds to it. */
+  balance_minor: number
   payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null
 }
 
@@ -5112,6 +5116,7 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
   const lastAvailableNight = window > 0 && !(review && rules?.allow_rtb_beyond_max_days_notice) ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
   const withinWindow = (day: string) => window !== 0 && (lastAvailableNight === null || day <= lastAvailableNight)
   const maximum = rules?.default_max_nights ?? null
+  const longerRequests = maximum !== null && maximum >= LONG_TERM_STAY_NIGHTS && rules?.allow_rtb_above_max_nights === true
   const buffer = rules?.turnover_days ?? 0
   const occupiedRows = (results[1] as D1Result<{ date: string }> | undefined)?.results ?? []
   const occupied = buffer > 0 ? new Set(occupiedRows.map(row => Date.parse(`${row.date}T00:00:00Z`))) : new Set<number>()
@@ -5129,8 +5134,10 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
       return false
     },
     arrivalOpen: (day: string) => !review || arrivalMs(day) > now.getTime(),
-    maxStay: (night: Pick<StayNight, 'max_stay'>) => night.max_stay
-      ?? (review && maximum !== null && maximum >= LONG_TERM_STAY_NIGHTS && rules?.allow_rtb_above_max_nights ? null : maximum),
+    maxStay: (night: Pick<StayNight, 'max_stay'>) => night.max_stay ?? (longerRequests ? null : maximum),
+    // A stay longer than the home's maximum, on a home that takes requests for longer stays, is a request the host approves, even on Instant Book.
+    confirmationMode: (night: Pick<StayNight, 'max_stay'>, nights: number): LodgingConfirmationMode =>
+      review || (night.max_stay === null && longerRequests && nights > maximum!) ? 'review' : 'instant',
   }
 }
 
@@ -5205,6 +5212,8 @@ export interface StayQuote {
   price_summary: { basis: 'stay' | 'month'; amount_minor: number; display_amount_minor: number }
   /** The home's policy for a stay this long, or the non-refundable rate the guest chose; the guest books under it. */
   cancellation_policy: StayBookedPolicy
+  /** How this stay is booked: instantly, or as a request the host approves (every stay at a home that reviews reservations, and a longer stay than the home's maximum where it takes requests for one). */
+  confirmation_mode: LodgingConfirmationMode
   /** The rate this quote prices: the home's policy (refundable) or its non-refundable rate. */
   rate: StayRate
   /** Each rate the guest can choose, with the policy it books under and its total, where the home offers a non-refundable rate for a stay this long; null otherwise. */
@@ -5375,7 +5384,7 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
     product_id: home.product_id, name: home.name, location_id: home.location_id, timezone: home.timezone, currency: home.currency, tax_behavior: home.base_price_tax_behavior,
     check_in_date: checkIn, check_out_date: checkOut, check_in_time: home.check_in_time, check_out_time: home.check_out_time,
     nights: count_, adults, children, infants, nightly, total_minor: total, cancellation_policy: rate === 'non_refundable' ? 'non_refundable' : cancellationPolicy,
-    rate, rates: offered ? [
+    confirmation_mode: limits.confirmationMode(stayed[0]!, count_), rate, rates: offered ? [
       { rate: 'refundable', cancellation_policy: cancellationPolicy, total_minor: rate === 'refundable' ? total : sumOf(stayNightPrices(home, prices, 'refundable', today)) },
       { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: rate === 'non_refundable' ? total : sumOf(stayNightPrices(home, prices, 'non_refundable', today)) },
     ] : null,

@@ -1,5 +1,5 @@
 import { isStayInstallments, stayCheckoutAmount } from '~/shared/stay-installments'
-import { recordInstallmentPayment, scheduleStayInstallments } from './installments'
+import { activateRentAutopay, recordInstallmentPayment, scheduleStayInstallments } from './installments'
 import { recordMembershipPayment } from '~/server/domain/memberships'
 import { stripeMetadataId } from './stripe-metadata'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
@@ -484,7 +484,8 @@ export function confirmationHoldUntil(startedAt: string): string {
 
 export function paymentEventKey(event:Pick<Stripe.Event,'id'|'account'|'livemode'>):string{return `payments:${event.account??'unscoped'}:${Number(event.livemode)}:${event.id}`}
 export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe.Event,env:CloudflareEnv) {
-  if(!['payment_intent.','refund.','charge.dispute.','payout.','invoice.paid'].some(prefix=>event.type.startsWith(prefix)))return
+  const rentEnrollment = event.type === 'checkout.session.completed' && event.data.object.metadata?.blawby_rent_autopay === '1'
+  if(!rentEnrollment && !['payment_intent.','refund.','charge.dispute.','payout.','invoice.paid'].some(prefix=>event.type.startsWith(prefix)))return
   const object=event.data.object as {id?:string;metadata?:Record<string,string>|null}
   const payload=JSON.stringify({id:event.id,type:event.type,account:event.account,livemode:event.livemode,data:{object:{id:object.id,metadata:{blawby_payment_id:object.metadata?.blawby_payment_id,krabiclaw_payment_id:object.metadata?.krabiclaw_payment_id}}}})
   await processStripeWebhookEvent(db,{id:paymentEventKey(event),type:event.type,payload,processor:'tenant_payments'},async()=>{
@@ -494,6 +495,10 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
     const connected=mappings[0]
     if (!connected) return
     if (Boolean(connected.livemode) !== event.livemode) throw new Error('Stripe connected event mode mismatch')
+    if (rentEnrollment) {
+      await activateRentAutopay(db, stripe, env, connected.organization_id, event.account, event.data.object)
+      return
+    }
     if(event.type.startsWith('payout.')) {
       if(event.type!=='payout.paid'&&event.type!=='payout.failed')return
       await reconcilePayoutEvent(db,stripe,env,{organizationId:connected.organization_id,stripeAccountId:event.account,livemode:event.livemode},event)

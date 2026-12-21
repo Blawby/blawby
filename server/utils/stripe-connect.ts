@@ -134,7 +134,12 @@ export function organizationPaymentsLivemode(env: CloudflareEnv, organization: {
  * holds the same Stripe account's test-mode keys (STRIPE_TEST_*) for demo
  * organizations.
  */
-export function paymentsStripeKeys(env: CloudflareEnv, livemode: boolean) {
+type PaymentsStripeEnv = Partial<Pick<CloudflareEnv, 'DB' | 'STRIPE_SECRET_KEY' | 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'
+  | 'STRIPE_PAYMENTS_METHOD_CONFIGURATION' | 'STRIPE_CONNECT_WEBHOOK_SECRET' | 'STRIPE_PAYMENTS_WEBHOOK_SECRET'
+  | 'STRIPE_TEST_SECRET_KEY' | 'STRIPE_TEST_PUBLISHABLE_KEY' | 'STRIPE_TEST_PAYMENTS_METHOD_CONFIGURATION'
+  | 'STRIPE_TEST_CONNECT_WEBHOOK_SECRET' | 'STRIPE_TEST_PAYMENTS_WEBHOOK_SECRET'>>
+
+export function paymentsStripeKeys(env: PaymentsStripeEnv, livemode: boolean) {
   if (!env.STRIPE_SECRET_KEY) return null
   const keys = livemode === stripeLivemodeFromKey(env.STRIPE_SECRET_KEY)
     ? { secretKey: env.STRIPE_SECRET_KEY, publishableKey: env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, methodConfiguration: env.STRIPE_PAYMENTS_METHOD_CONFIGURATION, connectWebhookSecret: env.STRIPE_CONNECT_WEBHOOK_SECRET, paymentsWebhookSecret: env.STRIPE_PAYMENTS_WEBHOOK_SECRET }
@@ -143,7 +148,7 @@ export function paymentsStripeKeys(env: CloudflareEnv, livemode: boolean) {
   return { ...keys, secretKey: keys.secretKey }
 }
 
-export function paymentsStripe(env: CloudflareEnv, livemode: boolean): Stripe {
+export function paymentsStripe(env: PaymentsStripeEnv, livemode: boolean): Stripe {
   const keys = paymentsStripeKeys(env, livemode)
   if (!keys) throw new HTTPError({ statusCode: 503, statusMessage: `Stripe ${livemode ? 'live' : 'test'} mode is not configured` })
   return createStripeClient(keys.secretKey, 'payments', env.DB)

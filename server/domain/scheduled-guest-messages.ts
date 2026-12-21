@@ -1,3 +1,4 @@
+import { maintainOngoingRent, planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { expireStayDeliveryTasks, messageDeliveryTaskQueries } from './tasks'
@@ -300,6 +301,7 @@ export async function planSourceMessages(db: DbClient, organizationId: string, b
     const stay = await queryFirst<CheckInStay>(db, `${CHECK_IN_STAYS_SQL} AND br.organization_id = ? AND br.id = ?`, [organizationId, row.id])
     if (!stay) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The stay’s home is missing; its messages could not be planned', 'source')
     await planCheckInMessage(db, stay, now)
+    await planRentReminders(db, organizationId, bookingId, now)
   }
   const templates = await queryAllPages<MessageTemplateRow>(db, 'SELECT * FROM message_templates WHERE organization_id = ? AND schedule_json IS NOT NULL ORDER BY id', [organizationId])
   for (const template of templates) await plan(db, template, row, now)
@@ -384,9 +386,9 @@ function sendFailure(outcome: Exclude<OperationOutcome, { ok: true }>): SendFail
   }
 }
 
-async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'needs_review'; reason: string | null; error_code: ScheduledFailureCode | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
+async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'needs_review' | 'skipped'; reason: string | null; error_code: ScheduledFailureCode | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
   const now = new Date().toISOString()
-  const source = row.booking_id && values.status !== 'sent' ? await readBookedRecord(db, row.organization_id, row.booking_id) : null
+  const source = row.booking_id && (values.status === 'failed' || values.status === 'needs_review') ? await readBookedRecord(db, row.organization_id, row.booking_id) : null
   const [result] = await executeBatch(db, [{
     query: `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
       WHERE id = ? AND status = 'sending'`,
@@ -434,7 +436,7 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
  * back to `unclaimed`: pending for the outbox, failed (still started, so still
  * Resend) for a host's Resend.
  */
-async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow, unclaimed: 'pending' | 'failed'): Promise<'sent' | 'failed' | 'needs_review'> {
+async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow & { started_at: string }, unclaimed: 'pending' | 'failed'): Promise<'sent' | 'failed' | 'needs_review' | 'not_due'> {
   const conversationId = sending.conversation_id
   if (conversationId === null) {
     await finishSend(db, env, sending, { status: 'failed', reason: 'There is no guest conversation to send through.', error_code: 'CONVERSATION_REQUIRED', error_field: 'conversation_id', message_id: null, sent_at: null })
@@ -460,7 +462,12 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
   // A booking's reply operation records a send-later reply's own outcome; a session's send is recorded here.
   const session = await readConversation(db, sending.organization_id, conversationId)
   try {
-    let body = sending.body
+    let body = unclaimed === 'pending' && sending.booking_id && sending.id.startsWith(rentReminderPrefix(sending.booking_id))
+      ? await rentReminderMessage(db, env, sending.organization_id, sending.booking_id, sending.id, sending.started_at) : sending.body
+    if (body === null) {
+      await finishSend(db, env, sending, { status: 'skipped', reason: 'Rent reminder is no longer needed', error_code: null, error_field: null, message_id: null, sent_at: null })
+      return 'not_due'
+    }
     if (sending.template_id !== null && hasGuestMessageVariables(body)) {
       const context = await readGuestMessageBooking(db, sending.organization_id, { query: 'br.id = ?', params: [sending.booking_id] })
       if (!context) messagingError(422, 'MESSAGE_VARIABLE_BOOKING_REQUIRED', 'This automatic message has no booking conversation', 'body')
@@ -482,7 +489,7 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
     // A send may already have committed before its publication failed. Keep
     // the sent outcome; the thrown error still fails the run for the caller.
     const latest = await queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE id = ?', [sending.id])
-    if (latest?.status === 'sent' && latest.message_id === entry?.id) throw error
+    if (latest?.status === 'skipped' || (latest?.status === 'sent' && latest.message_id === entry?.id)) throw error
     await finishSend(db, env, sending, { status: 'failed', reason: error instanceof Error ? error.message : String(error), error_code: typed?.code ?? 'SCHEDULED_MESSAGE_DELIVERY_FAILED', error_field: typed?.field ?? 'delivery', message_id: entry?.id ?? null, sent_at: null })
     if (!typed) throw error
     return 'failed'
@@ -514,12 +521,15 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
     || scheduledFailureRemedy({ ...row, error_code: row.error_code, template_changed: template_changed === 1 }) !== 'resend') {
     messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message whose provider call or delivery failed can be sent again; any other failure is fixed at its cause', 'status')
   }
+  const body = found.booking_id && found.id.startsWith(rentReminderPrefix(found.booking_id))
+    ? await rentReminderMessage(db, env, found.organization_id, found.booking_id, found.id, now) : found.body
+  if (body === null) messagingError(409, 'RENT_REMINDER_NOT_NEEDED', 'This rent reminder is no longer needed', 'status')
   // The same guard as the outbox's claim: an automatic message whose template changed since it was planned is not sent as it was.
   const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL AND updated_at = ?
     AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
   [now, now, access.organizationId, messageId, found.updated_at])
   if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message or its automatic message changed; open it again', 'updated_at')
-  await deliverClaimed(db, env, { ...found, status: 'sending', started_at: now, updated_at: now }, 'failed')
+  await deliverClaimed(db, env, { ...found, body, status: 'sending', started_at: now, updated_at: now }, 'failed')
   const saved = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
   if (!saved) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')
   return scheduledGuestMessage(saved)
@@ -548,6 +558,8 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
   }
   const expiry = await expireStayDeliveryTasks(db, organizationId, now)
   if (failures.length) throw new AggregateError(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}, needs review ${counts.needs_review}): ${failures.map(error => error.message).join('; ')}`)
+  const nextRent = await maintainOngoingRent(db, env, organizationId, now)
   const next = await queryFirst<{ next: string | null }>(db, "SELECT MIN(due_at) AS next FROM scheduled_guest_messages WHERE organization_id = ? AND status = 'pending'", [organizationId])
-  return { ...counts, next: expiry && (!next?.next || expiry < next.next) ? expiry : next?.next ?? null }
+  const wakes = [expiry, next?.next, nextRent].filter((value): value is string => typeof value === 'string').sort()
+  return { ...counts, next: wakes[0] ?? null }
 }

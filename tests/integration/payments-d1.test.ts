@@ -50,6 +50,10 @@ import { moveBooking } from '../../server/domain/guest-threads/booking-changes.t
 import { approveRefundAuthorization, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
+import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
+import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
+import { configureRentReminders, rentReminderMessage, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
+import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '../../server/domain/payments/installments.ts'
 import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
@@ -1256,6 +1260,253 @@ function fakeStripe(t: TestContext, handle: (url: URL, init: RequestInit | undef
  })
  return calls
 }
+test('a rent link for a manually entered stay closes only its own month after Stripe confirms payment', { timeout: 120_000 }, async t => {
+ const { db, runtime, env: bootEnv, events } = await boot()
+ try {
+  const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
+    NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_proof', STRIPE_PAYMENTS_METHOD_CONFIGURATION: 'pmc_proof' } as CloudflareEnv
+  await db.batch([
+   db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('rent-plan','business',?,'active',1)").bind(ORG),
+   db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,stripe_refreshed_at,created_at,updated_at) VALUES('rent-account',?,'acct_seller',0,'US','ready','active',?,?,?)").bind(ORG, NOW, NOW, NOW),
+   db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','rent-home',?,'Garden flat','garden-flat','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('rent-variant',?,'rent-home','Night','host','host')").bind(ORG),
+   db.prepare(`INSERT INTO bookings(id,organization_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,currency)
+     VALUES('manual-rent',?,'rent-home','rent-variant','2026-01-01','2026-03-01','UTC',1,1,0,0,'confirmed','{}',590000,'USD')`).bind(ORG),
+   ...requestInsertQueries({ id: 'rent-conversation', kind: 'booking', organization_id: ORG, location_id: null, user_id: null, booking_id: 'manual-rent',
+     payload: threadPayloadForGuest({ name: 'Tenant', email: 'tenant@mail-fixture.blawby.com' }), created_at: NOW }).map(write => db.prepare(write.query).bind(...write.params)),
+  ])
+  await writeExistingPaymentTasks(db, ORG, { write: true })
+  const owes = async () => (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.flatMap(booking => booking.items.map(item => item.owed_minor))
+  assert.deepEqual(await owes(), [310000, 280000])
+
+  let metadata: Record<string, string> = {}
+  let description: string | null = null
+  let status = 'draft'
+  let sent = false
+  const created = Date.parse(NOW) / 1000
+  const url = 'https://invoice.stripe.com/i/rent-proof'
+  const stripeCalls = fakeStripe(t, (request, init) => {
+   const body = new URLSearchParams(String(init?.body))
+   switch (request.pathname) {
+    case '/v1/customers': return Response.json({ id: 'cus_rent' })
+    case '/v1/invoices':
+     metadata = Object.fromEntries([...body].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]))
+     assert.equal(body.get('collection_method'), 'send_invoice')
+     description = body.get('description')
+     return Response.json({ id: 'in_rent', status })
+    case '/v1/invoiceitems':
+     assert.equal(body.get('amount'), '310000')
+     return Response.json({ id: 'ii_rent' })
+    case '/v1/invoices/in_rent/finalize':
+     status = 'open'
+     return Response.json({ id: 'in_rent', status, hosted_invoice_url: url, amount_remaining: 310000 })
+    case '/v1/invoices/in_rent':
+     return Response.json({ id: 'in_rent', livemode: false, status, hosted_invoice_url: url, currency: 'usd', description, metadata, customer_email: 'tenant@mail-fixture.blawby.com',
+      amount_paid: status === 'paid' ? 310000 : 0, amount_remaining: status === 'paid' ? 0 : 310000, status_transitions: { paid_at: created },
+      payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_rent' } }] } })
+    case '/v1/invoices/in_rent/send':
+     sent = true
+     return Response.json({ id: 'in_rent', status })
+    case '/v1/charges/ch_rent':
+     return Response.json({ id: 'ch_rent', livemode: false, currency: 'usd', payment_intent: 'pi_rent', amount: 310000,
+      created, receipt_url: 'https://pay.stripe.com/receipts/rent', billing_details: {} })
+    case '/v1/payment_intents/pi_rent':
+     return Response.json({ id: 'pi_rent', currency: 'usd', created, status: 'succeeded',
+      latest_charge: { id: 'ch_rent', amount: 310000, created, receipt_url: 'https://pay.stripe.com/receipts/rent', billing_details: { email: null } } })
+    default: return null
+   }
+  }, {})
+  const input = { organizationId: ORG, bookingId: 'manual-rent', periodStart: '2026-01-01', sendKey: null }
+  assert.deepEqual(await openStayRentInvoice(db, env, input), { pay_url: url })
+  assert.deepEqual(await openStayRentInvoice(db, env, { ...input, sendKey: 'rent-proof' }), { pay_url: url })
+  assert.equal(sent, true)
+  assert.deepEqual(await owes(), [310000, 280000])
+  status = 'paid'
+  for (const id of ['evt_rent_paid', 'evt_rent_paid_again']) await processPaymentEvent(db, getStripe(env), {
+   id, type: 'invoice.paid', livemode: false, account: 'acct_seller', data: { object: { id: 'in_rent' } },
+  } as unknown as Stripe.Event, env)
+  assert.deepEqual(await owes(), [280000])
+  assert.deepEqual((await db.prepare("SELECT status FROM tasks WHERE subject_id='manual-rent' ORDER BY due_at").all()).results, [{ status: 'done' }, { status: 'open' }])
+  assert.deepEqual((await db.prepare("SELECT captured_amount, created_at FROM payments WHERE subject_id='manual-rent'").all()).results,
+    [{ captured_amount: 310000, created_at: NOW }])
+  await events.drain(env, 'payment.captured')
+  assert.deepEqual(stripeCalls.billed, ['krabiclaw_captured_volume:310000'])
+  assert.deepEqual((await db.prepare("SELECT conversation_id FROM messages WHERE event_name='payment.payment_captured'").all()).results,
+    [{ conversation_id: 'rent-conversation' }])
+ } finally { await runtime.dispose() }
+})
+
+test('an existing split-rent lease authorizes each remaining installment and reminders honor tenant unsubscribe', { timeout: 120_000 }, async t => {
+ const { db, runtime, env: bootEnv } = await boot()
+ try {
+  const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
+    NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_proof', STRIPE_PAYMENTS_METHOD_CONFIGURATION: 'pmc_proof' } as CloudflareEnv
+  const month = new Date()
+  month.setUTCDate(1)
+  const day = (offset: number) => new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + offset, 1)).toISOString().slice(0, 10)
+  const due = (offset: number) => day(offset).slice(0, 8) + '15'
+  const bookingId = 'existing-manual-lease'
+  await db.batch([
+   db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('lease-plan','business',?,'active',1)").bind(ORG),
+   db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,stripe_refreshed_at,created_at,updated_at) VALUES('lease-account',?,'acct_seller',0,'US','ready','active',?,?,?)").bind(ORG, NOW, NOW, NOW),
+   db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','lease-home',?,'Garden flat','garden-flat','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('lease-variant',?,'lease-home','Night','host','host')").bind(ORG),
+   db.prepare("INSERT INTO business_locations(id,organization_id,title,slug,status,timezone) VALUES('lease-site',?,'Garden Flat','garden-flat','active','UTC')").bind(ORG),
+   db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,created_by,updated_by) VALUES(?,'lease-home','lease-site','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_stay_configs(product_id,organization_id,internal_name,location_id,created_by,updated_by) VALUES('lease-home',?,'Garden flat','lease-site','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,scheduling_mode,check_in_time,check_out_time,default_capacity,min_nights,created_by,updated_by) VALUES('lease-home',?,'nights','business','15:00','11:00',4,1,'host','host')").bind(ORG),
+   db.prepare(`INSERT INTO bookings(id,organization_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,monthly_rate_minor,currency,rent_settings_json)
+     VALUES(?,?,'lease-home','lease-variant',?,?,'UTC',1,1,0,0,'confirmed','{}',300000,100000,'USD',?)`).bind(bookingId, ORG, day(-2), day(3),
+     JSON.stringify({ rent_due_day: 1, rent_schedule: { first_due_on: day(0), last_due_on: due(2), second_due_day: 15, second_amount_minor: 50000 } })),
+   db.prepare(`INSERT INTO offline_payments(id,organization_id,booking_id,amount_minor,currency,method,paid_on,period_start,idempotency_key,created_at,created_by)
+     VALUES('lease-month-opening',?,?,50000,'USD','other',?,?, 'lease-month-opening',?,'host'),
+           ('lease-month-close',?,?,50000,'USD','other',?,?, 'lease-month-close',?,'host'),
+           ('lease-next-first-half',?,?,50000,'USD','other',?,?, 'lease-next-first-half',?,'host'),
+           ('lease-unassigned',?,?,25000,'USD','other',?,NULL,'lease-unassigned',?,'host'),
+           ('lease-historical-cash',?,?,150000,'USD','cash',?,?,'lease-historical-cash',?,'host')`)
+    .bind(ORG, bookingId, day(0), day(0), NOW, ORG, bookingId, day(0), due(0), NOW,
+      ORG, bookingId, day(0), day(1), NOW, ORG, bookingId, day(0), NOW, ORG, bookingId, day(-1), day(-1), NOW),
+   ...requestInsertQueries({ id: 'lease-conversation', kind: 'booking', organization_id: ORG, location_id: null, user_id: null, booking_id: bookingId,
+     payload: threadPayloadForGuest({ name: 'Tenant', email: 'tenant@mail-fixture.blawby.com' }), created_at: NOW }).map(write => db.prepare(write.query).bind(...write.params)),
+  ])
+  await configureRentReminders(db, env, ORG, bookingId, true)
+  const pending = () => db.prepare("SELECT id, due_at FROM scheduled_guest_messages WHERE booking_id=? AND template_title='Rent reminder' AND status='pending' ORDER BY due_at").bind(bookingId).all<{ id: string; due_at: string }>()
+  const next = (await pending()).results.find(reminder => reminder.id.includes(due(1)))
+  assert.ok(next)
+  const body = await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at)
+  assert.match(body!, /Garden flat/)
+  assert.match(body!, /\$250\.00/)
+  assert.match(body!, /payment method agreed with your host/)
+  const unsubscribe = new URL(body!.split('Turn off rent reminders:\n')[1]!)
+  await unsubscribeRentReminders(db, env, ORG, bookingId, unsubscribe.searchParams.get('rentToken')!)
+  assert.deepEqual((await pending()).results, [])
+  assert.equal(await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at), null)
+
+  const scheduled: Array<{ invoice: string; due_at: string | null }> = []
+  const voided: string[] = []
+  let created = 0
+  let paid = false
+  let manual = false
+  let manualInvoices = 0
+  let manualStatus = 'open'
+  const hostedRentUrl = 'https://invoice.stripe.com/i/lease-pre-due'
+  let manualHostedUrl: string | null = hostedRentUrl
+  const invoices = new Map<string, Record<string, string>>()
+  let sessionMetadata: Record<string, string> = {}
+  const session = () => ({ id: 'cs_lease', customer: 'cus_lease', setup_intent: 'seti_lease', status: 'complete', mode: 'setup', livemode: false, metadata: sessionMetadata, url: 'https://checkout.stripe.com/c/setup/proof' })
+  fakeStripe(t, (request, init) => {
+   const body = new URLSearchParams(String(init?.body))
+   if (request.pathname === '/v1/customers') return Response.json({ id: 'cus_lease' })
+   if (request.pathname === '/v1/checkout/sessions') {
+    assert.equal(body.get('mode'), 'setup')
+    sessionMetadata = Object.fromEntries([...body].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]))
+    return Response.json({ ...session(), status: 'open' })
+   }
+   if (request.pathname === '/v1/checkout/sessions/cs_lease') return Response.json(session())
+   if (request.pathname === '/v1/setup_intents/seti_lease') return Response.json({ id: 'seti_lease', status: 'succeeded', customer: 'cus_lease', payment_method: 'pm_lease' })
+   if (request.pathname === '/v1/invoices') {
+    if (manual) {
+      manualInvoices++
+      assert.equal(body.get('collection_method'), 'send_invoice')
+      assert.equal(new Date(Number(body.get('due_date')) * 1000).toISOString(), day(2) + 'T23:59:00.000Z')
+      return Response.json({ id: 'in_lease_pre_due', status: 'draft' })
+    }
+    assert.equal(body.get('collection_method'), 'charge_automatically')
+    assert.equal(body.get('default_payment_method'), 'pm_lease')
+    const invoice = `in_lease_${++created}`
+    invoices.set(invoice, Object.fromEntries([...body].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value])))
+    return Response.json({ id: invoice, status: 'draft', auto_advance: false })
+   }
+   if (request.pathname === '/v1/invoiceitems') {
+    assert.equal(body.get('amount'), created === 1 ? '25000' : '50000')
+    return Response.json({ id: 'ii_lease' })
+   }
+   if (request.pathname === '/v1/invoices/in_lease_pre_due/finalize' || request.pathname === '/v1/invoices/in_lease_pre_due') {
+    return Response.json({ id: 'in_lease_pre_due', status: manualStatus, hosted_invoice_url: manualHostedUrl, amount_remaining: 50000 })
+   }
+   if (request.pathname.startsWith('/v1/invoices/in_lease_')) {
+    const invoice = request.pathname.split('/').at(-1)!
+    if (init?.method === 'POST') scheduled.push({ invoice, due_at: body.get('automatically_finalizes_at') })
+    if (init?.method === 'DELETE') voided.push(invoice)
+    if (invoice === 'in_lease_1' && paid) return Response.json({ id: invoice, status: 'paid', currency: 'usd', livemode: false,
+      amount_paid: 25000, metadata: invoices.get(invoice), status_transitions: { paid_at: Math.floor(Date.now() / 1000) },
+      payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_lease_rent' } }] } })
+    const charge = scheduled.find(item => item.invoice === invoice)
+    return Response.json({ id: invoice, status: 'draft', collection_method: 'charge_automatically', auto_advance: true,
+      automatically_finalizes_at: Number(charge?.due_at), total: invoice === 'in_lease_1' ? 25000 : 50000 })
+   }
+   if (request.pathname === '/v1/payment_intents/pi_lease_rent') return Response.json({ id: 'pi_lease_rent', status: 'succeeded',
+     currency: 'usd', created: Math.floor(Date.now() / 1000), latest_charge: { id: 'ch_lease_rent', amount: 25000, receipt_url: 'https://pay.stripe.com/receipts/lease', billing_details: {} } })
+   return null
+  }, {})
+  const review = await rentState(db, ORG, bookingId)
+  assert.ok(review)
+  assert.equal(review.money.paid_minor, 175000)
+  assert.equal(review.money.balance_minor, 125000)
+  assert.ok(review.money.payments.some(payment => payment.period_start === day(-1) && payment.amount_minor === 150000))
+  assert.deepEqual(review.periods.map(period => [period.due_on, period.paid_minor, period.proposed_paid_minor]), [
+    [day(0), 50000, 0], [due(0), 50000, 0], [day(1), 50000, 0], [due(1), 25000, 25000], [day(2), 0, 0], [due(2), 0, 0],
+  ])
+  await inviteRentAutopay(db, env, { organizationId: ORG, bookingId, periodStart: due(1), idempotencyKey: 'lease-proof',
+    reviewKey: await rentReviewKey(review.booking.version, review.periods) })
+  assert.equal(created, 0, 'an invitation does not create a payable invoice')
+  const setSecondAmount = (value: number) => db.prepare("UPDATE bookings SET rent_settings_json=json_set(rent_settings_json,'$.rent_schedule.second_amount_minor',?) WHERE id=?").bind(value, bookingId).run()
+  await setSecondAmount(60000)
+  await assert.rejects(processPaymentEvent(db, getStripe(env), {
+    id: 'evt_stale_lease_schedule', type: 'checkout.session.completed', livemode: false, account: 'acct_seller', data: { object: session() },
+  } as unknown as Stripe.Event, env), /schedule the tenant authorized/)
+  assert.equal(created, 0)
+  await setSecondAmount(50000)
+  for (const id of ['evt_lease_authorized', 'evt_lease_authorized_again']) await processPaymentEvent(db, getStripe(env), {
+    id, type: 'checkout.session.completed', livemode: false, account: 'acct_seller', data: { object: session() },
+  } as unknown as Stripe.Event, env)
+  assert.deepEqual(scheduled.map(invoice => new Date(Number(invoice.due_at) * 1000).toISOString()), [due(1), day(2), due(2)].map(value => value + 'T09:00:00.000Z'))
+  await db.prepare("UPDATE bookings SET rent_settings_json=json_remove(rent_settings_json,'$.reminder_opt_out_email') WHERE id=?").bind(bookingId).run()
+  const scheduledBody = await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at)
+  assert.match(scheduledBody!, /scheduled an automatic payment of \$250\.00/)
+  assert.doesNotMatch(scheduledBody!, /Pay your rent through Stripe/)
+  paid = true
+  await processPaymentEvent(db, getStripe(env), {
+    id: 'evt_first_lease_payment', type: 'invoice.paid', livemode: false, account: 'acct_seller', data: { object: { id: 'in_lease_1' } },
+  } as unknown as Stripe.Event, env)
+  const collected = await rentState(db, ORG, bookingId)
+  assert.equal(collected?.periods.find(period => period.period_start === day(1))?.paid_minor, 50000)
+  assert.equal(collected?.periods.find(period => period.period_start === due(1))?.paid_minor, 50000)
+  assert.equal(collected?.money.online_payments[0]?.captured_minor, 25000)
+  assert.equal(await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at), null)
+  await stopRentAutopay(db, env, ORG, bookingId)
+  assert.deepEqual(voided.sort(), ['in_lease_2', 'in_lease_3'])
+  assert.ok(collected)
+  manual = true
+  await writeRentSetting(db, { organizationId: ORG, bookingId, version: collected.booking.version, key: 'collection_start', value: day(2) })
+  await configureRentReminders(db, env, ORG, bookingId, true)
+  const upcoming = (await pending()).results.find(reminder => reminder.id.includes(day(2)))
+  assert.ok(upcoming)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const paymentRequest = await rentReminderMessage(db, env, ORG, bookingId, upcoming.id, upcoming.due_at)
+    assert.ok(paymentRequest?.includes(hostedRentUrl))
+  }
+  assert.equal(manualInvoices, 1)
+  const reminders = (await pending()).results.filter(reminder => reminder.id.includes(day(2)))
+  assert.equal(reminders.length, 2)
+  const failures = [
+    { status: 'open', url: null, message: /no open payment link/ },
+    { status: 'uncollectible', url: hostedRentUrl, message: /closed the rent invoice/ },
+  ]
+  for (const [index, failure] of failures.entries()) {
+    const reminder = reminders[index]!
+    manualStatus = failure.status
+    manualHostedUrl = failure.url
+    assert.equal((await sendDueOutbox(db, env, ORG, reminder.due_at)).failed, 1)
+    const outcome = await db.prepare('SELECT status,error_code,reason FROM scheduled_guest_messages WHERE id=?').bind(reminder.id)
+      .first<{ status: string; error_code: string; reason: string }>()
+    assert.equal(outcome?.status, 'failed')
+    assert.equal(outcome?.error_code, 'SCHEDULED_MESSAGE_DELIVERY_FAILED')
+    assert.match(outcome?.reason ?? '', failure.message)
+  }
+ } finally { await runtime.dispose() }
+})
+
 const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
 const holdOf = (db: D1Database, id: string) => db.prepare('SELECT status, expires_at FROM payment_checkout_holds WHERE payment_id=?').bind(id).first<{ status: string; expires_at: string }>()
 const stripeEnv = (env: CloudflareEnv) => ({ ...env, STRIPE_SECRET_KEY: 'sk_test_local_boundary', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', EMAIL_REPLY_SECRET: CHECKOUT_REPLY_SECRET } as CloudflareEnv)

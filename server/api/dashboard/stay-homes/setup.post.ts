@@ -131,8 +131,8 @@ export default defineHandler(async (event) => {
   const photoIds = answers.photo_ids ?? []
   if (!Array.isArray(photoIds) || photoIds.some(id => typeof id !== 'string' || !id)) return invalid('photo_ids', 'Choose photos from your library')
   await stayHomeDraftPhotos(db, organization.id, photoIds)
-  // Next on the photos step needs its photos; a draft already past it keeps going.
-  if (step.id === 'photos' && photoIds.length < photoStep.min_photos) return invalid('photo_ids', platformText(applicationLocale(event), 'cms.stay_setup_photos_detail', { count: photoStep.min_photos }))
+  // Airbnb publishes no listing with fewer photos: Next on the photos step and the final submit both need them; a draft already past the step meets it at submit.
+  if ((step.id === 'photos' || finishing) && photoIds.length < photoStep.min_photos) return invalid('photo_ids', platformText(applicationLocale(event), 'cms.stay_setup_photos_detail', { count: photoStep.min_photos }))
   if (step.id === 'photos') return next()
   if (typeof answers.name !== 'string' || !answers.name.trim() || answers.name.trim().length > STAY_SETUP_TITLE_LIMIT) return invalid('name', `Enter a listing title of up to ${STAY_SETUP_TITLE_LIMIT} characters`)
   if (step.id === 'title') return next()

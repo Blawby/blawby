@@ -998,6 +998,8 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   flow = await read()
   const key = flow.draft?.idempotency_key ?? crypto.randomUUID()
+  // The photos step is one of the steps walked below, so its five-photo rule is checked.
+  expect(flow.steps.map(step => step.id)).toContain('photos')
   for (const step of flow.steps) {
     const saved = await request.post(api, { headers, data: { step: step.id, action: 'exit', idempotency_key: key,
       ...(flow.draft ? { revision: flow.draft.revision } : {}), answers: { ...flow.defaults, ...flow.draft?.answers, address_query: 'Ocean Avenue', amenities: [], photo_ids: [] } } })

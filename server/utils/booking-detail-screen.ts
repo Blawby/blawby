@@ -319,7 +319,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })
   const code = managed?.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()
   const added = managed?.created_at ?? timed?.created_at
-  if (added) add({ id: 'added', group: 'details', label: t(stay ? 'message_booking_date' : 'added'), value: formatTimestamp(added, locale, 'UTC', { dateStyle: 'full' }) })
+  if (added) add({ id: 'added', group: 'details', label: t(stay ? 'message_booking_date' : 'added'), value: formatTimestamp(added, locale, record.timezone, { dateStyle: 'full' }) })
   add({ id: 'code', group: 'details', label: t('confirmation_code'), value: code, copy_value: code })
   const booked = managed?.cancellation_policy ? bookedPolicyTerms(managed.cancellation_policy, 'host', locale) : null
   // A timed booking's cancellation line is one of the terms its policy section lists.
@@ -331,7 +331,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   for (const answer of (timed?.answers ?? managed?.answers ?? [])) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
   const review = timed?.review_invitation
   if (review) {
-    const at = formatTimestamp(review.at, locale, 'UTC', { dateStyle: 'medium' })
+    const at = formatTimestamp(review.at, locale, record.timezone, { dateStyle: 'medium' })
     add({ id: 'review', group: 'details', label: t('review_invitation'),
       value: review.state === 'sent' ? t('sent_value_1', { value_1: at }) : `${t({ submitted: 'answered', revoked: 'withdrawn', expired: 'expired' }[review.state])} ${at}` })
   }

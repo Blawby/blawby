@@ -7,7 +7,7 @@ import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
-import { Modal } from '../Dialog'
+import { dialogSurface, Modal } from '../Dialog'
 import { OutlineButton, SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
 import { DocumentSheet } from '../DocumentSheet'
@@ -335,7 +335,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <Backdrop onPress={() => setListingPicker(undefined)} color={colors.scrim} />
           <View role="dialog" accessibilityViewIsModal accessibilityLabel={listingPicker.choice.label}
-            style={{ width: 480, maxWidth: '96%', maxHeight: '88%', borderRadius: 16, backgroundColor: colors.background, overflow: 'hidden' }}>
+            style={{ ...dialogSurface(colors), width: 480, maxWidth: '96%', maxHeight: '88%', padding: 0, gap: 0, overflow: 'hidden' }}>
             <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{listingPicker.choice.label}</Text>
               <View style={styles.row}>

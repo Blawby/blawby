@@ -18,7 +18,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
-import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
+import { formatCalendarDate, formatTimestamp, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 
@@ -94,7 +94,9 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
 
   const rows: CatalogRow[] = []
   const add = (row: CatalogRow) => { rows.push(row) }
-  const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) => formatCalendarDate(at.slice(0, 10), locale, options)
+  // A stored day reads as itself; an instant reads as the day it was in the purchase's zone.
+  const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) =>
+    formatCalendarDate(isValidCalendarDate(at) ? at : localDateAt(new Date(at), purchase.timezone), locale, options)
   const paid = purchase.payments?.[0]
   add({ id: 'summary', group: 'summary', label: purchase.name, summary: [paid ? paymentStateLabel(paid.payment, locale) : null, formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })].filter(Boolean).join(' · ') })
   // A booking's payment is one part of the booking: its record is the booking.

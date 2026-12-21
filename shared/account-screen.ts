@@ -3,7 +3,7 @@ import type { CatalogRow } from './catalog-screen'
 import { ACCOUNT_ACTIVITY_FILTERS, ACCOUNT_ACTIVITY_PATH, type AccountActivityFilter, type BuyerPaymentEntry } from './account-activity'
 import { NOTIFICATION_CATEGORIES, type NotificationCategory, type NotificationCategorySetting } from './notification-categories'
 import { paymentMoney } from './payment-display'
-import { formatTimestamp } from '~/utils/timezone'
+import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import { platformText } from './platform-locales'
 import { WEEKDAYS } from './reservation-hours'
 
@@ -168,15 +168,15 @@ export function accountRows(input: AccountRowsInput, locale = 'en'): AccountRow[
 }
 
 /** Airbnb heads the current year "Completed" and each past year by its number. */
-export function paymentYearLabel(entry: Pick<BuyerPaymentEntry, 'created_at'>, now = new Date(), locale = 'en'): string {
-  const year = entry.created_at.slice(0, 4)
-  return year === String(now.getUTCFullYear()) ? platformText(locale, 'cms_metadata.account.completed') : year
+export function paymentYearLabel(entry: Pick<BuyerPaymentEntry, 'created_at' | 'timezone'>, now = new Date(), locale = 'en'): string {
+  const year = localDateAt(new Date(entry.created_at), entry.timezone).slice(0, 4)
+  return year === localDateAt(now, entry.timezone).slice(0, 4) ? platformText(locale, 'cms_metadata.account.completed') : year
 }
 
 /** "Paid Nov 19" or "Refunded Nov 19". */
-export function paymentHeadline(entry: Pick<BuyerPaymentEntry, 'kind' | 'created_at'>, locale = 'en'): string {
+export function paymentHeadline(entry: Pick<BuyerPaymentEntry, 'kind' | 'created_at' | 'timezone'>, locale = 'en'): string {
   return platformText(locale, entry.kind === 'paid' ? 'cms_metadata.account.paid_on' : 'cms_metadata.account.refunded_on', {
-    date: formatTimestamp(entry.created_at, locale, 'UTC', { month: 'short', day: 'numeric' }),
+    date: formatTimestamp(entry.created_at, locale, entry.timezone, { month: 'short', day: 'numeric' }),
   })
 }
 

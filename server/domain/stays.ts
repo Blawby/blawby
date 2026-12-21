@@ -503,34 +503,35 @@ export function staySegmentShares(total: number, segments: ReadonlyArray<{ produ
 /** Which claim on a shared night came first, by booking id when a historical timestamp ties. */
 const heldNightBeforeSql = (held: string, mine: string) => `(${held}.held_order, ${held}.booking_id) < (${mine}.held_order, ${mine}.booking_id)`
 
-/** The homes and nights a stay's claims can be on: its segments' homes, the home it was booked on, and its nights. */
-const stayHomesSql = (stay: string) => `SELECT own.product_id FROM stay_nights own WHERE own.organization_id = ${stay}.organization_id AND own.booking_id = ${stay}.id
-        UNION SELECT original.booked_product_id FROM bookings original WHERE original.organization_id = ${stay}.organization_id AND original.id = ${stay}.id AND original.status = 'confirmed'`
-const stayDatesSql = (stay: string) => `SELECT own.date FROM stay_nights own WHERE own.organization_id = ${stay}.organization_id AND own.booking_id = ${stay}.id`
 /**
  * The one definition of an overbooked stay, which every reader uses: a stay is
- * overbooked while a stay that took its nights before it occupies its home on one of its
- * nights (occupied_stay_nights, what a stay write is refused on). A channel
+ * overbooked while a stay that took the night before it holds one of its
+ * nights at a home it holds that night (occupied_stay_nights, what a stay write
+ * is refused on), comparing claims night by night (held_order). A channel
  * booking that landed on held nights and a stay the host added anyway both
  * claim their nights, so cancelling or moving the earlier stay promotes the
- * later one with nothing to write. A stay moved to another home is judged in
- * the home it sleeps in. A stay on homes in no unit is checked claim by claim;
- * a stay on a unit's home reads its homes' claims once and compares first claims.
+ * later one with nothing to write. A stay is judged at every home it sleeps in
+ * and, once confirmed, at the home it was booked on; at a unit's home only by
+ * its own claim there, not the one projected from a sibling.
+ *
+ * Start from the other claims on the stay's homes within its first and last
+ * night, then seek the stay's own claim on that home and night. A claim belongs
+ * to a stay that starts at most MAX_STAY_NIGHTS before it and ends after it, as
+ * the calendar's claims read bounds it, so both arms of the view seek by date.
  */
-export const overbookedStaySql = (stay: string) => `CASE WHEN EXISTS (SELECT 1 FROM product_stay_configs unit_home
-    WHERE unit_home.organization_id = ${stay}.organization_id AND unit_home.product_id IN (${stayHomesSql(stay)}) AND unit_home.unit_id IS NOT NULL)
-  THEN EXISTS (WITH overlap_claims AS MATERIALIZED (
-    SELECT n.product_id, n.date, n.booking_id, n.source_product_id,
-      first_value(n.booking_id) OVER (PARTITION BY n.product_id, n.date ORDER BY n.held_order, n.booking_id) AS first_booking_id
-    FROM occupied_stay_nights n
-    WHERE n.organization_id = ${stay}.organization_id AND n.product_id IN (${stayHomesSql(stay)}) AND n.date IN (${stayDatesSql(stay)})
-  ) SELECT 1 FROM overlap_claims mine WHERE mine.booking_id = ${stay}.id AND mine.product_id = mine.source_product_id
-    AND mine.first_booking_id <> mine.booking_id)
-  ELSE EXISTS (SELECT 1 FROM occupied_stay_nights mine
-    WHERE mine.organization_id = ${stay}.organization_id AND mine.product_id IN (${stayHomesSql(stay)}) AND mine.date IN (${stayDatesSql(stay)}) AND mine.booking_id = ${stay}.id
-      AND EXISTS (SELECT 1 FROM occupied_stay_nights held
-        WHERE held.organization_id = mine.organization_id AND held.date = mine.date AND held.product_id = mine.product_id
-          AND ${heldNightBeforeSql('held', 'mine')})) END`
+export const overbookedStaySql = (stay: string) => {
+  const first = `(SELECT MIN(first.date) FROM stay_nights first WHERE first.booking_id = ${stay}.id)`
+  const last = `(SELECT MAX(last.date) FROM stay_nights last WHERE last.booking_id = ${stay}.id)`
+  return `EXISTS (SELECT 1 FROM occupied_stay_nights held
+  CROSS JOIN stay_nights own ON own.organization_id = held.organization_id AND own.booking_id = ${stay}.id AND own.date = held.date
+  WHERE held.organization_id = ${stay}.organization_id AND held.date >= ${first} AND held.date <= ${last} AND held.booking_id <> ${stay}.id
+    AND held.starts_at >= date(${first}, '-${MAX_STAY_NIGHTS + 2} days') AND held.starts_at < date(${last}, '+2 days') AND held.ends_at > date(${first}, '-2 days')
+    AND held.product_id IN (SELECT home.product_id FROM stay_nights home WHERE home.organization_id = ${stay}.organization_id AND home.booking_id = ${stay}.id
+      UNION SELECT ${stay}.booked_product_id WHERE ${stay}.status = 'confirmed')
+    AND EXISTS (SELECT 1 FROM occupied_stay_nights mine
+      WHERE mine.organization_id = held.organization_id AND mine.product_id = held.product_id AND mine.date = held.date
+        AND mine.booking_id = ${stay}.id AND mine.source_product_id = mine.product_id AND ${heldNightBeforeSql('held', 'mine')}))`
+}
 
 const STAY_FROM = `bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
   JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'`
@@ -2061,7 +2062,9 @@ function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery, driv
 
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar(
-  input: Parameters<typeof stayCalendarHomeIds>[0] & { from: string; to: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean },
+  input: Parameters<typeof stayCalendarHomeIds>[0] & { from: string; to: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean
+    /** False for a screen that draws the homes' nights and not their stays: the bookings are not read. */
+    stays?: false },
 ) {
   const memberFields = (alias: string) => ({
     organization: `${alias}.organization_id`, user: `${alias}.user_id`, member: `${alias}.member_id`,
@@ -2085,12 +2088,13 @@ export function prepareStayCalendar(
     ...stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar', Boolean(input.page), undefined, viewer),
     mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners }),
   ]
-  const merged = mergeStatements(lookahead, [bookings, ...homeQueries, ...(input.page ? [...nightQueries, { query: 'SELECT json_array_length(merged_set.ids) AS page_count' }] : [])])
+  const merged = mergeStatements(lookahead, [...input.stays === false ? [] : [bookings], ...homeQueries, ...(input.page ? [...nightQueries, { query: 'SELECT json_array_length(merged_set.ids) AS page_count' }] : [])])
   return {
     homes, queries: input.page ? [merged.query] : [merged.query, ...nightQueries],
     read([mergedRow, ...nightRows]: D1Result[], manage: boolean) {
-      const [bookingRows, ...rows] = merged.read(mergedRow!)
-      const records = bookingRows!.results as CalendarBookedRecord[]
+      const parts = merged.read(mergedRow!)
+      const records = (input.stays === false ? [] : parts.shift()!.results) as CalendarBookedRecord[]
+      const rows = parts
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
       const mapped = input.page ? new Map((nightData[2]!.results as Array<{ product_id: string; channel_enabled: number; channel_stage: string }>).map(row => [row.product_id, row])) : null
       const listed = homesWithPhotosFrom(rows, (home, row) => {
@@ -2265,8 +2269,11 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   { channel = false, checkInventory = true, visiblePage = false, preparation = false, viewer = null as { organizationWide: string; member: string; role?: string } | null } = {}): BatchQuery[] {
   const org = organization.query, ids = products.query
   const homes = ids === '?' ? 'SELECT ?' : ids
-  // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
-  const around: [string, string] = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
+  // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end. A night before a home's today is
+  // never free, so nothing earlier than the day before the earliest today on Earth bounds a gap: two days before UTC's.
+  const past = addLocalDays(new Date().toISOString().slice(0, 10), -2)
+  const before = addLocalDays(from, -GAP_REACH)
+  const around: [string, string] = [from <= past ? from : before > past ? before : past, to <= past ? to : addLocalDays(to, GAP_REACH)]
   const sourceAccess = viewer ? `CASE WHEN ${viewer.organizationWide} = 1 THEN 1 ELSE ${listingGrantSql('source.organization_id', 'source.product_id', viewer.member, 'details', viewer.role)} END` : '1'
   const claimAccess = viewer ? `CASE WHEN ${viewer.organizationWide} = 1 THEN 1 ELSE (${listingGrantSql('n.organization_id', 'n.source_product_id', viewer.member, 'details', viewer.role)} AND ${bookingListingScopeSql('n.organization_id', 'n.booking_product_id', viewer.member, viewer.role!, 'details')}) END` : '1'
   // Keep access checks outside the bounded claims so both view arms can use the booking date window.

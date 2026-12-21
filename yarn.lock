@@ -7955,7 +7955,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/react@npm:^19.2.0, @types/react@npm:^19.3.0":
+"@types/react@npm:^19.2.0":
   version: 19.3.0
   resolution: "@types/react@npm:19.3.0"
   dependencies:
@@ -16359,7 +16359,6 @@ __metadata:
     "@tailwindcss/typography": "npm:^0.5.20"
     "@types/html-to-text": "npm:9.0.4"
     "@types/node": "npm:^25.9.9"
-    "@types/react": "npm:^19.3.0"
     "@vue-email/body": "npm:0.0.3"
     "@vue-email/button": "npm:0.0.3"
     "@vue-email/container": "npm:0.0.3"
@@ -16401,7 +16400,6 @@ __metadata:
     nuxt: "npm:nuxt-nightly@5.0.0-29778575.262cc544"
     nuxt-schema-org: "npm:^6.4.3"
     pdf-lib: "npm:1.17.1"
-    pdfjs-dist: "npm:6.4.299"
     postal-mime: "npm:4.2.0"
     resend: "npm:6.32.1"
     rollup-plugin-visualizer: "npm:^7.1.1"

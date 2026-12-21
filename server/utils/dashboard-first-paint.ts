@@ -42,7 +42,8 @@ type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
 /** How the server answers a dashboard URL: another address, no screen, or the first paint with the business's context. */
 export type DashboardAnswer =
   | { redirect: string }
-  | { notFound: DashboardNotFound; context: DashboardContext | null }
+  /** `detail` and `return_to`: the screen's own sentence for what is missing, from the catalog, and where Back goes. */
+  | { notFound: DashboardNotFound; context: DashboardContext | null; detail?: string; return_to?: string }
   | { paint: DashboardFirstPaint; context: DashboardContext | null }
 
 /** How many rows first paint follows a screen opening on arrival. */
@@ -109,7 +110,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     const read = async (panes: DashboardLevel[]) => {
       const fresh = panes.filter(level => readsOnArrival(level) && !(level.documentPath in documents))
       // Each document's read is a phase of the request's timing, named by its endpoint.
-      const values = await Promise.all(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
+      const values = await readTogether(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
       fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
     }
     // Only the levels on screen at this width are drawn; a level stepped aside reads its own document once the shell mounts it.
@@ -141,7 +142,9 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     if (!HTTPError.isError(error)) throw error
     if (error.status === 401) return { redirect: buildLoginUrl({ redirect: url }) }
     if (error.status !== 403 && error.status !== 404) throw error
-    return { notFound: isRecord(error.data) && error.data.code === 'ORGANIZATION_NOT_FOUND' || slug && !context ? 'business' : 'page', context }
+    const data = isRecord(error.data) ? error.data : undefined
+    return { notFound: data?.code === 'ORGANIZATION_NOT_FOUND' || slug && !context ? 'business' : 'page', context,
+      ...typeof data?.detail === 'string' && { detail: data.detail }, ...typeof data?.return_to === 'string' && { return_to: data.return_to } }
   }
 }
 
@@ -244,6 +247,20 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string,
       drawn.forEach(({ level, read }, index) => draw(level, read, url, index === opener ? following : []))
     },
   }
+}
+/**
+ * The documents of a page's screens, shallowest first. A screen that refuses what was asked for (403, 404) waits for the screens read with it, and the
+ * deepest refusal is the page's: the screen the address names says what it cannot show, not the one beneath it. Any other failure, sign-in included,
+ * is the page's at once.
+ */
+export async function readTogether(reads: Array<Promise<unknown>>): Promise<unknown[]> {
+  const outcomes = await Promise.all(reads.map(read => read.then(value => ({ value }), (error: unknown) => {
+    if (HTTPError.isError(error) && (error.status === 403 || error.status === 404)) return { refused: error }
+    throw error
+  })))
+  const refused = outcomes.findLast(outcome => 'refused' in outcome)
+  if (refused) throw refused.refused
+  return outcomes.map(outcome => 'value' in outcome ? outcome.value : undefined)
 }
 const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane) && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
 

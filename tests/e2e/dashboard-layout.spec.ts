@@ -3147,6 +3147,13 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const form = page.locator('#dashboard-panel-calendar-session')
   await open(page, `${newSession}?${new URLSearchParams({ product_id: product.id })}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
+  // A location the offering is not at is named as unavailable, and Back opens the offering's calendar.
+  expect((await page.goto(`${newSession}?${new URLSearchParams({ product_id: product.id, location_id: '00000000-0000-0000-0000-000000000000' })}`))?.status()).toBe(404)
+  const unavailable = page.getByTestId('dashboard-not-found')
+  await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
+  await expect(unavailable.getByText("This location isn't available for this experience.", { exact: true })).toBeVisible()
+  await unavailable.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: product.id })}`, baseURL).href)
   await open(page, `${newSession}?${query}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Starts', exact: true }).click()

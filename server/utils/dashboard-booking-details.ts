@@ -21,7 +21,7 @@ import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/domain/guest-threads/booking-changes'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
-import { PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery } from '~/server/domain/payments'
+import { PAYER_EMAIL_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
@@ -631,11 +631,10 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
     SELECT p.id AS payment_id, p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,
            o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
-           ${PAYER_NAME_SQL} AS buyer_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS buyer_email,
-           u.image AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id
+           ${PAYER_NAME_SQL} AS buyer_name, ${PAYER_EMAIL_SQL} AS buyer_email,
+           ${PAYER_IMAGE_SQL} AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id
     FROM payments p
     JOIN organization s ON s.id = p.organization_id
-    LEFT JOIN user u ON u.id = p.buyer_user_id
     LEFT JOIN business_locations l ON l.id = p.location_id AND l.organization_id = p.organization_id
     LEFT JOIN orders o ON p.subject_type = 'order' AND o.id = p.subject_id AND o.organization_id = p.organization_id
     LEFT JOIN conversations c ON c.organization_id = p.organization_id AND c.id = COALESCE(o.conversation_id, CASE WHEN p.subject_type = 'membership' THEN (

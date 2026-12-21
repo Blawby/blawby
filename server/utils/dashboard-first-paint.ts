@@ -110,11 +110,8 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     const read = async (panes: DashboardLevel[]) => {
       const fresh = panes.filter(level => readsOnArrival(level) && !(level.documentPath in documents))
       // Each document's read is a phase of the request's timing, named by its endpoint.
-      const settled = await Promise.allSettled(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
-      // A page whose screens refuse is the deepest one's refusal: the screen the address names says what it cannot show, not the one beneath it.
-      const refused = settled.findLast((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
-      if (refused) throw refused.reason
-      fresh.forEach((level, at) => { const outcome = settled[at]!; if (outcome.status === 'fulfilled' && outcome.value !== undefined) documents[level.documentPath] = outcome.value })
+      const values = await readTogether(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
+      fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
     }
     // Only the levels on screen at this width are drawn; a level stepped aside reads its own document once the shell mounts it.
     const desktop = desktopDashboardRequest(event)
@@ -250,6 +247,20 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string,
       drawn.forEach(({ level, read }, index) => draw(level, read, url, index === opener ? following : []))
     },
   }
+}
+/**
+ * The documents of a page's screens, shallowest first. A screen that refuses what was asked for (403, 404) waits for the screens read with it, and the
+ * deepest refusal is the page's: the screen the address names says what it cannot show, not the one beneath it. Any other failure, sign-in included,
+ * is the page's at once.
+ */
+export async function readTogether(reads: Array<Promise<unknown>>): Promise<unknown[]> {
+  const outcomes = await Promise.all(reads.map(read => read.then(value => ({ value }), (error: unknown) => {
+    if (HTTPError.isError(error) && (error.status === 403 || error.status === 404)) return { refused: error }
+    throw error
+  })))
+  const refused = outcomes.findLast(outcome => 'refused' in outcome)
+  if (refused) throw refused.refused
+  return outcomes.map(outcome => 'value' in outcome ? outcome.value : undefined)
 }
 const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane) && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
 

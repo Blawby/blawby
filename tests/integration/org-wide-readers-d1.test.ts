@@ -229,6 +229,22 @@ test('a member whose role reaches only their own work is refused the workspace-w
         ['To', 'Dana Payer'], ['For', `Garden house · ${formatCalendarRange(stay!.starts_at.slice(0, 10), stay!.ends_at.slice(0, 10), 'en')}`], ['Dec 3, 2026', '$200.00'], ['Dec 4, 2026', '$100.00']])
       assert.equal(sheet.cancel_label, 'Cancel')
     })
+    await t.test('a payment with no named paying account names the guest its reservation carries', async () => {
+      // An anonymous checkout's account carries a placeholder, and a channel reservation's payment has no account: each is named by its stay's guest.
+      await run("INSERT INTO user (id, name, email, emailVerified, isAnonymous, createdAt, updatedAt) VALUES ('anon', 'Anonymous', 'temp-anon@proof.example', 0, 1, 0, 0)")
+      for (const [booking, payment, buyer, guest] of [['anon-stay', 'pay-anon', 'anon', 'Ari Guest'], ['channel-stay', 'pay-channel', null, 'Cam Channel']] as const) {
+        await run(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, adults, children, infants, status, policy_json, total_minor, currency)
+          VALUES (?, 'org-a', 'home', 'home-night', 'home-place', '2026-12-10T15:00:00.000Z', '2026-12-12', 'UTC', 1, 1, 0, 0, 'confirmed', ?, 10000, 'USD')`, booking, OPEN_TERMS_JSON)
+        await run("INSERT INTO conversations (id, organization_id, kind, booking_id, payload_json, last_message_at) VALUES (?, 'org-a', 'booking', ?, ?, '2026-12-01T00:00:00.000Z')",
+          `${booking}-thread`, booking, JSON.stringify({ guest: { name: guest, email: `${booking}@proof.example`, phone: null } }))
+        await run("INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, buyer_user_id, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at) VALUES (?, 'org-a', 'acct_proof', 0, 'booking', ?, ?, 'USD', 10000, ?, 10000, 0, '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:00.000Z')",
+          payment, booking, buyer, JSON.stringify({ title: 'Garden house' }))
+        await run("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES (?, 'org-a', 'owner', ?, 'refund', NULL, '2999-01-01T00:00:00.000Z')", `auth-${payment}`, payment)
+      }
+      const named = async (id: string) => (await (await app.request(Object.assign(new Request(`${BASE}/api/dashboard/payments/authorization?org=org-a&id=${id}`, { headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))).json() as { buyer_name: string | null }).buyer_name
+      assert.equal(await named('auth-pay-anon'), 'Ari Guest')
+      assert.equal(await named('auth-pay-channel'), 'Cam Channel')
+    })
     // A retry of a draft's discard shown before another window saved a new draft leaves the new draft as it is.
     await run("INSERT INTO onboarding_drafts (id, user_id, name, vertical, source_type, payload_json, status, updated_at) VALUES ('draft-2', 'owner', 'New draft', 'lodging', 'manual', '{}', 'active', '2026-12-09T00:00:00.000Z')")
     const retry = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/onboarding/drafts/active?draft=draft-1&revision=2026-12-08T00%3A00%3A00.000Z`, { method: 'DELETE', headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))

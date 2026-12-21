@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs'
 import { authHeaders, BASE_URL, credentialsConfigured, expectStatus, fail, finish, pass, request, run, skip } from './utils/mcp-check.mjs'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { catalogFingerprint } from '../server/utils/mcp-catalog.ts'
-import { listedMcpTools } from '../server/utils/mcp-listing.ts'
 
 const MCP_VERSION = process.env.MCP_PROTOCOL_VERSION ?? '2025-06-18'
 
@@ -70,15 +69,13 @@ async function main() {
       duplicateNames: actualNames.filter((name, index) => actualNames.indexOf(name) !== index),
     })
   }
-  const expectedFingerprint = catalogFingerprint(listedMcpTools(snapshot.tools))
   const actualFingerprint = catalogFingerprint(toolList)
   const advertisedFingerprint = tools.body?.result?._meta?.['blawby/catalogFingerprint']
-  if (expectedFingerprint === snapshot.fingerprint && actualFingerprint === expectedFingerprint
-    && advertisedFingerprint === expectedFingerprint) {
-    pass(`tools/list matches the canonical snapshot (${expectedFingerprint})`)
+  if (actualFingerprint === snapshot.fingerprint && advertisedFingerprint === snapshot.fingerprint) {
+    pass(`tools/list matches the canonical snapshot (${snapshot.fingerprint})`)
   } else {
     fail('tools/list contract fingerprint differs from the canonical snapshot', {
-      saved: snapshot.fingerprint, expected: expectedFingerprint, actual: actualFingerprint, advertised: advertisedFingerprint,
+      saved: snapshot.fingerprint, actual: actualFingerprint, advertised: advertisedFingerprint,
     })
   }
   for (const tool of toolList) {

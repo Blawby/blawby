@@ -15,7 +15,7 @@ import type { CatalogScreenDocument } from '../shared/catalog-screen.ts'
 import type { HomeTurnoverChecklist } from '../shared/turnover-checklist.ts'
 import type { StayCalendarRules } from '../shared/bookings.ts'
 import { REVIEW_CATEGORIES } from '../shared/review-categories.ts'
-import { listingScreenEndpoint } from '../shared/catalog-routes.ts'
+import { contentScreenEndpoint, listingScreenEndpoint } from '../shared/catalog-routes.ts'
 import type { StayPhotoRoom, StaySleepingArrangement } from '../shared/stay-photos.ts'
 import type { StayPropertyType, StayPropertyTypeGroup } from '../shared/stay-listing.ts'
 
@@ -629,6 +629,98 @@ async function saveFirstMenuWorkspace() {
   console.log(`Verified ${BASE}/dashboard/${found.slug}: ${FIRST_MENU.name} has no locations and no menu`)
 }
 
+type CalendarStay = { booking_id: string; product_id: string; guest_name: string | null; check_in_date: string; check_out_date: string; status: string; channel: string }
+/** The guest a run books to move when no stay is under way on a home whose remaining nights the other home has free. */
+const MOVED_GUEST = 'Odette Marlowe'
+
+/**
+ * A guest moved to another home partway through their stay: the nights slept stay on the home booked, the rest follow them, so a day of the
+ * stay lists it at the home it sleeps in. A stay under way that already moved is kept; otherwise one under way on the studio or villa, or one
+ * booked from yesterday on whichever has the nights, moves to the other.
+ */
+async function saveMovedStay(homes: [Home, Home], q: string) {
+  // Each stay's days are its home's: the villa's today can be the studio's tomorrow.
+  const ids = homes.map(home => home.product_id)
+  const day = (productId: string) => today(homes.find(home => home.product_id === productId)!.timezone)
+  const first = [...ids.map(day)].sort()[0]!
+  // A stay moved partway through is drawn on each home it was slept at, one segment per home.
+  type Calendar = { homes: Array<{ home: Pick<Home, 'product_id'>; nights: CalendarNight[] }>; bookings: CalendarStay[]; segments?: CalendarStay[] }
+  const read = async () => (await call<Calendar>('GET', `/api/dashboard/bookings/calendar?${q}&unit=nights&from=${addDays(first, -1)}&to=${addDays(first, 6)}`)).data
+  const calendar = await read()
+  const parts = (read: Calendar, stay: CalendarStay) => new Set((read.segments ?? []).filter(part => part.booking_id === stay.booking_id).map(part => part.product_id))
+  const moved = (read: Calendar) => read.bookings.find(stay => stay.status === 'confirmed' && parts(read, stay).size > 1 && stay.check_out_date > addDays(day(stay.product_id), 1))
+  let stay = moved(calendar)
+  if (!stay) {
+    const free = (productId: string, from: string, to: string) => calendar.homes.find(row => row.home.product_id === productId)?.nights
+      .filter(night => night.date >= from && night.date < to).every(night => !night.booking_id && !night.closed) ?? false
+    const other = (productId: string) => ids.find(id => id !== productId)!
+    let move = calendar.bookings.find(stay => stay.status === 'confirmed' && stay.channel === 'direct' && parts(calendar, stay).size <= 1 && ids.includes(stay.product_id)
+      && stay.check_in_date < day(stay.product_id) && stay.check_out_date > addDays(day(stay.product_id), 1) && free(other(stay.product_id), day(stay.product_id), stay.check_out_date))
+    if (!move) {
+      const from = ids.find(id => free(id, addDays(day(id), -1), addDays(day(id), 3)) && free(other(id), day(id), addDays(day(id), 3)))
+      if (!from) throw new StepError(`Neither ${homes.map(home => home.name).join(' nor ')} has a guest under way to move, or the nights from yesterday to book one`)
+      const { booking } = (await call<{ booking: { booking_id: string } }>('POST', `/api/dashboard/bookings?${q}`, {
+        product_id: from, idempotency_key: `lodging-demo:${from}:moved:${day(from)}`, check_in_date: addDays(day(from), -1), check_out_date: addDays(day(from), 3),
+        adults: 2, guest_name: MOVED_GUEST, total_minor: 0,
+      }, [201])).data
+      move = (await read()).bookings.find(row => row.booking_id === booking.booking_id)
+      if (!move) throw new StepError(`The stay booked for ${MOVED_GUEST} on ${addDays(day(from), -1)} is not on the calendar`)
+    }
+    const { booking: { version } } = (await call<{ booking: { version: number } }>('GET', `/api/dashboard/bookings/${move.booking_id}?${q}`)).data
+    await call('POST', `/api/dashboard/bookings/${move.booking_id}/home?${q}`, { version, product_id: other(move.product_id) })
+    stay = moved(await read())
+    if (stay?.booking_id !== move.booking_id) throw new StepError(`${move.guest_name}'s stay did not move from ${move.product_id} for its remaining nights`)
+  }
+  const sleeps = homes.find(home => home.product_id === stay.product_id)!
+  const date = addDays(day(stay.product_id), 1)
+  const path = `/dashboard/${DEMO.slug}/calendar/${date}`
+  const { rows } = (await call<CatalogScreenDocument>('GET', `/api/dashboard/bookings/calendar?${new URLSearchParams({ view: 'screen', org: DEMO.slug, path })}`)).data
+  const row = rows.find(candidate => candidate.id === `stay:${stay.booking_id}:current`)
+  if (row?.summary !== sleeps.name) throw new StepError(`${path} did not list ${stay.guest_name}'s moved stay at ${sleeps.name}`)
+  console.log(`Verified ${BASE}${path}: ${stay.guest_name}, moved partway through the stay, is listed at ${sleeps.name}`)
+}
+
+/**
+ * The home page's Hero keeps Blawby's product image and its proportions, which a business's Hero editor does not draw, so a save from that
+ * editor can be checked to send them back as they were. Only the run that finds them missing adds them; the business's site does not draw them.
+ */
+async function saveHiddenHeroMedia(organizationId: string) {
+  type Block = { id: string; type: string; position: number; data: Record<string, unknown>; media?: Array<{ asset_id: string; slot: string; sort_order?: number }> }
+  type Page = { id: string; page_id: string; product_id: string | null; locale: string; path: string; title: string; summary: string | null; page_type: string; recipe: string | null; sort_order: number; blocks: Block[]; document: { updated_at: string } }
+  const pages = `/api/editor/organizations/${organizationId}/pages`
+  const { pages: listed } = (await call<{ pages: Array<{ id: string; path: string; locale: string }> }>('GET', pages)).data
+  const home = listed.find(page => page.path === '/' && page.locale === DEMO.sourceLocale)
+  if (!home) throw new StepError('Saltleaf has no home page')
+  const read = async () => (await call<{ page: Page }>('GET', `${pages}/${home.id}`)).data.page
+  const page = await read()
+  const hero = page.blocks.find(block => block.type === 'hero')
+  if (!hero) throw new StepError(`${home.path} has no Hero section`)
+  if (!hero.media?.some(item => item.slot === 'featured')) {
+    const { media } = (await call<{ media: Array<{ id: string; file_name: string }> }>('GET', `/api/editor/organizations/${organizationId}/media?limit=100&kind=image`)).data
+    const image = media.find(asset => asset.file_name === 'ao-nang-pool-villa-pool.jpg')
+    if (!image) throw new StepError('The villa pool photo is not in the media library')
+    const own = (block: Block) => ({ id: block.id, type: block.type, position: block.position, data: block.data,
+      media: (block.media ?? []).map(({ asset_id, slot, sort_order }) => ({ asset_id, slot, ...(sort_order === undefined ? {} : { sort_order }) })) })
+    const blocks = page.blocks.map(block => block.id !== hero.id ? own(block) : {
+      ...own(block), data: { ...block.data, image_ratio: 'portrait', image_position: 'top' }, media: [...own(block).media, { asset_id: image.id, slot: 'featured', sort_order: 0 }],
+    })
+    await call('PATCH', `${pages}/${home.id}`, { id: page.id, page_id: page.page_id, ...(page.id === page.page_id ? { product_id: page.product_id } : {}), locale: page.locale, path: page.path,
+      title: page.title, summary: page.summary ?? '', page_type: page.page_type, recipe: page.recipe || null, sort_order: page.sort_order, blocks, updated_at: page.document.updated_at })
+  }
+  const saved = (await read()).blocks.find(block => block.id === hero.id)
+  if (!saved?.media?.some(item => item.slot === 'featured') || saved.data.image_ratio !== 'portrait') throw new StepError(`${home.path}'s Hero did not keep its product image and proportions`)
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/website/pages/${home.id}/sections/${hero.id}: the Hero stores a product image and proportions its editor does not draw`)
+}
+
+/** A guest's review kept private reads "Private" on Website › Reviews; the guest reviews below are submitted that way. */
+async function verifyPrivateReview() {
+  const path = `/dashboard/${DEMO.slug}/website/reviews`
+  const { rows } = (await call<CatalogScreenDocument>('GET', contentScreenEndpoint(DEMO.slug, 'reviews'))).data
+  const row = rows.find(candidate => candidate.badge?.label === 'Private')
+  if (!row) throw new StepError(`${path} lists no review kept private`)
+  console.log(`Verified ${BASE}${path}: ${row.label}'s review reads "Private"`)
+}
+
 async function organization() {
   type Listed = { organizations: Array<{ id: string; slug: string; member_id: string }> }
   const listed = await call<Listed>('GET', '/api/account/organizations')
@@ -776,10 +868,13 @@ async function main() {
     const cleaner = await saveCleaner(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id), q)
     await saveRequiredPhotoChecklist(home, org.id, cleaner, q)
     await saveEarningsHistory(home, q)
+    await saveMovedStay([homes.get(studio.name)!, homes.get(villa.name)!], q)
+    await saveHiddenHeroMedia(org.id)
     await saveFirstMenuWorkspace()
     await renameWalkLeftovers(org.id)
   }
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
+  if (values.staging) await verifyPrivateReview()
   console.log(`Site: ${TARGET.site}`)
 }
 

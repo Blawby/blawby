@@ -1,4 +1,4 @@
-import { captureBalanceJson, paymentApplicationFee, paymentFeeMode } from './fee-treatment'
+import { captureBalanceJson, paymentApplicationFee, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { isStayInstallments, stayCheckoutAmount } from '~/shared/stay-installments'
 import { STAY_INVOICE_COLLECT_AT, activateRentAutopay, recordInstallmentPayment, scheduleStayInstallments } from './installments'
 import { recordMembershipPayment } from '~/server/domain/memberships'
@@ -21,6 +21,7 @@ import { checkoutWebsiteSource, recordPaymentPaid, recordPaymentsVolumeBilled } 
 import { notifyOrderPlaced, notifyStayBooked, raiseSettledFailures } from '~/server/utils/notifications'
 import { paymentsBillingBasis } from './fx'
 import { recordPaymentUsage } from './usage'
+import { reconcilePaymentFeeCredits } from './refund-fees'
 import { isStayPurchase } from './checkout'
 import { cancelRefundedOrderQueries, cancelUncapturedOrderQueries, OrderStockUnavailableError, releaseOrderQuery, saveCheckoutOrder } from '~/server/domain/goods'
 import { TURNOVER_HOME_FROM } from '~/server/domain/tasks'
@@ -326,27 +327,50 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
     if (event.notice.kind === 'payment_failed' && event.notice.status === 'canceled' && payment.subject_type === 'booking' && payment.subject_id) {
       await cancelFailedCheckoutBooking(db, env, payment, event.notice.nativeId)
     }
+    if (event.notice.kind.startsWith('refund_')) await reconcilePaymentFeeCredits(db, stripe, env, payment)
     return notifyPaymentFinancialEvent(db, stripe, env, payment, event.notice)
   }
   const notice = notifyPaymentFinancialEvent(db, stripe, env, payment, event.notice)
   const capture = async () => {
     const method = event.saved_method_id ? await stripe.paymentMethods.retrieve(event.saved_method_id, {}, { stripeAccount: payment.stripe_account_id }) : null
     await recordPaymentPaid(db, payment, event.notice.nativeId, Boolean(method && method.created < event.intent_created))
-    if (Boolean(payment.livemode) !== platformLivemode(env)) return
     if (!payment.stripe_charge_id || !payment.stripe_payment_intent_id || !payment.captured_amount) throw new Error('Captured payment has no Stripe charge')
     const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
     if (!isRecord(snapshot)) throw new Error('Captured payment has no pricing snapshot')
-    if (paymentFeeMode(snapshot) === 'standard') return
-    const sourceId = `capture:${payment.stripe_account_id}:${payment.livemode}:${payment.stripe_payment_intent_id}`
-    const basis = paymentsBillingBasis(payment.captured_amount, payment.currency, snapshot.billing_fx)
-    const occurredAt = snapshot.invoice_id
-      ? payment.created_at
-      : new Date((await stripe.charges.retrieve(payment.stripe_charge_id, {}, { stripeAccount: payment.stripe_account_id })).created * 1000).toISOString()
-    await recordPaymentUsage(db, env, {
-      organizationId: payment.organization_id, paymentId: payment.id, kind: 'captured_volume', currency: payment.currency,
-      amount: payment.captured_amount, billingBasis: basis, sourceId, occurredAt,
-    })
-    await recordPaymentsVolumeBilled(db, { organizationId: payment.organization_id, paymentId: payment.id, volumeMinor: basis.amount, currency: basis.currency })
+    const billedSeparately = paymentFeeMode(snapshot) === 'separate' && Boolean(payment.livemode) === platformLivemode(env)
+    const refundableFee = refundsPaymentFee(snapshot)
+    const charge = (refundableFee && snapshot.invoice_id) || (billedSeparately && !snapshot.invoice_id)
+      ? await stripe.charges.retrieve(payment.stripe_charge_id, {}, { stripeAccount: payment.stripe_account_id }) : null
+    if (billedSeparately) {
+      const sourceId = `capture:${payment.stripe_account_id}:${payment.livemode}:${payment.stripe_payment_intent_id}`
+      const basis = paymentsBillingBasis(payment.captured_amount, payment.currency, snapshot.billing_fx)
+      const occurredAt = snapshot.invoice_id ? payment.created_at : new Date(charge!.created * 1000).toISOString()
+      await recordPaymentUsage(db, env, {
+        organizationId: payment.organization_id, paymentId: payment.id, kind: 'captured_volume', currency: payment.currency,
+        amount: payment.captured_amount, billingBasis: basis, sourceId, occurredAt, captureRefundableFee: refundableFee,
+      })
+      await recordPaymentsVolumeBilled(db, { organizationId: payment.organization_id, paymentId: payment.id, volumeMinor: basis.amount, currency: basis.currency })
+    }
+    // An invoice refund can arrive before invoice.paid has saved the payment. Stripe's captured charge names its refunds.
+    if (charge && refundableFee && charge.amount_refunded > payment.refunded_amount) {
+      for await (const refund of stripe.refunds.list({ charge: charge.id, limit: 100 }, { stripeAccount: payment.stripe_account_id })) {
+        let requestedInStripe = false
+        if (billedSeparately) {
+          const created = stripe.events.list({
+            type: 'refund.created', created: { gte: refund.created, lte: refund.created }, limit: 100,
+          }, { stripeAccount: payment.stripe_account_id })
+          for await (const event of created) {
+            if (event.type !== 'refund.created' || event.data.object.id !== refund.id) continue
+            requestedInStripe = Boolean(event.request?.id)
+            break
+          }
+        }
+        await reconcileRefundState(db, stripe, payment, refund, env, requestedInStripe)
+      }
+    }
+    if (refundableFee && (payment.refunded_amount > 0 || (charge?.amount_refunded ?? 0) > 0)) {
+      await reconcilePaymentFeeCredits(db, stripe, env, payment)
+    }
   }
   const confirm = async () => {
     const { booking } = event
@@ -566,7 +590,7 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
       const intentId = typeof refund.payment_intent==='string'?refund.payment_intent:refund.payment_intent?.id
       const payment = await queryFirst<Payment>(db,'SELECT * FROM payments WHERE stripe_account_id=? AND livemode=? AND stripe_payment_intent_id=?',[event.account,Number(event.livemode),intentId])
       if (!payment) return
-      await reconcileRefundState(db,stripe,payment,refund,env)
+      await reconcileRefundState(db,stripe,payment,refund,env,event.type==='refund.created'&&Boolean(event.request?.id))
       return
     }
     if (event.type.startsWith('charge.dispute.')) {

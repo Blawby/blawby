@@ -386,8 +386,15 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const totals: BatchQuery = { query: `SELECT currency, at, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (SELECT currency, paid, refunded,
       CASE WHEN source = 'payment' AND (sort_at < ? OR sort_at >= ?) THEN ${quarterHourSql('sort_at')} END AS at FROM (${entries.query})) GROUP BY 1, 2`,
   params: [olderEnd, newerStart, ...entries.params!] }
-  const costs = { query: `SELECT payment_id,currency,SUM(amount) AS amount FROM payment_cost_snapshots
-    WHERE payment_id IN (${cards.sql}) AND billing_basis_json IS NOT NULL GROUP BY payment_id,currency`, params: cards.params }
+  const costs = { query: `WITH selected AS MATERIALIZED (${cards.sql})
+    SELECT payment_id,currency,SUM(amount) AS amount,'cost' AS kind FROM payment_cost_snapshots
+    WHERE payment_id IN (SELECT id FROM selected) AND billing_basis_json IS NOT NULL GROUP BY payment_id,currency
+    UNION ALL
+    SELECT payment_id,json_extract(fee_credit_json,'$.currency'),SUM(json_extract(fee_credit_json,'$.amount')),'credit'
+    FROM payment_refunds WHERE payment_id IN (SELECT id FROM selected) AND fee_credit_json IS NOT NULL GROUP BY 1,2
+    UNION ALL
+    SELECT p.id,json_extract(returned.value,'$.currency'),json_extract(returned.value,'$.amount'),'credit'
+    FROM payments p, json_each(p.application_fee_refund_json,'$.amounts') returned WHERE p.id IN (SELECT id FROM selected)`, params: cards.params }
   const queries = [...shown, ...pictures.queries, ...offline.queries, costs, totals]
   return { queries, read(rows: D1Result[], organizationId: string, organizationSlug: string, days: { timezone: string; from: string; through: string }) {
     const { timezone } = days
@@ -411,8 +418,9 @@ export function preparePaymentTransactions(organization: string | { sql: string 
       const sum = sums.get(row.currency) ?? { paid: 0, refunded: 0 }
       sums.set(row.currency, { paid: sum.paid + Number(row.paid), refunded: sum.refunded + Number(row.refunded) })
     }
-    const costRows = rows.at(-2)!.results as Array<{ payment_id: string; currency: CurrencyCode; amount: number }>
-    const billedCosts = Map.groupBy(costRows, row => row.payment_id)
+    const costRows = rows.at(-2)!.results as Array<{ payment_id: string; currency: CurrencyCode; amount: number; kind: 'cost' | 'credit' }>
+    const billedCosts = Map.groupBy(costRows.filter(row => row.kind === 'cost'), row => row.payment_id)
+    const returnedFees = Map.groupBy(costRows.filter(row => row.kind === 'credit'), row => row.payment_id)
     return {
       next_cursor, timezone,
       totals: [...sums].sort(([a], [b]) => a.localeCompare(b)).map(([currency, { paid, refunded }]) => ({ currency, paid, refunded, net: paid - refunded })),
@@ -423,6 +431,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
           currency: entry.currency, amount: entry.paid, captured_amount: entry.paid, refunded_amount: entry.refunded,
           capture_balance: entry.capture_balance_json ? JSON.parse(entry.capture_balance_json) : null,
           separately_billed_costs: billedCosts.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),
+          fee_credits: returnedFees.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),
           title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name, starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone,
           to: paymentTransactionPath(organizationSlug, entry.id, picture.booking_id) }
       }),
@@ -463,6 +472,7 @@ function paymentTransactionsFrom(organizationSlug: string, page: { payments: Vis
       const picture = pictures.get(payment.id)!
       return {
         id: payment.id, created_at: payment.created_at, currency: payment.currency, amount: payment.amount, captured_amount: payment.captured_amount, refunded_amount: payment.refunded_amount,
+        ...(payment.application_fee_refund_json ? { fee_credits: (JSON.parse(payment.application_fee_refund_json) as { amounts: Array<{ currency: string; amount: number }> }).amounts } : {}),
         title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name,
         starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone,
         to: paymentTransactionPath(organizationSlug, payment.id, picture.booking_id),

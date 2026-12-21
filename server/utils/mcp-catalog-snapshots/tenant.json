@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:00d12d483aee307bd87a9321649cc391498671f91f2991a882f3abddba6c0ac4",
-  "documentationFingerprint": "sha256:4e80eab6deacda93bf0e8108ccbbae03a80a49e813bec5143aa1f5a2183b0bf8",
+  "fingerprint": "sha256:57bae5255ed4555dd457df7c346505691227908699305c30e8326e2874f36dac",
+  "documentationFingerprint": "sha256:d815c455fb7ff083e83b1e4dc043c7a1685c8ad065c094a60ee1cff9ab03550b",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -60201,6 +60201,24 @@
                   "null"
                 ]
               },
+              "fee_credits": {
+                "items": {
+                  "properties": {
+                    "amount": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "amount"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "id": {
                 "type": "string"
               },
@@ -60298,6 +60316,21 @@
               "properties": {
                 "amount": {
                   "type": "integer"
+                },
+                "fee_credit": {
+                  "properties": {
+                    "amount": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "amount"
+                  ],
+                  "type": "object"
                 },
                 "id": {
                   "type": "string"
@@ -83287,6 +83320,24 @@
                     "string",
                     "null"
                   ]
+                },
+                "fee_credits": {
+                  "items": {
+                    "properties": {
+                      "amount": {
+                        "type": "integer"
+                      },
+                      "currency": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "currency",
+                      "amount"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "id": {
                   "type": "string"

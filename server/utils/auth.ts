@@ -1015,6 +1015,14 @@ function buildAuth(env: CloudflareEnv) {
             const { replaceRenewedStripeMeters } = await loadStripeMeterUsage()
             await replaceRenewedStripeMeters(stripeClient, event)
           }
+          if (!event.account && event.type === 'invoice.finalized') {
+            const { publishFinalizedVolumeRefunds } = await import('~/server/domain/payments/refund-fees')
+            await publishFinalizedVolumeRefunds(env, stripeClient, event.data.object)
+          }
+          if (!event.account && event.type === 'application_fee.refunded') {
+            const { recordApplicationFeeReturns } = await import('~/server/domain/payments/refund-fees')
+            await recordApplicationFeeReturns(db, stripeClient, event.data.object)
+          }
           const { reportBillingUsageForSubscriptionEvent } = await loadBilling()
           const organizationId = await reportBillingUsageForSubscriptionEvent(env, db, event)
           if (organizationId) await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })

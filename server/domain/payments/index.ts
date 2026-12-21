@@ -7,6 +7,7 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbCl
 import { assertRoleAllows } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishPaymentNotification } from './notifications'
+import { paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { recordPaymentRefunded } from '~/server/domain/booking-analytics'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
@@ -61,6 +62,7 @@ export interface Payment {
   amount: number
   price_snapshot_json: string
   capture_balance_json: string | null
+  application_fee_refund_json: string | null
   tax_amount: number
   captured_amount: number
   refunded_amount: number
@@ -109,7 +111,7 @@ export async function requirePayment(db: DbClient, organizationId: string, payme
   if (!payment) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return payment
 }
-type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null }
+type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null; fee_credit_json?: string | null }
 
 // The paying account when it has a name of its own: an anonymous checkout's account carries a placeholder, not a person.
 const PAYER_ACCOUNT_SQL = (field: 'name' | 'email' | 'image') => `(SELECT pu.${field} FROM user pu WHERE pu.id = p.buyer_user_id AND COALESCE(pu."isAnonymous", 0) = 0 AND TRIM(COALESCE(pu.name, '')) <> '')`
@@ -276,7 +278,9 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
   try {
     await execute(db,"UPDATE payment_refunds SET status='creating',attempted_at=COALESCE(attempted_at,?),updated_at=? WHERE id=?",[now,now,id])
     const message=existing?.note??note
-    const params: Stripe.RefundCreateParams = { payment_intent: payment.stripe_payment_intent_id, ...(amount === null ? {} : { amount }), ...(reason ? { reason } : {}) }
+    const snapshot = JSON.parse(payment.price_snapshot_json)
+    const refundApplicationFee = !key.startsWith('unfulfillable:') && refundsPaymentFee(snapshot) && paymentFeeMode(snapshot) === 'standard'
+    const params: Stripe.RefundCreateParams = { payment_intent: payment.stripe_payment_intent_id, ...(amount === null ? {} : { amount }), ...(reason ? { reason } : {}), ...(refundApplicationFee ? { refund_application_fee: true } : {}) }
     const options = { stripeAccount: payment.stripe_account_id, idempotencyKey: `krabiclaw-refund:${payment.id}:${key}` }
     refund = await stripe.refunds.create({ ...params, metadata: { [STRIPE_METADATA_KEY.refund]: id, ...(message ? { note: message.slice(0, 500) } : {}) } }, options)
   }catch(error){
@@ -288,14 +292,19 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
 }
 
 /** Native refund state is independent of booking and fulfillment state. */
-export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Payment,source:string|Stripe.Refund,env:CloudflareEnv) {
+export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Payment,source:string|Stripe.Refund,env:CloudflareEnv, requestedInStripe = false) {
  const refund=typeof source==='string'?await stripe.refunds.retrieve(source,{}, {stripeAccount:payment.stripe_account_id}):source
  const intentId=typeof refund.payment_intent==='string'?refund.payment_intent:refund.payment_intent?.id
  if((typeof source==='string'&&refund.id!==source)||refund.currency.toUpperCase()!==payment.currency||intentId!==payment.stripe_payment_intent_id)throw new Error('Native refund identity does not match payment')
  assertMinorAmount(refund.amount)
  const kind=refund.status==='pending'||refund.status==='requires_action'?'refund_pending':refund.status==='succeeded'?'refund_succeeded':refund.status==='failed'?'refund_failed':refund.status==='canceled'?'refund_canceled':null
  if(!kind)throw new Error('Native refund status is missing or unsupported')
- const matched=await queryFirst<{id:string;amount:number|null}>(db,'SELECT id,amount FROM payment_refunds WHERE payment_id=? AND (stripe_refund_id=? OR id=?)',[payment.id,refund.id,stripeMetadataId('refund', refund.metadata)??''])
+ const matched=await queryFirst<{id:string;amount:number|null;idempotency_key:string;fee_refund_order:number|null}>(db,'SELECT id,amount,idempotency_key,fee_refund_order FROM payment_refunds WHERE payment_id=? AND (stripe_refund_id=? OR id=?)',[payment.id,refund.id,stripeMetadataId('refund', refund.metadata)??''])
+ const applicationRequest = matched && !matched.idempotency_key.startsWith('provider:')
+ const voluntary = refund.reason !== 'expired_uncaptured_charge' && (applicationRequest
+   ? !matched.idempotency_key.startsWith('unfulfillable:')
+   : requestedInStripe || (matched?.fee_refund_order ?? -1) >= 0)
+ const snapshot = JSON.parse(payment.price_snapshot_json)
  // A partial refund was approved at one amount; a full-remaining one takes whatever Stripe returned.
  if(matched&&matched.amount!==null&&matched.amount!==refund.amount)throw new Error('Native refund amount changed from authorized intent')
  const id=matched?.id??crypto.randomUUID(),now=new Date().toISOString()
@@ -316,6 +325,12 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
   ...(payment.subject_type==='order'?cancelRefundedOrderQueries(payment,now):[]),
   {query:`UPDATE payment_authorizations SET consumed_at=COALESCE(consumed_at,?) WHERE payment_id=? AND approved_at IS NOT NULL AND action='refund' AND EXISTS(SELECT 1 FROM payment_refunds r WHERE r.id=? AND r.payment_id=payment_authorizations.payment_id AND r.idempotency_key='approved:'||payment_authorizations.id AND (payment_authorizations.amount IS NULL OR r.amount=payment_authorizations.amount) AND r.created_by=payment_authorizations.user_id)`,params:[now,payment.id,id]},
   ...owedAgain,
+  ...(voluntary && refundsPaymentFee(snapshot) && paymentFeeMode(snapshot) === 'separate' ? [{
+    query: `UPDATE payment_refunds SET fee_refund_order=CASE WHEN status='succeeded' THEN (
+      SELECT COALESCE(MAX(prior.fee_refund_order),0)+1 FROM payment_refunds prior WHERE prior.payment_id=?
+    ) ELSE 0 END WHERE id=? AND COALESCE(fee_refund_order,0)=0`,
+    params: [payment.id, id],
+  }] : []),
  ])
  await publishPaymentNotification(env,payment,{kind,nativeId:refund.id,status:refund.status!,amount:refund.amount})
  // The refund that cancelled an unshipped order also tells the buyer and the business the order is off.

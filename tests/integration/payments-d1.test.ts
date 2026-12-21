@@ -4,6 +4,9 @@ import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
 import assert from 'node:assert/strict'
 import { nameConversationBooking } from './support/booking-state.ts'
 import { captureEvents } from './support/events.ts'
+import { PAYMENTS_FEE_TERMS_VERSION } from '../../shared/billing-model.ts'
+import { publishFinalizedVolumeRefunds, reconcilePaymentFeeCredits } from '../../server/domain/payments/refund-fees.ts'
+import { paymentsBillingBasis } from '../../server/domain/payments/fx.ts'
 import test, { type TestContext } from 'node:test'
 import Stripe from 'stripe'
 import { HTTPError } from 'nitro'
@@ -47,7 +50,7 @@ import { createReplayableReservationCancelToken, hashReservationCancelToken } fr
 import { getStripe } from '../../server/utils/billing.ts'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
 import { moveBooking } from '../../server/domain/guest-threads/booking-changes.ts'
-import { approveRefundAuthorization, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
+import { approveRefundAuthorization, executeRefund, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
@@ -138,6 +141,109 @@ async function paidTable(db: D1Database, env: CloudflareEnv, key: string, terms:
  await db.prepare("INSERT INTO payment_checkout_holds(id,organization_id,product_id,variant_id,price_id,session_id,location_id,timezone,buyer_user_id,conversation_id,payment_id,quantity,amount,currency,starts_at,ends_at,status,expires_at,created_at,converted_booking_id) VALUES(?,?,'tables','table-variant','table-price','seating','dining','UTC','verified',?,?,1,10000,'USD','2099-10-01T13:00:00.000Z','2099-10-01T15:00:00.000Z','converted','2100-01-01T00:00:00.000Z',?,?)").bind(`${key}-hold`, ORG, opening.id, key, NOW, booking.bookingId).run()
  return { id: opening.id, organizationId: ORG, kind: 'booking' as const, env, bookingId: booking.bookingId }
 }
+
+test('Standard asks Stripe to return its fee and Separate credits the rounded billed line only once', { timeout: 120_000 }, async t => {
+ const { db, runtime, env: base, events } = await boot()
+ try {
+  const env = stripeEnv(base)
+  const account = 'acct_seller'
+  const paymentRow = db.prepare(`INSERT INTO payments (id,organization_id,stripe_account_id,livemode,subject_type,currency,amount,captured_amount,stripe_payment_intent_id,stripe_charge_id,price_snapshot_json,created_at,updated_at)
+    VALUES(?,?,?,0,'booking','USD',?,?,?,?,?,?,?)`)
+  for (const [id, mode, amount] of [['standard', 'standard', 1000], ['older', 'standard', 1000], ['separate-a', 'separate', 50], ['separate-b', 'separate', 50]] as const) {
+   await paymentRow.bind(id, ORG, account, amount, amount, `pi_${id}`, `ch_${id}`,
+    JSON.stringify({ title: 'Stay', fee_mode: mode, fee_terms_version: id === 'older' ? '2026-12-21' : PAYMENTS_FEE_TERMS_VERSION }), NOW, NOW).run()
+  }
+  const at = Date.parse(NOW) / 1000
+  for (const id of ['separate-a', 'separate-b']) {
+   await db.prepare(`INSERT INTO usage_events(id,organization_id,resource,source,provider,quantity,unit,idempotency_key,metadata_json,payment_id,billing_basis_json,provider_occurred_at)
+     VALUES(?,?,'captured_volume','payments','stripe',50,'USD',?,?,?,?,?)`).bind(id, ORG, id,
+     JSON.stringify({ customer: 'cus_operating', subscription: 'sub_billing', price: 'price_volume', metered_at: at, rate: '0.014' }),
+     id, JSON.stringify(paymentsBillingBasis(50, 'USD')), NOW).run()
+  }
+  let finalized = false
+  const refunds = new Map<string, Stripe.Refund>()
+  const feeReceipts: Array<{ id: string; amount: number; currency: string; fee: string }> = []
+  const flags = new Map<string, string | null>()
+  const billingCredits: Stripe.CustomerBalanceTransaction[] = []
+  const invoice = { id: 'in_volume', livemode: false, status: 'paid', parent: { subscription_details: { subscription: 'sub_billing' } } } as Stripe.Invoice
+  const line = { id: 'il_volume', amount: 1, quantity: 100, currency: 'usd', period: { start: at - 60, end: at + 60 }, pricing: { price_details: { price: 'price_volume' } } }
+  const list = (data: unknown[]) => Response.json({ object: 'list', has_more: false, data })
+  const originalFetch = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
+   const url = new URL(request instanceof Request ? request.url : String(request))
+   if (url.origin !== 'https://api.stripe.com') return originalFetch(request, init)
+   const body = new URLSearchParams(String(init?.body))
+   if (url.pathname === '/v1/refunds') {
+    if (init?.method !== 'POST') return list([...refunds.values()].filter(refund => refund.charge === url.searchParams.get('charge')))
+    const intent = body.get('payment_intent')!
+    flags.set(intent, body.get('refund_application_fee'))
+    const id = intent.replace('pi_', 're_')
+    const refund = { id, amount: Number(body.get('amount')), status: 'succeeded', created: at, currency: 'usd',
+      charge: intent.replace('pi_', 'ch_'), payment_intent: intent, livemode: false, metadata: { blawby_refund_id: body.get('metadata[blawby_refund_id]')! } } as Stripe.Refund
+    refunds.set(id, refund)
+    if (body.get('refund_application_fee') === 'true') feeReceipts.push({ id: 'fr_native', amount: 5, currency: 'usd', fee: 'fee_standard' })
+    return Response.json(refund)
+   }
+   if (url.pathname.startsWith('/v1/refunds/')) return Response.json(refunds.get(url.pathname.split('/').at(-1)!))
+   if (url.pathname === '/v1/application_fees') return list([{ id: 'fee_standard', account, charge: 'ch_standard', livemode: false, amount: 14, currency: 'usd' }])
+   if (url.pathname === '/v1/application_fees/fee_standard/refunds' && init?.method === 'GET') return list(feeReceipts)
+   if (url.pathname === '/v1/invoices') return list(finalized ? [invoice] : [])
+   if (url.pathname === '/v1/invoices/in_volume/lines') return list([line])
+   if (url.pathname === '/v1/customers/cus_operating/balance_transactions') {
+    if (init?.method !== 'POST') return list(billingCredits)
+    const entry = { id: `cbtxn_${billingCredits.length}`, amount: Number(body.get('amount')), currency: 'usd', customer: 'cus_operating',
+     type: 'adjustment', created: at + 120, livemode: false, metadata: { blawby_payment_id: body.get('metadata[blawby_payment_id]')!, blawby_refund_id: body.get('metadata[blawby_refund_id]')! } } as Stripe.CustomerBalanceTransaction
+    billingCredits.push(entry)
+    return Response.json(entry)
+   }
+   throw new Error(`Unexpected Stripe financial request ${url.pathname}`)
+  })
+  const stripe = getStripe(env)
+  await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,created_at,updated_at) VALUES('connected',?,'acct_seller',0,'US','ready',?,?)").bind(ORG, NOW, NOW).run()
+  const update = async (payment: string, id: string, amount: number, status: Stripe.Refund['status'], created = !refunds.has(id), requested = created) => {
+   const refund = { id, amount, status, created: at + refunds.size, charge: `ch_${payment}`, payment_intent: `pi_${payment}`, currency: 'usd', livemode: false, metadata: {} } as Stripe.Refund
+   refunds.set(id, refund)
+   await processPaymentEvent(db, stripe, { id: `evt_${id}_${status}`, type: created ? 'refund.created' : 'refund.updated', request: requested ? { id: `req_${id}` } : null, account, livemode: false, data: { object: refund } } as unknown as Stripe.Event, env)
+   await reconcilePaymentFeeCredits(db, stripe, env, await requirePayment(db, ORG, payment))
+  }
+  const standard = await requirePayment(db, ORG, 'standard')
+  await executeRefund(db, stripe, standard, 333, 'approved:sample', null, null, env)
+  await executeRefund(db, stripe, standard, 333, 'approved:sample', null, null, env)
+  await executeRefund(db, stripe, await requirePayment(db, ORG, 'older'), 1000, 'approved:older', null, null, env)
+  assert.deepEqual([...flags], [['pi_standard', 'true'], ['pi_older', null]])
+  await reconcilePaymentFeeCredits(db, stripe, env, standard)
+  await update('standard', 're_standard', 333, 'failed')
+  assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE id='standard'").first('refunded_amount'), 0)
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).application_fee_refund_json!), { count: 1, amounts: [{ currency: 'USD', amount: 5 }] })
+  assert.equal((await requirePayment(db, ORG, 'older')).application_fee_refund_json, null)
+
+  await update('separate-a', 're_pending', 20, 'pending')
+  await update('separate-a', 're_automatic', 1, 'succeeded', true, false)
+  assert.equal(await db.prepare("SELECT fee_refund_order FROM payment_refunds WHERE stripe_refund_id='re_automatic'").first('fee_refund_order'), null)
+  await update('separate-a', 're_automatic', 1, 'canceled')
+  await update('separate-a', 're_a', 30, 'succeeded')
+  await update('separate-b', 're_b', 50, 'succeeded')
+  assert.equal(billingCredits.length, 0)
+  while (events.take('payment.financial')) { /* The successful refund was already recorded. */ }
+  finalized = true
+  await publishFinalizedVolumeRefunds(env, stripe, invoice)
+  assert.equal(events.pending.filter(event => event.body.type === 'payment.financial').length, 2)
+  for (const id of ['separate-b', 'separate-a', 'separate-a']) {
+   await reconcilePaymentFeeCredits(db, stripe, env, await requirePayment(db, ORG, id))
+  }
+  assert.deepEqual(billingCredits.map(row => row.amount), [-1])
+  assert.deepEqual((await db.prepare(`SELECT payment_id,json_extract(fee_credit_json,'$.amount') AS fee
+    FROM payment_refunds WHERE fee_credit_json IS NOT NULL ORDER BY payment_id, fee_refund_order`).all()).results, [
+   { payment_id: 'separate-a', fee: 1 },
+  ])
+  await update('separate-a', 're_pending', 20, 'failed')
+  await update('separate-a', 're_a', 30, 'failed')
+  await update('separate-a', 're_replacement', 50, 'succeeded')
+  assert.deepEqual(billingCredits.map(row => row.amount), [-1])
+ } finally {
+  await runtime.dispose()
+ }
+})
 
 test('guest table cancellation refunds until 24 hours before the start, through Stripe full remaining refund for both buyer and token credentials, and never returns a non-refundable deposit', { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv } = await boot()

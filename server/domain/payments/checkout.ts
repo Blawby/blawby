@@ -135,7 +135,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   let purchaseQuantity = 1
   /** A session's price for the party and what is paid now: the whole price, or a deposit toward it (#2179). */
   let charge: { total_minor: number; due_now_minor: number } | null = null
-  let connected: Pick<StripeConnectedAccount, 'stripe_account_id' | 'livemode' | 'fee_mode'> | undefined
+  let connected: Pick<StripeConnectedAccount, 'stripe_account_id' | 'livemode' | 'fee_mode' | 'fee_terms_version'> | undefined
   let projectionTitle: string
   let projectionTaxCode: string | null
   let automaticTax: boolean | undefined
@@ -186,7 +186,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
       installments = (snapshot.installments ?? null) as StayInstallment[] | null
       policy = snapshot.policy as unknown as BookingPolicy
     }
-    connected = { stripe_account_id: frozen.stripe_account_id, livemode: frozen.livemode === 1, fee_mode: paymentFeeMode(snapshot) }
+    connected = { stripe_account_id: frozen.stripe_account_id, livemode: frozen.livemode === 1, fee_mode: paymentFeeMode(snapshot), fee_terms_version: typeof snapshot.fee_terms_version === 'string' ? snapshot.fee_terms_version : null }
     projectionTitle=snapshot.title
     projectionTaxCode=snapshot.tax_code
     price = frozenPrice
@@ -269,7 +269,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?)`,
         params: [holdId,input.organizationId,stay.product_id,stay.location_id,stay.timezone,input.buyerUserId,approval?.conversationId ?? null,id,stay.adults+stay.children,amount,price.currency,stay.check_in_date,stay.check_out_date,expiresAt,now] }
     }
-    const purchase = { title: projectionTitle, tax_code: projectionTaxCode, price, quantity: purchaseQuantity, automatic_tax: automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: input.requestFingerprint, fee_mode: connected.fee_mode, billing_fx: billingFx,
+    const purchase = { title: projectionTitle, tax_code: projectionTaxCode, price, quantity: purchaseQuantity, automatic_tax: automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: input.requestFingerprint, fee_mode: connected.fee_mode, fee_terms_version: connected.fee_terms_version, billing_fx: billingFx,
       policy, ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
     const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
     try { await executeBatch(db,[

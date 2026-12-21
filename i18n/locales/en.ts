@@ -2792,6 +2792,8 @@ export default {
     "nothing_was_earned_in_value_1": "Nothing was earned in {value_1}.",
     "earnings_are_missing_for_value_1": "Earnings are missing for {value_1}",
     "approve_refund": "Approve refund",
+    "blawby_payment_fee_returned": "Blawby payment fee returned",
+    "refund_returns_blawby_fee_on_eligible_payments": "The refunds come from your Stripe balance. Blawby returns its proportional fee on payments covered by the revised payment terms.",
     "the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "The refund comes from your Stripe balance. Blawby Payments fees aren’t returned after a refund or dispute.",
     "refunds_and_disputes": "Refunds and disputes",
     "refunds": "Refunds",

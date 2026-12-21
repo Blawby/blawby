@@ -10,6 +10,7 @@ import createHomeRoute from '../../server/api/dashboard/stay-homes/index.post.ts
 import listHomesRoute from '../../server/api/dashboard/stay-homes/index.get.ts'
 import editHomeRoute from '../../server/api/dashboard/stay-homes/[product_id].patch.ts'
 import guidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.post.ts'
+import removeGuidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.delete.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { getLocation } from '../../server/utils/location-management.ts'
 import { getProduct } from '../../server/utils/product-management.ts'
@@ -69,6 +70,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     app.get('/api/dashboard/catalog', catalogRoute)
     app.get('/api/dashboard/stay-homes', listHomesRoute)
     app.post('/api/dashboard/stay-homes/setup', guidedHomeRoute)
+    app.delete('/api/dashboard/stay-homes/setup', removeGuidedHomeRoute)
     app.patch('/api/dashboard/stay-homes/:product_id', editHomeRoute)
     app.patch('/api/editor/organizations/:organization_id/products/:product_id', productPatchRoute)
     app.get('/api/dashboard/bookings/calendar', calendarRoute)
@@ -330,6 +332,16 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(newHome.name, 'New cabin')
     assert.equal(newHome.stay?.confirmation_mode, 'review')
     assert.equal((await guided({})).body.draft, null)
+
+    // Remove listing deletes an unfinished home: its setup wrote one draft row, none is left, and the guide opens empty.
+    assert.equal((await guided({ action: 'exit', step: 'title', answers, idempotency_key: 'guided-remove' })).status, 200)
+    assert.equal(await count('stay_home_setup_drafts'), 1)
+    const removeDraft = () => app.request(Object.assign(new Request(`${BASE}/api/dashboard/stay-homes/setup?org=org`, { method: 'DELETE', headers: { cookie: owner, origin: BASE } }),
+      { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal((await removeDraft()).status, 200)
+    assert.equal(await count('stay_home_setup_drafts'), 0)
+    assert.equal((await guided({})).body.draft, null)
+    assert.equal((await removeDraft()).status, 409)
 
     // Imported durations may predate the editor's choices. Read the stored value in the signed document, then save a different rule.
     const legacy = { booking_lead_time: 36, max_days_notice: 45, turnover_days: 3 }

@@ -1,13 +1,17 @@
-export function validatePassword(password: string): string {
-  if (!password) return 'Password is required.'
+type Say = (key: string, values?: Record<string, string | number>) => string
 
-  const unmet: string[] = []
-  if (password.length < 8) unmet.push('be at least 8 characters')
-  if (password.length > 128) unmet.push('be at most 128 characters')
-  if (!/[a-z]/.test(password)) unmet.push('include a lowercase letter')
-  if (!/[A-Z]/.test(password)) unmet.push('include an uppercase letter')
-  if (!/\d/.test(password)) unmet.push('include a number')
-  if (!/[^A-Za-z0-9]/.test(password)) unmet.push('include a special character')
+const rules: ReadonlyArray<readonly [(password: string) => boolean, string]> = [
+  [password => password.length >= 8, 'cms.password_rule_min_length'],
+  [password => password.length <= 128, 'cms.password_rule_max_length'],
+  [password => /[a-z]/.test(password), 'cms.password_rule_lowercase'],
+  [password => /[A-Z]/.test(password), 'cms.password_rule_uppercase'],
+  [password => /\d/.test(password), 'cms.password_rule_number'],
+  [password => /[^A-Za-z0-9]/.test(password), 'cms.password_rule_special'],
+]
 
-  return unmet.length ? `Password must ${unmet.join(', ')}.` : ''
+/** What a chosen password still lacks, in the reader's language, or '' when it meets every rule. */
+export function validatePassword(password: string, say: Say, locale: string): string {
+  if (!password) return say('cms.password_is_required')
+  const unmet = rules.filter(([met]) => !met(password)).map(([, key]) => say(key))
+  return unmet.length ? say('cms.password_must_value_1', { value_1: new Intl.ListFormat(locale, { type: 'conjunction' }).format(unmet) }) : ''
 }

@@ -1923,7 +1923,7 @@ async function openTodayUnread(page: Page, baseURL: string, slug: string, answer
   expect((await reported).status()).toBe(200)
 }
 
-test('a first read answered 404 shows not found with the way back and no Try again', async ({ page, baseURL }) => {
+test('a first read answered 404 shows not found with the way to the reader\'s businesses and no Try again', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
@@ -1933,9 +1933,10 @@ test('a first read answered 404 shows not found with the way back and no Try aga
   await expect(page.getByText('Agenda diagnostic 404')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
   await expect(page.getByTestId('app-failure')).toHaveCount(0)
-  await notFound.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(page.getByTestId('today-title')).toBeVisible()
-  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL!).href)
+  // Today is its own way back, so the refused Today offers the reader's businesses rather than a Back that stays on it.
+  await expect(notFound.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0)
+  await notFound.getByRole('button', { name: 'Your businesses', exact: true }).click()
+  await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL!).href)
 })
 
 test('a first read answered 500 says the catalog sentence with Try again and no server text', async ({ page, baseURL }) => {
@@ -2901,6 +2902,47 @@ test('the calendar of one home opens its year, month, night editor and booking l
   await open(page, route('month', month))
   await expect(page.getByRole('heading', { name: 'Cabin 02', exact: true })).toBeVisible()
   await saveDashboardFixesEvidence(page, testInfo, 'calendar-single-home-heading.png')
+  // A night low in the month opens Selected nights with one read of them and the screens it reads ahead, without reading the calendar again,
+  // and the grid scrolls it above the sheet.
+  const late = calendar.homes[0]!.nights.filter(item => item.date > today && item.available && item.date.startsWith(month)).at(-1)!
+  // The month reads the screens it declares ahead (its neighbouring months, a reservation, open nights) once it is drawn; they complete before
+  // the reads this tap causes are counted.
+  const monthResponse = await page.request.get(resolveDashboardRoute(route('month', month))!.documentPath)
+  expect(monthResponse.status()).toBe(200)
+  const monthAhead = (catalogScreenDocumentSchema.parse(await monthResponse.json()).read_ahead ?? []).map(to => resolveDashboardRoute(to)!.documentPath)
+  expect(monthAhead.length).toBeGreaterThan(0)
+  await page.waitForFunction(paths => {
+    const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
+      const url = new URL(entry.name)
+      return url.pathname + url.search
+    }))
+    return paths.every(path => completed.has(path))
+  }, monthAhead, { timeout: 10_000 })
+  const gridReads: string[] = []
+  const nightReads: URL[] = []
+  const countRead = (request: import('@playwright/test').Request) => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/dashboard/bookings/calendar') gridReads.push(request.url())
+    if (url.pathname === '/api/dashboard/stay-homes/nights' && request.method() === 'GET') nightReads.push(url)
+  }
+  page.on('request', countRead)
+  await page.getByTestId(`month-${month}`).getByTestId(`day-${late.date}`).getByRole('link').first().click()
+  const nights = page.locator('#dashboard-panel-stay-nights')
+  await expect(nights.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+  const lateDay = page.getByTestId(`month-${month}`).getByTestId(`day-${late.date}`)
+  await expect.poll(async () => (await lateDay.boundingBox())!.y + (await lateDay.boundingBox())!.height).toBeLessThanOrEqual((await nights.boundingBox())!.y)
+  await expect.poll(() => nightReads.map(url => url.searchParams.get('concern'))).toEqual([null, 'price', 'minimum'])
+  page.off('request', countRead)
+  expect(gridReads).toEqual([])
+  expect(nightReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual(Array(3).fill([late.date, addLocalDays(late.date, 1)]))
+  await page.screenshot({ path: testInfo.outputPath('calendar-single-home-selected-night-375.png') })
+  // Cancel on the nightly price returns to Selected nights with the same nights chosen.
+  await nights.getByTestId('dashboard-menu-night-price').click()
+  const setting = page.locator('#dashboard-panel-stay-night-setting')
+  await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
+  await setting.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(nights.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(url => url.pathname === `${path}/nights` && url.searchParams.get('from') === late.date && url.searchParams.get('to') === addLocalDays(late.date, 1))
 })
 
 test('All Homes opens two homes\' selected nights as a summary whose price, minimum and reset screens each write both homes in one request', async ({ page, baseURL }, testInfo) => {
@@ -3558,9 +3600,12 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(editor.getByText('Published on Website', { exact: true })).toBeVisible()
       await expect(editor.getByRole('button', { name: 'Publish again', exact: true })).toHaveCount(0)
       await saveDashboardFixesEvidence(page, testInfo, 'website-post-partial-publish-375.png')
-      const stored = await page.request.get(resource)
-      expect(stored.status()).toBe(200)
-      expect(await stored.json()).toMatchObject({ post: { id, status: 'published', body: 'A new post from the Website workspace.' } })
+      // The post as its own screen reads it: published on the website, with the caption it was written with.
+      const stored = await page.request.get(resolveDashboardRoute(`/dashboard/${tenant.slug}/website/posts/${id}`)!.documentPath)
+      expect(stored.status(), await stored.text()).toBe(200)
+      const document = catalogScreenDocumentSchema.parse(await stored.json())
+      expect(document.fields.find(field => field.key === 'body')?.value).toBe('A new post from the Website workspace.')
+      expect(document.rows.find(row => row.id === 'organization')).toMatchObject({ status: 'success' })
     } finally {
       expect((await page.request.delete(resource)).status()).toBe(200)
     }
@@ -3601,9 +3646,14 @@ test.describe('dashboard pane hierarchy', () => {
     const { id } = await response.json()
     try {
       await expect(page).toHaveURL(`${articleList}/${id}`)
-      const read = await page.request.get(`${articleAPI}/${id}`)
-      expect(read.status()).toBe(200)
-      expect(await read.json()).toMatchObject({ post: { id, status: 'published', author_name: authorName } })
+      // The article's own screen reads it with its author, and its visibility screen says it is published.
+      const read = await page.request.get(resolveDashboardRoute(`${articleList}/${id}`)!.documentPath)
+      expect(read.status(), await read.text()).toBe(200)
+      const author = catalogScreenDocumentSchema.parse(await read.json()).fields.find(field => field.key === 'site_author_id')
+      expect(author?.choices?.find(choice => choice.value === author.value)?.label).toBe(authorName)
+      const visibility = await page.request.get(resolveDashboardRoute(`${articleList}/${id}/visibility`)!.documentPath)
+      expect(visibility.status(), await visibility.text()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await visibility.json()).fields.find(field => field.key === 'status')?.value).toBe('Published')
     } finally {
       expect((await page.request.delete(`${articleAPI}/${id}`)).status()).toBe(200)
     }
@@ -4372,6 +4422,32 @@ test.describe('dashboard pane hierarchy', () => {
       await page.locator('#dashboard-panel-location-hours-exception').getByRole('button', { name: 'Remove exception', exact: true }).click()
       await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)
       expect(await storedExceptions()).toEqual(exceptionsBefore)
+      // The office's media on a phone: the library is one sheet over the media sheet, reaching the bottom over its Save with the page dimmed behind it.
+      await page.setViewportSize({ width: 375, height: 844 })
+      await open(page, `${services}/locations/${office!.slug}/photos`)
+      const media = page.locator('#dashboard-panel-location-photos')
+      await media.getByRole('button', { name: 'Browse your media library', exact: true }).click()
+      const library = page.getByTestId('media-library')
+      await expect(library.getByRole('heading', { name: 'Browse your media library', exact: true })).toBeVisible()
+      await expect.poll(async () => { const box = await library.boundingBox(); return box && Math.round(box.y + box.height) }).toBe(844)
+      await page.screenshot({ path: info.outputPath('location-media-library-375.png'), animations: 'disabled' })
+      await library.getByRole('button', { name: 'The conference room', exact: true }).click()
+      await expect(library).toHaveCount(0)
+      await media.getByRole('button', { name: 'Browse your media library', exact: true }).click()
+      await library.getByRole('button', { name: 'The library', exact: true }).click()
+      await expect(library).toHaveCount(0)
+      // Removing some of the photos keeps the manage mode open, so the first Done closes it.
+      const photos = media.getByRole('checkbox')
+      await media.getByRole('button', { name: 'Select media', exact: true }).click()
+      const before = await photos.count()
+      await photos.last().click()
+      await media.getByRole('button', { name: 'Remove selected photos', exact: true }).click()
+      await expect(photos).toHaveCount(before - 1)
+      await media.getByRole('button', { name: 'Done', exact: true }).click()
+      await expect(media.getByRole('button', { name: 'Select media', exact: true })).toBeVisible()
+      await expect(media.getByRole('button', { name: 'Remove selected photos', exact: true })).toHaveCount(0)
+      await media.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await page.setViewportSize(WIDE)
       await open(page, `${services}/products/${productId}/locations/${office!.id}`)
       await expect(officeLeaf.getByRole('switch', { name: 'Show at this office', exact: true })).toBeChecked()
       await expect(officeLeaf.getByRole('switch', { name: 'Available at this office', exact: true })).toBeChecked()

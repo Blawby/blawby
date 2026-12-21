@@ -10,7 +10,9 @@ export function TextLeafEditor({ field, value, change, disabled, problem, ink, p
 }) {
   const multiline = field.kind === 'textarea'
   // A title is one stored line shown whole, so it is a box of lines that wraps: TextField grows and shrinks it a line at a time as the words wrap,
-  // and Return ends the edit instead of breaking the line.
+  // and Return ends the edit instead of breaking the line. A name is an outlined field, seen before it is tapped even when empty; prose, and a
+  // heading typed on its canvas, are unframed and grow with their words.
+  const plain = multiline || field.canvas === 'heading'
   const type = field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, fontWeight: '600' as const } : { fontSize: multiline ? 20 : 26, lineHeight: multiline ? 30 : 36, fontWeight: multiline ? '400' as const : '500' as const }
   const counterLimit = field.text_editor?.counter_limit ?? field.max_length
   const counter = counterLimit === undefined ? undefined : field.text_editor?.counter
@@ -22,7 +24,7 @@ export function TextLeafEditor({ field, value, change, disabled, problem, ink, p
     {counter ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{counter}</Text> : null}
     <TextField ink={ink} accessibilityLabel={label} accessibilityHint={field.hint} aria-required={!field.optional}
       value={value} editable={!disabled} multiline rows={multiline ? 5 : 1} submitBehavior={multiline ? 'newline' : 'blurAndSubmit'} maxLength={field.max_length} placeholder={field.placeholder}
-      onChangeText={next => change(multiline ? next : next.replace(/[\r\n]+/g, ' '))} problem={problem} frame="plain"
-      style={{ paddingHorizontal: 0, paddingVertical: 8, minHeight: multiline ? 160 : 52, ...type }} />
+      onChangeText={next => change(multiline ? next : next.replace(/[\r\n]+/g, ' '))} problem={problem} frame={plain ? 'plain' : undefined}
+      style={{ paddingHorizontal: plain ? 0 : 12, paddingVertical: 8, minHeight: multiline ? 160 : 52, ...type }} />
   </View>
 }

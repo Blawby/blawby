@@ -6,6 +6,6 @@ export { ModalScope, useScopeModalShown } from './Dialog'
 export { preloadScreen } from './screens'
 export type { ShellProps, ShellWorkspace } from './host'
 export { Offline, OfflineBanner } from './Offline'
-export { FailureCard } from './FailureCard'
+export { FailureCard, NotFound } from './FailureCard'
 
 export { ShellNav } from './shell/Nav'

@@ -130,7 +130,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         <OutlineButton ink={ink} label={selecting ? gallery.labels.done : gallery.labels.select} disabled={disabled || busy}
           onPress={() => { setSelecting(value => !value); setSelected([]); setEditing(undefined) }} />
         {selecting ? <OutlineButton ink={ink} label={gallery.labels.remove} disabled={disabled || busy || !selected.length}
-          onPress={() => { remove(selected); setSelected([]); setSelecting(false) }} /> : null}
+          onPress={() => { remove(selected); setSelected([]); if (selected.length === shown.length) setSelecting(false) }} /> : null}
       </View> : null}
     </View> : null}
     {shown.length ? <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>

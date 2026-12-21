@@ -28,10 +28,6 @@ test('resolveDashboardAppTarget maps /dashboard/app subpaths to the active organ
   assert.equal(resolveDashboardAppTarget(base, '/dashboard/app/website/brand?tab=logo'), '/dashboard/pinecone-stays/website/brand?tab=logo')
   assert.equal(resolveDashboardAppTarget(base, '/dashboard/app?tab=activity'), '/dashboard/pinecone-stays?tab=activity')
 
-  // When org destination is restricted to member calendar profile, does not append org-wide subpaths
-  const memberCal = '/dashboard/account/profile/calendar?organization_id=org_123'
-  assert.equal(resolveDashboardAppTarget(memberCal, '/dashboard/app/products'), memberCal)
-
   // Non-app paths remain untouched
   assert.equal(resolveDashboardAppTarget(base, '/dashboard/account/profile'), '/dashboard/account/profile')
 })

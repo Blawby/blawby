@@ -29,7 +29,7 @@ definePageMeta({ layout: 'access', auth: false })
 
 import { authClient } from '~/lib/auth-client'
 import { validatePassword } from '~/utils/password-validation'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 
 useSocialMetadata({
@@ -55,7 +55,7 @@ const handleSubmit = async () => {
     return
   }
 
-  passwordError.value = validatePassword(password.value)
+  passwordError.value = validatePassword(password.value, t, locale.value)
   if (passwordError.value) {
     error.value = t('cms.please_correct_the_highlighted_field')
     return

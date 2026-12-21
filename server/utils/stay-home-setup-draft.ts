@@ -66,7 +66,7 @@ export function stayHomeSetupSteps(locale = 'en') {
     { id: 'pin', title: t('stay_setup_pin'), action: t('next') },
     { id: 'visibility', title: t('stay_setup_visibility'), action: t('next') },
     { id: 'rooms', title: t('stay_setup_rooms'), detail: t('stay_setup_rooms_detail'), action: t('next'), counts: [
-      { key: 'max_guests', label: t('guests_21d1f8'), min: 1, max: 99, step: 1 },
+      { key: 'max_guests', label: t('guests'), min: 1, max: 99, step: 1 },
       { key: 'bedrooms', label: t('bedrooms'), min: 0, max: 50, step: 1 },
       { key: 'beds', label: t('beds'), min: 0, max: Number.MAX_SAFE_INTEGER, step: 1 },
       { key: 'bathrooms', label: t('bathrooms'), min: 0, max: 50, step: 0.5 },
@@ -202,6 +202,28 @@ export async function writeStayHomeSetupDraft(db: DbClient, organization: Scope,
 
 export async function clearStayHomeSetupDraft(db: DbClient, organization: Scope, revision: string) {
   await execute(db, 'DELETE FROM stay_home_setup_drafts WHERE organization_id = ? AND member_id = ? AND revision = ?', [organization.id, organization.memberId, revision])
+}
+
+/**
+ * Removes an unfinished home. Before Finish its setup writes one row, this draft (its photos are the workspace's library uploads), so the delete
+ * is that row. A draft that is finishing is refused: its home is being created.
+ */
+/** Removes the reader's unfinished home. One that has begun finishing is being created and stays; one already gone says so. */
+export async function removeStayHomeSetupDraft(db: DbClient, organization: Scope, locale: string) {
+  const result = await execute(db, `DELETE FROM stay_home_setup_drafts WHERE organization_id = ? AND member_id = ? AND json_type(payload_json, '$.finishHash') IS NULL`,
+    [organization.id, organization.memberId])
+  if (result.meta.changes === 1) return
+  const finishing = await readStayHomeSetupDraft(db, organization)
+  throw new HTTPError({ statusCode: 409, message: platformText(locale, finishing ? 'cms.listing_being_created_cannot_remove' : 'cms.no_unfinished_listing_to_remove'),
+    data: { code: finishing ? 'STAY_HOME_DRAFT_FINISHING' : 'STAY_HOME_DRAFT_GONE' } })
+}
+
+/** Remove listing, asked first: the one operation that removes an unfinished home, from its Continue card and from inside its setup. */
+export function removeUnfinishedListing(locale: string, slug: string, returnTo?: string) {
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  return { kind: 'request' as const, label: t('remove_listing'), requests: [{ path: `/api/dashboard/stay-homes/setup?${new URLSearchParams({ org: slug })}`, method: 'DELETE' as const }],
+    confirm: { title: t('remove_this_listing'), detail: t('remove_unfinished_listing_detail'), confirm_label: t('remove_listing'), cancel_label: t('cancel') },
+    ...(returnTo ? { return_to: returnTo } : {}) }
 }
 
 export async function reopenUncommittedStayHomeSetupDraft(db: DbClient, organization: Scope, revision: string, idempotencyKey: string) {

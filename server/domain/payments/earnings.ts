@@ -1,7 +1,6 @@
-import type { TransactionRow } from '~/shared/earnings-display'
 import { bookingDay } from '~/server/domain/requests'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { channelReservationLabelKey, type EarningsPerformance, type PayoutDetail, type PayoutItem, type BookingValueReport } from '~/shared/earnings-display'
+import { channelReservationLabelKey, type EarningsPerformance, type PayoutDetail, type PayoutItem, type BookingValueReport, type TransactionRow } from '~/shared/earnings-display'
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'

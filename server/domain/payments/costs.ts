@@ -1,7 +1,7 @@
 import Stripe from 'stripe'
 import { parse } from 'csv-parse/sync'
 import {executeBatch,queryAll,queryFirst,type DbClient} from '~/server/db'
-import { type PaymentsFeeMode } from '~/shared/billing-model'
+import type { PaymentsFeeMode } from '~/shared/billing-model'
 import {currencyFractionDigits,isCurrencyCode} from '~/shared/currencies'
 import { paymentsBillingBasis, paymentsCostBillingBasis, quotePaymentsBillingFx, readPaymentsBillingBasis } from './fx'
 import type {CloudflareEnv} from '~/server/utils/auth'

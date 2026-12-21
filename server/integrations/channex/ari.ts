@@ -414,7 +414,8 @@ export function pendingConnectedChannelCalendarQuery(organizationId: string, pro
 
 async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar' = 'dates'): Promise<ChannelPush | null> {
   const from = today(home.timezone)
-  const queued = [...new Set(dates.filter(date => date >= from))].sort()
+  const to = addLocalDays(from, STAY_CALENDAR_DAYS)
+  const queued = [...new Set(dates.filter(date => date >= from && date < to))].sort()
   if (!queued.length) return null
   if (queue !== 'saved') {
     // A requested full sync can resume an existing delivery without restarting its verification deadline.
@@ -455,10 +456,10 @@ export async function deliverStayNights(db: DbClient, env: ChannexEnv, organizat
  */
 async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, home: AriHome, mapping: Mapping, read: StayNightReader): Promise<NightDelivery> {
   env = channexAccount(env, mapping.property_id)
-  const due = await queryAll<OutboxRow>(db, `SELECT date, state, detail, sent_json, updated_at FROM channel_night_pushes
-    WHERE product_id = ? AND provider = 'channex' AND state = 'pending' ORDER BY date`, [home.product_id])
-  if (!due.length) return { next: null }
   const from = today(home.timezone)
+  const due = await queryAll<OutboxRow>(db, `SELECT date, state, detail, sent_json, updated_at FROM channel_night_pushes
+    WHERE product_id = ? AND provider = 'channex' AND state = 'pending' AND date < ? ORDER BY date`, [home.product_id, addLocalDays(from, STAY_CALENDAR_DAYS)])
+  if (!due.length) return { next: null }
   const current = due.filter(row => row.date >= from)
   const reach = home.calendar_rules?.gap_nights
   if ((reach || home.calendar_rules?.last_minute_days !== undefined) && current.length) {

@@ -244,16 +244,22 @@ async function plan(db: DbClient, access: StayAccess, body: unknown, draft?: Exp
       .map(date => ({ date, value: range.min_stay_arrival })))).map(({ value, ...range }) => ({ ...range, min_stay_arrival: value })) : []
     const current = home ? currentRules(home) : null
     const rulesPending = Boolean(home) && kept[id] !== true && (home!.min_nights !== rules.min_nights || !sameRules(calendarRules(home!, rules), home!.calendar_rules))
-    if (csv && home) for (const stay of stays.filter(stay => stay.state === 'ready')) {
-      if (stays.some(other => other !== stay && other.state === 'ready' && other.check_in_date < stay.check_out_date && other.check_out_date > stay.check_in_date)) {
-        stays.filter(other => other.state !== 'existing' && other.check_in_date < stay.check_out_date && other.check_out_date > stay.check_in_date)
-          .forEach(other => { other.state = 'needs_attention'; other.issue = 'Two exported reservations overlap' })
-      }
-    }
-    const remaining = home ? Number(rulesPending) + missingMinimums.length + blocks.length + stays.filter(stay => stay.state === 'ready').length : 0
     return { listing_id: id, name: source.internalListingName || source.name, product_id: home?.product_id ?? null, matched_by_airbnb: Boolean(automatic) && home?.product_id === automatic,
-      rules, current, minimums: missingMinimums, blocks, stays, remaining, reservations: held, closed: blockDates, rules_pending: rulesPending }
+      rules, current, minimums: missingMinimums, blocks, stays, remaining: 0, reservations: held, closed: blockDates, rules_pending: rulesPending }
   })
+  // Two exported reservations cannot hold the same night of one home, or of homes the host made share availability.
+  if (csv) {
+    const inventory = new Map(homes.map(home => [home.product_id, home.unit_id ? `unit:${home.unit_id}` : `home:${home.product_id}`]))
+    const placed = listings.flatMap(listing => listing.product_id ? listing.stays.map(stay => ({ stay, key: inventory.get(listing.product_id!) })) : [])
+      .filter(entry => entry.stay.state !== 'existing')
+    // Every exported row that shares a night with another on its home or unit, whatever that row's own state.
+    const clashing = placed.filter(({ stay, key }) => placed.some(other => other.stay !== stay && other.key === key
+      && other.stay.check_in_date < stay.check_out_date && other.stay.check_out_date > stay.check_in_date))
+    for (const { stay } of clashing) if (stay.state === 'ready') { stay.state = 'needs_attention'; stay.issue = 'Two exported reservations occupy the same home or unit on these nights' }
+  }
+  for (const listing of listings) {
+    listing.remaining = listing.product_id ? Number(listing.rules_pending) + listing.minimums.length + listing.blocks.length + listing.stays.filter(stay => stay.state === 'ready').length : 0
+  }
   return { homes, listings, source: { providerListings, reservations, calendars } }
 }
 function readMigrationBlocks(value: unknown, homes: StayHome[], from: string, to: string): Array<MigrationRange & { product_id: string }> {

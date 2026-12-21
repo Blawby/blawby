@@ -520,7 +520,7 @@ test('Airbnb\'s revisions of a moved reservation reach the listing it was booked
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
-test('a guest message reaches each person once: their app, else email', async t => {
+test('a guest message reaches each person once: their app, email only when chosen, and Support always by email', async t => {
   const { runtime, db, env } = await boot()
   const provider = new Provider()
   const signingKey = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
@@ -544,12 +544,24 @@ test('a guest message reaches each person once: their app, else email', async t 
 
     for (const [id, sender, accepted, expected] of [
       ['routine', 'guest', true, [{ channel: 'push', status: 'sent' }]],
-      ['support', 'agent', true, [{ channel: 'push', status: 'sent' }]],
-      ['no-push', 'guest', false, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'failed' }]],
-      ['no-device', 'guest', true, [{ channel: 'email', status: 'sent' }]],
+      ['support', 'agent', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
+      ['no-push', 'guest', false, [{ channel: 'push', status: 'failed' }]],
+      ['email-preferred', 'guest', false, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'failed' }]],
+      ['no-device', 'guest', true, []],
+      ['routine-email-off', 'guest', true, []],
+      ['support-email-off', 'agent', true, [{ channel: 'email', status: 'sent' }]],
     ] as const) {
       pushAvailable = accepted
-      if (id === 'no-device') await db.prepare("DELETE FROM session WHERE id = 'pilot-session'").run()
+      if (id === 'email-preferred') {
+        await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 1, 0, 1)").bind(OWNER).run()
+      }
+      if (id === 'no-device') {
+        await db.prepare("DELETE FROM user_notification_preferences WHERE user_id = ? AND category = 'messages'").bind(OWNER).run()
+        await db.prepare("DELETE FROM session WHERE id = 'pilot-session'").run()
+      }
+      if (id === 'routine-email-off') {
+        await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 0, 0, 1)").bind(OWNER).run()
+      }
       const message = provider.message(id, sender, id)
       provider.messages.push(sender === 'agent' ? {
         ...message, attributes: { ...message.attributes, meta: { role: 'AGENT' } },

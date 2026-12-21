@@ -46,6 +46,8 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
     const later = Math.floor(Date.now() / 1000) + 60 * 24 * 60 * 60
     await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('owner', 'Owner', 'owner@proof.example', 1, 0, 0)")
+    // Routine message email is opt-in; this owner chose it, so each Instagram message alerts them by email.
+    await run("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('owner', 'messages', 1, 0, 1)")
     for (const organization of ['org-a', 'org-b']) {
       await run("INSERT INTO organization (id, name, slug, subdomain, status, onboarding_status, default_currency, timezone) VALUES (?, ?, ?, ?, 'active', 'active', 'USD', 'UTC')", organization, organization, organization, organization)
       await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES (?, ?, 'en', 1, 'published')", `${organization}-en`, organization)

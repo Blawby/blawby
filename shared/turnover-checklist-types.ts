@@ -42,23 +42,23 @@ export interface TaskChecklist {
   arrival_label: string
   /** The viewer is an owner or admin and may close the job without the checklist; anyone else is refused `CHECKLIST_REQUIRED`. */
   close_without: boolean
-  items: Array<Pick<TurnoverChecklistItem, 'id' | 'title' | 'instructions' | 'type' | 'photo_required'> & {
-    /** The number this job requires, for a count; null for a confirm. */
-    required: number | null
-    reference_photo: ChecklistPhoto | null
-  }>
+  items: TaskChecklistItem[]
 }
+
+/** One item a job requires: a confirm, or a count with the number this job requires. */
+export type TaskChecklistItem = Pick<TurnoverChecklistItem, 'id' | 'title' | 'instructions' | 'photo_required'> & { reference_photo: ChecklistPhoto | null }
+  & ({ type: 'confirm'; required: null } | { type: 'count'; required: number })
 
 /** A cleaner's answer to one item: `confirmed` for a confirm, `counted` for a count. Its photo travels as the multipart file `photo:<id>`. */
 export interface ChecklistAnswer { id: string; confirmed?: boolean; counted?: number }
 
 /** One item of a submission, as it was required and as it was answered. */
-export interface SubmittedChecklistItem extends Pick<TurnoverChecklistItem, 'id' | 'title' | 'instructions' | 'type' | 'photo_required'> {
-  required: number | null
-  counted: number | null
-  confirmed: boolean | null
-  /** How many short of required, for a count; null for a confirm. */
-  shortage: number | null
+export type SubmittedChecklistItem = SubmittedChecklistItemBase & (
+  | { type: 'confirm'; required: null; counted: null; confirmed: boolean; shortage: null }
+  /** `shortage`: how many short of required. */
+  | { type: 'count'; required: number; counted: number; confirmed: null; shortage: number })
+
+interface SubmittedChecklistItemBase extends Pick<TurnoverChecklistItem, 'id' | 'title' | 'instructions' | 'photo_required'> {
   /** Short on a count, or a confirm answered no. */
   flagged: boolean
   /** The cleaner's photo: one of the message's own photos. */

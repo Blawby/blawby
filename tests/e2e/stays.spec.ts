@@ -1364,10 +1364,9 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.goto(`/dashboard/${slug}/team`)
   const email = page.getByTestId(`catalog-${memberId}`).getByText(invitee.email, { exact: true })
   await expect(email).toBeVisible()
-  expect(await email.evaluate(element => { const text = document.createRange(); text.selectNodeContents(element); return new Set([...text.getClientRects()].map(rect => rect.top)).size })).toBe(1)
-  // At phone width the email is read whole and the role is its own line under it, so neither shares the row's end with the chevron and •••.
+  // At phone width the email is read whole, wrapping where it is longer than the row, and the role is drawn once, on its own line under it.
   expect(await email.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-  const role = page.getByTestId(`catalog-${memberId}`).getByText('Cleaner', { exact: true }).filter({ visible: true })
+  const role = page.getByTestId(`catalog-${memberId}`).getByText('Cleaner', { exact: true })
   await expect(role).toHaveCount(1)
   expect((await role.boundingBox())!.y).toBeGreaterThanOrEqual((await email.boundingBox())!.y + (await email.boundingBox())!.height)
   await page.screenshot({ path: info.outputPath('account-setup-team-list-375.png'), fullPage: true })

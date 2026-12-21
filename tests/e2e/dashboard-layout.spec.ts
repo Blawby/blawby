@@ -2905,6 +2905,19 @@ test('the calendar of one home opens its year, month, night editor and booking l
   // A night low in the month opens Selected nights with one read of them and the screens it reads ahead, without reading the calendar again,
   // and the grid scrolls it above the sheet.
   const late = calendar.homes[0]!.nights.filter(item => item.date > today && item.available && item.date.startsWith(month)).at(-1)!
+  // The month reads the screens it declares ahead (its neighbouring months, a reservation, open nights) once it is drawn; they complete before
+  // the reads this tap causes are counted.
+  const monthResponse = await page.request.get(resolveDashboardRoute(route('month', month))!.documentPath)
+  expect(monthResponse.status()).toBe(200)
+  const monthAhead = (catalogScreenDocumentSchema.parse(await monthResponse.json()).read_ahead ?? []).map(to => resolveDashboardRoute(to)!.documentPath)
+  expect(monthAhead.length).toBeGreaterThan(0)
+  await page.waitForFunction(paths => {
+    const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
+      const url = new URL(entry.name)
+      return url.pathname + url.search
+    }))
+    return paths.every(path => completed.has(path))
+  }, monthAhead, { timeout: 10_000 })
   const gridReads: string[] = []
   const nightReads: URL[] = []
   const countRead = (request: import('@playwright/test').Request) => {
@@ -3633,9 +3646,14 @@ test.describe('dashboard pane hierarchy', () => {
     const { id } = await response.json()
     try {
       await expect(page).toHaveURL(`${articleList}/${id}`)
-      const read = await page.request.get(`${articleAPI}/${id}`)
-      expect(read.status()).toBe(200)
-      expect(await read.json()).toMatchObject({ post: { id, status: 'published', author_name: authorName } })
+      // The article's own screen reads it with its author, and its visibility screen says it is published.
+      const read = await page.request.get(resolveDashboardRoute(`${articleList}/${id}`)!.documentPath)
+      expect(read.status(), await read.text()).toBe(200)
+      const author = catalogScreenDocumentSchema.parse(await read.json()).fields.find(field => field.key === 'site_author_id')
+      expect(author?.choices?.find(choice => choice.value === author.value)?.label).toBe(authorName)
+      const visibility = await page.request.get(resolveDashboardRoute(`${articleList}/${id}/visibility`)!.documentPath)
+      expect(visibility.status(), await visibility.text()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await visibility.json()).fields.find(field => field.key === 'status')?.value).toBe('Published')
     } finally {
       expect((await page.request.delete(`${articleAPI}/${id}`)).status()).toBe(200)
     }
@@ -4415,7 +4433,10 @@ test.describe('dashboard pane hierarchy', () => {
       await page.screenshot({ path: info.outputPath('location-media-library-375.png'), animations: 'disabled' })
       await library.getByRole('button', { name: 'The conference room', exact: true }).click()
       await expect(library).toHaveCount(0)
-      // Removing selected photos keeps the manage mode open, so the first Done closes it.
+      await media.getByRole('button', { name: 'Browse your media library', exact: true }).click()
+      await library.getByRole('button', { name: 'The library', exact: true }).click()
+      await expect(library).toHaveCount(0)
+      // Removing some of the photos keeps the manage mode open, so the first Done closes it.
       const photos = media.getByRole('checkbox')
       await media.getByRole('button', { name: 'Select media', exact: true }).click()
       const before = await photos.count()

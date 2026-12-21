@@ -23,6 +23,7 @@ export interface PaymentFinancialEvent {
   /** The buyer's email as Stripe has it; read from the charge when the caller has not. */
   email?: string | null
   responseDueBy?: string | null
+  hostedInvoiceId?: string
 }
 
 /** How a receipt names the charge's payment method: "Visa - 4242", or the method's type. */
@@ -57,6 +58,18 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   // A deleted merchant and an unclaimed contact have no application audience.
   // The verified return can still claim the purchase and then notify its buyer.
   if (!organization && (!payment.buyer_user_id || !guestKind)) return
+  const failedInvoice = input.hostedInvoiceId
+    ? await stripe.invoices.retrieve(input.hostedInvoiceId, {}, { stripeAccount: payment.stripe_account_id })
+    : null
+  if (failedInvoice && (failedInvoice.metadata?.blawby_payment_id !== payment.id ||
+      failedInvoice.metadata.blawby_booking_id !== payment.subject_id || failedInvoice.livemode !== Boolean(payment.livemode))) {
+    throw new Error('Stripe installment invoice does not match its payment notice')
+  }
+  if (failedInvoice && failedInvoice.status !== 'open') return
+  const recovery = failedInvoice?.hosted_invoice_url ? new URL(failedInvoice.hosted_invoice_url) : null
+  if (failedInvoice && (!recovery || !['https://invoice.stripe.com', 'https://pay.stripe.com'].includes(recovery.origin))) {
+    throw new Error('Stripe did not return a hosted payment link for the open installment')
+  }
   const snapshot = JSON.parse(payment.price_snapshot_json) as Record<string, unknown> & { title?: unknown; stay?: { guest?: { email?: unknown } }; order?: { guest?: { email?: unknown } } }
   if (typeof snapshot.title !== 'string' || !snapshot.title.trim() || !isCurrencyCode(payment.currency)) throw new Error('Payments notification requires its immutable item and currency')
   const booking = payment.subject_type === 'booking' && payment.subject_id && organization
@@ -64,7 +77,7 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
       json_extract(c.payload_json, '$.guest.email') AS guest_email FROM bookings b
       LEFT JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
       WHERE b.organization_id=? AND b.id=?`, [payment.organization_id, payment.subject_id]) : null
-  const installment = payment.subject_type === 'booking' && Boolean(snapshot.installment)
+  const installment = payment.subject_type === 'booking' && Boolean(snapshot.installment || failedInvoice)
   if (installment && organization && !booking?.conversation_id) throw new Error('Rent payment notification has no guest conversation')
   let email: string | null = null
   if (guestKind && installment) {
@@ -80,13 +93,13 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
     if (input.email !== undefined) email = input.email
   }
   let charge: Stripe.Charge | null = null
-  if (payment.stripe_charge_id && (guestKind || !email)) {
+  if (!failedInvoice && payment.stripe_charge_id && (guestKind || !email)) {
     charge = await stripe.charges.retrieve(payment.stripe_charge_id, {}, { stripeAccount: payment.stripe_account_id })
     if (charge.livemode !== Boolean(payment.livemode) || charge.currency.toUpperCase() !== payment.currency || (payment.stripe_payment_intent_id && charge.payment_intent !== payment.stripe_payment_intent_id)) throw new Error('Stripe charge does not match the payment')
     if (!email && charge.billing_details.email) email = charge.billing_details.email
   }
   let receiptNumber: string | null = null
-  let invoiceNumber: string | null = null
+  let invoiceNumber: string | null = failedInvoice?.number ?? null
   let paymentMethod: string | null = null
   let paidAt: string | null = null
   if (charge) {
@@ -98,7 +111,7 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
       paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(charge.created * 1000))
     }
   }
-  if (!paidAt && payment.created_at) {
+  if (!failedInvoice && !paidAt && payment.created_at) {
     paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(payment.created_at))
   }
   const eventKey = `payments:${payment.stripe_account_id}:${payment.livemode}:${input.nativeId}:${input.status}:${input.kind}`
@@ -120,7 +133,7 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
     organizationName: organization?.name ?? null, amount: input.amount, currency: payment.currency, productTitle: snapshot.title, action: deepLink ? { url: deepLink, label: actionLabel } : null,
     refundReason,
     customerEmail: email,
-    paymentId: payment.stripe_payment_intent_id ?? input.nativeId,
+    paymentId: failedInvoice?.id ?? payment.stripe_payment_intent_id ?? input.nativeId,
     receiptNumber,
     invoiceNumber,
     paymentMethod,
@@ -146,7 +159,8 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   const buyer = guestKind ? payment.buyer_user_id : null
   const account = buyer ? await queryFirst<{ isAnonymous: number }>(db, 'SELECT isAnonymous FROM user WHERE id=?', [buyer]) : null
   const receiptUrl = payment.receipt_url ?? charge?.receipt_url ?? null
-  const guestAction = buyer && account && !account.isAnonymous
+  const guestAction = recovery ? { url: recovery.href, label: 'Pay invoice' }
+    : buyer && account && !account.isAnonymous
     ? {url:new URL(await buyerPaymentActivityPath(db,buyer,payment.id),env.NUXT_PUBLIC_PLATFORM_DOMAIN).toString(),label:'View details'}
     : receiptUrl?{url:receiptUrl,label:'View receipt'}:null
   await notifyFinancialNotification(env, db, {

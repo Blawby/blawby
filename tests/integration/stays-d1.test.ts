@@ -1412,7 +1412,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'firm', long_term_cancellation_policy: 'firm' })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
-    const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false })
+    const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false, feeMode: 'separate' })
     await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'US', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
     const template = await saveMessageTemplate(db, env, manager, null, { title: 'Reservation received', body: 'Thanks for your reservation.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } })
 
@@ -1637,7 +1637,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const subtotal = 30_000
     const expected = 31_000
     const paymentIntentId = 'pi_approved_stay'
-    const charge = { id: 'ch_approved_stay', object: 'charge', livemode: false, amount: expected, currency: 'usd',
+    const charge = { id: 'ch_approved_stay', object: 'charge', livemode: false, amount: expected, amount_captured: 0, currency: 'usd',
       created: Math.floor(Date.now() / 1000), payment_intent: paymentIntentId, payment_method: 'pm_card', receipt_url: 'https://pay.stripe.com/receipts/stay',
       billing_details: { email: 'ana@example.com' } }
     const paymentIntent = { id: paymentIntentId, object: 'payment_intent', livemode: false, currency: 'usd', amount: subtotal,
@@ -1761,6 +1761,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
         assert.deepEqual(await db.prepare('SELECT subject_id,captured_amount FROM payments WHERE id=?').bind(paymentIntent.metadata.blawby_payment_id).first(),
           { subject_id: bookingId, captured_amount: 0 })
         paymentIntent.amount_received = expected
+        charge.amount_captured = expected
         paymentIntent.status = 'succeeded'
         captures++
       } else {
@@ -1963,7 +1964,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: true })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
-    const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false })
+    const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false, feeMode: 'separate' })
     await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'US', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
     const intents: Array<{ id: string; amount: number; payment: string }> = []
     const refunds: string[] = []
@@ -2026,7 +2027,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
       const chargedAmount = payment.amount + surcharge
       const charge = { id: `ch_${paymentId}`, payment_intent: payment.stripe_payment_intent_id, livemode: false, amount: chargedAmount, created: Math.floor(Date.now() / 1000), billing_details: { email: 'ana@example.com' }, receipt_url: null }
       const authorized = { id: payment.stripe_payment_intent_id, livemode: false, currency: 'usd', amount: chargedAmount, amount_details: { surcharge: { amount: surcharge } }, created: charge.created, status: 'requires_capture', metadata: { blawby_payment_id: paymentId }, latest_charge: charge } as unknown as Stripe.PaymentIntent
-      await reconcilePaymentIntent(db, { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: chargedAmount }) } } as unknown as Stripe, payment, authorized, env)
+      await reconcilePaymentIntent(db, { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: chargedAmount, latest_charge: { ...charge, amount_captured: chargedAmount } }) } } as unknown as Stripe, payment, authorized, env)
       const stayId = (await requirePayment(db, ORG, paymentId)).subject_id!
       const stored = await db.prepare('SELECT total_minor, policy_json FROM bookings WHERE id = ?').bind(stayId).first<{ total_minor: number; policy_json: string }>()
       assert.deepEqual([stored!.total_minor, JSON.parse(stored!.policy_json).cancellation], [quote.total_minor, 'non_refundable'])

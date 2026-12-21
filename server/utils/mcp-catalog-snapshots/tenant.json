@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:595a4323f74ce75fadbe295cf8929cc77ca04dee2595d3a7e875a48025aa178a",
-  "documentationFingerprint": "sha256:e5711a4379cec8d171f44e3f0bf20883431258c1fd1af66309433ee2d170925c",
+  "fingerprint": "sha256:05e4b558121aa10e9646fbe6807653f5a26bc45863267356e5f7c6ff7adeeb9c",
+  "documentationFingerprint": "sha256:03331d5d36046291c69d162587a9e7a2ccc227c4d9bfb89ba45faefd45a95713",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -60662,7 +60662,7 @@
     {
       "name": "get_payments_dashboard_link",
       "title": "Get payments dashboard link",
-      "description": "Get the selected business’s authenticated Payments setup and dashboard URL when the owner wants to manage its Stripe integration. Returns a link for the person to open; it does not open a page, create an account, start onboarding, prepare a refund or change the integration. Identity and bank details are entered only in the dashboard’s Stripe-hosted flow.",
+      "description": "Get the selected business’s authenticated Blawby Payments setup and dashboard URL when the owner wants to manage its Stripe integration. Returns a link for the person to open; it does not open a page, create an account, start onboarding, prepare a refund or change the integration. Choose Standard or Separate fee billing in Payments before verification. Identity and bank details are entered in the Stripe-hosted flow.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

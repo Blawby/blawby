@@ -33,7 +33,7 @@ import { liveHomeSql } from '~/server/utils/billing'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
-import { cancelStayInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
+import { cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
 import { bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
@@ -5702,7 +5702,14 @@ export async function dispatchStayCheckoutDeadlines(env: CloudflareEnv, organiza
     if (row.id !== null) await publishEvent(env, { type: 'stay.checkout_expired', organization_id: organizationId, kind: 'request', id: row.id })
   }
   const next = checkout.find(row => row.id === null)?.due_at
-  return next ? Date.parse(next) : null
+  try {
+    const installment = await dispatchTaxedStandardInstallments(env, organizationId, now)
+    return next ? Math.min(Date.parse(next), installment ?? Infinity) : installment
+  } catch (error) {
+    if (!next) throw error
+    const installment = error instanceof BusinessWakeFailure ? error.next : null
+    throw new BusinessWakeFailure([error], 'Stripe installment collection could not start', Math.min(Date.parse(next), installment ?? Infinity))
+  }
 }
 
 /** Read the approved booking under its guest, using the terms accepted with the request. */

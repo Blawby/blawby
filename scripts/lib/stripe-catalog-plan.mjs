@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname } from 'node:path'
-import { BILLING_METER_KEYS, BILLING_METERS, NEW_SALE_PAID_PLAN_IDS, PAID_PLAN_PRICES, PAYMENTS_FEE, SERVICE_PRICES, homePrice } from '../../shared/billing-model.ts'
+import { BILLING_METER_KEYS, BILLING_METERS, NEW_SALE_PAID_PLAN_IDS, PAID_PLAN_PRICES, PAYMENTS_FEE, PAYMENTS_FEE_COLLECTION_LINES, SERVICE_PRICES, homePrice } from '../../shared/billing-model.ts'
 
 export const CATALOG_PLAN_SCHEMA_VERSION = 14
 export const CATALOG_APPLY_JOURNAL_SCHEMA_VERSION = 1
@@ -69,17 +69,18 @@ export const PLAN_DEFINITIONS = Object.freeze([
   },
   {
     name: 'Business',
-    description: 'Everything in Growth, plus online payments, direct stay booking, Google Calendar sync, Airbnb sync and Google Ads campaigns run from your dashboard and ChatGPT.',
+    description: 'Everything in Growth, plus Blawby Payments, direct stay booking, Google Calendar sync, Airbnb sync and Google Ads campaigns run from your dashboard and ChatGPT.',
     planId: 'business',
     amountCents: PAID_PLAN_PRICES.business.monthly,
     highlighted: false,
     features: [
       'Everything in Growth',
       'Direct stay booking with online payment',
-      'Online payments for paid bookings and one-time orders',
+      'Blawby Payments for paid bookings and one-time orders',
       'Buyer receipts and purchase history',
       'Refund, dispute and payout management',
       `${PAYMENTS_FEE}.`,
+      ...PAYMENTS_FEE_COLLECTION_LINES,
       'List, view and create Google Ads Search campaigns; set status and daily budgets',
       'Ad spend, clicks, impressions and conversions in your analytics',
       '10% of monthly ad spend for campaigns we manage.',

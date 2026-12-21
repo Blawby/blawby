@@ -603,7 +603,7 @@ function buildAuth(env: CloudflareEnv) {
   if (!env.STRIPE_SECRET_KEY) throw new Error('STRIPE_SECRET_KEY is required')
   const stripeClient = createStripeClient(env.STRIPE_SECRET_KEY)
   const loadStripePlans = createStripePlanLoader(stripeClient, env)
-  const upgradeItems = defineRequestState<ReadonlySet<string> | undefined>(() => undefined)
+  const upgradeBilling = defineRequestState<{ items?: ReadonlySet<string>; separate: boolean } | undefined>(() => undefined)
 
   const instance = betterAuth({
     baseURL: authBaseUrl,
@@ -965,7 +965,10 @@ function buildAuth(env: CloudflareEnv) {
         organization: { enabled: true },
         subscription: {
           enabled: true,
-          plans: async () => loadStripePlans(await hasRequestState() ? await upgradeItems.get() : undefined),
+          plans: async () => {
+            const billing = await hasRequestState() ? await upgradeBilling.get() : undefined
+            return loadStripePlans(billing?.items, billing?.separate)
+          },
           requireEmailVerification: true,
           authorizeReference: async ({ user, referenceId, action }, ctx) => {
             const member = await getOrgAdapter(ctx.context, configuredOrganizationOptions).findMemberByOrgId({
@@ -979,7 +982,7 @@ function buildAuth(env: CloudflareEnv) {
               options: configuredOrganizationOptions,
               permissions: { billing: ['update'] },
             }, ctx)
-            if (allowed && action === 'upgrade-subscription' && env.STRIPE_BILLING_METER_MIGRATION === 'true') {
+            if (allowed && action === 'upgrade-subscription') {
               // The plugin computes plan changes from price IDs. Use the
               // same generation as the existing contract throughout upgrade.
               const subscriptions = await ctx.context.adapter.findMany<Subscription>({
@@ -995,10 +998,12 @@ function buildAuth(env: CloudflareEnv) {
               })
               if (subscriptions.length > 1) throw new Error(`Organization ${referenceId} has more than one billed subscription`)
               const stripeSubscriptionId = subscriptions[0]?.stripeSubscriptionId
-              if (stripeSubscriptionId) {
-                const contract = await stripeClient.subscriptions.retrieve(stripeSubscriptionId)
-                await upgradeItems.set(new Set(contract.items.data.map(item => item.price.id)))
-              }
+              const [contract, account] = await Promise.all([
+                stripeSubscriptionId ? stripeClient.subscriptions.retrieve(stripeSubscriptionId) : null,
+                queryFirst<{ fee_mode: string }>(db, 'SELECT fee_mode FROM stripe_connected_accounts WHERE organization_id=?', [referenceId]),
+              ])
+              if (contract?.items.has_more) throw new Error('Stripe subscription items are incomplete')
+              await upgradeBilling.set({ separate: account?.fee_mode === 'separate', items: contract ? new Set(contract.items.data.map(item => item.price.id)) : undefined })
             }
             return allowed
           },

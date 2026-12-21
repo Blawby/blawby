@@ -1,6 +1,7 @@
 import Stripe from 'stripe'
 import { parse } from 'csv-parse/sync'
 import {executeBatch,queryAll,queryFirst,type DbClient} from '~/server/db'
+import type { PaymentsFeeMode } from '~/shared/billing-model'
 import {currencyFractionDigits,isCurrencyCode} from '~/shared/currencies'
 import { paymentsBillingBasis, paymentsCostBillingBasis, quotePaymentsBillingFx, readPaymentsBillingBasis } from './fx'
 import type {CloudflareEnv} from '~/server/utils/auth'
@@ -37,7 +38,7 @@ function feeReportRows(csv: string): Record<string, string>[] {
  }) as Record<string, string>[]
 }
 interface Snapshot { organization_id: string | null; amount: number; currency: string; revision: number; billing_basis_json: string | null }
-interface ConnectedOwner { stripe_account_id: string; organization_id: string }
+interface ConnectedOwner { stripe_account_id: string; organization_id: string; fee_mode: PaymentsFeeMode }
 
 async function readPayout(stripe: Stripe, payoutId: string, livemode: boolean, stripeAccount?: string) {
  try {
@@ -80,16 +81,16 @@ export async function ingestStripeFeeReport(db: DbClient, livemode: boolean, csv
   payoutGroups.set(row.balanceId, group)
  }
  if (payoutGroups.size) {
-  const accounts = await queryAll<ConnectedOwner>(db, `SELECT stripe_account_id,organization_id FROM stripe_connected_accounts WHERE livemode=? AND stripe_account_id IS NOT NULL
-   UNION SELECT stripe_account_id,organization_id FROM payment_servicing_tenants WHERE livemode=? ORDER BY stripe_account_id`, [Number(livemode), Number(livemode)])
+  const accounts = await queryAll<ConnectedOwner>(db, `SELECT stripe_account_id,organization_id,fee_mode FROM stripe_connected_accounts WHERE livemode=? AND stripe_account_id IS NOT NULL
+   UNION SELECT stripe_account_id,organization_id,fee_mode FROM payment_servicing_tenants WHERE livemode=? ORDER BY stripe_account_id`, [Number(livemode), Number(livemode)])
   if (new Set(accounts.map(account => account.stripe_account_id)).size !== accounts.length) throw new Error('Stripe connected account has ambiguous workspace attribution')
   const payouts = new Map<string, ConnectedOwner | null>()
   for (const [balanceId, payoutIds] of payoutGroups) {
    const group = [...fees].filter(([, row]) => row.balanceId === balanceId)
-   const owners = new Set<string | null>()
+   const owners = new Set<ConnectedOwner | null>()
    for (const id of payoutIds) {
     if (!payouts.has(id)) payouts.set(id, await payoutOwner(stripe, id, accounts, livemode))
-    owners.add(payouts.get(id)?.organization_id ?? null)
+    owners.add(payouts.get(id) ?? null)
    }
    if (owners.size > 1 || group.some(([, row]) => !payoutIds.has(row.incurredBy) && row.incurredBy !== balanceId)) {
     throw new Error(`Stripe balance transaction ${balanceId} cannot be allocated to one workspace at its posted amount`)
@@ -103,7 +104,7 @@ export async function ingestStripeFeeReport(db: DbClient, livemode: boolean, csv
     }
     const source = `stripe-fee:${Number(livemode)}:${balanceId}:${currency}`
     await recordStripeFee(db, stripe, env, {
-     source, incurredBy: balanceId, currency, amount: -balance.net, incurredAt: new Date(balance.created * 1000).toISOString(), tenant: owner,
+     source, incurredBy: balanceId, currency, amount: -balance.net, incurredAt: new Date(balance.created * 1000).toISOString(), tenant: owner.organization_id, feeMode: owner.fee_mode,
     }, group.map(([sourceId]) => sourceId))
    }
   }
@@ -111,25 +112,25 @@ export async function ingestStripeFeeReport(db: DbClient, livemode: boolean, csv
  for (const [source, row] of fees) {
   if (payoutGroups.has(row.balanceId)) continue
   const amount = stripeFeeMinor(row.scaled, row.currency)
-  const candidates = await queryAll<{ id: string; organization_id: string }>(db, `
-   SELECT p.id,p.organization_id FROM payments p WHERE p.livemode=?
+  const candidates = await queryAll<{ id: string; organization_id: string; fee_mode: PaymentsFeeMode }>(db, `
+   SELECT p.id,p.organization_id,COALESCE(json_extract(p.price_snapshot_json,'$.fee_mode'),'separate') AS fee_mode FROM payments p WHERE p.livemode=?
    AND (p.stripe_charge_id=? OR p.stripe_payment_intent_id=?
    OR EXISTS(SELECT 1 FROM payment_refunds r WHERE r.payment_id=p.id AND r.stripe_refund_id=?)
    OR EXISTS(SELECT 1 FROM payment_disputes d WHERE d.payment_id=p.id AND d.stripe_dispute_id=?)) LIMIT 2`,
   [Number(livemode), row.incurredBy, row.incurredBy, row.incurredBy, row.incurredBy])
   const payment = candidates[0]
-  const connected = row.incurredBy.startsWith('acct_') ? await queryAll<{ organization_id: string }>(db, `
-   SELECT organization_id FROM stripe_connected_accounts WHERE stripe_account_id=? AND livemode=?
-   UNION SELECT organization_id FROM payment_servicing_tenants WHERE stripe_account_id=? AND livemode=? LIMIT 2`,
+  const connected = row.incurredBy.startsWith('acct_') ? await queryAll<ConnectedOwner>(db, `
+   SELECT stripe_account_id,organization_id,fee_mode FROM stripe_connected_accounts WHERE stripe_account_id=? AND livemode=?
+   UNION SELECT stripe_account_id,organization_id,fee_mode FROM payment_servicing_tenants WHERE stripe_account_id=? AND livemode=? LIMIT 2`,
   [row.incurredBy, Number(livemode), row.incurredBy, Number(livemode)]) : []
   if (candidates.length > 1 || connected.length > 1) throw new Error('Stripe fee has ambiguous workspace attribution')
   const tenant = payment?.organization_id ?? connected[0]?.organization_id ?? null
-  await recordStripeFee(db, stripe, env, { source, incurredBy: row.incurredBy, currency: row.currency, amount, incurredAt: row.incurredAt, tenant, paymentId: payment?.id })
+  await recordStripeFee(db, stripe, env, { source, incurredBy: row.incurredBy, currency: row.currency, amount, incurredAt: row.incurredAt, tenant, feeMode: payment?.fee_mode ?? connected[0]?.fee_mode, paymentId: payment?.id })
  }
 }
 
 async function recordStripeFee(db: DbClient, stripe: Stripe, env: CloudflareEnv, fee: {
- source: string; incurredBy: string; currency: string; amount: number; incurredAt: string; tenant: string | null; paymentId?: string
+ source: string; incurredBy: string; currency: string; amount: number; incurredAt: string; tenant: string | null; feeMode?: PaymentsFeeMode; paymentId?: string
 }, superseded: string[] = []) {
  const { source, incurredBy, currency, amount, incurredAt, tenant, paymentId } = fee
  if (superseded.length && await queryFirst(db, `SELECT 1 FROM payment_cost_snapshots
@@ -141,14 +142,15 @@ async function recordStripeFee(db: DbClient, stripe: Stripe, env: CloudflareEnv,
  if (old?.organization_id && old.organization_id !== tenant) throw new Error('Stripe fee attribution changed for an already billed native identity')
  if (old?.amount === amount && (old.organization_id || !tenant)) return
 
+ const separatelyBilled = tenant && fee.feeMode === 'separate'
  const previous = old?.organization_id ? old.amount : 0
  const delta = amount - previous
  const revision = (old?.revision ?? 0) + 1
  if (!isCurrencyCode(currency)) throw new Error('Unsupported native fee currency')
- const retainedQuote = old?.organization_id ? readPaymentsBillingBasis(old.billing_basis_json, old.amount, old.currency).fx_quote : null
- const quote = retainedQuote ?? (tenant ? await quotePaymentsBillingFx(stripe, currency) : null)
- const basis = tenant ? paymentsBillingBasis(amount, currency, quote) : null
- const usage: PaymentUsage | null = tenant && delta ? {
+ const retainedQuote = old?.billing_basis_json ? readPaymentsBillingBasis(old.billing_basis_json, old.amount, old.currency).fx_quote : null
+ const quote = retainedQuote ?? (separatelyBilled ? await quotePaymentsBillingFx(stripe, currency) : null)
+ const basis = separatelyBilled ? paymentsBillingBasis(amount, currency, quote) : null
+ const usage: PaymentUsage | null = tenant && separatelyBilled && delta ? {
   organizationId: tenant, paymentId: paymentId, kind: old?.organization_id ? 'stripe_cost_adjustment' : 'stripe_cost',
   currency: currency, amount: delta, billingBasis: paymentsCostBillingBasis(previous, amount, currency, quote),
   sourceId: `${source}:revision:${revision}`, occurredAt: incurredAt,

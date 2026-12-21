@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { createTenantPage } from '../../server/utils/content/pages.ts'
+import { PAYMENTS_FEE_TERMS_VERSION } from '../../shared/billing-model.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { captureEvents } from './support/events.ts'
@@ -166,6 +169,8 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       if (method === 'POST' && url.pathname === '/v2/core/accounts') {
         assert.equal(created, false, 'Stripe is asked to create the account once')
         const input = JSON.parse(String(request instanceof Request ? await request.text() : init?.body))
+        assert.equal(input.dashboard, 'express')
+        assert.deepEqual(input.defaults.responsibilities, { fees_collector: 'application', losses_collector: 'stripe' })
         assert.equal(input.identity.country, 'US', 'Stripe receives the country the merchant selected')
         assert.deepEqual(input.metadata, { blawby_organization_id: 'org' })
         created = true
@@ -192,10 +197,10 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
         return Response.json({ object: 'login_link', url: 'https://connect.stripe.com/express/acct_payouts/proof' })
       }
       if (method === 'GET' && url.pathname === '/v2/core/accounts/acct_payouts') return Response.json(account)
-      if (method === 'GET' && url.pathname === '/v1/subscriptions/sub_payouts') return Response.json({ id: 'sub_payouts', object: 'subscription', customer: 'cus_payouts', livemode: false,
+      if (method === 'GET' && url.pathname === '/v1/subscriptions/sub_payouts') return Response.json({ id: 'sub_payouts', object: 'subscription', customer: 'cus_payouts', livemode: false, status: 'active',
         items: { object: 'list', data: [
           { id: 'si_business', price: { id: 'price_business', product: { id: 'prod_business', metadata: { plan_id: 'business' } }, currency: 'usd', billing_scheme: 'per_unit', unit_amount: 14900, recurring: { interval: 'month', usage_type: 'licensed' } } },
-          ...[['captured_volume', '0.014'], ['stripe_cost', '1']].map(([family, amount]) => ({ id: `si_${family}`, price: { id: `price_${family}`, product: { id: `prod_${family}`, metadata: { product_family: family } }, currency: 'usd', billing_scheme: 'per_unit', unit_amount_decimal: amount, recurring: { interval: 'month', usage_type: 'metered' } } })),
+          ...[['captured_volume', '0.014'], ['stripe_cost', '1']].map(([family, amount]) => ({ id: `si_${family}`, price: { id: `price_${family}`, product: { id: `prod_${family}`, metadata: { product_family: family } }, currency: 'usd', billing_scheme: 'per_unit', unit_amount_decimal: amount, recurring: { interval: 'month', usage_type: 'metered', meter: `mtr_${family}` } } })),
         ] } })
       if (method === 'GET' && url.pathname === '/v1/tax/settings') return Response.json({ status: 'inactive' })
       if (method === 'GET' && url.pathname === '/v1/tax/registrations') return Response.json({ data: [] })
@@ -212,13 +217,34 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       // A cookie session still needs a same-origin browser request; the app's bearer session does not.
       assert.equal((await call('', { cookie })).status, 403)
       assert.equal((await call('', app_, { return_to: 'web' })).status, 422)
+      for (const [selection, field] of [
+        [{ accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }, 'fee_mode'],
+        [{ fee_mode: 'separate', accept_fee_terms: false, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }, 'accept_fee_terms'],
+        [{ fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: '2026-12-20' }, 'accept_fee_terms'],
+      ] as const) {
+        const refused = await call('', app_, { country: 'US', return_to: 'app', ...selection })
+        assert.equal(refused.status, 422)
+        assert.deepEqual(refused.body.data, { field })
+      }
       assert.equal(created, false)
-      const unsupported = await call('', app_, { country: 'VN', return_to: 'app' })
+      const accepted = { fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }
+      const unpublished = await call('', app_, { ...accepted, country: 'US' })
+      assert.equal(unpublished.status, 409)
+      assert.equal(created, false)
+      await db.batch([
+        db.prepare("INSERT INTO organization (id,name,slug,theme_id,status,onboarding_status,vertical,default_currency,timezone) VALUES ('platform','Blawby','platform','blawby-theme-v1','active','active','service','USD','UTC')"),
+        db.prepare("INSERT INTO organization_locales (id,organization_id,locale,is_source,status) VALUES ('platform-en','platform','en',1,'published')"),
+      ])
+      await createTenantPage(db, { organizationId: 'platform', userId: null, env,
+        data: { path: '/policies/terms', title: 'Terms of Service', page_type: 'legal', locale: 'en',
+          blocks: [{ type: 'markdown', data: { markdown: readFileSync(new URL('../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' } }] },
+      })
+      const unsupported = await call('', app_, { country: 'VN', return_to: 'app', fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION })
       assert.equal(unsupported.status, 422)
       assert.deepEqual(unsupported.body.data, { code: 'STRIPE_COUNTRY_UNSUPPORTED', field: 'country' })
       assert.equal(created, false, 'An unsupported country is rejected before Stripe account creation')
-      const starting = call('', app_, { country: 'US', return_to: 'app' })
-      await createStarted
+      const starting = call('', app_, { country: 'US', return_to: 'app', fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION })
+      await Promise.race([createStarted, starting.then(result => assert.fail(`Stripe creation did not start: ${JSON.stringify(result)}`))])
       // A second Add payout method while Stripe is still creating the account is refused in words, not with Stripe's idempotency error.
       assert.deepEqual(await call('', app_, { return_to: 'app' }), { status: 409, body: { status: 409, statusText: 'Payout setup is already starting for this business. Finish it in the window where it opened, or try again in a minute.', message: 'Payout setup is already starting for this business. Finish it in the window where it opened, or try again in a minute.', data: { code: 'CONNECT_SETUP_IN_PROGRESS' } } })
       releaseCreate()

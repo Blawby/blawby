@@ -16,7 +16,8 @@ export default defineHandler(async event=>{
  const stripe=paymentsStripe(env,account.livemode)
  try {
   const native=await stripe.v2.core.accounts.retrieve(account.stripe_account_id)
-  if(native.dashboard!=='express'||native.livemode!==account.livemode)throw new HTTPError({statusCode:409,statusMessage:failure,data:{code:'CONNECT_DASHBOARD_SCOPE_INVALID',field:'account.dashboard'}})
+  if(native.dashboard !== (account.fee_mode === 'standard' ? 'full' : 'express') || native.livemode!==account.livemode)throw new HTTPError({statusCode:409,statusMessage:failure,data:{code:'CONNECT_DASHBOARD_SCOPE_INVALID',field:'account.dashboard'}})
+  if (native.dashboard === 'full') return jsonResponse({ url: `https://dashboard.stripe.com/${native.id}${account.livemode ? '' : '/test'}/dashboard` })
   const link=await stripe.accounts.createLoginLink(account.stripe_account_id)
   if (!link.url || new URL(link.url).protocol !== 'https:') throw new HTTPError({statusCode:502,statusMessage:failure,data:{code:'CONNECT_DASHBOARD_INVALID',field:'url'}})
   return jsonResponse({url:link.url})

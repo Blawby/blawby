@@ -55,29 +55,31 @@ export async function recordPaymentUsage(db: DbClient, env: CloudflareEnv, event
   await execute(db, write.query, write.params)
 }
 
-/** The metered price terms shared by Payments usage and service eligibility. */
+/** Read the price actually attached to this subscription, including contracted rates. */
+export function subscriptionMeterRate(subscription: Stripe.Subscription, key: BillingMeterKey): number | null {
+  if (subscription.items.has_more) throw new Error('Stripe subscription items are incomplete')
+  const items = subscription.items.data.filter(row => typeof row.price.product !== 'string' && !row.price.product.deleted && row.price.product.metadata.product_family === key)
+  if (!items.length) return null
+  const price = items[0]!.price
+  const value = price.unit_amount_decimal === null ? NaN : Number(String(price.unit_amount_decimal))
+  if (items.length !== 1 || !price.recurring?.meter || price.currency !== 'usd' || price.recurring.interval !== 'month' ||
+    price.recurring.usage_type !== 'metered' || price.billing_scheme !== 'per_unit' || !Number.isFinite(value) || value < 0) {
+    throw new HTTPError({ statusCode: 502, statusMessage: 'Stripe subscription has invalid metered pricing', data: { code: 'PAYMENT_PRICING_INVALID', field: key } })
+  }
+  return value
+}
+
 export function paymentUsagePricing(subscription: Stripe.Subscription) {
   planSubscriptionItem(subscription)
-  const rate = (key: BillingMeterKey): number | null => {
-    const item = subscription.items.data.find(row => typeof row.price.product !== 'string' && !row.price.product.deleted && row.price.product.metadata.product_family === key)
-    if (!item) return null
-    // The SDK reads a decimal amount as a Decimal; its string is the exact amount.
-    const value = item.price.unit_amount_decimal === null ? NaN : Number(String(item.price.unit_amount_decimal))
-    if (item.price.recurring?.usage_type !== 'metered' || item.price.billing_scheme !== 'per_unit' || !Number.isFinite(value) || value < 0) throw new HTTPError({ statusCode: 502, statusMessage: 'Stripe subscription has invalid payment pricing', data: { code: 'PAYMENT_PRICING_INVALID', field: key } })
-    return value
-  }
-  const capturedVolume = rate('captured_volume')
-  const stripeCost = rate('stripe_cost')
-  const adSpend = rate('ad_spend')
-  if (capturedVolume === null || stripeCost === null) throw new HTTPError({ statusCode: 502, statusMessage: 'The subscription is missing required payment prices', data: { code: 'PAYMENT_PRICING_INVALID', field: capturedVolume === null ? 'captured_volume' : 'stripe_cost' } })
+  const capturedVolume = subscriptionMeterRate(subscription, 'captured_volume')
+  const stripeCost = subscriptionMeterRate(subscription, 'stripe_cost')
+  if (capturedVolume === null || stripeCost === null) throw new HTTPError({ statusCode: 409, statusMessage: 'The subscription is missing required payment prices', data: { code: 'PAYMENT_PRICING_INVALID', field: capturedVolume === null ? 'captured_volume' : 'stripe_cost' } })
   return {
-      currency: 'USD' as const,
-      units: 'cents' as const,
-      captured_volume_rate: capturedVolume,
-      captured_volume_rate_percent: ratePercent(capturedVolume),
-      stripe_cost_rate: stripeCost,
-      ad_spend_rate: adSpend,
-      ad_spend_rate_percent: adSpend === null ? null : ratePercent(adSpend),
-      livemode: subscription.livemode,
+    currency: 'USD' as const,
+    units: 'cents' as const,
+    captured_volume_rate: capturedVolume,
+    captured_volume_rate_percent: ratePercent(capturedVolume),
+    stripe_cost_rate: stripeCost,
+    livemode: subscription.livemode,
   }
 }

@@ -3084,6 +3084,7 @@
   "cms.stay_setup_rooms_detail": "Indica quante persone possono soggiornare e quali spazi avranno a disposizione.",
   "cms.stay_setup_amenities": "Indica quali servizi offre il tuo alloggio",
   "cms.stay_setup_photos": "Aggiungi foto del tuo alloggio",
+  "cms.stay_setup_photos_detail": "Ti servono {count} foto per continuare. Potrai aggiungerne altre o modificarle in seguito.",
   "cms.stay_setup_title": "Dai un titolo al tuo annuncio",
   "cms.stay_setup_title_detail": "Scegli un titolo breve che aiuti gli ospiti a riconoscere il tuo alloggio.",
   "cms.stay_setup_highlights": "Cosa rende speciale il tuo alloggio?",

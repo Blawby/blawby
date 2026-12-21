@@ -2905,9 +2905,13 @@ test('the calendar of one home opens its year, month, night editor and booking l
   // A night low in the month opens Selected nights with one read of them and the screens it reads ahead, without reading the calendar again,
   // and the grid scrolls it above the sheet.
   const late = calendar.homes[0]!.nights.filter(item => item.date > today && item.available && item.date.startsWith(month)).at(-1)!
+  // The month is opened by an address that names a day and not its month, as a link from another screen does: the night keeps the calendar's
+  // own address, so the calendar behind it is not read again.
+  const dayAddress = `${path}?${new URLSearchParams({ product_id: home.id, view: 'month', date: late.date })}`
+  await open(page, dayAddress)
   // The month reads the screens it declares ahead (its neighbouring months, a reservation, open nights) once it is drawn; they complete before
   // the reads this tap causes are counted.
-  const monthResponse = await page.request.get(resolveDashboardRoute(route('month', month))!.documentPath)
+  const monthResponse = await page.request.get(resolveDashboardRoute(dayAddress)!.documentPath)
   expect(monthResponse.status()).toBe(200)
   const monthAhead = (catalogScreenDocumentSchema.parse(await monthResponse.json()).read_ahead ?? []).map(to => resolveDashboardRoute(to)!.documentPath)
   expect(monthAhead.length).toBeGreaterThan(0)

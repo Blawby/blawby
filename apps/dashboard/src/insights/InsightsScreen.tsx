@@ -400,7 +400,9 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
             const expanded = !scored || expandedReview === review.id
             const rating = [review.author, '★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')
             return <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}
-              style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.card }]}>
+              style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.muted, paddingStart: 10 }]}>
+              {/* The review a link named is marked as a list's selected row is: muted, with the accent bar at its start. */}
+              {focused === review.id ? <View aria-hidden testID="insights-review-focused" style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: colors.accent }} /> : null}
               {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
                 onPress={() => setToggled({ focused, review: expanded ? null : review.id })}>
                 <Text style={{ color: colors.text, ...strongText }}>{[review.author, `★ ${review.category_rating}`].filter(Boolean).join(' · ')}</Text>

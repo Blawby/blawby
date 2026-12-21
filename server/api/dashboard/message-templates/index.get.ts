@@ -7,7 +7,7 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
 import { listMessageTemplates } from '~/server/domain/guest-messaging'
-import { messageScheduleLabel } from '~/utils/message-schedule-presentation'
+import { messageScheduleLabel } from '~/server/utils/message-schedule-presentation'
 import { applicationLocale } from '~/server/utils/localization'
 import { messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
 

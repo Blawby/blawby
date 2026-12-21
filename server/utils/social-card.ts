@@ -24,7 +24,7 @@ import { mediaStillUrl, resolveOwnerPicture } from '~/shared/media-placement-con
 import { platformHomeSocialCardCopy } from '~/server/utils/platform-home-social-card'
 import { publicLocationProtectedSql } from '~/server/utils/public-location-privacy'
 import { publicLocationIsProtected } from '~/shared/location-sharing'
-import type { OrganizationSocialCardRefresh } from '~/utils/social-card-refresh'
+import type { OrganizationSocialCardRefresh } from '~/server/utils/social-card-refresh'
 
 export function hashSocialCardGenerationInput(value: string): string {
   return bytesToHex(sha256(new TextEncoder().encode(value)))

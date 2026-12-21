@@ -2,7 +2,7 @@ import { isDemoOrganization } from '~/shared/demo'
 import { isAPIError } from 'better-auth/api'
 import { HTTPError, type H3Event } from 'nitro'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
-import type { PlatformAdminPermission } from '~/utils/platform-admin-access'
+import type { PlatformAdminPermission } from '~/server/utils/platform-admin-access'
 
 export async function hasPlatformEventPermission(
   event: H3Event,

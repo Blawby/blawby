@@ -1004,7 +1004,8 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       conversation_id = order.conversation_id
       path = conversation(conversation_id)
       action = path ? { type: 'open', label: shipping ? 'Ship' : 'Collected', path } : null
-      sheet = { heading: ct('task_order'), title: platformText(locale, 'order.number', { number: order.number }), date: row.due_at ? day(row.due_at) : null }
+      // "Ship by Wed, Dec 9" is its day.
+      sheet = { heading: ct('task_order'), title: platformText(locale, 'order.number', { number: order.number }), date: null }
       const picture = order.first_product_id ? context.product(order.first_product_id) : null
       face = picture ? 'photo' : 'compact'
       image = picture?.imageUrl ?? null
@@ -1022,6 +1023,8 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   // A person's work whose day has passed is overdue: a clean on its checkout day, anything else on its due day.
   workDay ??= (PERSON_WORK.has(row.kind) || row.kind === 'order_fulfillment') && row.due_at !== null ? localDateAt(new Date(row.due_at), zone) : null
   const overdue = row.status === 'open' && workDay !== null && workDay < today ? tx('overdue_since_date', { date: calendarDay(workDay) }) : null
+  // A late order's day is the overdue line, not its ship-by line as well.
+  if (overdue && row.kind === 'order_fulfillment') when = null
   if (row.status !== 'open') {
     face = 'compact'
     when = null

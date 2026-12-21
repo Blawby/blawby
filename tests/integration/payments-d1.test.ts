@@ -1806,6 +1806,11 @@ test('a Standard installment uses finalized Stripe Tax, then its payment closes 
    if (url.pathname === '/v1/payment_intents/pi_february') return Response.json({ id: 'pi_february', object: 'payment_intent', livemode: false, created, currency: 'usd', amount: 106625, amount_received: 106625, status: 'succeeded',
     latest_charge: { id: 'ch_february', object: 'charge', amount: 106625, amount_captured: 106625, application_fee_amount: 1493, created, receipt_url: 'https://pay.stripe.com/receipts/february', billing_details: { email: null } }, metadata: {} })
    if (url.pathname === '/v1/refunds/re_february') return Response.json({ id: 're_february', object: 'refund', amount: 106625, currency: 'usd', status: 'succeeded', payment_intent: 'pi_february', reason: 'requested_by_customer', metadata: {} })
+   if (url.pathname === '/v1/invoice_payments') {
+    assert.equal(url.searchParams.get('payment[payment_intent]'), 'pi_february')
+    assert.equal(url.searchParams.get('expand[0]'), 'data.invoice')
+    return Response.json({ object: 'list', has_more: false, data: [{ invoice: revision }] })
+   }
    return null
   }, { january: 'succeeded' })
   const stripe = getStripe(env)
@@ -1822,6 +1827,8 @@ test('a Standard installment uses finalized Stripe Tax, then its payment closes 
    notice: { kind: 'payment_failed', nativeId: revision.id, status: 'invoice.payment_failed', amount: 106625, hostedInvoiceId: revision.id } })
   assert.equal(await dispatchStayCheckoutDeadlines(env, ORG, dueAt + 1000), null)
   paid = true
+  const deliverRefund = () => deliver('evt_re_february', 'refund.created', { id: 're_february', metadata: {} })
+  await assert.rejects(deliverRefund, /Stripe refund arrived before its Blawby invoice payment/u)
 
   // Stripe collects February: its payment is recorded and its Today task closes in the same batch; a redelivery changes nothing.
   for (const id of ['evt_in_february', 'evt_in_february_again']) await deliver(id, 'invoice.paid', { id: 'in_february', metadata: {} })
@@ -1833,7 +1840,8 @@ test('a Standard installment uses finalized Stripe Tax, then its payment closes 
   assert.equal(listReads, before)
 
   // February's money the host gave back is not owed again: a refund the host sends never creates a balance.
-  await deliver('evt_re_february', 'refund.updated', { id: 're_february', metadata: {} })
+  await deliverRefund()
+  await deliverRefund()
   assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE stripe_payment_intent_id = 'pi_february'").first('refunded_amount'), 106625)
   assert.deepEqual([await february(), await owes()], ['done', []])
 

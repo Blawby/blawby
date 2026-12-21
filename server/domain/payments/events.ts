@@ -339,7 +339,7 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
     if (!isRecord(snapshot)) throw new Error('Captured payment has no pricing snapshot')
     const billedSeparately = paymentFeeMode(snapshot) === 'separate' && Boolean(payment.livemode) === platformLivemode(env)
     const refundableFee = refundsPaymentFee(snapshot)
-    const charge = (refundableFee && snapshot.invoice_id) || (billedSeparately && !snapshot.invoice_id)
+    const charge = billedSeparately && !snapshot.invoice_id
       ? await stripe.charges.retrieve(payment.stripe_charge_id, {}, { stripeAccount: payment.stripe_account_id }) : null
     if (billedSeparately) {
       const sourceId = `capture:${payment.stripe_account_id}:${payment.livemode}:${payment.stripe_payment_intent_id}`
@@ -351,24 +351,7 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
       })
       await recordPaymentsVolumeBilled(db, { organizationId: payment.organization_id, paymentId: payment.id, volumeMinor: basis.amount, currency: basis.currency })
     }
-    // An invoice refund can arrive before invoice.paid has saved the payment. Stripe's captured charge names its refunds.
-    if (charge && refundableFee && charge.amount_refunded > payment.refunded_amount) {
-      for await (const refund of stripe.refunds.list({ charge: charge.id, limit: 100 }, { stripeAccount: payment.stripe_account_id })) {
-        let requestedInStripe = false
-        if (billedSeparately) {
-          const created = stripe.events.list({
-            type: 'refund.created', created: { gte: refund.created, lte: refund.created }, limit: 100,
-          }, { stripeAccount: payment.stripe_account_id })
-          for await (const event of created) {
-            if (event.type !== 'refund.created' || event.data.object.id !== refund.id) continue
-            requestedInStripe = Boolean(event.request?.id)
-            break
-          }
-        }
-        await reconcileRefundState(db, stripe, payment, refund, env, requestedInStripe)
-      }
-    }
-    if (refundableFee && (payment.refunded_amount > 0 || (charge?.amount_refunded ?? 0) > 0)) {
+    if (refundableFee && payment.refunded_amount > 0) {
       await reconcilePaymentFeeCredits(db, stripe, env, payment)
     }
   }
@@ -588,8 +571,19 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
       const object = event.data.object as Stripe.Refund
       const refund = await stripe.refunds.retrieve(object.id,{}, {stripeAccount:event.account})
       const intentId = typeof refund.payment_intent==='string'?refund.payment_intent:refund.payment_intent?.id
+      if (!intentId) return
       const payment = await queryFirst<Payment>(db,'SELECT * FROM payments WHERE stripe_account_id=? AND livemode=? AND stripe_payment_intent_id=?',[event.account,Number(event.livemode),intentId])
-      if (!payment) return
+      if (!payment) {
+        // Stripe redelivers the original signed refund event if invoice.paid has not saved the payment yet.
+        const linked = stripe.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: intentId }, expand: ['data.invoice'], limit: 100 }, { stripeAccount: event.account })
+        for await (const { invoice } of linked) {
+          if (typeof invoice === 'string') throw new Error('Stripe did not expand the refund’s invoice')
+          if (invoice.metadata?.blawby_booking_id || invoice.parent?.subscription_details?.metadata?.blawby_product_id) {
+            throw new Error('Stripe refund arrived before its Blawby invoice payment')
+          }
+        }
+        return
+      }
       await reconcileRefundState(db,stripe,payment,refund,env,event.type==='refund.created'&&Boolean(event.request?.id))
       return
     }

@@ -1923,7 +1923,7 @@ async function openTodayUnread(page: Page, baseURL: string, slug: string, answer
   expect((await reported).status()).toBe(200)
 }
 
-test('a first read answered 404 shows not found with the way back and no Try again', async ({ page, baseURL }) => {
+test('a first read answered 404 shows not found with the way to the reader\'s businesses and no Try again', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
@@ -1933,9 +1933,10 @@ test('a first read answered 404 shows not found with the way back and no Try aga
   await expect(page.getByText('Agenda diagnostic 404')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
   await expect(page.getByTestId('app-failure')).toHaveCount(0)
-  await notFound.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(page.getByTestId('today-title')).toBeVisible()
-  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL!).href)
+  // Today is its own way back, so the refused Today offers the reader's businesses rather than a Back that stays on it.
+  await expect(notFound.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0)
+  await notFound.getByRole('button', { name: 'Your businesses', exact: true }).click()
+  await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL!).href)
 })
 
 test('a first read answered 500 says the catalog sentence with Try again and no server text', async ({ page, baseURL }) => {

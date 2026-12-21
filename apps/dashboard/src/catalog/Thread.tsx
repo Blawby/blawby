@@ -473,7 +473,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
-        {entry.checklist ? <ChecklistCard checklist={entry.checklist} ink={ink} L={L} open={() => { if (entry.time === null) throw new Error('A submitted checklist arrived without its time'); setSubmitted({ checklist: entry.checklist!, taken: entry.time, assignee: firstName(entry.assigned_user_id) }) }} />
+        {entry.checklist ? <ChecklistCard checklist={entry.checklist} ink={ink} L={L} open={() => setSubmitted({ checklist: entry.checklist!, taken: entry.time, assignee: firstName(entry.assigned_user_id) })} />
           : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })}
             open={at => setViewer({ photos: entry.photos.map(photo => Platform.OS === 'android' ? photo.preview_url ?? photo.url : photo.url), at })} ink={ink} /> : null}
         {entry.body && !entry.checklist ? <View testID={`conversation-bubble:${entry.id}`} style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? entry.id.startsWith('pending:') ? ink.secondary : ink.text : ink.secondary }}>

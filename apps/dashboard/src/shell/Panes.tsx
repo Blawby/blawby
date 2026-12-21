@@ -24,7 +24,7 @@ import { Button } from '../agreement/ui'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
 export type Ink = DashboardPresentation['light']
-export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'more_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'not_found_label' | 'not_found_detail' | 'load_failure_image' | 'screen_names'>
+export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'more_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'not_found_label' | 'not_found_detail' | 'businesses_label' | 'load_failure_image' | 'screen_names'>
 type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
 
@@ -33,7 +33,7 @@ type Mode = 'index' | 'pair' | 'yield'
  * A page of this workspace the server refused (403, 404) says so in its pane, with the way back, under the member's own tabs. An ended session or a
  * business the reader is not in goes on to the route, whose screen for it replaces the workspace; so does a failure without the workspace's words.
  */
-class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(reread: () => void): ReactNode | null }, { cause?: { error: unknown } }> {
+class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(): ReactNode | null }, { cause?: { error: unknown } }> {
   state: { cause?: { error: unknown } } = {}
   static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
   // A refused read was reported where it was read.
@@ -42,7 +42,7 @@ class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause
     if (!this.state.cause) return this.props.children
     const refused = readRefused(this.state.cause.error)
     if (refused) {
-      const shown = refused.status === 401 || refused.code === 'ORGANIZATION_NOT_FOUND' ? null : this.props.refused(() => this.setState({ cause: undefined }))
+      const shown = refused.status === 401 || refused.code === 'ORGANIZATION_NOT_FOUND' ? null : this.props.refused()
       if (shown === null) throw this.state.cause.error
       return shown
     }
@@ -414,9 +414,10 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     <FailureCard testID="dashboard-screen-failure" origin={host.apiBaseUrl} ink={ink} failure={{ ...unreadable, message: unreadable.title, retry,
       back: { label: labels.back_label, go: () => void host.dismiss(way).catch(report) } }} />
   </View> : null
-  // Back from a refused screen that is itself the way out reads it again, as landing on it would.
-  const screenRefused = (reread: () => void) => labels ? <View style={{ flex: 1, alignItems: 'center', justifyContent: asSheet('flex-start', 'center'), padding: asSheet(gutter, 0) }}>
-    <NotFound origin={host.apiBaseUrl} ink={ink} title={labels.not_found_label} detail={labels.not_found_detail} back={{ label: labels.back_label, go: () => { if (way === level.path) reread(); else void host.dismiss(way).catch(report) } }} />
+  // A refused screen that is itself the way out has nowhere to go back to: it offers the reader's businesses, as an unknown workspace does.
+  const screenRefused = () => labels ? <View style={{ flex: 1, alignItems: 'center', justifyContent: asSheet('flex-start', 'center'), padding: asSheet(gutter, 0) }}>
+    <NotFound origin={host.apiBaseUrl} ink={ink} title={labels.not_found_label} detail={labels.not_found_detail} back={way === level.path ? { label: labels.businesses_label, go: () => void host.dismiss('/dashboard/select-organization').catch(report) }
+      : { label: labels.back_label, go: () => void host.dismiss(way).catch(report) }} />
   </View> : null
   return <View ref={frameRef} onLayout={measured && (event => measured(event.nativeEvent.layout.height))} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
     {sheetable ? <View style={{ display: sheet, alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: head?.compact_sheet ? 8 : 16, backgroundColor: ink.border }} /> : null}

@@ -58,7 +58,7 @@ function chrome(locale: string): WorkspaceDescription['chrome'] {
     account_label: platformText(locale, 'cms.account_value_1', { value_1: '{name}' }), account_to: ACCOUNT_SETTINGS_DESTINATION.to, account_menu: accountMenu!.endpoint, mark: '/platform/blawby.svg',
     impersonating_label: platformText(locale, 'cms.impersonating_content_1', { content_1: '{name}' }), stop_impersonating_label: platformText(locale, 'cms.stop_impersonating'),
     load_failure_label: platformText(locale, 'cms.value_1_could_not_be_loaded', { value_1: '{name}' }), page_failure_label: platformText(locale, 'cms.page_could_not_be_loaded'),
-    not_found_label: platformText(locale, 'cms.page_not_found'), not_found_detail: platformText(locale, 'cms.page_not_found_detail'),
+    not_found_label: platformText(locale, 'cms.page_not_found'), not_found_detail: platformText(locale, 'cms.page_not_found_detail'), businesses_label: platformText(locale, 'cms.your_businesses'),
     unreachable_label: platformText(locale, 'cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again'),
     write_failure_label: platformText(locale, 'cms.dashboard_write_failed'), empty_date_label: platformText(locale, 'stay.add_date'),
     load_failure_image: '/images/empty-states/error.webp',

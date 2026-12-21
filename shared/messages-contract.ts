@@ -66,7 +66,11 @@ export function conversationDeliveryFailed(deliveries: readonly Pick<Conversatio
   return deliveries.length > 0 && deliveries.every(delivery => delivery.status === 'failed' || delivery.status === 'skipped')
 }
 
-export interface ConversationMessage {
+/** A message. `checklist` is a turnover checklist submitted with Done, each item as required and answered, flagged first, its photo one of
+ * `photos`; such a message always says its own time, the time its photos were taken. */
+export type ConversationMessage = ConversationMessageFields & ({ checklist?: undefined; time: string | null } | { checklist: ChecklistSubmissionView; time: string })
+
+interface ConversationMessageFields {
   type: 'message'
   id: string
   sequence: number
@@ -81,14 +85,11 @@ export interface ConversationMessage {
   job_status?: 'open' | 'done' | 'skipped' | 'cancelled' | null
   /** An open clean: whether its cleaner has accepted it (#2091). */
   job_confirmation?: 'confirmed' | 'not_confirmed' | null
-  /** A turnover checklist submitted with Done: each item as required and answered, flagged first, its photo one of `photos`. */
-  checklist?: ChecklistSubmissionView
   /** For the business: the cleaner who submitted it, when they are in the conversation to be messaged. */
   assigned_user_id?: string
   /** An Instagram or Facebook comment: what it is, and the post it is under. */
   comment?: { label: string; permalink: string | null }
   sent_at: string
-  time: string | null
   body: string | null
   photos: InboxPhoto[]
   files: InboxFile[]

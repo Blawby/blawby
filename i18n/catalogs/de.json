@@ -3343,7 +3343,7 @@
   "cms.this_item_is_already_in_every_collection": "Dieser Artikel ist bereits in jeder Sammlung.",
   "cms.this_location_has_no_settings_to_save": "Dieser Standort hat keine zu speichernden Einstellungen.",
   "cms.this_offering_has_no_session_availability_choose_a_configured_experience_or_legal": "Für dieses Angebot ist keine Terminverfügbarkeit hinterlegt. Wählen Sie ein eingerichtetes Erlebnis oder eine Rechtsberatung.",
-  "cms.this_offering_is_not_assigned_to_the_value_1_in_this_address": "Dieses Angebot ist nicht {value_1} unter dieser Adresse zugewiesen.",
+  "cms.this_value_1_isn_t_available_for_this_value_2": "Dieser {value_1} bietet {value_2} nicht an.",
   "cms.this_order_could_not_be_found": "Diese Bestellung wurde nicht gefunden",
   "cms.this_pdf_could_not_be_opened_encrypted_pdfs_cannot_be_signed_here": "Diese PDF-Datei konnte nicht geöffnet werden. Verschlüsselte PDF-Dateien können hier nicht unterschrieben werden.",
   "cms.this_photo_is_not_ready_yet": "Dieses Foto ist noch nicht bereit.",

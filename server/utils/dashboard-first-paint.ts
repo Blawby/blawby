@@ -42,7 +42,8 @@ type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
 /** How the server answers a dashboard URL: another address, no screen, or the first paint with the business's context. */
 export type DashboardAnswer =
   | { redirect: string }
-  | { notFound: DashboardNotFound; context: DashboardContext | null }
+  /** `detail` and `return_to`: the screen's own sentence for what is missing, from the catalog, and where Back goes. */
+  | { notFound: DashboardNotFound; context: DashboardContext | null; detail?: string; return_to?: string }
   | { paint: DashboardFirstPaint; context: DashboardContext | null }
 
 /** How many rows first paint follows a screen opening on arrival. */
@@ -141,7 +142,9 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     if (!HTTPError.isError(error)) throw error
     if (error.status === 401) return { redirect: buildLoginUrl({ redirect: url }) }
     if (error.status !== 403 && error.status !== 404) throw error
-    return { notFound: isRecord(error.data) && error.data.code === 'ORGANIZATION_NOT_FOUND' || slug && !context ? 'business' : 'page', context }
+    const data = isRecord(error.data) ? error.data : undefined
+    return { notFound: data?.code === 'ORGANIZATION_NOT_FOUND' || slug && !context ? 'business' : 'page', context,
+      ...typeof data?.detail === 'string' && { detail: data.detail }, ...typeof data?.return_to === 'string' && { return_to: data.return_to } }
   }
 }
 

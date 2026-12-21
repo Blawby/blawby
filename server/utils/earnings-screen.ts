@@ -25,7 +25,8 @@ export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance',
 
 type Refund = { id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null }
-type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string }
+type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
+  title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
 /** The refunds whose money has left the balance for the buyer (Stripe deducts a pending refund at once), and the disputes whose funds Stripe has withdrawn and not returned: these read as negative amounts. */
@@ -275,8 +276,10 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const transaction = paymentTransactionPath(slug, approval.payment_id, approval.subject_type === 'booking' ? approval.subject_id : null)
     const documents = [...new Set([purchase, transaction].flatMap(path => resolveDashboardLevels(path).map(level => level.documentPath)))]
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
-      rows: [...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
-      save_label: t(button), save_destructive: true, commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
+      // Who receives the money and what it paid for, as the refunds list names them, before the reason they will read.
+      rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name }] : [], { id: 'subject', label: t('cms.for'), value: when(approval) },
+        ...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
+      save_label: t(button), save_destructive: true, cancel_label: t('cms.cancel'), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }
 
   const { locationId, type, from, through, view: period } = transactionsPeriod(event)

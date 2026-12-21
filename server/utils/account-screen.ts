@@ -545,7 +545,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const removeDocument = accountScreenReference(removeTo)
         return {
           id: organization.id, group: 'organizations', label: organization.name,
-          summary: `${organization.workspace.label} · ${organizationRoleLabel(organization.role, locale)}`,
+          summary: `${organization.workspace.label} · ${organizationRoleLabel(organization.role, locale, organization.vertical)}`,
           image: organization.image_url, image_fit: 'contain', avatar: true,
           ...(session.session.activeOrganizationId === organization.id ? { icon: 'i-lucide-check', symbol: 'checkmark' } : {
             action: { kind: 'switch_workspace', label: organization.name, organization_id: organization.id, to },

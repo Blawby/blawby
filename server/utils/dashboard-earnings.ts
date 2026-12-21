@@ -226,16 +226,17 @@ export async function readRefundAuthorization(event: H3Event, id: unknown) {
 }
 
 /**
- * A refund authorization the viewer was asked to approve: the amount, or, for the full remainder, what Stripe still holds on the charge, read from
+ * A refund authorization the viewer was asked to approve, with who paid and what they paid for, as the refunds list names them: the amount, or, for the full remainder, what Stripe still holds on the charge, read from
  * stored rows: the captured amount less every refund that has not failed or been canceled. Pending ones count, as Stripe's `amount_refunded` does,
  * and so does one still being created: its row is written before Stripe is asked, so the next approval cannot offer money already refunded.
  */
 export function prepareRefundAuthorization(id: string) {
- const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,p.captured_amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status NOT IN ('failed','canceled')),0) AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
+ const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,json_extract(p.price_snapshot_json,'$.title') AS title,${paymentBuyerNameSql('p.id')} AS buyer_name,b.starts_at,b.ends_at,b.timezone,p.captured_amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status NOT IN ('failed','canceled')),0) AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id LEFT JOIN bookings b ON p.subject_type='booking' AND b.id=p.subject_id AND b.organization_id=p.organization_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
  return { queries: [approval], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env }))
   await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'refund')
-  const found = rows[0]!.results[0] as { id: string; action: string; amount: number | null; note: string | null; payment_id: string; expires_at: string; currency: string; subject_type: string; subject_id: string | null; remaining: number } | undefined
+  const found = rows[0]!.results[0] as { id: string; action: string; amount: number | null; note: string | null; payment_id: string; expires_at: string; currency: string; subject_type: string; subject_id: string | null
+    title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null; remaining: number } | undefined
   if (!found) throw new HTTPError({ statusCode: 404, statusMessage: 'Refund authorization is unavailable' })
   const { remaining, ...row } = found
   return row.amount !== null ? row : { ...row, amount: remaining }

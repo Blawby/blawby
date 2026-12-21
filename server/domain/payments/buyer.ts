@@ -110,11 +110,6 @@ export function prepareBuyerActivities(userId: string | BatchQuery) {
  }}
 }
 /** The account’s payments and completed refunds, newest first. */
-export async function buyerPayments(db:DbClient,userId:string):Promise<{entries:BuyerPaymentEntry[]}> {
- const plan=prepareBuyerPayments(userId)
- return plan.read(await executeBatch(db,plan.queries,{operation:'Read buyer payments, refunds and pictures'}))
-}
-
 export function prepareBuyerPayments(userId:string | BatchQuery) {
  const user = typeof userId === 'string' ? {query:'?',params:[userId]} : userId
  const activity=prepareBuyerActivityRows(user)

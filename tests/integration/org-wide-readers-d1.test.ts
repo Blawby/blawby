@@ -200,9 +200,10 @@ test('a member whose role reaches only their own work is refused the workspace-w
     // The invitation form asks for the email and the role.
     const invite = shown['/api/dashboard/members/invitations?org=org-a']!.fields as Array<{ key: string; kind: string }>
     assert.deepEqual(invite.map(field => [field.key, field.kind]), [['email', 'email'], ['role', 'tags']])
-    // The released apps decode the approval's keys as they were; the rest of the charge is what no refund that is under way or done took back.
+    // The released apps decode the approval's keys as they were, beside who paid and what for; the rest of the charge is what no refund that is under way or done took back.
     const approval = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/payments/authorization?org=org-a&id=auth-1`, { headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-    assert.deepEqual(await approval.json(), { id: 'auth-1', action: 'refund', amount: 4500, note: null, payment_id: 'pay-1', expires_at: '2999-01-01T00:00:00.000Z', currency: 'USD', subject_type: 'booking', subject_id: null })
+    assert.deepEqual(await approval.json(), { id: 'auth-1', action: 'refund', amount: 4500, note: null, payment_id: 'pay-1', expires_at: '2999-01-01T00:00:00.000Z', currency: 'USD', subject_type: 'booking', subject_id: null,
+      title: 'Stay', buyer_name: null, starts_at: null, ends_at: null, timezone: null })
     // A retry of a draft's discard shown before another window saved a new draft leaves the new draft as it is.
     await run("INSERT INTO onboarding_drafts (id, user_id, name, vertical, source_type, payload_json, status, updated_at) VALUES ('draft-2', 'owner', 'New draft', 'lodging', 'manual', '{}', 'active', '2026-12-09T00:00:00.000Z')")
     const retry = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/onboarding/drafts/active?draft=draft-1&revision=2026-12-08T00%3A00%3A00.000Z`, { method: 'DELETE', headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))

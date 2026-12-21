@@ -74,8 +74,11 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
     const placeLabel = t(service ? 'office_5cc3f8' : 'location_e6eaea')
     // The address names a place, or online: a place the offering is not at, or a saved time elsewhere, is refused rather than shown as another place's form.
     const scopeId = typeof query.location_id === 'string' && query.location_id ? query.location_id : null
-    const refuse = (statusCode: number, message: string): never => { throw new HTTPError({ statusCode, message }) }
-    if (scopeId && scopeId !== 'online' && !locations.some(entry => entry.id === scopeId)) refuse(404, t('this_offering_is_not_assigned_to_the_value_1_in_this_address', { value_1: placeLabel }))
+    // The not-found screen says the sentence, and its Back returns to the calendar.
+    const refuse = (statusCode: number, message: string, to = back): never => { throw new HTTPError({ statusCode, message, data: { detail: message, return_to: to } }) }
+    // A place the offering is not at leaves the address, so Back opens the offering's calendar without it.
+    if (scopeId && scopeId !== 'online' && !locations.some(entry => entry.id === scopeId)) refuse(404, t('this_value_1_isn_t_available_for_this_value_2', { value_1: placeLabel, value_2: t(service ? 'consultation' : 'experience') }),
+      businessCalendarLink(slug, { product_id: product.id, month: query.month, view: query.view }).to)
     const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) ?? refuse(404, t('this_scheduled_time_s_saved_value_1_could_not_be_loaded', { value_1: placeLabel })) : undefined
     if (saved && scopeId && (scopeId === 'online' ? saved.location_id !== null : saved.location_id !== scopeId)) {
       refuse(404, t('this_value_1_does_not_belong_to_the_value_2_in_this', { value_1: t(service ? 'consultation' : 'session'), value_2: placeLabel }))

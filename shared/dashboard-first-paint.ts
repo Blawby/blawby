@@ -33,7 +33,8 @@ export interface DashboardPage {
   context: unknown
   app_words: ReturnType<typeof dashboardAppWords>
   paint?: DashboardFirstPaint
-  unavailable?: { url: string; state: DashboardUnavailable; return_to?: string }
+  /** `detail`: the screen's own sentence for what is missing, in place of the generic one. */
+  unavailable?: { url: string; state: DashboardUnavailable; return_to?: string; detail?: string }
   read_failure?: { title: string; image: string; retry_label: string }
   /** The public half of the Worker's web push key; null where web push is not configured. */
   vapid_public_key: string | null

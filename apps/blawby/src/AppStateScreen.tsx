@@ -70,7 +70,11 @@ export function DashboardFailureScreen(props: ErrorBoundaryProps) {
     const slug = (refused?.cause as { data?: { workspace_slug?: unknown } } | undefined)?.data?.workspace_slug
     return <PageForbiddenScreen to={typeof slug === 'string' ? `/dashboard/${encodeURIComponent(slug)}` : undefined} />
   }
-  if (unavailable === 'page') return <NotFoundScreen />
+  if (unavailable === 'page') {
+    // A screen that knows what is missing says it, from the catalog, and names where Back goes.
+    const data = (refused?.cause as { data?: { detail?: unknown; return_to?: unknown } } | undefined)?.data
+    return <NotFoundScreen detail={typeof data?.detail === 'string' ? data.detail : undefined} to={typeof data?.return_to === 'string' ? data.return_to : undefined} />
+  }
   return <FailureScreen {...props} />
 }
 
@@ -110,7 +114,7 @@ export function PageForbiddenScreen({ to }: { to?: string }) {
 }
 
 /** An address with nothing at it, with the way back: where the person came from, else where their session opens. */
-export function NotFoundScreen({ businessMissing = false, to: returnTo }: { businessMissing?: boolean; to?: string }) {
+export function NotFoundScreen({ businessMissing = false, to: returnTo, detail }: { businessMissing?: boolean; to?: string; detail?: string }) {
   const words = appWords()
   const { width } = useWindowDimensions()
   const pathname = usePathname()
@@ -125,7 +129,7 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo }: { busi
   return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background, flexDirection: width < 768 ? 'column-reverse' : 'column' }}>
     {ready && workspace ? <View><ShellNav workspace={workspace} tabs={businessMissing ? [] : workspace.sections} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /></View> : null}
     {ready ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <NotFound ink={ink} origin={apiBaseUrl} title={words.notFound} detail={words.notFoundDetail}
+      <NotFound ink={ink} origin={apiBaseUrl} title={words.notFound} detail={detail ?? words.notFoundDetail}
         back={{ label: businessMissing ? words.businessUnavailable.action : words.back, go: () => { if (to === pathname) void platform.land(to); else go(to) } }} />
     </View> : <ActivityIndicator />}
   </SafeAreaView>

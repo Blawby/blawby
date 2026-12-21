@@ -55,7 +55,7 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   const identities = leaf === 'index' ? { query: `SELECT member_id, public_name, public_photo_url FROM member_scheduling
     WHERE organization_id = ${BATCH_VIEWER.organization} AND public_approved = 1 AND length(trim(public_name)) > 0`, params: [] } : undefined
   return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], ...identities ? [identities] : [], homes], read: async ({ env, organization, userId, rows }) => {
-    const data = await team.read(env, organization, userId, rows)
+    const data = await team.read(env, organization, userId, rows, locale)
     const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
     const assignments = (rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }>).filter(home => canManage || home.member_id === organization.memberId || home.assigned_member_id === organization.memberId)
     const published = new Map((identities ? rows[team.queries.length]!.results as Array<{ member_id: string; public_name: string; public_photo_url: string | null }> : []).map(row => [row.member_id, row]))
@@ -96,7 +96,7 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
       { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, undefined, undefined, undefined,
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
     const access: CatalogRow[] = [
-      ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role'), summary: organizationRoleLabel(member.role, locale, organization.vertical), ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],
+      ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role'), summary: member.roleLabel, ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],
       ...member.canRemove ? [{ id: 'remove', group: 'access', label: t('remove_member'), action: removeMember(t, base, organization.id, member) }] : [],
     ]
     // Your own Google Calendar sync lives in your account's availability; another member's is theirs to connect.
@@ -113,7 +113,7 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
     const held = member.role.split(',').map(role => role.trim())
     return { title: t('role_for_value_1', { value_1: name }), presentation: dashboardPresentation,
       fields: [{ key: 'role', label: t('role_for_value_1', { value_1: name }), kind: 'tags', value: '', values: member.roleChoices.map(choice => choice.value).filter(value => held.includes(value)),
-        choices: member.roleChoices.map(choice => ({ value: choice.value, label: organizationRoleLabel(choice.value, locale, organization.vertical) })) }],
+        choices: member.roleChoices }],
       rows: [], save_label: t('save'), allow_unchanged: false,
       commit: { kind: 'submit_request', path: `/api/dashboard/members/role?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { member_id: member.id }, return_key: 'to' } }
   }
@@ -138,14 +138,14 @@ function teamIndexDocument(locale: string, slug: string, organization: Dashboard
   const members = data.members.map((member): CatalogRow => ({
     id: member.id, group: 'members', label: (published.get(member.id)?.public_name.trim() || member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
     // Name and photo are one identity: an approved profile without a photo shows its own initial, not the account's photo.
-    image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, badge: { label: organizationRoleLabel(member.role, locale, organization.vertical), tone: 'neutral' },
+    image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, badge: { label: member.roleLabel, tone: 'neutral' },
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
     ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: member.user.name || member.user.email }),
       menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member) }] } : {},
   }))
   const invitations = data.invitations.map((invitation): CatalogRow => ({
     id: invitation.id, group: 'invitations', label: invitation.email, label_lines: 1, status: invitation.delivery.failed ? 'error' : 'neutral',
-    summary: `${organizationRoleLabel(invitation.role, locale, organization.vertical)} · ${t('value_1_expires_value_2', { value_1: platformText(locale, 'cms_metadata.registry.pending_331551'), value_2: formatTimestamp(invitation.expiresAt, locale, 'UTC', { dateStyle: 'medium' }) })} · ${invitation.delivery.sent_at ? t('invitation_sent_value_1', { value_1: formatTimestamp(invitation.delivery.sent_at, locale, 'UTC', { dateStyle: 'medium' }) }) : t('invitation_not_sent')}`,
+    summary: `${invitation.roleLabel} · ${t('value_1_expires_value_2', { value_1: invitation.statusLabel, value_2: formatTimestamp(invitation.expiresAt, locale, 'UTC', { dateStyle: 'medium' }) })} · ${invitation.delivery.sent_at ? t('invitation_sent_value_1', { value_1: formatTimestamp(invitation.delivery.sent_at, locale, 'UTC', { dateStyle: 'medium' }) }) : t('invitation_not_sent')}`,
     // What is done to an invitation is in its own •••: send it again, or take it back.
     ...invitation.canResend || invitation.canCancel ? { menu_label: t('options_for_value_1', { value_1: invitation.email }), menu: [
       ...invitation.canResend ? [{ id: 'resend', label: t('resend_invitation'), action: { kind: 'request' as const, label: t('resend_invitation'), return_to: base,

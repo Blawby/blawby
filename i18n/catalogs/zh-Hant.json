@@ -3403,7 +3403,7 @@
   "cms.this_item_is_already_in_every_collection": "此商品已在所有集合中。",
   "cms.this_location_has_no_settings_to_save": "此地點沒有需要儲存的設定。",
   "cms.this_offering_has_no_session_availability_choose_a_configured_experience_or_legal": "此項目沒有可用場次。請選擇已設定的體驗活動或法律諮詢。",
-  "cms.this_offering_is_not_assigned_to_the_value_1_in_this_address": "此業務領域與諮詢未指派給此地址中的{value_1}。",
+  "cms.this_value_1_isn_t_available_for_this_value_2": "此{value_1}不提供此{value_2}。",
   "cms.this_order_could_not_be_found": "找不到此訂單",
   "cms.this_pdf_could_not_be_opened_encrypted_pdfs_cannot_be_signed_here": "無法開啟此 PDF。此處無法簽署加密 PDF。",
   "cms.this_photo_is_not_ready_yet": "此照片尚未準備好。",

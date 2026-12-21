@@ -459,11 +459,12 @@ export function prepareAgenda(
         moments.push(['current', query.from, stay.starts_at])
       }
       const turnover = sameDayArrival(stay)
-      // A guest moved partway through a stay arrived at the home of its first part.
-      const arrivedAt = staySegmentsFrom(stay.segments_json)?.[0]
+      // A guest moved partway through a stay arrived at the home of its first part, and is hosted on a day at the part that covers it, as the Month draws it.
+      const parts = staySegmentsFrom(stay.segments_json)
       for (const [moment, day, instant] of moments) {
         if (!scope.buyerUserId && (day < query.from || day > query.to)) continue
-        const home = moment === 'arrival' && arrivedAt ? { product_id: arrivedAt.product_id, product_name: arrivedAt.name } : stay
+        const part = moment === 'arrival' ? parts?.[0] : moment === 'current' ? parts?.find(segment => segment.from <= day && day < segment.to) : undefined
+        const home = part ? { product_id: part.product_id, product_name: part.name } : stay
         items.push({
           assigned_member_id: null, assigned_member_name: null, id: scope.buyerUserId ? `stay:${stay.id}` : `stay:${stay.id}:${moment}`, conversation_id: isStaff ? null : stay.conversation_id, booking_id: stay.id, product_id: home.product_id, stay_channel: stay.channel, stay_moment: moment === 'departure' && turnover ? 'turnover' : moment, kind: 'stay', starts_at: instant, ends_at: scope.buyerUserId || moment === 'current' ? stay.ends_at : null, day_key: day, timezone: stay.timezone, show_time_zone: false,
           title: scope.buyerUserId || !stay.viewer_can_read_details ? home.product_name : title, subtitle: scope.buyerUserId ? stay.organization_name : [moment === 'arrival' ? 'Checking in' : moment === 'departure' ? 'Checking out' : 'Currently hosting', partyLabel(stay.vertical, stay.party_size, false), moment === 'departure' && turnover ? 'Next guests arrive the same day' : null].filter(Boolean).join(' · '),

@@ -4749,7 +4749,6 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   date(booking.check_in_date, 'check_in_date')
   date(booking.check_out_date, 'check_out_date')
   if (booking.check_out_date <= booking.check_in_date) throw new Error(`Channel booking ${booking.external_booking_id} ends before it starts`)
-  if (days(booking.check_in_date, booking.check_out_date) > MAX_STAY_NIGHTS) throw new Error(`Channel booking ${booking.external_booking_id} is longer than ${MAX_STAY_NIGHTS} nights`)
   if (booking.adults < 1) throw new Error(`Channel booking ${booking.external_booking_id} has no adult guest`)
   if (!/^[A-Z]{3}$/.test(booking.currency)) throw new Error(`Channel booking ${booking.external_booking_id} has an invalid currency`)
   type ChannelStayRow = { id: string; product_id: string; booked_product_id: string | null; provider_updated_at: string | null; revision_id: string | null; external_booking_id: string | null; user_id: string | null; conversation_id: string | null }

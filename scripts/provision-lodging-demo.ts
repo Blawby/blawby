@@ -329,12 +329,14 @@ async function saveMinimumGap(home: Home, q: string) {
 /** Two quick replies: one kept to send by hand, one scheduled for the loft's stays the day before check-in. */
 const QUICK_REPLIES = [
   { title: 'Wi-Fi and parking', body: 'Hi {{guest_first_name}}, the Wi-Fi name and password are on the card by the door, and you can park in the space marked Saltleaf.', schedule: null },
-  { title: 'Arrival tomorrow', body: 'Hi {{guest_first_name}}, we look forward to your {{nights}} nights. Check-in opens at {{checkin_time}}, and your entry details arrive on the day.',
+  { title: 'Arrival tomorrow', body: 'Hi {{guest_first_name}}, we look forward to your stay. Check-in opens at {{checkin_time}}, and your entry details arrive on the day.',
     schedule: { trigger: 'check_in', offset_days: -1, local_time: '10:00' } },
 ] as const
 
 async function saveQuickReplies(home: Home, q: string) {
-  const listed = async () => (await call<{ templates: Array<{ title: string }> }>('GET', `/api/dashboard/message-templates?${q}&limit=100&offset=0`)).data.templates
+  // The list reads one kind at a time, and a quick reply kept to send by hand is not the automatic kind.
+  const listed = async () => (await Promise.all(['automatic', 'quick_reply'].map(kind =>
+    call<{ templates: Array<{ title: string }> }>('GET', `/api/dashboard/message-templates?${q}&kind=${kind}&limit=100&offset=0`)))).flatMap(page => page.data.templates)
   const saved = new Set((await listed()).map(template => template.title))
   for (const reply of QUICK_REPLIES) {
     if (saved.has(reply.title)) continue

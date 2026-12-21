@@ -6,6 +6,8 @@ import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse } from '~/server/utils/api-response'
 import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, organizationPaymentsLivemode, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
 
+import { queryFirst } from '~/server/db'
+import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 
 // Stripe-hosted onboarding: { country?, return_to?: "app" }. The dashboard returns to Payments; the iPhone app
@@ -37,6 +39,9 @@ export default defineHandler(async (event) => {
   }
   if (!existing && (body?.accept_fee_terms !== true || body?.fee_terms_version !== PAYMENTS_FEE_TERMS_VERSION)) {
     throw new HTTPError({ statusCode: 422, message: 'Accept the Blawby Payments terms to continue.', data: { field: 'accept_fee_terms' } })
+  }
+  if (!existing && !await queryFirst(db, publishedPaymentTermsQuery.query, publishedPaymentTermsQuery.params)) {
+    throw new HTTPError({ statusCode: 409, message: 'Payments setup is unavailable until the updated terms are published.' })
   }
   const { account, url } = await startStripeConnectOnboarding(db, env, {
     organization,

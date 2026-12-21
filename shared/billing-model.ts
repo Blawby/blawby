@@ -68,13 +68,10 @@ export const PAYMENTS_FEE_RATE = 0.014
 export const PAYMENTS_FEE_MODES = ['standard', 'separate'] as const
 export type PaymentsFeeMode = typeof PAYMENTS_FEE_MODES[number]
 export const PAYMENTS_FEE_TERMS_VERSION = '2026-12-21'
-
-/** The versioned payment terms shown before a business starts Stripe onboarding. */
-export const PAYMENTS_FEE_TERMS = `Blawby Payments is a Business plan feature. Stripe processes payments through your connected account. With Standard, Stripe deducts its processing fees and Blawby's ${ratePercent(PAYMENTS_FEE_RATE)}% application fee from each captured payment. The percentage applies to the amount captured, including tax and any separately disclosed card surcharge. Blawby's fee is rounded to the nearest minor unit of the payment currency, with half units rounded up. The buyer does not pay the Blawby application fee as an extra charge.
-
-If you choose Separate fee billing, the captured amount is credited to your connected account before refunds, disputes or other adjustments. Blawby pays the Stripe costs attributable to your account and bills them and ${ratePercent(PAYMENTS_FEE_RATE)}% of captured payment volume on your Business subscription. Attributable costs can include payment processing, payout, account and dispute costs. Stripe costs or credits received after an invoice closes are applied to a later billing period. The terms in your existing agreement continue to apply to payments taken under that agreement. Outstanding charges and credits still apply after cancellation or a change in fee method.
-
-Stripe provides onboarding, processing and payouts under the applicable Stripe terms. Stripe attempts to debit the connected account for refunds and disputed direct charges. Stripe's processing and currency conversion fees are generally retained when a payment is refunded. Blawby's Standard application fee is retained on full and partial refunds and disputes. Separate fee billing reports the captured payment volume without reducing that volume for refunds or disputes. Stripe handles negative balances according to the account's Stripe agreement. Separate fee billing applies to how payment fees are collected. Confirm with your own adviser and bank that your account and payment arrangements meet the rules that apply to client funds.`
+export const PAYMENTS_FEE_TERMS_PATH = '/policies/terms'
+export const PAYMENTS_FEE_TERMS_ANCHOR = 'blawby-payments-terms'
+export const PAYMENTS_PRICING_ANCHOR = 'blawby-payments'
+export const PAYMENTS_FEE_TERMS_HEADING = 'Blawby Payments terms'
 
 export function isPaymentsFeeMode(value: unknown): value is PaymentsFeeMode {
   return value === 'standard' || value === 'separate'
@@ -131,8 +128,9 @@ export function pricingNotice(betaSpotsLeft: number): string {
 export const PAYMENTS_FEE = `${ratePercent(PAYMENTS_FEE_RATE)}% per payment, plus Stripe processing fees`
 
 export const PAYMENTS_FEE_COLLECTION_LINES = [
-  'By default, both fees are deducted from each payment.',
-  'Separate monthly billing is available during setup.',
+  'Standard deducts both fees from each payment.',
+  `Separate fee billing: ${ratePercent(PAYMENTS_FEE_RATE)}% of captured volume, billed monthly.`,
+  'Stripe costs for your account are billed on the same Business subscription.',
 ] as const
 export const PAYMENTS_FEE_COLLECTION = PAYMENTS_FEE_COLLECTION_LINES.join(' ')
 

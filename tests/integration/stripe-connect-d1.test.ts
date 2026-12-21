@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { createTenantPage } from '../../server/utils/content/pages.ts'
 import { PAYMENTS_FEE_TERMS_VERSION } from '../../shared/billing-model.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -225,6 +227,18 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
         assert.deepEqual(refused.body.data, { field })
       }
       assert.equal(created, false)
+      const accepted = { fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }
+      const unpublished = await call('', app_, { ...accepted, country: 'US' })
+      assert.equal(unpublished.status, 409)
+      assert.equal(created, false)
+      await db.batch([
+        db.prepare("INSERT INTO organization (id,name,slug,theme_id,status,onboarding_status,vertical,default_currency,timezone) VALUES ('platform','Blawby','platform','blawby-theme-v1','active','active','service','USD','UTC')"),
+        db.prepare("INSERT INTO organization_locales (id,organization_id,locale,is_source,status) VALUES ('platform-en','platform','en',1,'published')"),
+      ])
+      await createTenantPage(db, { organizationId: 'platform', userId: null, env,
+        data: { path: '/policies/terms', title: 'Terms of Service', page_type: 'legal', locale: 'en',
+          blocks: [{ type: 'markdown', data: { markdown: readFileSync(new URL('../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' } }] },
+      })
       const unsupported = await call('', app_, { country: 'VN', return_to: 'app', fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION })
       assert.equal(unsupported.status, 422)
       assert.deepEqual(unsupported.body.data, { code: 'STRIPE_COUNTRY_UNSUPPORTED', field: 'country' })

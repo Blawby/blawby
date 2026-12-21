@@ -2,7 +2,7 @@
 
 ## Review copy for the payment terms
 
-Review the [versioned payment terms shown at enrollment](../../shared/billing-model.ts) before opening enrollment. The public Terms of Service is updated after approval.
+Review the [Blawby Payments terms block](2729/payment-terms.md) and [pricing disclosure](https://blawby.com/pricing). After approval, publish the reviewed Markdown block on the existing source-language Terms of Service page through the platform CMS. Replace this block when publishing a later version. The payout setup links to that section and accepts that version once it is published.
 
 **Privacy review.** The current Privacy Policy already describes Stripe-hosted verification and account-specific saved cards. Add the chosen fee method, the identity of the merchant user who accepted it, the terms version, and the time of acceptance to the payment information Blawby uses to operate the account. Disclose that previous Stripe account and transaction references are retained as needed to service earlier transactions and resolve outstanding financial obligations. If an account changes and Stripe cannot move a saved payment method or authorization, the buyer must authorize the replacement before future payments.
 

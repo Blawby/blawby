@@ -4,12 +4,14 @@ import { assertUnpaidReader, unpaidBookings, unpaidQuery, type UnpaidRow } from 
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { PAYMENTS_FEE_TERMS, PAYMENTS_FEE_TERMS_VERSION, SURCHARGE_POLICY } from '~/shared/billing-model'
+import { PAYMENTS_FEE_TERMS_ANCHOR, PAYMENTS_FEE_TERMS_PATH, PAYMENTS_FEE_TERMS_VERSION, PAYMENTS_PRICING_ANCHOR, SURCHARGE_POLICY } from '~/shared/billing-model'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { paymentsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 import { connectStatusPresentation, paymentMoney } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
+import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
+import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { formatCalendarDate } from '~/utils/timezone'
 
 export type PaymentsLeaf = 'index' | 'payout-method' | 'surcharge' | 'unpaid'
@@ -42,8 +44,9 @@ export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
 export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsLeaf): MemberPane<CatalogScreenDocument> {
   const connect = prepareConnect()
   // Who still owes is read for the index and its own leaf; the readers it is not shown to are refused before its rows are used.
-  const owed = leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization })] : []
-  return { slug, statements: [...connect.queries, ...owed], read: resources => paymentsScreen(event, slug, leaf, resources, connect),
+  const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery]
+    : leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization })] : []
+  return { slug, statements: [...connect.queries, ...detail], read: resources => paymentsScreen(event, slug, leaf, resources, connect),
     // Payments opens how the business gets paid beside it, its first row.
     ...leaf === 'index' ? { opens: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` } : {} }
 }
@@ -90,32 +93,44 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
   if (leaf === 'payout-method') {
     const status = connectStatusPresentation(account?.status, locale)
     const ready = account?.status === 'ready'
-    const choices = canManage && !account?.stripe_account_id ? { countries, suggested_country } : null
+    const termsPublished = resources.rows[connect.queries.length]!.results.length === 1
+    const enrollmentUnavailable = !account && !termsPublished
+    const choices = canManage && !enrollmentUnavailable && !account?.stripe_account_id ? { countries, suggested_country } : null
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
     if (account?.requirements.length) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
     else if (account && !ready) rows.push({ id: 'status', label: status.label, summary: status.description })
     if (canManage && ready) rows.push(stripeDashboardRow(locale, slug))
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
-    if (!account && canManage) rows.push({ id: 'payment-terms', label: t('cms.terms_of_service'), external_url: `${new URL(event.req.url).origin}/policies/terms` })
+    const disclosures = canManage && !account
+      ? {
+        link_cards_before_fields: true as const,
+        link_cards: [
+          { id: 'payment-terms', title: t('cms.blawby_payment_terms'), path: `${PAYMENTS_FEE_TERMS_PATH}#${PAYMENTS_FEE_TERMS_ANCHOR}` },
+          { id: 'pricing', title: t('cms.view_pricing_and_fees'), path: `/pricing#${PAYMENTS_PRICING_ANCHOR}` },
+        ].map(({ id, title, path }) => ({
+          id, title, url: new URL(path, platformOrigin(resources.env)).href, labelled: true as const,
+          open_label: t('cms.open'), copy_label: t('cms.copy'), copied_label: t('cms.copied'), copy_error: t('cms.copy_failed_select_the_link'),
+        })),
+      } : {}
     const help = paymentsHelp(locale)
-    const form: Partial<CatalogScreenDocument> = !canManage || ready ? {}
+    const form: Partial<CatalogScreenDocument> = !canManage || ready || enrollmentUnavailable ? {}
       : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.verify_your_business'),
         commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url', ...(!account ? { base: { fee_terms_version: PAYMENTS_FEE_TERMS_VERSION } } : {}) } }
     return { title: t('cms.how_you_get_paid'), presentation: dashboardPresentation,
-      lead: ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
+      lead: enrollmentUnavailable ? t('cms.payment_terms_not_yet_published')
+        : ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
       fields: choices ? [{ key: 'country', label: t('cms.business_country'), hint: t('cms.where_your_business_is_legally_established_only_countries_supported_for_stripe_online'), kind: 'select', value: choices.suggested_country ?? '',
         choices: choices.countries.map(code => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label, locale)) },
         ...(!account ? [
-          { key: 'fee_mode', label: t('cms.payment_fee_method'), kind: 'select' as const, value: 'standard', choices: [
-            { value: 'standard', label: t('cms.payment_fees_standard_choice') },
-            { value: 'separate', label: t('cms.payment_fees_separate_choice') },
+          { key: 'fee_mode', label: t('cms.payment_fee_method'), kind: 'select' as const, value: 'standard', clears: ['accept_fee_terms'], choices: [
+            { value: 'standard', label: t('cms.payment_fees_standard') },
+            { value: 'separate', label: t('cms.payment_fees_separate') },
           ] },
-          { key: 'accept_fee_terms', label: t('cms.accept_blawby_payment_terms'), kind: 'toggle' as const, inline_toggle: true as const, value: 'false',
-            section_heading: `${t('cms.blawby_payment_terms')} (${PAYMENTS_FEE_TERMS_VERSION})`, hint: PAYMENTS_FEE_TERMS },
+          { key: 'accept_fee_terms', label: t('cms.accept_blawby_payment_terms'), kind: 'toggle' as const, inline_toggle: true as const, value: 'false' },
         ] : []),
       ] : [],
-      rows: [...rows.map(row => ({ ...row, group: 'main' })), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], ...form }
+      rows: [...rows.map(row => ({ ...row, group: 'main' })), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], ...disclosures, ...form }
   }
 
   const unpaid = await unpaidOf()

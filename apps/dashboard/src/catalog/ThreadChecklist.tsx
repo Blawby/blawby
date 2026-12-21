@@ -49,10 +49,10 @@ export function ChecklistCard({ checklist, ink, L, open }: { checklist: Checklis
   </View>
 }
 
-/** View checklist: each item as answered, its photo beside how it should look, the note, and for the host a message to the cleaner who submitted it. */
-export function ChecklistDetail({ checklist, sentAt, assignee, locale, ink, L, view, close, message }: { checklist: ChecklistSubmissionView; sentAt: string; assignee?: string; locale: string; ink: CatalogInk; L: ThreadWords
+/** View checklist: each item as answered, its photo beside how it should look, the note, and for the host a message to the cleaner who submitted it.
+ * `taken` is the message's own time as the conversation says it: the photos arrive with Done. */
+export function ChecklistDetail({ checklist, taken, assignee, locale, ink, L, view, close, message }: { checklist: ChecklistSubmissionView; taken: string; assignee?: string; locale: string; ink: CatalogInk; L: ThreadWords
   view(photo: ChecklistPhoto): void; close(): void; message(name: string): void }) {
-  const taken = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sentAt))
   return <ChecklistFrame testID="turnover-checklist-detail" close={close} closeLabel={L('cms.close')} ink={ink} L={L}>
     <ScrollView contentContainerStyle={{ padding: 16, gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{arrivalWords(checklist.arrival, L, locale)}</Text>

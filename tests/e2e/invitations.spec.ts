@@ -15,12 +15,13 @@ test('the email link returns through normal sign-in and only the invited account
   const other = findE2eAuthFixture('user-e2e-oauth-private-cimd')
   await loginAs(request, baseURL!)
   // A law office is offered its own roles and its legal staff, not maintenance; another vertical is offered general staff and maintenance.
-  for (const [key, roles] of [['legal', ['member', 'owner', 'admin', 'attorney', 'paralegal']], ['experience', ['member', 'owner', 'admin', 'maintenance']]] as const) {
+  // Owner leads and general (legal) staff close the list.
+  for (const [key, roles] of [['legal', ['owner', 'admin', 'attorney', 'paralegal', 'member']], ['experience', ['owner', 'admin', 'maintenance', 'member']]] as const) {
     const workspace = seededTenant(key)
     const form = await request.get('/api/dashboard/members/invitations', { params: { org: workspace.slug } })
     expect(form.status(), await form.text()).toBe(200)
     const { fields } = await form.json() as { fields: Array<{ key: string; choices?: Array<{ value: string }> }> }
-    expect(fields.find(field => field.key === 'role')!.choices!.map(role => role.value).sort()).toEqual([...roles].sort())
+    expect(fields.find(field => field.key === 'role')!.choices!.map(role => role.value)).toEqual(roles)
   }
   const owner = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 } })
   let invitationId: string
@@ -62,7 +63,7 @@ test('the email link returns through normal sign-in and only the invited account
     await team.getByRole('button', { name: 'Send invite', exact: true }).click()
     // A pending invitation is a row with its own •••, which resends or revokes it; the row opens nothing.
     const pending = team.locator('[data-testid^="catalog-"]').filter({ hasText: invitee.email }).first()
-    await expect(pending).toContainText('Email: recorded locally')
+    await expect(pending).toContainText(/Invitation sent /)
     await expect(pending).toContainText('Kitchen, Host')
     const list = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
     expect(list.status()).toBe(200)
@@ -85,9 +86,10 @@ test('the email link returns through normal sign-in and only the invited account
     expect((await resent).status()).toBe(200)
     await expect(team).toHaveURL(url => url.pathname === `/dashboard/${restaurant.slug}/team`)
     const resentInvitation = (await roster()).find(invitation => invitation.id === invitationId)
-    expect(resentInvitation).toMatchObject({ email: invitee.email, delivery: { sent: true, failed: false, message: 'Email: recorded locally' } })
+    expect(resentInvitation).toMatchObject({ email: invitee.email, delivery: { sent: true, failed: false } })
+    expect(Date.parse((resentInvitation!.delivery as { sent_at: string }).sent_at)).toBeGreaterThan(0)
     expect(Date.parse(resentInvitation!.expiresAt)).toBeGreaterThan(Date.parse(invitedUntil))
-    await expect(pending).toContainText('Email: recorded locally')
+    await expect(pending).toContainText(/Invitation sent /)
 
     // Revoking is asked first, through the invitation's own •••, and takes the invitation out of Better Auth.
     const withdrawn = `withdrawn-${Date.now()}@playwright.example`

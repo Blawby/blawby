@@ -18,29 +18,34 @@ import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover, type MenuChoice } from '../MenuPopover'
 import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
-import { FailureCard } from '../FailureCard'
+import { FailureCard, NotFound } from '../FailureCard'
 import { SheetCover, SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
 export type Ink = DashboardPresentation['light']
-export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'more_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
+export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'more_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'not_found_label' | 'not_found_detail' | 'businesses_label' | 'load_failure_image' | 'screen_names'>
 type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
 
 /**
  * A screen that failed to draw, in its own pane: the pane's header and the workspace's tabs stay, and the failure says so with Try again and a way back.
- * A read the server refused goes on to the route, whose screen for its status (sign-in, a business that can't be opened, not found) replaces the
- * workspace; so does a failure without the workspace's words to say it in.
+ * A page of this workspace the server refused (403, 404) says so in its pane, with the way back, under the member's own tabs. An ended session or a
+ * business the reader is not in goes on to the route, whose screen for it replaces the workspace; so does a failure without the workspace's words.
  */
-class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null }, { cause?: { error: unknown } }> {
+class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(): ReactNode | null }, { cause?: { error: unknown } }> {
   state: { cause?: { error: unknown } } = {}
   static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
   // A refused read was reported where it was read.
   componentDidCatch(error: unknown) { if (!readRefused(error)) this.props.failed(error) }
   render() {
     if (!this.state.cause) return this.props.children
-    if (readRefused(this.state.cause.error)) throw this.state.cause.error
+    const refused = readRefused(this.state.cause.error)
+    if (refused) {
+      const shown = refused.status === 401 || refused.code === 'ORGANIZATION_NOT_FOUND' ? null : this.props.refused()
+      if (shown === null) throw this.state.cause.error
+      return shown
+    }
     const shown = this.props.fallback(() => this.setState({ cause: undefined }))
     if (shown === null) throw this.state.cause.error
     return shown
@@ -143,6 +148,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   /** A style's value as a sheet and as a pane: the page's CSS chooses where the pane is a sheet only below the pane width. */
   const asSheet = <T,>(yes: T, no: T, unitless?: boolean): T => sheet === 'flex' ? yes : sheet === 'none' ? no : at('lg', yes, no, unitless)
   const [drawn, whenShown] = useShown(frameRef, deepest || sheetable)
+  // A pane drawn before it became the sheet (a page served at its address, then hydrated) has had its layout already, so its height is read as
+  // it becomes one; later changes come through onLayout.
+  useLayoutEffect(() => { if (measured) frameRef.current?.measure((_x, _y, _width, height) => measured(height)) }, [measured])
   // A hidden pane's reads (its refreshes, and the intervals its screen keeps) wait until it shows, then go out once per address.
   const held = useRef(new Map<string, Promise<unknown>>())
   const [failure, setFailure] = useState('')
@@ -406,6 +414,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     <FailureCard testID="dashboard-screen-failure" origin={host.apiBaseUrl} ink={ink} failure={{ ...unreadable, message: unreadable.title, retry,
       back: { label: labels.back_label, go: () => void host.dismiss(way).catch(report) } }} />
   </View> : null
+  // A refused screen that is itself the way out has nowhere to go back to: it offers the reader's businesses, as an unknown workspace does.
+  const screenRefused = () => labels ? <View style={{ flex: 1, alignItems: 'center', justifyContent: asSheet('flex-start', 'center'), padding: asSheet(gutter, 0) }}>
+    <NotFound origin={host.apiBaseUrl} ink={ink} title={labels.not_found_label} detail={labels.not_found_detail} back={way === level.path ? { label: labels.businesses_label, go: () => void host.dismiss('/dashboard/select-organization').catch(report) }
+      : { label: labels.back_label, go: () => void host.dismiss(way).catch(report) }} />
+  </View> : null
   return <View ref={frameRef} onLayout={measured && (event => measured(event.nativeEvent.layout.height))} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
     {sheetable ? <View style={{ display: sheet, alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: head?.compact_sheet ? 8 : 16, backgroundColor: ink.border }} /> : null}
     {header}
@@ -416,7 +429,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
-        {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure}>
+        {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
           <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
         </ScreenBoundary> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}

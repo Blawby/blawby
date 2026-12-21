@@ -1,13 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { ReadFailure } from '../ReadFailure'
 import { OutlineButton } from '../FormControls'
-import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
-import { Modal } from '../Dialog'
+import { DocumentSheet } from '../DocumentSheet'
 import type { CatalogScreenDocument, UploadLimit } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
-import { Backdrop } from '../Backdrop'
 import { Play } from '../ScreenGlyphs'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
 
@@ -71,33 +70,29 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
   }
   return <>
     <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
-    <Modal visible={Boolean(open)} transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.label} onRequestClose={close}>{open ? <>
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <Backdrop onPress={close} color={ink.scrim} />
-        <View accessibilityViewIsModal testID="media-library" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '88%', borderRadius: 12, overflow: 'hidden' }}>
-          <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-            <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.label}</Text>
-            {upload ? <OutlineButton label={upload.label} disabled={uploading} onPress={() => { void add(upload) }} ink={ink} /> : null}
-            {uploading ? <ActivityIndicator /> : null}
-            {listFailure ? <ReadFailure message={listFailure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /> : !assets ? <ActivityIndicator /> : null}
-            {assets && !assets.length && !failure ? <Text style={{ color: ink.secondary }}>{labels.empty}</Text> : null}
-            {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {assets?.map(asset => {
-                const url = mediaStillUrl(asset)
-                const video = asset.kind === 'video'
-                const label = [video ? videoLabel : undefined, asset.alt_text || asset.file_name || asset.id].filter(Boolean).join(' · ')
-                return <Pressable key={asset.id} accessibilityRole="button" disabled={uploading} accessibilityLabel={label}
-                  onPress={() => choose({ asset_id: asset.id, url, public_url: asset.public_url ?? null, kind: asset.kind, category: asset.category })} style={{ width: 96, height: 96, borderRadius: 8, overflow: 'hidden', backgroundColor: ink.card }}>
-                  {url ? <Image source={{ uri: url }} accessibilityLabel="" resizeMode="cover" style={{ width: '100%', height: '100%' }} /> : null}
-                  {video ? <VideoMark ink={ink} /> : null}
-                </Pressable>
-              })}
-            </View>
-            <Pressable accessibilityRole="button" disabled={uploading} onPress={close} style={{ alignSelf: 'flex-end', padding: 12 }}><Text style={{ color: ink.text }}>{labels.close}</Text></Pressable>
-          </ScrollView>
+    {/* The library is a sheet over the one it opens from, as every nested sheet: the dimmed page behind it, and its own Close. */}
+    <DocumentSheet visible={open} sheet={{ id: 'media-library', accessibility_label: labels.label, close_label: labels.close, compact_below: 768, max_width: 640, corner_radius: 20 }}
+      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={uploading} dismiss={close}>
+      {() => <View style={{ width: '100%', padding: 16, gap: 12 }}>
+        <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600', paddingRight: 44 }}>{labels.label}</Text>
+        {upload ? <OutlineButton label={upload.label} disabled={uploading} onPress={() => { void add(upload) }} ink={ink} /> : null}
+        {uploading ? <ActivityIndicator /> : null}
+        {listFailure ? <ReadFailure message={listFailure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /> : !assets ? <ActivityIndicator /> : null}
+        {assets && !assets.length && !failure ? <Text style={{ color: ink.secondary }}>{labels.empty}</Text> : null}
+        {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {assets?.map(asset => {
+            const url = mediaStillUrl(asset)
+            const video = asset.kind === 'video'
+            const label = [video ? videoLabel : undefined, asset.alt_text || asset.file_name || asset.id].filter(Boolean).join(' · ')
+            return <Pressable key={asset.id} accessibilityRole="button" disabled={uploading} accessibilityLabel={label}
+              onPress={() => choose({ asset_id: asset.id, url, public_url: asset.public_url ?? null, kind: asset.kind, category: asset.category })} style={{ width: 96, height: 96, borderRadius: 8, overflow: 'hidden', backgroundColor: ink.card }}>
+              {url ? <Image source={{ uri: url }} accessibilityLabel="" resizeMode="cover" style={{ width: '100%', height: '100%' }} /> : null}
+              {video ? <VideoMark ink={ink} /> : null}
+            </Pressable>
+          })}
         </View>
-      </View>
-    </> : null}</Modal>
+      </View>}
+    </DocumentSheet>
   </>
 }

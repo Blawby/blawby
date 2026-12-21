@@ -5,6 +5,8 @@ import { seededTenant } from './seed/manifest'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { blogCreatePath } from '../../server/utils/dashboard-links'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
+import { resolveDashboardRoute } from '../../shared/dashboard-route'
 
 const orgSlug = 'ember-slice-demo'
 let organizationId: string
@@ -93,9 +95,9 @@ test('a new article saves its composed body as a draft, then publishes and retri
     expect(read.status()).toBe(200)
     const article = mcpData<{ post: { title: string; status: string; public_path: string; category: { id: string; name: string }; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await read.json()).post
     expect(article).toMatchObject({ title, status: 'published', category: { id: kitchen[0]!.id, name: kitchen[0]!.name }, content_blocks: [{ type: 'markdown', data: { markdown: body } }] })
-    const listRead = await page.request.get(`${editor}/blog/posts`, { params: { collection: 'blog' } })
+    const listRead = await page.request.get(resolveDashboardRoute(`/dashboard/${orgSlug}/website/blog?collection=blog`)!.documentPath)
     expect(listRead.status(), await listRead.text()).toBe(200)
-    expect((await listRead.json() as { posts: Array<{ id: string; title: string }> }).posts.filter(post => post.title === title).map(post => post.id)).toEqual([articleId])
+    expect(catalogScreenDocumentSchema.parse(await listRead.json()).rows.filter(row => row.label === title).map(row => row.id)).toEqual([articleId])
     // An anonymous visitor, with no owner session, reads the published article.
     const anonymous = await browser.newContext()
     try {
@@ -111,7 +113,7 @@ test('a new article saves its composed body as a draft, then publishes and retri
     if (articleId) {
       const removed = await page.request.delete(`${editor}/blog/${articleId}`)
       expect(removed.status(), await removed.text()).toBe(200)
-      expect((await page.request.get(`${editor}/blog/${articleId}`)).status()).toBe(404)
+      expect((await page.request.get(resolveDashboardRoute(`/dashboard/${orgSlug}/website/blog/${articleId}`)!.documentPath)).status()).toBe(404)
     }
   }
 })

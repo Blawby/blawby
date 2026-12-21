@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import type { DbClient } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { type MemberAccessPrincipal, memberAccessPrincipal, reconcileResponsibilities } from '../../server/utils/member-access.ts'
-import { cancelFailedCheckoutStay, cancelStay, createStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelFailedCheckoutStay, cancelStay, createStay, moveStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { createTeamThread } from '../../server/domain/team-messages.ts'
@@ -25,7 +25,9 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
+import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { applySchema } from './support/schema.ts'
+import { prepareDashboardWorkspaceAccess } from '../../server/utils/dashboard-context-service.ts'
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
 import { setHomeCleaning } from '../../server/domain/home-cleaning.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
@@ -97,6 +99,29 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       stay: { location_id: 'cabin-site', check_in_time: '15:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-cleaner' },
     } })
     const manager: StayAccess = { organizationId: ORG, actorId: 'owner', manage: true }
+    // The tabs are the member's own: a cleaner, whose role opens no Calendar or Catalog, is offered neither, and the owner both.
+    await db.prepare(`INSERT INTO user (id, name, email, "emailVerified", createdAt, updatedAt) VALUES ('sweeper', 'Sam Sweeper', 'sweeper@example.test', 1, 0, 0)`).run()
+    await db.prepare(`INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-sweeper', ?, 'sweeper', 'cleaner', 0)`).bind(ORG).run()
+    const tabs = async (userId: string) => {
+      const access = prepareDashboardWorkspaceAccess(ORG, userId, false, 'en', new Date())
+      const { calendar, workspaces } = access.read(await executeBatch(db, access.queries, { operation: 'Read the workspace tabs' }), ORG)
+      return { calendar: calendar.default_mode, tabs: workspaces[0]!.workspace.sections.map(section => section.id) }
+    }
+    assert.deepEqual(await tabs('sweeper'), { calendar: null, tabs: ['today', 'messages', 'menu'] })
+    assert.deepEqual(await tabs('owner'), { calendar: 'all_homes', tabs: ['today', 'calendar', 'catalog', 'messages', 'menu'] })
+    // The server refuses what the tab leaves out: the calendar's document and its night window.
+    await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('sweeper-account', 'sweeper', 'credential', 'sweeper', ?, 0, 0)").bind(await hashPassword('sweeper-fixture-password')).run()
+    const sweeperToken = (await createAuth(env).api.signInEmail({ body: { email: 'sweeper@example.test', password: 'sweeper-fixture-password' }, asResponse: true })).headers.get('set-auth-token')
+    const calendarApp = new H3()
+    calendarApp.get('/api/dashboard/bookings/calendar', calendarRoute)
+    const calendarRead = async (query: Record<string, string>) => {
+      const response = await calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${new URLSearchParams(query)}`, {
+        headers: { authorization: `Bearer ${sweeperToken}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      return [response.status, ((await response.json()) as { data?: { code?: string } }).data?.code]
+    }
+    assert.deepEqual(await calendarRead({ view: 'screen', path: `/dashboard/${ORG}/calendar`, pagination: 'grid' }), [403, undefined])
+    assert.deepEqual(await calendarRead({ org: ORG, view: 'all_homes', unit: 'nights', from: '2026-01-01', to: '2026-01-08' }), [403, 'FORBIDDEN'])
+    await db.prepare("DELETE FROM member WHERE id = 'm-sweeper'").run()
     const principal = (userId: string, role: string, memberId = 'm-' + userId) => memberAccessPrincipal({ userId, role, memberId, organizationId: ORG } as never, { env })
     const owner = principal('owner', 'owner', 'm-owner')
     const cleaner = principal('cleaner', 'member', 'm-cleaner')
@@ -299,6 +324,23 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const options = await maintenanceOptions(db, { organizationId: ORG, userId: 'owner' })
     assert.deepEqual(options.assignees.map(person => person.id).sort(), ['m-admin', 'm-fixer', 'm-owner'])
     assert.deepEqual(options.places, [{ product_id: cabin.id, location_id: 'cabin-site', label: 'Cabin' }, { product_id: null, location_id: 'cabin-site', label: 'Pine Cabin' }])
+    // The owner moves a stay to another home the cook also cleans: the job posted again for that home is read for the owner, who moved it, and unread for the cook.
+    const studio = await createProduct(db, { env, organizationId: ORG, actor: { actorId: 'owner' }, product: {
+      kind: 'stay', name: 'Studio', variants: [{ name: 'Studio', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'cabin-site', check_in_time: '15:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-cook' },
+    } })
+    const kit = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'kit', check_in_date: day(14), check_out_date: day(16), adults: 1, guest_name: 'Kit', guest_email: 'kit@example.test', total_minor: 30_000 })
+    await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:20'))
+    const kitThread = (await teamThreads(cook)).find(item => item.booking_id === kit.id)!
+    for (const userId of ['owner', 'cook']) await markConversationRead(db, { organizationId: ORG, conversationId: kitThread.id, userId })
+    await moveStay(db, env, manager, kit.id, { version: kit.version, product_id: studio.id }, 'en')
+    await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:21'))
+    const kitTask = (await taskRow(`turnover:${kit.id}`))!
+    const kitPosts = await automatic(kitThread.id)
+    assert.deepEqual([kitPosts.length, kitPosts.at(-1)?.key.startsWith(`${jobKey({ id: kitTask.id, product_id: studio.id })}:after:`), kitPosts.at(-1)?.body],
+      [2, true, 'Clean Studio after Kit checks out, Wed, Jan 6, 10:00 AM.'])
+    assert.equal(await isUnread(db, owner, kitThread.id), false)
+    assert.equal(await isUnread(db, cook, kitThread.id), true)
     const repair = { kind: 'maintenance', title: 'AC not cooling', product_id: cabin.id, location_id: 'cabin-site', source_message_id: 'ac-report', due_at: at(day(5), '17:00').toISOString() }
     await assert.rejects(createTask(db, ownerViewer, { ...repair, assigned_member_id: 'm-cleaner', idempotency_key: 'ac-cleaner' }), { status: 422, data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
     await assert.rejects(createTask(db, ownerViewer, { ...repair, product_id: null, location_id: null, assigned_member_id: 'm-fixer', idempotency_key: 'ac-nowhere' }), { status: 422, data: { code: 'TASK_LOCATION_REQUIRED', field: 'location_id' } })

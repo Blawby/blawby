@@ -9,7 +9,8 @@ import { Avatar } from './Rows'
 import { ToggleRow } from '../FormControls'
 import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
-import { ArrowRight, ChevronLeft, ImagePlus } from '../ScreenGlyphs'
+import { ArrowRight, ChevronLeft, Ellipsis, ImagePlus } from '../ScreenGlyphs'
+import { MenuPopover } from '../MenuPopover'
 import { alpha, tones, useInkScheme, useMessage, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { useColumns, type ColumnStep } from '../shell/columns'
@@ -51,9 +52,10 @@ export function Artwork({ doc }: { doc: CatalogScreenDocument }) {
   return <Image testID="catalog-artwork" accessibilityIgnoresInvertColors source={image(doc.artwork)} resizeMode="contain" style={{ width: 200, height: 200, alignSelf: 'center' }} />
 }
 
-/** Guided first-run choices above a catalog. */
-export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+/** Guided first-run choices above a catalog. A choice with a menu floats its ••• over its corner, as a tile does. */
+export function Intro({ doc, ink, go, press }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; press(row: CatalogRow): void }) {
   const link = useLink()
+  const [menu, setMenu] = useState('')
   const intro = doc.intro
   if (!intro) return null
   return <View testID="catalog-intro" style={{ gap: doc.presentation.gap }}>
@@ -70,13 +72,24 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
             {choice.summary ? <Text style={{ color: ink.secondary, fontSize: 15, lineHeight: 22 }}>{choice.summary}</Text> : null}
           </View>
         </View>
-        return <Pressable key={choice.id} testID={`catalog-${choice.id}`} accessibilityLabel={choice.label} disabled={!choice.to}
+        const card = <Pressable testID={`catalog-${choice.id}`} accessibilityLabel={choice.label} disabled={!choice.to}
           {...link(choice.to, () => choice.to && go(choice.to))}
-          style={{ flexGrow: 1, flexBasis: 240, padding: 16, gap: 6, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
+          style={{ flexGrow: 1, padding: 16, paddingRight: choice.menu ? 64 : 16, gap: 6, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
           {choice.icon ? <Picture name={choice.icon} size={28} color={ink.text} /> : null}
           <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{choice.label}</Text>
           {choice.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{choice.summary}</Text> : null}
         </Pressable>
+        if (!choice.menu || !choice.menu_label) return <View key={choice.id} style={{ flexGrow: 1, flexBasis: 240 }}>{card}</View>
+        return <View key={choice.id} style={{ flexGrow: 1, flexBasis: 240, zIndex: menu === choice.id ? 2 : 0 }}>
+          {card}
+          <View style={{ position: 'absolute', top: 12, right: 12 }}>
+            <Pressable testID={`catalog-${choice.id}-menu`} accessibilityRole="button" accessibilityLabel={choice.menu_label} aria-expanded={menu === choice.id} onPress={() => setMenu(menu === choice.id ? '' : choice.id)}
+              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
+              <Ellipsis size={20} color={ink.text} /></Pressable>
+            {menu === choice.id ? <MenuPopover ink={ink} choices={choice.menu} testID={`catalog-${choice.id}-menu`} top={44}
+              choose={entry => { setMenu(''); if (entry.action) press({ ...choice, action: entry.action }); else if (entry.to) go(entry.to) }} /> : null}
+          </View>
+        </View>
       })}
     </View>
   </View>

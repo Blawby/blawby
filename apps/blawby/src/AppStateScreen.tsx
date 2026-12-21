@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
-import { FailureCard, inkOf, Offline, OfflineBanner, ShellNav } from '@blawby/dashboard/native'
+import { FailureCard, inkOf, NotFound, Offline, OfflineBanner, ShellNav } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
 import { dashboardUnavailable, type DashboardPage } from '../../../shared/dashboard-first-paint'
@@ -128,8 +128,10 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo, detail }
   const go = (to: string) => router.replace(to as `/dashboard/${string}`)
   return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background, flexDirection: width < 768 ? 'column-reverse' : 'column' }}>
     {ready && workspace ? <View><ShellNav workspace={workspace} tabs={businessMissing ? [] : workspace.sections} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /></View> : null}
-    {ready ? <StateScreen testID="dashboard-not-found" title={words.notFound} detail={detail ?? words.notFoundDetail}
-      label={businessMissing ? words.businessUnavailable.action : words.back} action={() => { if (to === pathname) void platform.land(to); else go(to) }} /> : <ActivityIndicator />}
+    {ready ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <NotFound ink={ink} origin={apiBaseUrl} title={words.notFound} detail={detail ?? words.notFoundDetail}
+        back={{ label: businessMissing ? words.businessUnavailable.action : words.back, go: () => { if (to === pathname) void platform.land(to); else go(to) } }} />
+    </View> : <ActivityIndicator />}
   </SafeAreaView>
 }
 

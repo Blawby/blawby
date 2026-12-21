@@ -80,13 +80,6 @@ const manager = {
 } as const
 
 export const organizationRoles = {
-  member: organizationAccessControl.newRole({
-    ...staff,
-    scheduling: ['own'],
-    products: ['assigned'],
-    locations: ['assigned'],
-    operations: ['assigned', 'listing_calendar', 'listing_reply', 'listing_update'],
-  }),
   owner: organizationAccessControl.newRole({
     ...adminStatements,
     ...ownerAc.statements,
@@ -105,6 +98,14 @@ export const organizationRoles = {
     operations: ['assigned', 'listing_calendar', 'listing_reply', 'listing_update'],
   }),
   paralegal: organizationAccessControl.newRole({ ...staff, operations: ['listing_calendar', 'listing_reply'] }),
+  // General (legal) staff close the list: a workspace offers its own named roles first, owner down.
+  member: organizationAccessControl.newRole({
+    ...staff,
+    scheduling: ['own'],
+    products: ['assigned'],
+    locations: ['assigned'],
+    operations: ['assigned', 'listing_calendar', 'listing_reply', 'listing_update'],
+  }),
 }
 
 export type OrganizationRole = keyof typeof organizationRoles

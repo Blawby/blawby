@@ -270,7 +270,9 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   const [metric, setMetric] = useState(query.get('metric'))
   const selected = chartable.find(candidate => candidate.key === metric) ?? chartable[0]
   const focused = query.get('review')
-  const [expandedReview, setExpandedReview] = useState(focused)
+  // The review the address names is open; a tap opens or closes one until the address names another.
+  const [toggled, setToggled] = useState<{ focused: string | null; review: string | null }>()
+  const expandedReview = toggled?.focused === focused ? toggled.review : focused
   const current = url.pathname.split('/').slice(-2).join('/')
   useEffect(() => {
     if (Platform.OS === 'web' && focused) globalThis.document?.getElementById(`review-${focused}`)?.scrollIntoView({ block: 'center' })
@@ -400,7 +402,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
             return <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}
               style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.card }]}>
               {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
-                onPress={() => setExpandedReview(expanded ? null : review.id)}>
+                onPress={() => setToggled({ focused, review: expanded ? null : review.id })}>
                 <Text style={{ color: colors.text, ...strongText }}>{[review.author, `★ ${review.category_rating}`].filter(Boolean).join(' · ')}</Text>
                 <Text style={{ color: colors.secondary }}>{review.line}</Text>
               </Pressable> : <Text style={{ color: colors.text, ...strongText }}>{rating}</Text>}

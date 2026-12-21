@@ -145,7 +145,7 @@ function teamIndexDocument(locale: string, slug: string, organization: Dashboard
   }))
   const invitations = data.invitations.map((invitation): CatalogRow => ({
     id: invitation.id, group: 'invitations', label: invitation.email, label_lines: 1, status: invitation.delivery.failed ? 'error' : 'neutral',
-    summary: `${invitation.roleLabel} · ${t('value_1_expires_value_2', { value_1: invitation.statusLabel, value_2: formatTimestamp(invitation.expiresAt, locale, 'UTC', { dateStyle: 'medium' }) })} · ${invitation.delivery.message}`,
+    summary: `${invitation.roleLabel} · ${t('value_1_expires_value_2', { value_1: invitation.statusLabel, value_2: formatTimestamp(invitation.expiresAt, locale, 'UTC', { dateStyle: 'medium' }) })} · ${invitation.delivery.sent_at ? t('invitation_sent_value_1', { value_1: formatTimestamp(invitation.delivery.sent_at, locale, 'UTC', { dateStyle: 'medium' }) }) : t('invitation_not_sent')}`,
     // What is done to an invitation is in its own •••: send it again, or take it back.
     ...invitation.canResend || invitation.canCancel ? { menu_label: t('options_for_value_1', { value_1: invitation.email }), menu: [
       ...invitation.canResend ? [{ id: 'resend', label: t('resend_invitation'), action: { kind: 'request' as const, label: t('resend_invitation'), return_to: base,

@@ -14,7 +14,7 @@ import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
 import { isOrganizationRole, listingAccessDefinitions, organizationRoleDefinitions, organizationRoleLabel, rolesOfferedForVertical, type OrganizationRole } from '~/utils/organization-access'
 import type { GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
 
-type InvitationDelivery = Pick<GuestThreadDeliveryRow, 'status' | 'provider' | 'provider_message_id' | 'error'>
+type InvitationDelivery = Pick<GuestThreadDeliveryRow, 'status' | 'provider' | 'provider_message_id' | 'error' | 'created_at'>
 
 export async function getInvitationDeliveries(db: DbClient, organizationId: string, invitations: { id: string }[]) {
   if (!invitations.length) return new Map<string, InvitationDelivery>()
@@ -28,7 +28,7 @@ export async function getInvitationDeliveries(db: DbClient, organizationId: stri
  */
 function invitationDeliveriesQuery(organization: BatchQuery, ids: BatchQuery): BatchQuery {
   return { query: `
-    SELECT requested.id AS invitationId, d.status, d.provider, d.provider_message_id, d.error
+    SELECT requested.id AS invitationId, d.status, d.provider, d.provider_message_id, d.error, d.created_at
     FROM (${ids.query}) requested
     JOIN activity_entries a ON a.dedupe_key = 'organization-invitation:' || requested.id
       AND a.organization_id = ${organization.query} AND a.event_name = 'member.invited'
@@ -117,10 +117,11 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
         statusLabel: platformText(locale, 'cms_metadata.registry.pending_331551'),
         canResend: canInvite && (!hasCreatorRole(invitation.role) || canGrantOwner),
         canCancel,
+        // Whether the email went and when; the provider's own state stays in its delivery row.
         delivery: {
           sent: delivery !== null && isDeliverySent(delivery),
           failed: delivery?.status === 'failed',
-          message: delivery?.error || (delivery ? 'Email: ' + (delivery.provider === 'log_only' ? 'recorded locally' : delivery.status) : 'Email delivery is unconfirmed'),
+          sent_at: delivery !== null && isDeliverySent(delivery) ? delivery.created_at : null,
         },
       }
     })

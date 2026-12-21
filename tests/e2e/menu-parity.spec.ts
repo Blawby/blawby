@@ -451,7 +451,12 @@ for (const status of [401, 403, 404]) {
       await asked.promise
       refuse.resolve(undefined)
       if (status === 401) await expect(page).toHaveURL(/\/login\?/)
-      else await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
+      else {
+        // A refused page of the workspace says so in its own pane, under the member's own tabs, and the address stays.
+        await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
+        await expect(page.getByTestId('dashboard-nav')).toBeVisible()
+        await expect(page).toHaveURL(new URL(`${index}/template`, baseURL).href)
+      }
       await expect(editor).toHaveCount(0)
     } finally {
       refuse.resolve(undefined)

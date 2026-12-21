@@ -5,7 +5,7 @@ import { stayAccessFor } from '~/server/domain/stays'
 import { dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
-import { prepareStayHomeSetup, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
+import { prepareStayHomeSetup, removeUnfinishedListing, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -53,7 +53,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
       case 'address-search':
         own.push({ key: key('address_query'), label: step.title, kind: 'place', value: String(answers.address_query ?? ''), optional: true, placeholder: step.search_placeholder,
           place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details', current_location: { label: t('use_my_current_location'), denied: t('location_access_refused'), selected: t('location_pin_selected'), failed: t('location_lookup_failed'), pin_field: 'pin' },
-            purpose: 'address', min_length: 3, attribution: 'Google Maps',
+            purpose: 'address', min_length: 3, attribution: 'Google Maps', manual_label: step.manual_label,
             empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
             search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again'),
             targets: { pin: 'pin', country: key('country'), address: key('address'), city: key('city'), state: key('state'), zip_code: key('zip_code'), timezone: key('timezone') } } })
@@ -106,7 +106,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
         break
       }
       case 'pricing':
-        own.push(text('base_price', step.fields[0]!.label, { suffix: step.currency, placeholder: t('not_set'), figure: { money: { currency: step.currency, locale } } }),
+        own.push(text('base_price', step.fields[0]!.label, { suffix: step.currency, figure: { money: { currency: step.currency, locale } } }),
           number('weekend_adjustment', step.fields[1]!.label, step.counts[0]!.min, step.counts[0]!.max, { optional: true, omit_empty: true, value: String(answers.weekend_adjustment ?? ''), suffix: '%',
             hint: t('friday_and_saturday_nights'), figure: { signed_percent: true, range: { min: step.counts[0]!.min, max: step.counts[0]!.max, step: step.counts[0]!.step, initial: 0 },
               consequence: { label: t('value_1_for_value_2', { value_1: '{amount}', value_2: t('friday_and_saturday_nights') }), locale, currency: step.currency, base_field: key('base_price'), nights: 1 } } }))
@@ -143,6 +143,8 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step } : {}),
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
     back_to: returnTo,
+    // A saved draft can be removed from inside its setup, beside Save & exit.
+    ...(draft ? { footer_action: { id: 'remove-listing', label: t('remove_listing'), action: removeUnfinishedListing(locale, organization.slug, returnTo) } } : {}),
     commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/setup?org=${encodeURIComponent(organization.slug)}`, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', next_failed_label: t('the_server_did_not_return_a_setup_destination'), ...(draft ? {} : { idempotency_key: 'idempotency_key' }),
       base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...flow.defaults } } } } }
 }

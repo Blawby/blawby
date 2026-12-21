@@ -9,7 +9,7 @@ import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
-import { isScheduledCancellationCode, isScheduledFailureCode, SCHEDULED_CANCELLATION_REASONS, SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
+import { isScheduledCancellationCode, isScheduledFailureCode, scheduledCancellationReason, SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices, scheduleWords } from '~/utils/message-schedule-presentation'
@@ -464,7 +464,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.sent_at) lines.push(label('scheduled-sent:' + id, t('sent_value_1', { value_1: at(message.sent_at, message.display_timezone) }), 'detail'))
     const code = message.error_code
     if (message.status === 'cancelled' && isScheduledCancellationCode(code)) {
-      lines.push(label('scheduled-reason:' + id, t(SCHEDULED_CANCELLATION_REASONS[code]), 'detail'))
+      lines.push(label('scheduled-reason:' + id, t(scheduledCancellationReason(code, message.booking_cancelled)), 'detail'))
     }
     if (failing && isScheduledFailureCode(code)) lines.push(label('scheduled-reason:' + id, t(SCHEDULED_FAILURE_REASONS[code]), 'detail'))
     const controls: Node[] = []

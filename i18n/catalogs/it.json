@@ -6338,7 +6338,7 @@
   "cms.scheduled_cancelled_by_author": "Annullato dall’autore.",
   "cms.agreement_template_retainer_in_trust": "Acconto fiduciario",
   "cms.scheduled_template_deleted": "Il messaggio automatico è stato eliminato.",
-  "cms.scheduled_stay_cancelled": "Il soggiorno è stato annullato.",
+  "cms.scheduled_stay_cancelled": "La prenotazione è stata cancellata.",
   "cms.scheduled_booking_cancelled": "La prenotazione è stata annullata.",
   "cms.scheduled_channel_removed": "Il messaggio non include più questo canale di prenotazione.",
   "cms.scheduled_offering_removed": "Il messaggio non include più questa offerta.",

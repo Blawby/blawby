@@ -6338,7 +6338,7 @@
   "cms.scheduled_cancelled_by_author": "创建者已取消。",
   "cms.agreement_template_retainer_in_trust": "信托预付金",
   "cms.scheduled_template_deleted": "自动消息已删除。",
-  "cms.scheduled_stay_cancelled": "住宿已取消。",
+  "cms.scheduled_stay_cancelled": "预订已取消。",
   "cms.scheduled_booking_cancelled": "预订已取消。",
   "cms.scheduled_channel_removed": "消息不再涵盖此预订渠道。",
   "cms.scheduled_offering_removed": "消息不再涵盖此项目。",

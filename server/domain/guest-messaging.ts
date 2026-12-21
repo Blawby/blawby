@@ -11,7 +11,7 @@ import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { getStay, readStayHome, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { isValidInstant, localNow } from '~/utils/timezone'
 import { platformText } from '~/shared/platform-locales'
-import { isScheduledCancellationCode, SCHEDULED_CANCELLATION_REASONS, isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
+import { isScheduledCancellationCode, scheduledCancellationReason, isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
 import { CHECK_IN_MESSAGE_TITLE, planTemplateMessages, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 
@@ -331,6 +331,8 @@ export interface ScheduledGuestMessageRow {
   reason: string | null
   error_code: string | null
   error_field: string | null
+  /** 1 when the message's booking is cancelled, read with the message. */
+  booking_cancelled: number
   message_id: string | null
   started_at: string | null
   sent_at: string | null
@@ -343,8 +345,8 @@ export interface ScheduledGuestMessageRow {
 export const SCHEDULED_MESSAGE_CONVERSATION_SQL = "COALESCE(m.conversation_id, (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking'))"
 export const SCHEDULED_MESSAGE_VIEW_SQL = `SELECT m.id, m.organization_id, m.product_id, m.booking_id, ${SCHEDULED_MESSAGE_CONVERSATION_SQL} AS conversation_id,
     m.author_user_id, m.template_id, m.template_title, m.template_version, m.body, m.due_at, m.timezone, m.status,
-    m.reason, m.error_code, m.error_field, m.message_id, m.started_at, m.sent_at, m.created_at, m.updated_at
-    FROM scheduled_guest_messages m`
+    m.reason, m.error_code, m.error_field, COALESCE(mb.status = 'cancelled', 0) AS booking_cancelled, m.message_id, m.started_at, m.sent_at, m.created_at, m.updated_at
+    FROM scheduled_guest_messages m LEFT JOIN bookings mb ON mb.organization_id = m.organization_id AND mb.id = m.booking_id`
 
 export function scheduledGuestMessage(row: ScheduledGuestMessageRow, locale = 'en') {
   if (!row.body.trim()) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no text', 'body')
@@ -356,12 +358,12 @@ export function scheduledGuestMessage(row: ScheduledGuestMessageRow, locale = 'e
   if (row.due_at === null && row.status !== 'failed' && row.status !== 'skipped') messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no due time', 'due_at')
   if ((row.status === 'failed' || row.status === 'needs_review') && (!row.reason?.trim() || !row.error_code?.trim() || !row.error_field?.trim())) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The failed message has incomplete error context', 'error_code')
   if (row.status === 'sent' && (row.sent_at === null || row.message_id === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The sent message has no message or send time', 'message_id')
-  const { error_code } = row
+  const { error_code, booking_cancelled, ...message } = row
   if (row.status === 'cancelled' && isScheduledCancellationCode(error_code)) {
-    return { ...row, error_code, reason: platformText(locale, `cms.${SCHEDULED_CANCELLATION_REASONS[error_code]}`) }
+    return { ...message, error_code, reason: platformText(locale, `cms.${scheduledCancellationReason(error_code, booking_cancelled === 1)}`) }
   }
   if (error_code !== null && !isScheduledFailureCode(error_code)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message failure could not be read', 'error_code')
-  return { ...row, error_code }
+  return { ...message, error_code }
 }
 
 /** The outbox rows a member may see: automatic messages for managers, and their own send-later replies. */
@@ -409,7 +411,7 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
       const page = messageListPage(rows.map(row => {
         if (row.display_timezone === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no time zone', 'timezone')
         const { template_changed, booking, sent_body, ...message } = row
-        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, template_changed: template_changed === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking, sent_body }
+        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, template_changed: template_changed === 1, booking_cancelled: row.booking_cancelled === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking, sent_body }
       }), query)
       return { messages: page.items, pagination: page.pagination }
     },

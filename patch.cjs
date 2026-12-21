@@ -62,7 +62,7 @@ console.log(`Patched successfully: ${rendererPath}`);
 
 // V8 stores the Worker's source at two bytes a character when any character is outside ASCII. esbuild escapes strings but
 // leaves regular expressions and comments as written, so a few dozen characters there doubled the source's memory.
-const escapeNonAscii = source => source.replace(/(\\*)([^\x00-\x7f])/g, (_match, slashes, character) =>
+const escapeNonAscii = source => source.replace(/(\\*)([\u0080-\uffff])/g, (_match, slashes, character) =>
   `${slashes.length % 2 ? slashes.slice(1) : slashes}\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 for (const file of fs.readdirSync('.output/server', { recursive: true })) {
   if (!/\.[cm]?js$/.test(file)) continue;

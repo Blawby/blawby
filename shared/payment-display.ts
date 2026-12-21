@@ -1,6 +1,7 @@
 import { platformText } from './platform-locales'
 import {isCurrencyCode} from './currencies'
 import {formatMinorAmount} from './prices'
+import { formatTimestamp } from '../utils/timezone'
 import type {CurrencyCode} from './currencies'
 import type { CatalogRow } from './catalog-screen'
 import type { StripeConnectStatus } from '~/server/utils/stripe-connect'
@@ -64,13 +65,12 @@ export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRef
   const named = sent.reduce((sum, refund) => sum + (refund.amount ?? 0), 0)
   const outside = whole ? 0 : payment.refunded_amount - named
   if (outside > 0) lines.push({ id: 'amount-refunded', label: platformText(locale, 'cms.refunded'), amount: money(outside) })
-  const day = (at: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(at))
   for (const refund of refunds) {
     const label = platformText(locale, refund.status === 'succeeded' ? 'cms.refund_sent' : refund.status === 'failed' ? 'cms.refund_failed'
       : refund.status === 'canceled' ? 'cms.refund_cancelled' : 'cms.refund_on_its_way')
     const amount = refund.amount !== null ? money(refund.amount) : refund === whole ? money(payment.refunded_amount - named)
       : platformText(locale, 'cms.everything_still_held_for_this_payment')
-    lines.push({ id: refund.id, label, amount, detail: [day(refund.created_at), refund.note ? `“${refund.note}”` : null].filter(Boolean).join(' · ') })
+    lines.push({ id: refund.id, label, amount, detail: [formatTimestamp(refund.created_at, locale, 'UTC', { dateStyle: 'medium' }), refund.note ? `“${refund.note}”` : null].filter(Boolean).join(' · ') })
   }
   return lines
 }
@@ -85,7 +85,8 @@ export function paymentTransactionPath(organizationSlug: string, paymentId: stri
 export function paymentRows({ payment, refunds }: { payment: PaymentDisplay; refunds: PaymentRefundDisplay[] }, locale: string, { group = 'payments', to, own = false }: { group?: string; to?: string; own?: boolean } = {}): CatalogRow[] {
   const id = (part: string) => own ? part : `${payment.id}-${part}`
   return [
-    ...paymentDisplayLines(payment, refunds, locale).map((line, at) => ({ id: id(line.id), group, label: line.label, value: line.amount,
+    // A line's amount sits at its end, so the day a refund was sent and the host's note read under its label.
+    ...paymentDisplayLines(payment, refunds, locale).map((line, at) => ({ id: id(line.id), group, label: line.label, value: line.amount, value_align: 'end' as const,
       ...(line.detail ? { summary: line.detail } : {}), ...(to && at === 0 ? { to } : {}) })),
     ...(payment.receipt_url ? [{ id: id('receipt'), group, label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', symbol: 'receipt', external_url: payment.receipt_url }] : []),
   ]

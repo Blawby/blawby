@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import type { DbClient } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { type MemberAccessPrincipal, memberAccessPrincipal, reconcileResponsibilities } from '../../server/utils/member-access.ts'
-import { cancelFailedCheckoutStay, cancelStay, createStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelFailedCheckoutStay, cancelStay, createStay, moveStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { createTeamThread } from '../../server/domain/team-messages.ts'
@@ -324,6 +324,23 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const options = await maintenanceOptions(db, { organizationId: ORG, userId: 'owner' })
     assert.deepEqual(options.assignees.map(person => person.id).sort(), ['m-admin', 'm-fixer', 'm-owner'])
     assert.deepEqual(options.places, [{ product_id: cabin.id, location_id: 'cabin-site', label: 'Cabin' }, { product_id: null, location_id: 'cabin-site', label: 'Pine Cabin' }])
+    // The owner moves a stay to another home the cook also cleans: the job posted again for that home is read for the owner, who moved it, and unread for the cook.
+    const studio = await createProduct(db, { env, organizationId: ORG, actor: { actorId: 'owner' }, product: {
+      kind: 'stay', name: 'Studio', variants: [{ name: 'Studio', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'cabin-site', check_in_time: '15:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-cook' },
+    } })
+    const kit = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'kit', check_in_date: day(14), check_out_date: day(16), adults: 1, guest_name: 'Kit', guest_email: 'kit@example.test', total_minor: 30_000 })
+    await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:20'))
+    const kitThread = (await teamThreads(cook)).find(item => item.booking_id === kit.id)!
+    for (const userId of ['owner', 'cook']) await markConversationRead(db, { organizationId: ORG, conversationId: kitThread.id, userId })
+    await moveStay(db, env, manager, kit.id, { version: kit.version, product_id: studio.id }, 'en')
+    await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:21'))
+    const kitTask = (await taskRow(`turnover:${kit.id}`))!
+    const kitPosts = await automatic(kitThread.id)
+    assert.deepEqual([kitPosts.length, kitPosts.at(-1)?.key.startsWith(`${jobKey({ id: kitTask.id, product_id: studio.id })}:after:`), kitPosts.at(-1)?.body],
+      [2, true, 'Clean Studio after Kit checks out, Wed, Jan 6, 10:00 AM.'])
+    assert.equal(await isUnread(db, owner, kitThread.id), false)
+    assert.equal(await isUnread(db, cook, kitThread.id), true)
     const repair = { kind: 'maintenance', title: 'AC not cooling', product_id: cabin.id, location_id: 'cabin-site', source_message_id: 'ac-report', due_at: at(day(5), '17:00').toISOString() }
     await assert.rejects(createTask(db, ownerViewer, { ...repair, assigned_member_id: 'm-cleaner', idempotency_key: 'ac-cleaner' }), { status: 422, data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
     await assert.rejects(createTask(db, ownerViewer, { ...repair, product_id: null, location_id: null, assigned_member_id: 'm-fixer', idempotency_key: 'ac-nowhere' }), { status: 422, data: { code: 'TASK_LOCATION_REQUIRED', field: 'location_id' } })

@@ -239,6 +239,9 @@ export interface StayDetail extends Stay {
   /** A stay paid monthly: each month, what it is due, what was paid toward it, and where it stands. Null for a stay paid at once. */
   installments: StayLedgerPeriod[] | null
   paid_minor: number
+  /** What the host refunded of it. */
+  refunded_minor: number
+  /** What the guest still owes: a refund the host sends never adds to it. */
   balance_minor: number
   payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null
 }
@@ -3127,8 +3130,8 @@ export interface HostawayStaySource {
   rent_due_day?: number
 }
 
-async function publishBookingNights(env: StayMutationEnv, organizationId: string, stay: StayDetail, taskIds: string[], quiet = false): Promise<StayDetail> {
-  await publishStayChange(env, organizationId, stay, [[stay.check_in_date, stay.check_out_date]], true, taskIds, quiet)
+async function publishBookingNights(env: StayMutationEnv, organizationId: string, stay: StayDetail, taskIds: string[], quiet = false, actorUserId: string | null = null): Promise<StayDetail> {
+  await publishStayChange(env, organizationId, stay, [[stay.check_in_date, stay.check_out_date]], true, taskIds, quiet, undefined, undefined, actorUserId)
   return stay
 }
 
@@ -3443,7 +3446,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     if (scheduleChanged && rentSchedule?.last_due_on === null && !rentSchedule.stopped_on) {
       await scheduleBusinessWake(env, access.organizationId, 'outbox', Date.parse(now))
     }
-    await publishStayChange(env, access.organizationId, stay, ranges, nightsChanged, changedTaskIds(results))
+    await publishStayChange(env, access.organizationId, stay, ranges, nightsChanged, changedTaskIds(results), false, undefined, undefined, access.actorId)
   } catch (publicationError) {
     if (ari.length && results.at(-2)?.meta.changes) {
       try {
@@ -3645,7 +3648,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   const stay = stayDetailFrom(targetAccess, results.at(-1)?.results[0])
   try {
     await publishStayChange(env, access.organizationId, stay, dates.length ? [[dates[0]!, occupiedCheckout]] : [], true, changedTaskIds(results), false, undefined,
-      [{ product_id: from.product_id, location_id: from.location_id }])
+      [{ product_id: from.product_id, location_id: from.location_id }], access.actorId)
   } catch (publicationError) {
     // The move is saved: the channel learns its nights at the business's next wake even when the change could not be published now.
     if (ari.length) {
@@ -3679,7 +3682,7 @@ export async function releaseStayNights(db: DbClient, env: StayMutationEnv, inpu
     if (ranges.length) await scheduleBusinessWake(env, access.organizationId, 'channex_ari', Date.now())
     const bookedHome = saved.booked_product_id ? await readStayHome(db, { ...access, listingId: saved.booked_product_id }, saved.booked_product_id) : null
     await publishStayChange(env, access.organizationId, saved, ranges, true, taskIds, true, undefined,
-      bookedHome ? [{ product_id: bookedHome.product_id, location_id: bookedHome.location_id }] : undefined)
+      bookedHome ? [{ product_id: bookedHome.product_id, location_id: bookedHome.location_id }] : undefined, access.actorId)
     return saved
   }
   if (stay.actual_check_out_date !== null && checkout === stay.actual_check_out_date && input.version === stay.version - 1) {
@@ -3793,7 +3796,7 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
     stayDetailQuery(access, stayId),
   ], { operation: 'Cancel stay' })
   if (!versionChanged(results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
-  const cancelled = await publishBookingNights(env, access.organizationId, stayDetailFrom(access, results.at(-1)?.results[0]), changedTaskIds(results))
+  const cancelled = await publishBookingNights(env, access.organizationId, stayDetailFrom(access, results.at(-1)?.results[0]), changedTaskIds(results), false, access.actorId)
   await cancelMonthlyPayments(db, env, access.organizationId, stayId)
   return cancelled
 }
@@ -5105,12 +5108,14 @@ async function publishStayChange(
   quiet = false,
   guestCancellationRefund?: number,
   priorHomes?: ReadonlyArray<{ product_id: string; location_id: string }>,
+  actorUserId: string | null = null,
 ): Promise<void> {
   await publishEvent(env, {
     type: 'stay.changed', organization_id: organizationId, booking_id: stay.id, product_id: stay.product_id,
     location_id: stay.location_id, conversation_id: stay.conversation_id, version: stay.version,
     nights_changed: nightsChanged, push_ranges: ranges, quiet, task_ids: taskIds,
     ...(priorHomes?.length ? { prior_homes: priorHomes } : {}),
+    ...(actorUserId === null ? {} : { actor_user_id: actorUserId }),
     ...(stay.status === 'confirmed' && stay.channel === 'direct' && !stay.ongoing_rent ? { review_due_at: bookingReviewDueAt(stay.ends_at) } : {}),
     ...(stay.status === 'pending' && stay.respond_by ? { checkout_expires_at: stay.pay_by ?? stay.respond_by } : {}),
     ...(guestCancellationRefund === undefined ? {} : { guest_cancellation_refund_minor: guestCancellationRefund }),
@@ -5224,6 +5229,7 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
   const lastAvailableNight = window > 0 && !(review && rules?.allow_rtb_beyond_max_days_notice) ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
   const withinWindow = (day: string) => window !== 0 && (lastAvailableNight === null || day <= lastAvailableNight)
   const maximum = rules?.default_max_nights ?? null
+  const longerRequests = maximum !== null && maximum >= LONG_TERM_STAY_NIGHTS && rules?.allow_rtb_above_max_nights === true
   const buffer = rules?.turnover_days ?? 0
   const occupiedRows = (results[1] as D1Result<{ date: string }> | undefined)?.results ?? []
   const occupied = buffer > 0 ? new Set(occupiedRows.map(row => Date.parse(`${row.date}T00:00:00Z`))) : new Set<number>()
@@ -5241,8 +5247,10 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
       return false
     },
     arrivalOpen: (day: string) => !review || arrivalMs(day) > now.getTime(),
-    maxStay: (night: Pick<StayNight, 'max_stay'>) => night.max_stay
-      ?? (review && maximum !== null && maximum >= LONG_TERM_STAY_NIGHTS && rules?.allow_rtb_above_max_nights ? null : maximum),
+    maxStay: (night: Pick<StayNight, 'max_stay'>) => night.max_stay ?? (longerRequests ? null : maximum),
+    // A stay longer than the home's maximum, on a home that takes requests for longer stays, is a request the host approves, even on Instant Book.
+    confirmationMode: (night: Pick<StayNight, 'max_stay'>, nights: number): LodgingConfirmationMode =>
+      review || (night.max_stay === null && longerRequests && nights > maximum!) ? 'review' : 'instant',
   }
 }
 
@@ -5317,6 +5325,8 @@ export interface StayQuote {
   price_summary: { basis: 'stay' | 'month'; amount_minor: number; display_amount_minor: number }
   /** The home's policy for a stay this long, or the non-refundable rate the guest chose; the guest books under it. */
   cancellation_policy: StayBookedPolicy
+  /** How this stay is booked: instantly, or as a request the host approves (every stay at a home that reviews reservations, and a longer stay than the home's maximum where it takes requests for one). */
+  confirmation_mode: LodgingConfirmationMode
   /** The rate this quote prices: the home's policy (refundable) or its non-refundable rate. */
   rate: StayRate
   /** Each rate the guest can choose, with the policy it books under and its total, where the home offers a non-refundable rate for a stay this long; null otherwise. */
@@ -5487,7 +5497,7 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
     product_id: home.product_id, name: home.name, location_id: home.location_id, timezone: home.timezone, currency: home.currency, tax_behavior: home.base_price_tax_behavior,
     check_in_date: checkIn, check_out_date: checkOut, check_in_time: home.check_in_time, check_out_time: home.check_out_time,
     nights: count_, adults, children, infants, nightly, total_minor: total, cancellation_policy: rate === 'non_refundable' ? 'non_refundable' : cancellationPolicy,
-    rate, rates: offered ? [
+    confirmation_mode: limits.confirmationMode(stayed[0]!, count_), rate, rates: offered ? [
       { rate: 'refundable', cancellation_policy: cancellationPolicy, total_minor: rate === 'refundable' ? total : sumOf(stayNightPrices(home, prices, 'refundable', today)) },
       { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: rate === 'non_refundable' ? total : sumOf(stayNightPrices(home, prices, 'non_refundable', today)) },
     ] : null,
@@ -5808,7 +5818,7 @@ async function completeStayFromCheckout(db: DbClient, env: CloudflareEnv, organi
   const taskIds = changedTaskIds(results)
   if (taskIds.length) {
     const { postJobs } = await import('~/server/domain/cleaner-jobs')
-    await postJobs(env, db, organizationId, taskIds, false)
+    await postJobs(env, db, organizationId, taskIds, false, null)
   }
 }
 

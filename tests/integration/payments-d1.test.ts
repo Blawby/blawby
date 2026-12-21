@@ -637,7 +637,7 @@ test('Checkout proof attaches ownership without exposing merchant financial data
   assert.equal(owned.name,'Consultation')
   assert.equal(owned.conversation_id,null)
   // The receipt is the stored row: Stripe's refund events move refunded_amount, not this read.
-  assert.deepEqual(owned.payments,[{payer_name:'verified',payment:{id:'claim',currency:'USD',amount:10000,captured_amount:10000,refunded_amount:0,surcharge_amount:0,receipt_url:'https://example.com/receipt'},refunds:[{id:'refund:claim',amount:1000,status:'pending',note:null}]}])
+  assert.deepEqual(owned.payments,[{payer_name:'verified',payment:{id:'claim',currency:'USD',amount:10000,captured_amount:10000,refunded_amount:0,surcharge_amount:0,receipt_url:'https://example.com/receipt'},refunds:[{id:'refund:claim',amount:1000,status:'pending',note:null,created_at:'2026-10-01T00:00:00.000Z'}]}])
   for(const field of ['stripe_account_id','stripe_payment_intent_id','stripe_charge_id','livemode','buyer_user_id','price_snapshot_json'])assert.equal(Object.hasOwn(owned.payments![0]!.payment,field),false)
   for(const field of ['idempotency_key','stripe_refund_id','reason','error','attempted_at','created_by'])assert.equal(Object.hasOwn(owned.payments![0]!.refunds[0]!,field),false)
   assert.deepEqual(await db.prepare("SELECT stripe_account_id,stripe_payment_intent_id,stripe_charge_id,buyer_user_id FROM payments WHERE id='claim'").first(),{stripe_account_id:'acct_seller',stripe_payment_intent_id:'pi:claim',stripe_charge_id:'ch:claim',buyer_user_id:'verified'})
@@ -1605,7 +1605,7 @@ test('a card is authorized, booked, then captured, and an expired payment window
  } finally { await runtime.dispose() }
 })
 
-test('a Standard installment uses finalized Stripe Tax, then its payment closes its Today task and a refund of it reopens it, through the payment webhooks (#2079), and a session\'s balance after its deposit closes when the host records it and follows its party size (#2179)', { timeout: 120_000 }, async t => {
+test('a Standard installment uses finalized Stripe Tax, then its payment closes its Today task and a refund the host sends of it leaves it closed, through the payment webhooks (#2079), and a session\'s balance after its deposit closes when the host records it and follows its party size (#2179)', { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv, events } = await boot()
  try {
   const env = stripeEnv(bootEnv)
@@ -1715,10 +1715,10 @@ test('a Standard installment uses finalized Stripe Tax, then its payment closes 
   await dispatchStayCheckoutDeadlines(env, ORG, dueAt + 2000)
   assert.equal(listReads, before)
 
-  // February's money given back is owed again.
+  // February's money the host gave back is not owed again: a refund the host sends never creates a balance.
   await deliver('evt_re_february', 'refund.updated', { id: 're_february', metadata: {} })
   assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE stripe_payment_intent_id = 'pi_february'").first('refunded_amount'), 106625)
-  assert.deepEqual([await february(), await owes()], ['open', [['lease', 'Rent for Feb 1 – Mar 1', 100000]]])
+  assert.deepEqual([await february(), await owes()], ['done', []])
 
   // A table for two at $100 a guest, booked with a $50 deposit (#2179): the rest is one balance due on its day.
   await diningTables(db)

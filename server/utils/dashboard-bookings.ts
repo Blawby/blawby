@@ -50,7 +50,7 @@ export function nightBooking<T extends { id: string }>({ id, ...record }: T) {
 function operationalStayDetail({
   guest_phone: _phone, total_minor: _total, monthly_rate_minor: _rate, paid_minor: _paid,
   payments: _payments, online_payments: _online, online_payment: _checkout, installments: _installments,
-  payment_status: _payment_status, ...stay
+  refunded_minor: _refunded, balance_minor: _balance, payment_status: _payment_status, ...stay
 }: StayDetail) {
   return stay
 }

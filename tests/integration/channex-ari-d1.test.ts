@@ -1111,7 +1111,8 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     } })
     channex.listingWrites = []
     channex.settings = []
-    const exceptionsOff = { allow_rtb_below_booking_lead_time: false, allow_rtb_above_max_nights: false, allow_rtb_beyond_max_days_notice: false }
+    // Instant Book withdraws the request exceptions Airbnb offers only on Request to book; requests for longer stays stay, as on Airbnb.
+    const exceptionsOff = { allow_rtb_below_booking_lead_time: false, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: false }
     assert.deepEqual((await setBookingMode('instant')).airbnb_unsynced, notice)
     const saved = await readStayHome(db, manager, connected)
     assert.equal(saved.confirmation_mode, 'instant')

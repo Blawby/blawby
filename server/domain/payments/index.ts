@@ -109,7 +109,7 @@ export async function requirePayment(db: DbClient, organizationId: string, payme
   if (!payment) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return payment
 }
-type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null }
+type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null; created_at: string }
 
 // The paying account when it has a name of its own: an anonymous checkout's account carries a placeholder, not a person.
 const PAYER_ACCOUNT_SQL = (field: 'name' | 'email' | 'image') => `(SELECT pu.${field} FROM user pu WHERE pu.id = p.buyer_user_id AND COALESCE(pu."isAnonymous", 0) = 0 AND TRIM(COALESCE(pu.name, '')) <> '')`
@@ -139,8 +139,8 @@ export function paymentReceiptsQuery(organizationId: string | { sql: string }, s
   return { query: `
     SELECT p.id, p.currency, p.amount, p.captured_amount, p.refunded_amount, p.surcharge_amount, p.receipt_url, ${PAYER_NAME_SQL} AS payer_name,
            (SELECT json_group_array(json_object('id', f.id, 'amount', f.amount, 'status', f.status,
-               'stripe_refund_id', f.stripe_refund_id, 'note', f.note))
-            FROM payment_refunds f WHERE f.payment_id = p.id) AS refunds_json
+               'stripe_refund_id', f.stripe_refund_id, 'note', f.note, 'created_at', f.created_at))
+            FROM (SELECT * FROM payment_refunds WHERE payment_id = p.id ORDER BY created_at, id) f) AS refunds_json
     FROM payments p WHERE p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
       AND ${booking ? "p.subject_type = 'booking' AND p.subject_id" : 'p.id'} = ${typeof id === 'string' ? '?' : id.sql}
       ${buyer ? `AND p.buyer_user_id = ${buyer.query}` : ''}

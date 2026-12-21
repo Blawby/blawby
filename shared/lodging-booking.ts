@@ -1,4 +1,4 @@
-import type { StayCalendarRules } from './bookings'
+import type { StayCalendarRules, STAY_REQUEST_EXCEPTION_FIELDS } from './bookings'
 import type { CatalogField } from './catalog-screen'
 import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
@@ -29,10 +29,15 @@ const exceptionLabels = {
   max_days_notice: 'cms.allow_requests_beyond_availability_window',
 } as const
 
+/** Whether a home takes a request for a stay its rule would refuse. Requests for longer stays are offered on every home, as Airbnb's; the others only on a home that reviews each reservation. */
+export function stayRequestExceptionOffered(home: { confirmation_mode: LodgingConfirmationMode }, field: typeof STAY_REQUEST_EXCEPTION_FIELDS[number]): boolean {
+  return field === 'allow_rtb_above_max_nights' || home.confirmation_mode === 'review'
+}
+
 export function stayRequestExceptionField(home: { confirmation_mode: LodgingConfirmationMode; calendar_rules: StayCalendarRules | null },
   field: CatalogField, locale: string): CatalogField[] {
   const setting = field.key.split('.').at(-1)! as keyof typeof requestExceptions
-  if (home.confirmation_mode !== 'review' || !Object.hasOwn(requestExceptions, setting)) return []
+  if (!Object.hasOwn(requestExceptions, setting) || !stayRequestExceptionOffered(home, requestExceptions[setting])) return []
   const key = requestExceptions[setting]
   return [{
     kind: 'toggle', inline_toggle: true, key: field.key.replace(/[^.]+$/u, key),

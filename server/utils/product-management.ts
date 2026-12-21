@@ -1,4 +1,4 @@
-import { isLodgingConfirmationMode, stayConfirmationMode } from '~/shared/lodging-booking'
+import { isLodgingConfirmationMode, stayConfirmationMode, stayRequestExceptionOffered } from '~/shared/lodging-booking'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
@@ -1096,9 +1096,10 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     if (!(error instanceof StayCalendarRuleError)) throw error
     invalidStayField(error.field, error.readerMessage(locale))
   }
-  if (confirmationMode === 'instant' && (stored?.confirmation_mode === 'review' || STAY_REQUEST_EXCEPTION_FIELDS.some(field => calendarRules?.[field] || stored?.calendar_rules?.[field]))) {
+  const withdrawn = STAY_REQUEST_EXCEPTION_FIELDS.filter(field => !stayRequestExceptionOffered({ confirmation_mode: confirmationMode }, field))
+  if (withdrawn.length && (stored?.confirmation_mode === 'review' || withdrawn.some(field => calendarRules?.[field] || stored?.calendar_rules?.[field]))) {
     calendarRules = { ...calendarRules }
-    for (const field of STAY_REQUEST_EXCEPTION_FIELDS) calendarRules[field] = false
+    for (const field of withdrawn) calendarRules[field] = false
   }
   const location = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, locationId])
   if (!location) notFound('That location is not in this organization')

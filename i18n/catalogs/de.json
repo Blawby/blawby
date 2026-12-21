@@ -6318,7 +6318,7 @@
   "cms.scheduled_cancelled_by_author": "Vom Verfasser storniert.",
   "cms.agreement_template_retainer_in_trust": "Vorschuss auf Treuhandkonto",
   "cms.scheduled_template_deleted": "Automatische Nachricht gelöscht.",
-  "cms.scheduled_stay_cancelled": "Der Aufenthalt wurde storniert.",
+  "cms.scheduled_stay_cancelled": "Die Reservierung wurde storniert.",
   "cms.scheduled_booking_cancelled": "Die Buchung wurde storniert.",
   "cms.scheduled_channel_removed": "Der Buchungskanal ist nicht mehr enthalten.",
   "cms.scheduled_offering_removed": "Das Angebot ist nicht mehr enthalten.",

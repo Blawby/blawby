@@ -6318,7 +6318,7 @@
   "cms.scheduled_cancelled_by_author": "作成者がキャンセルしました。",
   "cms.agreement_template_retainer_in_trust": "信託預り金",
   "cms.scheduled_template_deleted": "自動メッセージが削除されました。",
-  "cms.scheduled_stay_cancelled": "宿泊がキャンセルされました。",
+  "cms.scheduled_stay_cancelled": "予約がキャンセルされました。",
   "cms.scheduled_booking_cancelled": "予約がキャンセルされました。",
   "cms.scheduled_channel_removed": "この予約チャネルは対象外になりました。",
   "cms.scheduled_offering_removed": "この提供内容は対象外になりました。",

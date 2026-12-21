@@ -6318,7 +6318,7 @@
   "cms.scheduled_cancelled_by_author": "Tác giả đã hủy.",
   "cms.agreement_template_retainer_in_trust": "Tiền tạm ứng ủy thác",
   "cms.scheduled_template_deleted": "Tin nhắn tự động đã bị xóa.",
-  "cms.scheduled_stay_cancelled": "Kỳ lưu trú đã bị hủy.",
+  "cms.scheduled_stay_cancelled": "Đặt phòng đã bị hủy.",
   "cms.scheduled_booking_cancelled": "Đặt chỗ đã bị hủy.",
   "cms.scheduled_channel_removed": "Tin nhắn không còn áp dụng cho kênh đặt chỗ này.",
   "cms.scheduled_offering_removed": "Tin nhắn không còn áp dụng cho dịch vụ này.",

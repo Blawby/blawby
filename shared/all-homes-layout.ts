@@ -177,8 +177,9 @@ export function nightAmountFontSize(text: string, width: number): number {
 }
 
 /**
- * What a stay's labelled stretch says by the day columns it spans, the same in the first paint, All Homes and the Month: fewer than two shows the
+ * What a stay's labelled stretch says by the day columns it spans, the same in the first paint and All Homes: fewer than two shows the
  * guest's initial in a circle, two or more the first name (the text control ellipsizes a long one), and three or more the channel's mark beside it.
+ * The Month takes the mark from it and names the guest on every week's stretch that holds three characters.
  */
 export function stayCaption(days: number) {
   const span = Math.round(days * 100) / 100

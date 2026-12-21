@@ -3069,7 +3069,7 @@ export default {
     "surcharge_rate": "Surcharge rate",
     "agreement_template_retainer_in_trust": "Retainer in trust",
     "scheduled_template_deleted": "The automatic message was deleted.",
-    "scheduled_stay_cancelled": "The stay was cancelled.",
+    "scheduled_stay_cancelled": "The reservation was cancelled.",
     "scheduled_booking_cancelled": "The booking was cancelled.",
     "scheduled_channel_removed": "The automatic message no longer includes this booking channel.",
     "scheduled_offering_removed": "The automatic message no longer includes this offering.",

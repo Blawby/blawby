@@ -87,7 +87,7 @@ export interface AgendaQuery {
   organizationSlug?: string
   /** Today alone includes currently hosted guests for managers. Calendar keeps dated moments. */
   currentStaysAt?: Date
-  /** A week opened from the month includes stays spanning the entire week. */
+  /** A day or week opened from the calendar includes the stays that span it, as the home's own nights do. */
   spanningStays?: boolean
 }
 

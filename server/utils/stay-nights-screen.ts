@@ -167,7 +167,8 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const form = (title: string, fields: CatalogField[], rows: CatalogScreenDocument['rows'] = [], extra: Partial<CatalogScreenDocument> = {}) => finishCatalogDocument(event, {
     ...page, title, fields: [...fields, { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays?.map(String) ?? [], optional: true, empty_as_null: true as const,
       hint: t('the_change_applies_only_to_the_chosen_weekdays_within_these_dates'), choices: WEEKDAYS.map((name, index) => ({ value: String(index), label: platformText(locale, `cms.${name}`) })) }],
-    rows, back_to: summary, ...extra, commit: { kind: 'submit_request', path: write, method: 'POST', return_to: summary, base },
+    // Save waits for a value that differs from the nights' own, as every other editor's does.
+    rows, back_to: summary, allow_unchanged: false, ...extra, commit: { kind: 'submit_request', path: write, method: 'POST', return_to: summary, base },
   } satisfies CatalogScreenDocument)
 
   // The dates of the selection as separate ranges, each a start and an end night; saving opens the selection those ranges name.
@@ -264,7 +265,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       }
     }
     const intro = rows.length ? { rows } : undefined
-    return fields.length ? form(title, fields, [], { intro, allow_unchanged: false })
+    return fields.length ? form(title, fields, [], { intro })
       : finishCatalogDocument(event, { ...page, title, intro, rows: [], fields, back_to: summary })
   }
 

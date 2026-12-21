@@ -13,14 +13,19 @@ type Year = NonNullable<CatalogScreenDocument['year_grid']>
 type Stay = NonNullable<Grid['stays']>[number]
 
 const chipName = { fontSize: 11, fontWeight: '600' as const }
+const chipPadding = 6
 
-/** A stay's chip, by the shared rule: the first name from two days, with the portrait from three, else the portrait or initial alone. */
-function StayChip({ stay, ink, days }: { stay: Stay; ink: CatalogInk; days: number }) {
-  const { name, mark } = stayCaption(days)
+/**
+ * A stretch of a stay's bar in one week: the guest's first name at its start, clipped by the bar, with the portrait from three days (the shared rule);
+ * the portrait or initial alone only where the stretch cannot hold three characters of the name.
+ */
+function StayChip({ stay, ink, days, width }: { stay: Stay; ink: CatalogInk; days: number; width: number }) {
+  const name = width - 2 * chipPadding >= 3 * chipName.fontSize * 0.6
+  const { mark } = stayCaption(days)
   const portrait = stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
     : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
       <Text style={{ color: ink.text, fontSize: 9, fontWeight: '600' as const }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>
-  return <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', columnGap: 5, paddingHorizontal: name ? 6 : 2, justifyContent: name ? 'flex-start' : 'center', overflow: 'hidden' }}>
+  return <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', columnGap: 5, paddingHorizontal: name ? chipPadding : 2, justifyContent: name ? 'flex-start' : 'center', overflow: 'hidden' }}>
     {mark ? portrait : null}
     {name ? <Text numberOfLines={1} style={{ ...chipName, flexShrink: 1, lineHeight: 24, color: ink.background }}>{stay.label}</Text> : portrait}
   </View>
@@ -73,22 +78,17 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
 }) {
   const link = useLink()
   const [width, setWidth] = useState(0)
+  const windowWidth = useWindowDimensions().width
   const [availableWidth, setAvailableWidth] = useState(0)
   const hasRail = aside && availableWidth >= 840
   const months = grid?.months ?? []
   const today = markedToday(grid?.today)
   const narrow = width < 500
-  const measuresWidth = months.some(month => month.days.some(day => day.booking_count))
   const stays = new Map(grid?.stays?.map(stay => [stay.id, stay]))
+  const measuresWidth = Boolean(stays.size) || months.some(month => month.days.some(day => day.booking_count))
+  // A day's width, from the grid's measured width; its first frame takes the window's.
+  const dayWidth = (width || windowWidth) / 7
   const spoken = new Set<string>()
-  // Each stay is named once, on its widest stretch in the month, and its other stretches continue it unlabelled.
-  const named = new Map<string, string>()
-  for (const month of months) {
-    const widest = new Map<string, number>()
-    for (const week of month.weeks ?? []) for (const bar of week.bars) {
-      if ((widest.get(bar.id) ?? -1) < bar.right - bar.left) { widest.set(bar.id, bar.right - bar.left); named.set(`${month.key}:${bar.id}`, week.from) }
-    }
-  }
   // The weeks holding the first and the last selected night.
   const firstWeek = useRef<React.ComponentRef<typeof View>>(null)
   const lastWeek = useRef<React.ComponentRef<typeof View>>(null)
@@ -175,7 +175,8 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
                     backgroundColor: ink.text, borderTopLeftRadius: begins ? 8 : 0, borderBottomLeftRadius: begins ? 8 : 0,
                     borderTopRightRadius: ends ? 8 : 0, borderBottomRightRadius: ends ? 8 : 0 }
                   if (selection?.selecting) return <View key={stay.id} style={barStyle} pointerEvents="none" aria-hidden />
-                  const caption = named.get(`${month.key}:${stay.id}`) === days[0]!.date ? <StayChip stay={stay} ink={ink} days={right - left} /> : null
+                  // Every week's stretch of a stay names its guest, as the stay's first stretch does.
+                  const caption = <StayChip stay={stay} ink={ink} days={right - left} width={(right - left) * dayWidth} />
                   return stay.to ? <Pressable key={stay.id} style={barStyle} accessibilityLabel={stay.accessibility_label}
                     accessible={firstSegment} focusable={firstSegment} importantForAccessibility={firstSegment ? 'yes' : 'no'}
                     {...link(stay.to, () => go(stay.to!))}>{caption}</Pressable>
@@ -190,6 +191,8 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
             </View>
           })}
         </View>)}
+        {/* While a sheet covers the grid, the grid is its height longer, so its last weeks can still scroll above the sheet. */}
+        {selectedNights && cover && reveal ? <View aria-hidden style={{ height: cover }} /> : null}
       </View> : null}
     </View>
     {aside && <View style={hasRail ? { width: 240 } : undefined}>{aside}</View>}

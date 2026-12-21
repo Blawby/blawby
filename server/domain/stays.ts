@@ -456,12 +456,15 @@ const heldNightsBeforeSql = (earlier: string, at: string, id: string) => `(${nig
  * booking that landed on held nights and a stay the host added anyway both
  * claim their nights, so cancelling or moving the earlier stay promotes the
  * later one with nothing to write. A stay moved to another home is judged in
- * the home it sleeps in.
+ * the home it sleeps in. Start with the home's claims, then look up each date
+ * in this stay by (booking_id, date). Starting with the stay expands the
+ * moved-booking arm of the occupancy view once per night of a long stay.
  */
-export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM stay_nights mine
-  JOIN occupied_stay_nights held ON held.organization_id = mine.organization_id AND held.product_id = mine.product_id AND held.date = mine.date AND held.booking_id <> mine.booking_id
+export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM occupied_stay_nights held
+  CROSS JOIN stay_nights mine ON mine.booking_id = ${stay}.id AND mine.date = held.date
+    AND mine.organization_id = held.organization_id AND mine.product_id = held.product_id
   JOIN bookings earlier ON earlier.organization_id = held.organization_id AND earlier.id = held.booking_id
-  WHERE mine.organization_id = ${stay}.organization_id AND mine.booking_id = ${stay}.id
+  WHERE held.organization_id = ${stay}.organization_id AND held.product_id = ${stay}.product_id AND held.booking_id <> ${stay}.id
     AND ${heldNightsBeforeSql('earlier', nightsHeldAtSql(stay), `${stay}.id`)})`
 
 const STAY_FROM = `bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
@@ -3587,6 +3590,7 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
   const instant = new Date()
   const now = instant.toISOString()
   const localToday = homeToday(home.timezone, instant)
+  const channelEnd = addLocalDays(localToday, STAY_CALENDAR_DAYS)
   if (options?.requireCurrentOrFuture && dates[0]! < localToday) {
     fail(422, 'STAY_NIGHT_IN_PAST', 'Choose today or a future night in the home’s timezone', 'from')
   }
@@ -3658,7 +3662,13 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
       params: [now, access.actorId, ...siblingBlocks.params],
     }] : []),
     audit.after,
-    pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now, null, shareUnit ? 'unit' : 'home'),
+    // An explicit open or close supersedes a stale stop-sell receipt, even if the direct calendar already agreed.
+    ...(patch.closed !== undefined ? [{
+      query: `UPDATE channel_night_pushes SET sent_json = json_remove(sent_json, '$.stop_sell')
+        WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date IN (${datesSql}) AND date >= ? AND date < ?`,
+      params: [access.organizationId, home.product_id, nights, localToday, channelEnd],
+    }] : []),
+    pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday && day < channelEnd), now, null, shareUnit ? 'unit' : 'home'),
   ], { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
     if (String(cause).includes('STAY_UNIT_ACCESS_CHANGED')) fail(403, 'STAY_ROLE_REQUIRED', 'This change requires access to every home sharing the unit.', 'closed')
     if (String(cause).includes('STAY_UNIT_HOME_CHANGED')) fail(409, 'STAY_HOME_CHANGED', 'The home’s shared availability changed. Reload the calendar and try again.', 'product_id')

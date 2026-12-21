@@ -10,7 +10,15 @@ export function nativeInvitationRoute(id: string) {
   return '/invitation?id=' + encodeURIComponent(id)
 }
 
+/** The dashboard address a link to the app names, by Blawby's scheme or the website's address; nothing for any other link. */
+export function linkedDashboardPath(url: string | null) {
+  const path = url && /^(?:(?:blawby|krabiclaw):\/\/|https:\/\/(?:staging\.)?blawby\.com\/)(dashboard(?:[/?]|$)[^#]*)/.exec(url)?.[1]
+  return path ? '/' + path : undefined
+}
+
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
+  // A dashboard link that starts the app opens where the app lands (app/index.tsx), which follows it once someone is signed in.
+  if (initial && linkedDashboardPath(path)) return '/'
   const prefix = /^(?:blawby|krabiclaw):\/\/invitation(?=[/?#]|$)/.exec(path)
   if (prefix) {
     const query = /^\/?\?([^#]*)$/.exec(path.slice(prefix[0].length))

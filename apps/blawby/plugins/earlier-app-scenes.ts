@@ -2,23 +2,22 @@ import { withAppDelegate, type ConfigPlugin } from 'expo/config-plugins'
 
 // The App Store update over Blawby's earlier SwiftUI app keeps that app's saved scene session, which names
 // SwiftUI.AppSceneDelegate. iOS reconnects it with that delegate instead of asking for this app's configuration,
-// so no window or React Native would start: a black screen on every launch. The scene is handed to this app's
-// SceneDelegate as it connects; if UIKit already called the earlier delegate, this app starts in it the same way.
+// and an iPhone cannot discard the session. Before it connects, that delegate's connect call hands the scene to this
+// app's SceneDelegate with the connection's options, so the link, web address or quick action that started the app
+// reaches it as it would on a fresh install.
 const adopt = `
 extension AppDelegate {
   func adoptEarlierAppScenes() {
-    NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: nil) { [weak self] note in
-      guard let self, let scene = note.object as? UIWindowScene, !(scene.delegate is ExpoAppSceneDelegate) else { return }
+    let connect = #selector(UIWindowSceneDelegate.scene(_:willConnectTo:options:))
+    let adopt: @convention(block) (AnyObject, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void = { [weak self] _, scene, session, options in
       let delegate = SceneDelegate()
-      self.earlierAppSceneDelegate = delegate
+      self?.earlierAppSceneDelegate = delegate
       scene.delegate = delegate
-      DispatchQueue.main.async {
-        guard delegate.window == nil, let factory = self.reactNativeFactory else { return }
-        let window = UIWindow(windowScene: scene)
-        delegate.window = window
-        self.window = window
-        factory.startReactNative(withModuleName: self.reactNativeFactoryModuleName, in: window, initialProperties: nil, launchOptions: nil)
-      }
+      delegate.scene(scene, willConnectTo: session, options: options)
+    }
+    for session in UIApplication.shared.openSessions {
+      guard let earlier = session.configuration.delegateClass, !(earlier is ExpoAppSceneDelegate.Type) else { continue }
+      class_replaceMethod(earlier, connect, imp_implementationWithBlock(adopt), "v@:@@@")
     }
   }
 }

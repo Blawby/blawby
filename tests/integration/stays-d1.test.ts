@@ -252,6 +252,31 @@ test('a Calendar bar remains overbooked when the conflict is outside the page da
     assert.deepEqual(before.stays.map(stay => [stay.booking_id, stay.overbooked]), [[later.id, true]])
     await cancelStay(db, env, manager, holder.id, { version: holder.version, reason: 'Guest changed plans' })
     assert.deepEqual((await read(true)).stays.map(stay => [stay.booking_id, stay.overbooked]), [[later.id, undefined]])
+
+    // Homes grouped in a unit share their nights: the stay put on the sibling's night after the unit's first stay is the overbooked one,
+    // on the grid of both homes and on each stay read alone.
+    const loft = await home(db, env, { name: 'Loft', location: 'cabin-site' })
+    const suite = await home(db, env, { name: 'Suite', location: 'cabin-site' })
+    await setStayUnit(db, env, manager, suite.id, loft.id)
+    const first = await createStay(db, env, manager, { ...guest, product_id: loft.id, idempotency_key: 'unit-first', check_in_date: '2026-11-10', check_out_date: '2026-11-12' })
+    const second = await createStay(db, env, manager, { ...guest, product_id: suite.id, idempotency_key: 'unit-second', overbooking: true, check_in_date: '2026-11-11', check_out_date: '2026-11-13' })
+    const grid = await calendarPage(db, { ...stayWindow, productId: null, locationId: 'cabin-site', page: { size: 3 } })
+    assert.deepEqual(grid.stays.filter(stay => stay.booking_id !== later.id).map(stay => [stay.booking_id, stay.overbooked]), [[first.id, undefined], [second.id, true]])
+    assert.deepEqual([(await getStay(db, manager, first.id)).overbooked, (await getStay(db, manager, second.id)).overbooked], [false, true])
+
+    // A channel reservation put on a stay's nights and then moved to a free home is still judged on the listing it was booked on:
+    // the stay holding that listing began before the reservation's first night and stays the one not overbooked.
+    const barn = await home(db, env, { name: 'Barn', location: 'lake-site' })
+    const shed = await home(db, env, { name: 'Shed', location: 'lake-site' })
+    const earlier = await createStay(db, env, manager, { ...guest, product_id: barn.id, idempotency_key: 'barn-earlier', check_in_date: '2026-11-17', check_out_date: '2026-11-21' })
+    const booked = await applyChannelBooking(db, env, ORG, barn.id, { provider: 'channex', external_booking_id: 'chx-barn', channel_booking_id: 'HMBARN', channel: 'airbnb',
+      revision_id: 'chx-barn-1', provider_updated_at: new Date().toISOString(), cancelled: false, check_in_date: '2026-11-19', check_out_date: '2026-11-22', adults: 2, children: 0, infants: 0,
+      guest_name: 'Ed', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30_000, currency: 'USD', imported: false })
+    const moved = await moveStay(db, env, manager, booked.id, { version: booked.version, product_id: shed.id }, 'en')
+    assert.deepEqual([moved.product_id, moved.booked_product_id], [shed.id, barn.id])
+    const lake = await calendarPage(db, { from: '2026-11-20', to: '2026-11-22', productId: null, locationId: 'lake-site', page: { size: 2 } })
+    assert.deepEqual(lake.stays.map(stay => [stay.booking_id, stay.overbooked]), [[earlier.id, undefined], [booked.id, true]])
+    assert.deepEqual([(await getStay(db, manager, earlier.id)).overbooked, (await getStay(db, manager, booked.id)).overbooked], [false, true])
   } finally {
     await runtime.dispose()
   }

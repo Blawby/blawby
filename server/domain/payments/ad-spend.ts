@@ -1,5 +1,5 @@
 import {HTTPError} from 'nitro'
-import {execute, queryAll, queryFirst, type DbClient} from '~/server/db'
+import {queryAll, type DbClient} from '~/server/db'
 import type {CloudflareEnv} from '~/server/utils/auth'
 import {linkedAccountAccessToken} from '~/server/utils/auth'
 import {getGoogleAdsCustomer, getGoogleAdsPerformanceSummary} from '~/server/utils/google-ads'
@@ -8,7 +8,7 @@ import {readIntegration} from '~/server/utils/organization-integrations'
 import { addLocalDays, instantDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { listServices } from '~/server/utils/organization-services'
 import { localDateBounds } from '~/server/utils/analytics-calendar'
-import { deliverPaymentsUsage, paymentUsageEventQuery } from './usage'
+import { recordPaymentUsage } from './usage'
 import { publishEvent, type EventsEnv } from '~/server/events'
 
 const ADS_PROVIDERS = ['google_ads', 'meta_ads'] as const
@@ -99,7 +99,7 @@ async function managedSpendPlan(
   }
 }
 
-/** Closed managed days whose actual Google or Meta amount has not reached the usage outbox. */
+/** Closed managed days whose actual Google or Meta amount has not been recorded in Stripe. */
 export async function unrecordedAdSpendDays(
   db: DbClient,
   env: CloudflareEnv,
@@ -137,38 +137,6 @@ export async function requireRecordedManagedSpend(
   }
 }
 
-async function persistAdSpendReceipt(
-  db: DbClient,
-  organizationId: string,
-  sourceId: string,
-  amount: number,
-  occurredAt: string,
-  date: string,
-  providerLabel: string,
-): Promise<void> {
-  const existing = await queryFirst<{ organization_id: string; amount: number; provider_occurred_at: string }>(
-    db,
-    "SELECT organization_id,quantity AS amount,provider_occurred_at FROM usage_events WHERE idempotency_key=? AND resource='ad_spend' AND provider_occurred_at IS NOT NULL",
-    [sourceId],
-  )
-  if (existing && existing.organization_id !== organizationId) throw new Error(`${providerLabel} spend receipt belongs to another organization`)
-  if (existing && existing.amount !== amount) throw new Error(`${providerLabel} spend for ${date} changed after it was queued (${existing.amount} → ${amount} cents); reconcile before billing`)
-  if (existing && existing.provider_occurred_at !== occurredAt) throw new Error(`${providerLabel} spend receipt does not match its account reporting day; reconcile before billing`)
-  if (!existing) {
-    const write = paymentUsageEventQuery({ organizationId, sourceId, kind: 'ad_spend', currency: 'USD', amount, occurredAt })
-    await execute(db, write.query, write.params)
-  }
-  const recorded = await queryFirst<{ organization_id: string; amount: number; provider_occurred_at: string }>(
-    db,
-    "SELECT organization_id,quantity AS amount,provider_occurred_at FROM usage_events WHERE idempotency_key=? AND resource='ad_spend' AND provider_occurred_at IS NOT NULL",
-    [sourceId],
-  )
-  if (!recorded || recorded.organization_id !== organizationId || recorded.amount !== amount || recorded.provider_occurred_at !== occurredAt) {
-    throw new Error(`${providerLabel} spend receipt changed during capture; reconcile before billing`)
-  }
-}
-
-/** Capture the closed day from its provider into the existing payments meter outbox. */
 async function recordReportingDay(
   db: DbClient,
   env: CloudflareEnv,
@@ -192,7 +160,7 @@ async function recordReportingDay(
     // Google counts in millionths of a dollar; the fee is priced in cents.
     amount = Math.round(summary.costMicros / 10_000)
   }
-  await persistAdSpendReceipt(db, organizationId, `${provider}:${targetId}:${date}`, amount, occurredAt, date, provider === 'meta_ads' ? 'Meta Ads' : 'Google Ads')
+  await recordPaymentUsage(db, env, { organizationId, sourceId: `${provider}:${targetId}:${date}`, kind: 'ad_spend', currency: 'USD', amount, occurredAt })
 }
 
 /** Capture all eligible days for this business, then wake at its next reporting deadline. */
@@ -211,9 +179,6 @@ export async function runScheduledManagedAdSpend(env: CloudflareEnv, organizatio
     }
   }
 
-  const pending = await queryFirst<{ pending: number }>(env.DB, `SELECT 1 AS pending FROM usage_events
-    WHERE organization_id=? AND resource='ad_spend' AND provider_occurred_at IS NOT NULL AND delivery_at IS NULL LIMIT 1`, [organizationId])
-  if (pending) await deliverPaymentsUsage(env.DB, env, organizationId)
   return { next }
 }
 

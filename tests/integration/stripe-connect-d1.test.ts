@@ -215,6 +215,15 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       // A cookie session still needs a same-origin browser request; the app's bearer session does not.
       assert.equal((await call('', { cookie })).status, 403)
       assert.equal((await call('', app_, { return_to: 'web' })).status, 422)
+      for (const [selection, field] of [
+        [{ accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }, 'fee_mode'],
+        [{ fee_mode: 'separate', accept_fee_terms: false, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }, 'accept_fee_terms'],
+        [{ fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: '2026-12-20' }, 'accept_fee_terms'],
+      ] as const) {
+        const refused = await call('', app_, { country: 'US', return_to: 'app', ...selection })
+        assert.equal(refused.status, 422)
+        assert.deepEqual(refused.body.data, { field })
+      }
       assert.equal(created, false)
       const unsupported = await call('', app_, { country: 'VN', return_to: 'app', fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION })
       assert.equal(unsupported.status, 422)

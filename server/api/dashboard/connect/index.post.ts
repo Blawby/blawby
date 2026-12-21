@@ -32,6 +32,9 @@ export default defineHandler(async (event) => {
     throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { field: 'fee_mode' } })
   }
   const existing = await getStripeConnectedAccount(db, organization.id)
+  if (!existing && !body?.fee_mode) {
+    throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { field: 'fee_mode' } })
+  }
   if (!existing && (body?.accept_fee_terms !== true || body?.fee_terms_version !== PAYMENTS_FEE_TERMS_VERSION)) {
     throw new HTTPError({ statusCode: 422, message: 'Accept the Blawby Payments terms to continue.', data: { field: 'accept_fee_terms' } })
   }

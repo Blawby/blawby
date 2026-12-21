@@ -261,7 +261,7 @@ const taxedStandardInstallmentsSql = `p.subject_type='booking' AND p.captured_am
     )
   )`
 
-export const taxedStandardInstallmentBusinessesSql = `SELECT DISTINCT p.organization_id, 'checkout'
+export const taxedStandardInstallmentBusinessesSql = `SELECT p.organization_id
   FROM payments p JOIN bookings b ON b.id=p.subject_id AND b.organization_id=p.organization_id
   WHERE b.status='confirmed' AND ${taxedStandardInstallmentsSql}`
 

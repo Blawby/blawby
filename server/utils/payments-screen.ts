@@ -4,7 +4,7 @@ import { assertUnpaidReader, unpaidBookings, unpaidQuery, type UnpaidRow } from 
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { PAYMENTS_FEE_TERMS_VERSION, SURCHARGE_POLICY } from '~/shared/billing-model'
+import { PAYMENTS_FEE_TERMS, PAYMENTS_FEE_TERMS_VERSION, SURCHARGE_POLICY } from '~/shared/billing-model'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { paymentsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
@@ -97,7 +97,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     else if (account && !ready) rows.push({ id: 'status', label: status.label, summary: status.description })
     if (canManage && ready) rows.push(stripeDashboardRow(locale, slug))
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
-    if (!account && canManage) rows.push({ id: 'payment-terms', label: t('cms.blawby_payment_terms'), external_url: `${new URL(event.req.url).origin}/policies/terms` })
+    if (!account && canManage) rows.push({ id: 'payment-terms', label: t('cms.terms_of_service'), external_url: `${new URL(event.req.url).origin}/policies/terms` })
     const help = paymentsHelp(locale)
     const form: Partial<CatalogScreenDocument> = !canManage || ready ? {}
       : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.verify_your_business'),
@@ -111,7 +111,8 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
             { value: 'standard', label: t('cms.payment_fees_standard_choice') },
             { value: 'separate', label: t('cms.payment_fees_separate_choice') },
           ] },
-          { key: 'accept_fee_terms', label: t('cms.accept_blawby_payment_terms'), kind: 'toggle' as const, value: 'false' },
+          { key: 'accept_fee_terms', label: t('cms.accept_blawby_payment_terms'), kind: 'toggle' as const, inline_toggle: true, value: 'false',
+            section_heading: `${t('cms.blawby_payment_terms')} (${PAYMENTS_FEE_TERMS_VERSION})`, hint: PAYMENTS_FEE_TERMS },
         ] : []),
       ] : [],
       rows: [...rows.map(row => ({ ...row, group: 'main' })), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], ...form }

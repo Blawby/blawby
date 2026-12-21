@@ -50,7 +50,7 @@ export const stayCalendarMoneySql = (booking: string, online: string, when: stri
     WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start)),
   'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
   'installments_json', json(${online}.installments_json),
-  'rent_due_day', json_extract(${booking}.rent_settings_json, '$.rent_due_day'),
+  'rent_due_day', ${booking}.rent_due_day,
   'deposit_received_minor', ${depositReceivedSql(`${booking}.organization_id`, `${booking}.id`)}
 ) END`
 

@@ -531,7 +531,15 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     assert.deepEqual([moved.monthly_rate_minor, moved.total_minor], [300_000, 145_161 + 300_000 + 154_839])
     // Its write says what the later check-out added: the seven March nights' share of the rate.
     assert.deepEqual(moved.extension, { from: '2027-03-10', nights: 7, amount_minor: 154_839 - 87_097 })
-    await assert.rejects(updateStay(db, env, manager, stay.id, { version: moved.version, monthly_rate_minor: 300_000, total_minor: 1 }, 'en'), code('INVALID_STAY_FIELD'))
+    const lease = await updateStay(db, env, manager, stay.id, { version: moved.version, rent_due_day: 20 }, 'en')
+    const window = { from: '2027-02-01', to: '2027-02-28' }
+    const homeView = await calendarPage(db, { ...window, productId: cabin.id })
+    const allHomes = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
+    for (const view of [homeView.stays, allHomes.stays]) {
+      const dues = view.find(item => item.booking_id === lease.id)?.dues
+      assert.equal(dues?.find(due => due.from === '2027-02-01')?.due_on, '2027-02-20')
+    }
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: lease.version, monthly_rate_minor: 300_000, total_minor: 1 }, 'en'), code('INVALID_STAY_FIELD'))
     // A rate whose part month rounds to nothing is refused on the rate, and nothing is stored.
     const field = (name: string) => (error: unknown) => { assert.deepEqual([(error as { statusCode: number }).statusCode, (error as { data: { code: string; field: string } }).data], [422, { code: 'INVALID_STAY_FIELD', field: name }]); return true }
     await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'thin-rate', check_in_date: '2028-01-31', check_out_date: '2028-03-10', ...guest, total_minor: undefined, monthly_rate_minor: 10 }), field('monthly_rate_minor'))
@@ -552,7 +560,7 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     // The small total was one balance to pay, never a month; free again, nothing is left to pay.
     assert.deepEqual((await db.prepare('SELECT dedupe_key, status FROM tasks WHERE subject_id = ? AND kind = ?').bind(free.id, 'payment_due').all()).results, [{ dedupe_key: `payment:${free.id}:balance`, status: 'done' }])
     // With the total chosen, the hidden rate is not sent: the total replaces the rate.
-    const total = await change({ ...form, check_out_date: '2027-03-17', version: moved.version, total_minor: 610_000 })
+    const total = await change({ ...form, check_out_date: '2027-03-17', version: lease.version, total_minor: 610_000 })
     assert.deepEqual([total.monthly_rate_minor, total.total_minor], [null, 610_000])
     const read = await getStay(db, manager, stay.id)
     assert.deepEqual([read.monthly_rate_minor, read.total_minor], [null, 610_000])

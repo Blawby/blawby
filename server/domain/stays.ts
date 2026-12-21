@@ -2184,12 +2184,14 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
       offline_payments_json: Pick<StayPayment, 'amount_minor' | 'period_start'>[]
       online_payments_json: Pick<StayOnlinePayment, 'captured_minor' | 'refunded_minor' | 'period_start'>[]
       installments_json: unknown[] | null
+      rent_due_day: number | null
       deposit_received_minor: number
     }
     const money: StayMoneyRow = {
       offline_payments_json: JSON.stringify(aggregate.offline_payments_json),
       online_payments_json: JSON.stringify(aggregate.online_payments_json),
       installments_json: aggregate.installments_json === null ? null : JSON.stringify(aggregate.installments_json),
+      rent_due_day: aggregate.rent_due_day,
     }
     const deposit_received_minor = aggregate.deposit_received_minor
     const paid = aggregate.offline_payments_json.reduce((sum, payment) => sum + payment.amount_minor, 0)
@@ -2200,7 +2202,7 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
   const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, created_at: createdAt, deposit_minor: deposit, deposit_received_minor: received } = record
   if (offline === undefined || offline === null || online === undefined || online === null || createdAt === undefined || record.total_minor === null) return {}
   const owed = bookingDues({ ...record, created_at: createdAt, deposit_minor: deposit ?? null, deposit_received_minor: received ?? 0 },
-    { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null }, now)
+    { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, rent_due_day: record.rent_due_day }, now)
   return { total_minor: record.total_minor, paid_minor: record.paid_minor, ...duesOnCalendar(record, owed) }
 }
 
@@ -3312,7 +3314,13 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
         { value_1: formatCalendarDate(movedIn.moved_in, locale, { month: 'short', day: 'numeric' }) }), 'check_out_date')
     }
   }
-  if (!Object.entries(fields).some(([field, value]) => value !== before[field as keyof StayFields])) fail(422, 'INVALID_STAY_FIELD', 'Provide at least one changed stay field', 'stay')
+  const leaseTerms = input.rent_due_day !== undefined
+  const dueDay = leaseTerms ? rentDueDay(input.rent_due_day) : currentRow?.rent_due_day
+  if (leaseTerms && fields.monthly_rate_minor === null) fail(422, 'INVALID_STAY_FIELD', 'Confirm the monthly rent from the lease.', 'monthly_rate_minor')
+  const dueChanged = dueDay !== currentRow?.rent_due_day
+  if (!dueChanged && !Object.entries(fields).some(([field, value]) => value !== before[field as keyof StayFields])) {
+    fail(422, 'INVALID_STAY_FIELD', 'Provide at least one changed stay field', 'stay')
+  }
   // A later check-out adds nights, whose worth the caller is asked about, unless this same change already set the price: a new total, a new
   // rate or another way of pricing is the host's answer. A stay priced by its total has them priced from the nights its first read took.
   const priceKept = before.monthly_rate_minor === null ? fields.monthly_rate_minor === null && fields.total_minor === before.total_minor : fields.monthly_rate_minor === before.monthly_rate_minor
@@ -3326,15 +3334,12 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const next = current.version + 1
   const now = new Date().toISOString()
   const nightsChanged = before.check_in_date !== fields.check_in_date || before.check_out_date !== fields.check_out_date
-  const leaseTerms = input.rent_due_day !== undefined
-  const dueDay = leaseTerms ? rentDueDay(input.rent_due_day) : currentRow?.rent_due_day
-  if (leaseTerms && fields.monthly_rate_minor === null) fail(422, 'INVALID_STAY_FIELD', 'Confirm the monthly rent from the lease.', 'monthly_rate_minor')
   const availablePeriods = enteredStayInstallments({ ...current, ...fields }, current.online_payments.some(payment => payment.period_start === null))
   if (nightsChanged && current.installments && current.online_payments.some(payment =>
     payment.period_start && payment.captured_minor > payment.refunded_minor && !availablePeriods?.some(period => period.period_start === payment.period_start))) {
     fail(409, 'PAYMENT_CHANGED', 'These dates would remove a rent period with a Stripe payment.', 'check_in_date')
   }
-  const rentChanged = leaseTerms || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor
+  const rentChanged = dueChanged || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor
     || before.guest_email !== fields.guest_email || before.guest_name !== fields.guest_name
   if (rentChanged) {
     const rent = await rentBooking(db, access.organizationId, stayId)
@@ -3366,7 +3371,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
                   rent_settings_json = CASE WHEN ? THEN json_set(coalesce(rent_settings_json, '{}'), '$.rent_due_day', ?) ELSE rent_settings_json END
                 WHERE organization_id = ? AND id = ? AND version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL
                   ${rentChanged ? "AND json_extract(rent_settings_json,'$.autopay.session_id') IS NULL" : ''}`,
-        params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now, Number(leaseTerms), dueDay ?? null,
+        params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now, Number(dueChanged), dueDay ?? null,
           access.organizationId, stayId, current.version],
       },
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true }),

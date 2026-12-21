@@ -62,7 +62,7 @@ export interface Payment {
   amount: number
   price_snapshot_json: string
   capture_balance_json: string | null
-  application_fee_refund_json: string | null
+  fee_returns_json: string | null
   tax_amount: number
   captured_amount: number
   refunded_amount: number
@@ -111,7 +111,7 @@ export async function requirePayment(db: DbClient, organizationId: string, payme
   if (!payment) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return payment
 }
-type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null; created_at: string; fee_credit_json?: string | null }
+type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null; created_at: string }
 
 // The paying account when it has a name of its own: an anonymous checkout's account carries a placeholder, not a person.
 const PAYER_ACCOUNT_SQL = (field: 'name' | 'email' | 'image') => `(SELECT pu.${field} FROM user pu WHERE pu.id = p.buyer_user_id AND COALESCE(pu."isAnonymous", 0) = 0 AND TRIM(COALESCE(pu.name, '')) <> '')`
@@ -299,12 +299,13 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
  assertMinorAmount(refund.amount)
  const kind=refund.status==='pending'||refund.status==='requires_action'?'refund_pending':refund.status==='succeeded'?'refund_succeeded':refund.status==='failed'?'refund_failed':refund.status==='canceled'?'refund_canceled':null
  if(!kind)throw new Error('Native refund status is missing or unsupported')
- const matched=await queryFirst<{id:string;amount:number|null;idempotency_key:string;fee_refund_order:number|null}>(db,'SELECT id,amount,idempotency_key,fee_refund_order FROM payment_refunds WHERE payment_id=? AND (stripe_refund_id=? OR id=?)',[payment.id,refund.id,stripeMetadataId('refund', refund.metadata)??''])
+ const matched=await queryFirst<{id:string;amount:number|null;idempotency_key:string}>(db,'SELECT id,amount,idempotency_key FROM payment_refunds WHERE payment_id=? AND (stripe_refund_id=? OR id=?)',[payment.id,refund.id,stripeMetadataId('refund', refund.metadata)??''])
  const applicationRequest = matched && !matched.idempotency_key.startsWith('provider:')
  const voluntary = refund.reason !== 'expired_uncaptured_charge' && (applicationRequest
    ? !matched.idempotency_key.startsWith('unfulfillable:')
-   : requestedInStripe || (matched?.fee_refund_order ?? -1) >= 0)
+   : requestedInStripe)
  const snapshot = JSON.parse(payment.price_snapshot_json)
+ const eligible = voluntary && refundsPaymentFee(snapshot) && paymentFeeMode(snapshot) === 'separate'
  // A partial refund was approved at one amount; a full-remaining one takes whatever Stripe returned.
  if(matched&&matched.amount!==null&&matched.amount!==refund.amount)throw new Error('Native refund amount changed from authorized intent')
  const id=matched?.id??crypto.randomUUID(),now=new Date().toISOString()
@@ -318,19 +319,14 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
   return [receiptsAre(payment.organization_id,stay.id,JSON.parse(stay.offline_payments_json)),...stayMoneyTaskQueries(payment.organization_id,{...stay,online_payments_json:JSON.stringify(online)},now)]
  })():[]
  const written=await executeBatch(db,[
-  {query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,stripe_refund_id,amount,reason,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stripe_refund_id=excluded.stripe_refund_id,amount=excluded.amount,status=excluded.status,error=NULL,updated_at=excluded.updated_at`,params:[id,payment.id,`provider:${payment.stripe_account_id}:${payment.livemode}:${refund.id}`,refund.id,refund.amount,refund.reason??'provider',refund.status,now,now]},
+  {query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,stripe_refund_id,amount,reason,status,voluntary_refund,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stripe_refund_id=excluded.stripe_refund_id,amount=excluded.amount,status=excluded.status,voluntary_refund=MAX(payment_refunds.voluntary_refund,excluded.voluntary_refund),error=NULL,updated_at=excluded.updated_at`,params:[id,payment.id,`provider:${payment.stripe_account_id}:${payment.livemode}:${refund.id}`,refund.id,refund.amount,refund.reason??'provider',refund.status,Number(eligible),now,now]},
   {query:"UPDATE payments SET refunded_amount=(SELECT COALESCE(SUM(amount),0) FROM payment_refunds WHERE payment_id=? AND status='succeeded'),updated_at=? WHERE id=?",params:[payment.id,now,payment.id]},
   // An order refunded in full is cancelled, as Shopify's is, and nothing is left to ship.
   // An order refunded in full before it ships is cancelled, as Shopify's is: its stock back, its task closed.
   ...(payment.subject_type==='order'?cancelRefundedOrderQueries(payment,now):[]),
   {query:`UPDATE payment_authorizations SET consumed_at=COALESCE(consumed_at,?) WHERE payment_id=? AND approved_at IS NOT NULL AND action='refund' AND EXISTS(SELECT 1 FROM payment_refunds r WHERE r.id=? AND r.payment_id=payment_authorizations.payment_id AND r.idempotency_key='approved:'||payment_authorizations.id AND (payment_authorizations.amount IS NULL OR r.amount=payment_authorizations.amount) AND r.created_by=payment_authorizations.user_id)`,params:[now,payment.id,id]},
   ...owedAgain,
-  ...(voluntary && refundsPaymentFee(snapshot) && paymentFeeMode(snapshot) === 'separate' ? [{
-    query: `UPDATE payment_refunds SET fee_refund_order=CASE WHEN status='succeeded' THEN (
-      SELECT COALESCE(MAX(prior.fee_refund_order),0)+1 FROM payment_refunds prior WHERE prior.payment_id=?
-    ) ELSE 0 END WHERE id=? AND COALESCE(fee_refund_order,0)=0`,
-    params: [payment.id, id],
-  }] : []),
+
  ])
  await publishPaymentNotification(env,payment,{kind,nativeId:refund.id,status:refund.status!,amount:refund.amount})
  // The refund that cancelled an unshipped order also tells the buyer and the business the order is off.

@@ -1,3 +1,4 @@
+import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -23,7 +24,7 @@ import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 
 export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
 
-type Refund = { fee_credit_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
+type Refund = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null }
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
   title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null
@@ -256,13 +257,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     type Page = { rows: Refund[]; next_cursor: string | null }
     const [refunds, disputes] = await view<[Page, Page]>()
     // Each names the buyer, then what was paid for with its booking's dates, its state in Stripe's words, and its amount: negative while the money is the buyer's again.
-    const creditLines = (row: Refund) => {
-      if (!row.fee_credit_json) return []
-      const credit = JSON.parse(row.fee_credit_json) as { amount: number; currency: string }
-      return [`${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`]
-    }
     const entry = (row: Refund, group: 'refunds' | 'disputes', words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? when(row),
-      ...(row.buyer_name ? { summary: when(row) } : {}), lines: [words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...creditLines(row)],
+      ...(row.buyer_name ? { summary: when(row) } : {}), lines: [words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...(readFeeReturns(row.fee_returns_json) ?? []).map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`)],
       value_align: 'end' as const, value: row.amount === null ? t('cms.everything_still_held_for_this_payment') : money(RETURNED[group].includes(row.status) ? -row.amount : row.amount, row.currency),
       // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
       to: paymentTransactionPath(slug, row.payment_id, row.subject_type === 'booking' ? row.subject_id : null) })

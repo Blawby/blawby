@@ -217,20 +217,20 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   await executeRefund(db, stripe, await requirePayment(db, ORG, 'older'), 1000, 'approved:older', null, null, env)
   assert.deepEqual([...flags], [['pi_standard', 'true'], ['pi_older', null]])
   await reconcilePaymentFeeCredits(db, stripe, env, standard)
-  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).application_fee_refund_json!), { count: 1, amounts: [{ currency: 'USD', amount: 5 }] })
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).fee_returns_json!), { count: 1, amounts: [{ currency: 'USD', amount: 5 }] })
   await update('standard', 're_standard', 333, 'failed')
   assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE id='standard'").first('refunded_amount'), 0)
-  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).application_fee_refund_json!), { count: 2, amounts: [] })
-  assert.equal((await requirePayment(db, ORG, 'older')).application_fee_refund_json, null)
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).fee_returns_json!), { count: 2, amounts: [] })
+  assert.equal((await requirePayment(db, ORG, 'older')).fee_returns_json, null)
   feeReceipts.push({ id: 'fr_replacement', amount: 9, currency: 'usd', fee: 'fee_standard' })
   linkedFeeAdjustments.push({ source: 're_standard', net: 5, currency: 'usd', reporting_category: 'fee' })
   await update('standard', 're_standard_replacement', 1000, 'succeeded')
   await reconcilePaymentFeeCredits(db, stripe, env, standard)
-  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).application_fee_refund_json!), { count: 4, amounts: [{ currency: 'USD', amount: 14 }] })
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).fee_returns_json!), { count: 4, amounts: [{ currency: 'USD', amount: 14 }] })
 
   await update('separate-a', 're_pending', 20, 'pending')
   await update('separate-a', 're_automatic', 1, 'succeeded', true, false)
-  assert.equal(await db.prepare("SELECT fee_refund_order FROM payment_refunds WHERE stripe_refund_id='re_automatic'").first('fee_refund_order'), null)
+  assert.equal(await db.prepare("SELECT voluntary_refund FROM payment_refunds WHERE stripe_refund_id='re_automatic'").first('voluntary_refund'), 0)
   await update('separate-a', 're_automatic', 1, 'canceled')
   await update('separate-a', 're_a', 30, 'succeeded')
   await update('separate-b', 're_b', 50, 'succeeded')
@@ -243,10 +243,8 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
    await reconcilePaymentFeeCredits(db, stripe, env, await requirePayment(db, ORG, id))
   }
   assert.deepEqual(billingCredits.map(row => row.amount), [-1])
-  assert.deepEqual((await db.prepare(`SELECT payment_id,json_extract(fee_credit_json,'$.amount') AS fee
-    FROM payment_refunds WHERE fee_credit_json IS NOT NULL ORDER BY payment_id, fee_refund_order`).all()).results, [
-   { payment_id: 'separate-a', fee: 1 },
-  ])
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'separate-a')).fee_returns_json!), { amounts: [{ currency: 'USD', amount: 1 }] })
+  assert.equal((await requirePayment(db, ORG, 'separate-b')).fee_returns_json, null)
   await update('separate-a', 're_pending', 20, 'failed')
   await update('separate-a', 're_a', 30, 'failed')
   await update('separate-a', 're_replacement', 50, 'succeeded')

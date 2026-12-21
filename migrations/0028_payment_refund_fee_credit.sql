@@ -1,3 +1,2 @@
-ALTER TABLE `payment_refunds` ADD `fee_refund_order` integer;--> statement-breakpoint
-ALTER TABLE `payment_refunds` ADD `fee_credit_json` text;--> statement-breakpoint
-ALTER TABLE `payments` ADD `application_fee_refund_json` text;
+ALTER TABLE `payment_refunds` ADD `voluntary_refund` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE `payments` ADD `fee_returns_json` text;

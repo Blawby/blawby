@@ -324,6 +324,7 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
   const payment = await requirePayment(db, event.organization_id, event.payment_id)
   const stripe = paymentsStripe(env, Boolean(payment.livemode))
   if (event.type === 'payment.financial') {
+    if (!event.notice) return reconcilePaymentFeeCredits(db, stripe, env, payment)
     if (event.notice.kind === 'payment_failed' && event.notice.status === 'canceled' && payment.subject_type === 'booking' && payment.subject_id) {
       await cancelFailedCheckoutBooking(db, env, payment, event.notice.nativeId)
     }

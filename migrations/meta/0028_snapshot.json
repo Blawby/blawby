@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "557d5155-55ee-46a1-8fc8-b455c54f952d",
+  "id": "c2c9c4f0-833a-473f-a519-36379d931056",
   "prevId": "a9b56490-c737-4b7f-9604-b5a60e4cb473",
   "tables": {
     "account": {
@@ -10610,19 +10610,13 @@
           "notNull": false,
           "autoincrement": false
         },
-        "fee_refund_order": {
-          "name": "fee_refund_order",
+        "voluntary_refund": {
+          "name": "voluntary_refund",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "fee_credit_json": {
-          "name": "fee_credit_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "status": {
           "name": "status",
@@ -10855,8 +10849,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "application_fee_refund_json": {
-          "name": "application_fee_refund_json",
+        "fee_returns_json": {
+          "name": "fee_returns_json",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

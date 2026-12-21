@@ -1,6 +1,6 @@
 import type Stripe from 'stripe'
 import { isCurrencyCode } from '~/shared/currencies'
-import type { CaptureBalance } from '~/shared/earnings-display'
+import type { CaptureBalance, PaymentFeeCredit } from '~/shared/earnings-display'
 import { isPaymentsFeeMode, PAYMENTS_FEE_RATE, PAYMENTS_FEE_REFUND_TERMS_VERSION, type PaymentsFeeMode } from '~/shared/billing-model'
 
 /** Purchases before fee selection used the existing Separate billing contract. */
@@ -30,4 +30,8 @@ export function captureBalanceJson(charge: Stripe.Charge): string | null {
   return JSON.stringify({
     currency, amount: balance.amount, deducted_fee_amount: balance.fee, net: balance.net,
   } satisfies CaptureBalance)
+}
+
+export function readFeeReturns(value: string | null | undefined): PaymentFeeCredit[] | undefined {
+  return value ? (JSON.parse(value) as { amounts: PaymentFeeCredit[] }).amounts : undefined
 }

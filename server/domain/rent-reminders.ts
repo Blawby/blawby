@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { execute, executeBatch, type DbClient } from '~/server/db'
+import { executeBatch, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { rentState, rentBooking, rentSettings, writeRentSetting } from '~/server/domain/rent-settings'
 import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'

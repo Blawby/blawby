@@ -648,13 +648,32 @@ test('existing stays keep contractual rent independent of the calendar block', {
     const first = today.slice(0, 8) + '01'
     const second = first.slice(0, 8) + '15'
     const previous = new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10)
+    const earlier = new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(5, 7)) - 3, 1)).toISOString().slice(0, 10)
     const blockEnd = nextRentMonth(first)
     const ongoing = await createStay(db, env, manager, { ...guest, product_id: loft.id, idempotency_key: 'ongoing-contract',
-      check_in_date: previous, check_out_date: blockEnd })
+      check_in_date: earlier, check_out_date: blockEnd })
+    for (const [period, amount] of [[earlier, 60000], [previous, 45000]] as const) {
+      await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: `cash-${period}`, amount_minor: amount,
+        period_start: period, method: 'cash', paid_on: period })
+    }
+    await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: 'unassigned-transfer', amount_minor: 25000, method: 'other', paid_on: first })
     await updateStay(db, env, manager, ongoing.id, { version: ongoing.version, monthly_rate_minor: 180000, rent_due_day: 1,
       rent_full_installments: true, rent_ongoing: true, rent_first_due_on: first, rent_second_due_day: 15, rent_second_amount_minor: 90000 }, 'en')
+    const preview = await getStay(db, manager, ongoing.id)
+    assert.equal(preview.paid_minor, 25000)
+    assert.equal(preview.balance_minor, (today >= second ? 180000 : 90000) - 25000)
+    const visibleMonth = { from: first, to: blockEnd }
+    const single = await calendarPage(db, { ...visibleMonth, productId: loft.id })
+    const all = await calendarPage(db, { ...visibleMonth, productId: null, page: { size: 10 } })
+    for (const view of [single, all]) {
+      assert.equal(view.stays.find(entry => entry.booking_id === ongoing.id)?.paid_minor, 25000)
+    }
+    assert.deepEqual(preview.installments?.slice(0, 2).map(period => [period.due_on, period.paid_minor, period.proposed_paid_minor]),
+      [[first, 25000, 25000], [second, 0, 0]])
+    assert.deepEqual(preview.payments.filter(receipt => receipt.method === 'cash').map(receipt => [receipt.period_start, receipt.amount_minor]).sort(),
+      [[earlier, 60000], [previous, 45000]])
     await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: 'prior-baselane-receipt',
-      amount_minor: 90000, period_start: first, method: 'other', paid_on: first })
+      amount_minor: 65000, period_start: first, method: 'other', paid_on: first })
     const reconciled = await rentState(db, ORG, ongoing.id)
     assert.deepEqual(reconciled?.settings, { rent_due_day: 1, rent_schedule: { first_due_on: first, last_due_on: null, second_due_day: 15, second_amount_minor: 90000 } })
     assert.deepEqual(reconciled?.periods.slice(0, 2).map(period => [period.due_on, period.amount_minor, period.paid_minor]),

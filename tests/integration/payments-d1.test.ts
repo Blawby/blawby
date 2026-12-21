@@ -1364,15 +1364,16 @@ test('an existing split-rent lease authorizes each remaining installment and rem
    db.prepare("INSERT INTO product_stay_configs(product_id,organization_id,internal_name,location_id,created_by,updated_by) VALUES('lease-home',?,'Garden flat','lease-site','host','host')").bind(ORG),
    db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,scheduling_mode,check_in_time,check_out_time,default_capacity,min_nights,created_by,updated_by) VALUES('lease-home',?,'nights','business','15:00','11:00',4,1,'host','host')").bind(ORG),
    db.prepare(`INSERT INTO bookings(id,organization_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,monthly_rate_minor,currency,rent_settings_json)
-     VALUES(?,?,'lease-home','lease-variant',?,?,'UTC',1,1,0,0,'confirmed','{}',300000,100000,'USD',?)`).bind(bookingId, ORG, day(0), day(3),
+     VALUES(?,?,'lease-home','lease-variant',?,?,'UTC',1,1,0,0,'confirmed','{}',300000,100000,'USD',?)`).bind(bookingId, ORG, day(-2), day(3),
      JSON.stringify({ rent_due_day: 1, rent_schedule: { first_due_on: day(0), last_due_on: due(2), second_due_day: 15, second_amount_minor: 50000 } })),
    db.prepare(`INSERT INTO offline_payments(id,organization_id,booking_id,amount_minor,currency,method,paid_on,period_start,idempotency_key,created_at,created_by)
      VALUES('lease-month-opening',?,?,50000,'USD','other',?,?, 'lease-month-opening',?,'host'),
            ('lease-month-close',?,?,50000,'USD','other',?,?, 'lease-month-close',?,'host'),
            ('lease-next-first-half',?,?,50000,'USD','other',?,?, 'lease-next-first-half',?,'host'),
-           ('lease-unassigned',?,?,25000,'USD','other',?,NULL,'lease-unassigned',?,'host')`)
+           ('lease-unassigned',?,?,25000,'USD','other',?,NULL,'lease-unassigned',?,'host'),
+           ('lease-historical-cash',?,?,150000,'USD','cash',?,?,'lease-historical-cash',?,'host')`)
     .bind(ORG, bookingId, day(0), day(0), NOW, ORG, bookingId, day(0), due(0), NOW,
-      ORG, bookingId, day(0), day(1), NOW, ORG, bookingId, day(0), NOW),
+      ORG, bookingId, day(0), day(1), NOW, ORG, bookingId, day(0), NOW, ORG, bookingId, day(-1), day(-1), NOW),
    ...requestInsertQueries({ id: 'lease-conversation', kind: 'booking', organization_id: ORG, location_id: null, user_id: null, booking_id: bookingId,
      payload: threadPayloadForGuest({ name: 'Tenant', email: 'tenant@mail-fixture.blawby.com' }), created_at: NOW }).map(write => db.prepare(write.query).bind(...write.params)),
   ])
@@ -1448,6 +1449,9 @@ test('an existing split-rent lease authorizes each remaining installment and rem
   }, {})
   const review = await rentState(db, ORG, bookingId)
   assert.ok(review)
+  assert.equal(review.money.paid_minor, 175000)
+  assert.equal(review.money.balance_minor, 125000)
+  assert.ok(review.money.payments.some(payment => payment.period_start === day(-1) && payment.amount_minor === 150000))
   assert.deepEqual(review.periods.map(period => [period.due_on, period.paid_minor, period.proposed_paid_minor]), [
     [day(0), 50000, 0], [due(0), 50000, 0], [day(1), 50000, 0], [due(1), 25000, 25000], [day(2), 0, 0], [due(2), 0, 0],
   ])

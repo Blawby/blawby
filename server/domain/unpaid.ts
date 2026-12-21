@@ -63,7 +63,7 @@ export interface StayMoney {
   payments: StayPayment[]
   online_payments: StayOnlinePayment[]
   installments: StayLedgerPeriod[] | null
-  /** What the guest paid for the stay, net of refunds. A deposit, held or kept for damage, is not payment for the nights. */
+  /** Net paid within the lease schedule or, for other stays, toward the stay. */
   paid_minor: number
   ongoing_rent: boolean
   balance_minor: number
@@ -73,18 +73,21 @@ export interface StayMoney {
 export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date()): StayMoney {
   const payments = JSON.parse(row.offline_payments_json) as StayPayment[]
   const online = JSON.parse(row.online_payments_json) as StayOnlinePayment[]
-  // Counting what was kept from a deposit turned a stay paid in full into an overpaid one.
-  const paid = payments.reduce((sum, payment) => sum + payment.amount_minor, 0) + online.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
   const schedule = row.rent_schedule_json && !row.installments_json ? rentScheduleSchema.parse(JSON.parse(row.rent_schedule_json)) : null
-  const installments = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, now)
-  const ongoing_rent = schedule?.last_due_on === null
   const today = localDateAt(now, stay.timezone)
-  const balance_minor = ongoing_rent && installments
-    ? installments.filter(period => period.due_on <= today).reduce((sum, period) => sum + Math.max(period.amount_minor - period.paid_minor, 0), 0)
+  const installments = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today)
+  const ongoing_rent = schedule?.last_due_on === null
+  // Receipts for earlier contractual periods remain in the history, outside the new schedule's totals.
+  const scheduledStarts = schedule ? new Set(installments?.map(period => period.period_start)) : null
+  const countsTowardRent = ({ period_start: start }: { period_start: string | null }) => start === null || !scheduledStarts || scheduledStarts.has(start)
+  const paid = payments.filter(countsTowardRent).reduce((sum, payment) => sum + payment.amount_minor, 0)
+    + online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
+  const balance_minor = schedule && installments
+    ? installments.filter(period => !ongoing_rent || period.due_on <= today).reduce((sum, period) => sum + Math.max(period.amount_minor - period.paid_minor, 0), 0)
     : Math.max(stay.total_minor - paid, 0)
   const status = isChannelManagedStay(stay) ? null
-    : ongoing_rent ? balance_minor === 0 ? 'paid' : paid === 0 ? 'unpaid' : 'partial'
-      : paid === stay.total_minor ? 'paid' : paid === 0 ? 'unpaid' : paid < stay.total_minor ? 'partial' : 'overpaid'
+    : balance_minor > 0 ? paid === 0 ? 'unpaid' : 'partial'
+      : !ongoing_rent && paid > stay.total_minor ? 'overpaid' : 'paid'
   return { payments, online_payments: online, installments, paid_minor: paid, ongoing_rent, balance_minor, payment_status: status }
 }
 
@@ -94,9 +97,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
  * recorded outside Stripe the month it names. A month is overdue once its
  * first day has passed in the home's clock without being paid.
  */
-function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, now: Date): StayLedgerPeriod[] | null {
-  const today = localDateAt(now, stay.timezone)
-  const existing = plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, online.some(payment => payment.period_start === null))
+function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string): StayLedgerPeriod[] | null {
   const projection = schedule?.stopped_on ?? today
   const scheduled = schedule && stay.monthly_rate_minor && dueDay
     ? contractualRentPeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor }, dueDay, { ...schedule, stopped_on: undefined },
@@ -109,7 +110,7 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
       return prepaid > 0 ? [{ ...period, amount_minor: Math.min(prepaid, period.amount_minor) }] : []
     }) : null
   if (schedule && !scheduled) throw new Error('The signed rent schedule does not match its reservation')
-  const periods = scheduled ?? existing
+  const periods = scheduled ?? (plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, online.some(payment => payment.period_start === null)))
   if (!periods) return null
   // A payment naming no month is the checkout's, which paid the first.
   const monthOf = (payment: StayOnlinePayment) => payment.period_start ?? periods[0]!.period_start
@@ -117,9 +118,10 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
   const named = periods.map(period => online.filter(payment => monthOf(payment) === period.period_start)
     .reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
     + offline.filter(payment => payment.period_start === period.period_start).reduce((sum, payment) => sum + payment.amount_minor, 0))
-  // Preserve named receipts. Surplus and receipts without a matching month are proposed for the oldest unpaid months.
-  let unassigned = offline.filter(payment => payment.period_start === null || !starts.has(payment.period_start)).reduce((sum, payment) => sum + payment.amount_minor, 0)
-    + (plan ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor), 0))
+  // Only receipts without an assigned period can carry forward under a signed schedule.
+  let unassigned = offline.filter(payment => payment.period_start === null || (!schedule && !starts.has(payment.period_start)))
+    .reduce((sum, payment) => sum + payment.amount_minor, 0)
+    + (plan || schedule ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor), 0))
   return periods.map((period, index) => {
     const assigned = plan ? named[index]! : Math.min(named[index]!, period.amount_minor)
     const applied = Math.max(0, Math.min(unassigned, period.amount_minor - assigned))
@@ -171,7 +173,7 @@ const dayStart = (day: string, timezone: string) => localDateTimeToInstant(day, 
 const shortDay = (day: string) => formatCalendarDate(day, 'en', { month: 'short', day: 'numeric' })
 
 /** What a stay or a session paid by a deposit still has to pay: each unpaid month of a stay paid monthly, or the rest of its total from its first day. Nothing for a channel's, a request or a cancelled booking. */
-export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, money: Pick<StayMoney, 'installments' | 'paid_minor' | 'ongoing_rent'>, now = new Date()): Due[] {
+export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, money: Pick<StayMoney, 'installments' | 'paid_minor' | 'balance_minor' | 'ongoing_rent'>, now = new Date()): Due[] {
   if (stay.status !== 'confirmed' || isChannelManagedStay(stay)) return []
   const today = localDateAt(now, stay.timezone)
   const balance = (owed: number): Due[] => owed > 0 ? [{ key: 'balance', reason: 'balance', label: 'Balance', period_start: null, period_end: null, owed_minor: owed,
@@ -186,7 +188,7 @@ export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, mo
     // one lowered below it owes no more than the new total leaves, the latest months first forgiven.
     if (money.ongoing_rent) return months
     const planned = money.installments.reduce((sum, period) => sum + period.amount_minor, 0)
-    let left = Math.max(stay.total_minor - money.paid_minor, 0)
+    let left = money.balance_minor
     const capped = months.flatMap((due) => {
       const owed = Math.min(due.owed_minor, left)
       left -= owed
@@ -205,13 +207,14 @@ export function depositDue(booking: DueBooking): Due | null {
 }
 
 /** Every unpaid thing of one booking, oldest first. */
-export function bookingDues(booking: DueBooking, money: StayMoneyRow | null, now = new Date()): Due[] {
+export function bookingDues(booking: DueBooking, money: StayMoneyRow | StayMoney | null, now = new Date()): Due[] {
   const deposit = depositDue(booking)
-  const stay = booking.total_minor !== null && money ? stayDues(ledgerStay(booking), stayMoney(ledgerStay(booking), money, now), now) : []
+  const ledger = booking.total_minor !== null && money ? ledgerStay(booking) : null
+  const stay = ledger && money ? stayDues(ledger, 'installments' in money ? money : stayMoney(ledger, money, now), now) : []
   return [...stay, ...(deposit ? [deposit] : [])].sort((left, right) => left.due_at.localeCompare(right.due_at) || left.key.localeCompare(right.key))
 }
 
-function ledgerStay(booking: DueBooking): LedgerStay & { status: DueBooking['status'] } {
+export function ledgerStay(booking: Pick<DueBooking, 'id' | 'owner' | 'channel' | 'status' | 'total_minor' | 'monthly_rate_minor' | 'timezone' | 'starts_at' | 'ends_at'>): LedgerStay & { status: DueBooking['status'] } {
   if (booking.total_minor === null) throw new Error(`Booking ${booking.id} has no total`)
   return { owner: booking.owner, channel: booking.channel, status: booking.status, total_minor: booking.total_minor, monthly_rate_minor: booking.monthly_rate_minor, timezone: booking.timezone,
     check_in_date: bookingDay(booking.starts_at, booking.timezone), check_out_date: bookingDay(booking.ends_at, booking.timezone) }
@@ -234,7 +237,7 @@ const DEPOSIT_KEY = 'deposit'
  */
 export function stayPaymentTaskQueries(input: {
   organizationId: string; stay: LedgerStay & { id: string; product_id: string; status: DueBooking['status'] }
-  money: Pick<StayMoney, 'installments' | 'paid_minor' | 'ongoing_rent'>; now: string; guard?: BatchQuery
+  money: Pick<StayMoney, 'installments' | 'paid_minor' | 'balance_minor' | 'ongoing_rent'>; now: string; guard?: BatchQuery
 }): BatchQuery[] {
   const { organizationId, stay, now } = input
   const rows = JSON.stringify(stayDues(stay, input.money, new Date(now)).map(due => ({ id: crypto.randomUUID(), key: due.key, due_at: due.due_at })))

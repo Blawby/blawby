@@ -35,7 +35,7 @@ import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
 import { cancelStayInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
-import { bookingDues, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
+import { bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
 import { paymentsStripe } from '~/server/utils/stripe-connect'
@@ -2181,8 +2181,11 @@ function duesOnCalendar(record: CalendarBookedRecord, dues: Due[]): Pick<Calenda
 }
 
 function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarMoney {
+  if (record.total_minor === null || record.created_at === undefined) return {}
+  let money: StayMoneyRow
+  let deposit_received_minor: number
   if (record.viewer_manages_money !== undefined) {
-    if (!record.viewer_manages_money || record.total_minor === null) return {}
+    if (!record.viewer_manages_money) return {}
     if (record.calendar_money === null) throw new Error('A priced calendar booking is missing its payment totals')
     const aggregate = JSON.parse(record.calendar_money!) as {
       offline_payments_json: Pick<StayPayment, 'amount_minor' | 'period_start'>[]
@@ -2192,24 +2195,24 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
       rent_schedule_json: RentSchedule | null
       deposit_received_minor: number
     }
-    const money: StayMoneyRow = {
+    money = {
       offline_payments_json: JSON.stringify(aggregate.offline_payments_json),
       online_payments_json: JSON.stringify(aggregate.online_payments_json),
       installments_json: aggregate.installments_json === null ? null : JSON.stringify(aggregate.installments_json),
       rent_due_day: aggregate.rent_due_day,
       rent_schedule_json: aggregate.rent_schedule_json === null ? null : JSON.stringify(aggregate.rent_schedule_json),
     }
-    const deposit_received_minor = aggregate.deposit_received_minor
-    const paid = aggregate.offline_payments_json.reduce((sum, payment) => sum + payment.amount_minor, 0)
-      + aggregate.online_payments_json.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
-    const owed = bookingDues({ ...record, created_at: record.created_at!, deposit_minor: record.deposit_minor ?? null, deposit_received_minor }, money, now)
-    return { total_minor: record.total_minor, paid_minor: paid, ...duesOnCalendar(record, owed) }
+    deposit_received_minor = aggregate.deposit_received_minor
+  } else {
+    const { offline_payments_json: offline, online_payments_json: online, installments_json: plan } = record
+    if (offline === undefined || offline === null || online === undefined || online === null) return {}
+    money = { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null,
+      rent_due_day: record.rent_due_day, rent_schedule_json: record.rent_schedule_json }
+    deposit_received_minor = record.deposit_received_minor ?? 0
   }
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, created_at: createdAt, deposit_minor: deposit, deposit_received_minor: received } = record
-  if (offline === undefined || offline === null || online === undefined || online === null || createdAt === undefined || record.total_minor === null) return {}
-  const owed = bookingDues({ ...record, created_at: createdAt, deposit_minor: deposit ?? null, deposit_received_minor: received ?? 0 },
-    { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, rent_due_day: record.rent_due_day, rent_schedule_json: record.rent_schedule_json }, now)
-  return { total_minor: record.total_minor, paid_minor: record.paid_minor, ...duesOnCalendar(record, owed) }
+  const totals = stayMoney(ledgerStay(record), money, now)
+  const owed = bookingDues({ ...record, created_at: record.created_at, deposit_minor: record.deposit_minor ?? null, deposit_received_minor }, totals, now)
+  return { total_minor: record.total_minor, paid_minor: totals.paid_minor, ...duesOnCalendar(record, owed) }
 }
 
 function homesWithPhotosFrom<T extends StayHomeSelection>(

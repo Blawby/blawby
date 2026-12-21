@@ -262,7 +262,11 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       const credit = Math.max(0, (stay.paid_minor ?? 0) - (stay.total_minor ?? 0))
       return form(title, [{
         key: 'period_start', label: t('first_rent_collection'), kind: 'select', value: eligible[0]!.period_start,
-        choices: eligible.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: date(!autopay && period.due_on < today ? today : period.due_on), value_2: amount(open(period)) }) })),
+        choices: eligible.map(period => {
+          const due = date(period.due_on)
+          const collection = !autopay && period.due_on < today ? `${date(today)} · ${t('due_value_1', { value_1: due })}` : due
+          return { value: period.period_start, label: t('value_1_value_2_left', { value_1: collection, value_2: amount(open(period)) }) }
+        }),
       }, { key: 'reviewed', label: t('rent_reviewed'), kind: 'toggle', value: 'false', accepted_value: 'true' }],
       { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: autopay ? 'invite_autopay' : 'collect_in_blawby',
         review_key: await rentReviewKey(stay.version, periods) }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },

@@ -578,6 +578,7 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
         const linked = stripe.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: intentId }, expand: ['data.invoice'], limit: 100 }, { stripeAccount: event.account })
         for await (const { invoice } of linked) {
           if (typeof invoice === 'string') throw new Error('Stripe did not expand the refund’s invoice')
+          if (invoice.deleted) continue
           if (invoice.metadata?.blawby_booking_id || invoice.parent?.subscription_details?.metadata?.blawby_product_id) {
             throw new Error('Stripe refund arrived before its Blawby invoice payment')
           }

@@ -317,9 +317,10 @@ Blawby's own subscription and fee.
 
 Read the current primary [Stripe pricing](https://stripe.com/pricing) before
 changing pricing copy. Preserve the actual amounts, charge basis, currency,
-billing interval and conditions. Every plan charge is on the business's one
-Stripe subscription; additional homes and fees are metered and billed at
-the end of each period ([Stripe usage-based billing](https://docs.stripe.com/billing/subscriptions/usage-based)). Public pages and their Markdown, SEO and LLM projections use the
+billing interval and conditions. Standard Blawby Payments deducts its
+application fee per payment, and Stripe deducts processing fees. Separate fee
+billing uses the business's one Stripe subscription. Additional homes and
+separately billed fees are metered and billed at the end of each period ([Stripe usage-based billing](https://docs.stripe.com/billing/subscriptions/usage-based)). Public pages and their Markdown, SEO and LLM projections use the
 same canonical published pricing content.
 
 ## Vertical focus and domain boundaries

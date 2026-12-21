@@ -161,7 +161,7 @@ test.describe('Plan and billing', () => {
         await expect(upgrade.getByText('$149/mo', { exact: true })).toBeVisible()
         await expect(upgrade.getByText('This upgrade applies immediately. Stripe calculates any prorated charge for the rest of your billing period.', { exact: true })).toBeVisible()
         await expect(upgrade.locator('[data-testid^="catalog-"]')).toHaveCount(7)
-        await expect(upgrade.getByTestId('catalog-payments')).toContainText('1.4% of payment volume, plus Stripe fees')
+        await expect(upgrade.getByTestId('catalog-payments')).toContainText('1.4% per payment, plus Stripe processing fees')
         await expect(upgrade.getByTestId('catalog-payments')).toContainText('Online payments and direct stay booking')
         await expect(upgrade.getByTestId('catalog-google-ads')).toContainText('Google Ads campaigns')
         await expect(upgrade.getByTestId('catalog-calendar-sync')).toContainText('Google Calendar sync')

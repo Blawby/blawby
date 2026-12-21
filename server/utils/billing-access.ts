@@ -87,7 +87,7 @@ export function checkoutSellerQuery(organization: BatchQuery): BatchQuery {
   return {
     query: `SELECT ${tableColumnsSql(schema.stripe_connected_accounts, 'a')}, o.id AS seller_id, o.slug AS seller_slug, o.subdomain AS seller_subdomain,
       o.stripeCustomerId AS seller_customer_id,
-      EXISTS (SELECT 1 FROM payment_servicing_tenants ps WHERE ps.organization_id=o.id) AS servicing,
+      EXISTS (SELECT 1 FROM payment_servicing_tenants ps WHERE ps.organization_id=o.id AND ps.stripe_account_id=a.stripe_account_id AND ps.livemode=a.livemode) AS servicing,
       s.id AS subscription_id, s.plan AS subscription_plan, s.status AS subscription_status, s.periodEnd AS period_end,
       s.stripeCustomerId AS subscription_customer_id, s.stripeSubscriptionId AS subscription_stripe_id
       FROM organization o LEFT JOIN stripe_connected_accounts a ON a.organization_id=o.id

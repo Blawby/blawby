@@ -316,7 +316,13 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
         label: row.buyer_name ?? when(row), ...(row.buyer_name ? { summary: when(row) } : {}),
         // A recorded entry is what the host recorded, signed; a card payment is what the buyer paid, with what went back as its state.
-        lines: [`${row.kind === 'offline' ? transactionStateLabel(row, locale) : paymentState(row, transactionStateLabel(row, locale))} · ${shortDate(row.day)}`],
+        lines: [`${row.kind === 'offline' ? transactionStateLabel(row, locale) : paymentState(row, transactionStateLabel(row, locale))} · ${shortDate(row.day)}`,
+          ...(row.capture_balance ? [
+            `${t('cms.payment_fees_deducted')} · ${money(row.capture_balance.deducted_fee_amount, row.capture_balance.currency)}`,
+            `${t('cms.payment_net_credited')} · ${money(row.capture_balance.net, row.capture_balance.currency)}`,
+          ] : []),
+          ...(row.separately_billed_costs?.map(cost => `${t('cms.processing_fees_billed_separately')} · ${money(cost.amount, cost.currency)}`) ?? []),
+        ],
         value: money(row.kind === 'offline' ? row.captured_amount - row.refunded_amount : row.captured_amount, row.currency), value_detail: row.currency, to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
@@ -324,7 +330,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       ...data.totals.flatMap(total => [
         { id: `paid-${total.currency}`, group: 'total', label: t('cms.paid'), value_align: 'end' as const, value: money(total.paid, total.currency), value_detail: total.currency },
         { id: `refunded-${total.currency}`, group: 'total', label: t('cms.refunded'), value_align: 'end' as const, value: money(-total.refunded, total.currency), value_detail: total.currency },
-        { id: `total-${total.currency}`, group: 'total', label: t('cms.net'), value_align: 'end' as const, value: money(total.net, total.currency), value_detail: total.currency }]),
+        { id: `total-${total.currency}`, group: 'total', label: t('cms.net_before_payment_fees'), value_align: 'end' as const, value: money(total.net, total.currency), value_detail: total.currency }]),
       ...(data.payments.length ? [{ id: 'export', group: 'export', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
         path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } }] : []),
     ] })

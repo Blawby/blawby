@@ -60,6 +60,7 @@ export interface Payment {
   currency: string
   amount: number
   price_snapshot_json: string
+  capture_balance_json: string | null
   tax_amount: number
   captured_amount: number
   refunded_amount: number

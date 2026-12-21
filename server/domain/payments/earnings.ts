@@ -1,3 +1,4 @@
+import type { TransactionRow } from '~/shared/earnings-display'
 import { bookingDay } from '~/server/domain/requests'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { channelReservationLabelKey, type EarningsPerformance, type PayoutDetail, type PayoutItem, type BookingValueReport } from '~/shared/earnings-display'
@@ -7,7 +8,7 @@ import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/serv
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
-import { currencyFractionDigits } from '~/shared/currencies'
+import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
@@ -347,7 +348,7 @@ const quarterHourSql = (column: string) => `strftime('%Y-%m-%dT%H:', ${column}) 
 const HOUR = 3_600_000
 const shiftInstant = (day: string, hours: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + hours * HOUR).toISOString()
 type TransactionEntry = { source: 'payment' | 'offline'; id: string; sort_at: string; day: string | null; currency: string; paid: number; refunded: number; method: string | null
-  location_id: string | null; price_snapshot_json: string | null }
+  location_id: string | null; price_snapshot_json: string | null; capture_balance_json: string | null }
 
 /**
  * The money of the business's days `from` through `through`, newest first, a page at a time, and the whole period's totals: Blawby payments and the
@@ -374,11 +375,11 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const newerStart = shiftInstant(addLocalDays(throughEarliest, 1), -14), newerEnd = shiftInstant(addLocalDays(input.through, 1), 12)
   const location = input.location_id ?? null, type = input.earnings_type ?? null
   // A payment that charged nothing is not a transaction when it is an order's or never became a booking or order; a booking's is listed in any state.
-  const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json
+  const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json
       FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
         AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))
     UNION ALL
-    SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL
+    SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL, NULL
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
       WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on <= ?
         AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))`,
@@ -399,7 +400,9 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const totals: BatchQuery = { query: `SELECT currency, at, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (SELECT currency, paid, refunded,
       CASE WHEN source = 'payment' AND (sort_at < ? OR sort_at >= ?) THEN ${quarterHourSql('sort_at')} END AS at FROM (${entries.query})) GROUP BY 1, 2`,
   params: [olderEnd, newerStart, ...entries.params!] }
-  const queries = [...shown, ...pictures.queries, ...offline.queries, totals]
+  const costs = { query: `SELECT payment_id,currency,SUM(amount) AS amount FROM payment_cost_snapshots
+    WHERE payment_id IN (${cards.sql}) AND billing_basis_json IS NOT NULL GROUP BY payment_id,currency`, params: cards.params }
+  const queries = [...shown, ...pictures.queries, ...offline.queries, costs, totals]
   return { queries, read(rows: D1Result[], organizationId: string, organizationSlug: string, days: { timezone: string; from: string; through: string }) {
     const { timezone } = days
     if (days.from < input.from || days.from > fromLatest || days.through < throughEarliest || days.through > input.through) throw new Error('The days read are not a period the statements cover')
@@ -422,14 +425,18 @@ export function preparePaymentTransactions(organization: string | { sql: string 
       const sum = sums.get(row.currency) ?? { paid: 0, refunded: 0 }
       sums.set(row.currency, { paid: sum.paid + Number(row.paid), refunded: sum.refunded + Number(row.refunded) })
     }
+    const costRows = rows.at(-2)!.results as Array<{ payment_id: string; currency: CurrencyCode; amount: number }>
+    const billedCosts = Map.groupBy(costRows, row => row.payment_id)
     return {
       next_cursor, timezone,
       totals: [...sums].sort(([a], [b]) => a.localeCompare(b)).map(([currency, { paid, refunded }]) => ({ currency, paid, refunded, net: paid - refunded })),
-      payments: listed.map(entry => {
+      payments: listed.map((entry): TransactionRow => {
         const picture = entry.source === 'payment' ? cardPictures.get(entry.id) : offlinePictures.get(entry.id)
         if (!picture) throw new Error(`Transaction ${entry.id} is missing from its business`)
         return { id: entry.id, kind: entry.source, day: dayOf(entry), created_at: entry.source === 'payment' ? entry.sort_at : null, method: entry.method,
           currency: entry.currency, amount: entry.paid, captured_amount: entry.paid, refunded_amount: entry.refunded,
+          capture_balance: entry.capture_balance_json ? JSON.parse(entry.capture_balance_json) : null,
+          separately_billed_costs: billedCosts.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),
           title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name, starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone,
           to: paymentTransactionPath(organizationSlug, entry.id, picture.booking_id) }
       }),

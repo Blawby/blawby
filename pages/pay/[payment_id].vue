@@ -125,6 +125,7 @@
         </aside>
 
         <div class="lg:order-1 min-w-0 space-y-6">
+          <p class="text-sm text-muted">{{ t('cms.payments_powered_by_stripe') }}</p>
           <!-- No frame around Stripe's form: its fields are the only boxes, as on Airbnb's page. -->
           <section class="space-y-4">
             <h2 class="text-lg font-semibold text-highlighted">{{ t('payment.pay_with') }}</h2>

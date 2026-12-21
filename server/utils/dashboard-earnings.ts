@@ -20,8 +20,12 @@ import { localDateAt } from '~/utils/timezone'
 function transactionsCsv(rows: TransactionRow[], locale: string) {
   const t = (key: string) => platformText(locale, key)
   const cell = (value: string | number) => `"${(typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !/^-\d+(?:\.\d+)?$/.test(value) ? `'${value}` : String(value)).replace(/"/g, '""')}"`
-  return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id')],
-    ...rows.map(row => [row.day, transactionStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id])]
+  return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id'), t('cms.payment_fees_deducted'), t('cms.payment_net_credited'), t('cms.settlement_currency'), t('cms.processing_fees_billed_separately')],
+    ...rows.map(row => [row.day, transactionStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id,
+      row.capture_balance ? minorAmountToMajor(row.capture_balance.deducted_fee_amount, row.capture_balance.currency) : '',
+      row.capture_balance ? minorAmountToMajor(row.capture_balance.net, row.capture_balance.currency) : '',
+      row.capture_balance?.currency ?? '',
+      row.separately_billed_costs?.map(cost => `${minorAmountToMajor(cost.amount, cost.currency)} ${cost.currency}`).join(' / ') ?? ''])]
     .map(line => line.map(cell).join(',')).join('\n')
 }
 

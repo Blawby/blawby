@@ -39,7 +39,7 @@ function creditShares(refunds: Stripe.Refund[], captured: number, fee: number) {
   return shares
 }
 
-/** Stripe's own fee refunds can settle in a different currency from the charge. */
+/** Net Stripe fee returns use settlement currency and include Stripe's refund failure offsets. */
 export async function recordApplicationFeeReturns(db: DbClient, stripe: Stripe, fee: Stripe.ApplicationFee) {
   const account = typeof fee.account === 'string' ? fee.account : fee.account.id
   const charge = typeof fee.charge === 'string' ? fee.charge : fee.charge.id
@@ -51,16 +51,41 @@ export async function recordApplicationFeeReturns(db: DbClient, stripe: Stripe, 
   if (!refundsPaymentFee(snapshot) || paymentFeeMode(snapshot) !== 'standard') return
   const returned = new Map<string, number>()
   let count = 0
-  for await (const receipt of stripe.applicationFees.listRefunds(fee.id, { limit: 100 })) {
-    const currency = receipt.currency.toUpperCase()
-    if (!isCurrencyCode(currency) || !Number.isSafeInteger(receipt.amount) || receipt.amount < 0 || receipt.fee !== fee.id) {
-      throw new Error('Stripe application fee refund does not match this payment')
-    }
-    returned.set(currency, (returned.get(currency) ?? 0) + receipt.amount)
+  const record = (amount: number, code: string) => {
+    const currency = code.toUpperCase()
+    if (!isCurrencyCode(currency) || !Number.isSafeInteger(amount)) throw new Error('Stripe application fee return has an invalid amount')
+    returned.set(currency, (returned.get(currency) ?? 0) + amount)
     count++
   }
-  const amounts = Array.from(returned, ([currency, amount]) => ({ currency, amount }))
-  if (count) await execute(db, `UPDATE payments SET application_fee_refund_json=?
+  for await (const receipt of stripe.applicationFees.listRefunds(fee.id, { limit: 100 })) {
+    if (receipt.amount < 0 || receipt.fee !== fee.id) throw new Error('Stripe application fee refund does not match this payment')
+    record(receipt.amount, receipt.currency)
+  }
+  if (!count) return
+  const application = typeof fee.application === 'string' ? fee.application : fee.application.id
+  for await (const refund of stripe.refunds.list({ charge, limit: 100, expand: ['data.failure_balance_transaction'] }, { stripeAccount: account })) {
+    if (refund.status !== 'failed' && refund.status !== 'canceled') continue
+    const failure = refund.failure_balance_transaction
+    if (!failure) continue
+    if (typeof failure === 'string' || failure.source !== refund.id) throw new Error('Stripe refund failure does not identify its balance transaction')
+    const reversed = new Map<string, number>()
+    for (const detail of failure.fee_details) {
+      if (detail.type !== 'application_fee' || detail.application !== application) continue
+      record(-detail.amount, detail.currency)
+      reversed.set(detail.currency, (reversed.get(detail.currency) ?? 0) + detail.amount)
+    }
+    // A replacement refund can return the fee Stripe collected on a canceled refund.
+    if (!reversed.size) continue
+    for await (const adjustment of stripe.balanceTransactions.list({ source: refund.id, type: 'adjustment', limit: 100 }, { stripeAccount: account })) {
+      const remaining = reversed.get(adjustment.currency) ?? 0
+      if (adjustment.source !== refund.id || adjustment.reporting_category !== 'fee' || adjustment.net <= 0 || !remaining) continue
+      const returnedAgain = Math.min(adjustment.net, remaining)
+      record(returnedAgain, adjustment.currency)
+      reversed.set(adjustment.currency, remaining - returnedAgain)
+    }
+  }
+  const amounts = Array.from(returned, ([currency, amount]) => ({ currency, amount })).filter(receipt => receipt.amount !== 0)
+  await execute(db, `UPDATE payments SET application_fee_refund_json=?
     WHERE id=? AND organization_id=? AND COALESCE(json_extract(application_fee_refund_json,'$.count'),0)<?`,
   [JSON.stringify({ count, amounts }), payment.id, payment.organization_id, count])
 }
@@ -148,17 +173,22 @@ async function separateFeeCredits(db: DbClient, env: CloudflareEnv, payment: Pay
   const shares = creditShares(refunds, payment.captured_amount, fee)
     .filter(({ refund, amount }) => amount > 0 && !credits.has(refund.id))
   if (!shares.length) return
+  const isCredit = (receipt: Stripe.CustomerBalanceTransaction) => receipt.amount < 0
+    && receipt.currency === 'usd' && receipt.customer === contract.customer
+    && receipt.livemode === Boolean(payment.livemode) && receipt.type === 'adjustment'
   const prior = new Map<string, Stripe.CustomerBalanceTransaction>()
   for await (const receipt of stripe.customers.listBalanceTransactions(contract.customer, { limit: 100 })) {
     if (receipt.created < earliest) break
     const refundId = receipt.metadata?.[REFUND_KEY]
     if (refundId && receipt.metadata?.[PAYMENT_KEY] === payment.id) {
+      if (!isCredit(receipt)) throw new Error('Stripe balance transaction does not match the payment fee credit')
       if (prior.has(refundId)) throw new Error('Stripe has more than one billing credit for this refund')
       prior.set(refundId, receipt)
     }
   }
   const result = new Map<string, FeeCredit>()
   let remainingFee = fee + [...prior.values()].reduce((sum, receipt) => sum + receipt.amount, 0)
+  if (remainingFee < 0) throw new Error('Stripe credits exceed the billed payment fee')
   for (const { refund, amount } of shares) {
     const previous = prior.get(refund.id)
     const credited = previous ? -previous.amount : Math.min(amount, remainingFee)
@@ -167,8 +197,7 @@ async function separateFeeCredits(db: DbClient, env: CloudflareEnv, payment: Pay
       amount: -credited, currency: 'usd', description: 'Blawby Payments fee returned for a buyer refund',
       metadata: { [PAYMENT_KEY]: payment.id, [REFUND_KEY]: refund.id, blawby_subscription_id: contract.subscription },
     }, { idempotencyKey: `blawby-volume-credit:${contract.customer}:${refund.id}` })
-    if (receipt.amount !== -credited || receipt.currency !== 'usd' || receipt.customer !== contract.customer ||
-        receipt.livemode !== Boolean(payment.livemode) || receipt.type !== 'adjustment') {
+    if (receipt.amount !== -credited || !isCredit(receipt)) {
       throw new Error('Stripe balance credit does not match the returned payment fee')
     }
     if (!previous) remainingFee -= credited
@@ -204,7 +233,7 @@ export async function reconcilePaymentFeeCredits(db: DbClient, stripe: Stripe, e
   const refunds: Stripe.Refund[] = []
   for (const row of recorded) {
     const refund = provider.get(row.stripe_refund_id)
-    if (!refund || refund.status !== row.status) throw new Error('Stored refund status has not reconciled with Stripe')
+    if (!refund) throw new Error('Stripe could not read the recorded refund')
     earliest = Math.min(earliest, refund.created)
     if (refund.status === 'succeeded') refunds.push(refund)
   }

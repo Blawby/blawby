@@ -163,6 +163,7 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   let finalized = false
   const refunds = new Map<string, Stripe.Refund>()
   const feeReceipts: Array<{ id: string; amount: number; currency: string; fee: string }> = []
+  const linkedFeeAdjustments: Array<{ source: string; net: number; currency: string; reporting_category: string }> = []
   const flags = new Map<string, string | null>()
   const billingCredits: Stripe.CustomerBalanceTransaction[] = []
   const invoice = { id: 'in_volume', livemode: false, status: 'paid', parent: { subscription_details: { subscription: 'sub_billing' } } } as Stripe.Invoice
@@ -185,7 +186,8 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
     return Response.json(refund)
    }
    if (url.pathname.startsWith('/v1/refunds/')) return Response.json(refunds.get(url.pathname.split('/').at(-1)!))
-   if (url.pathname === '/v1/application_fees') return list([{ id: 'fee_standard', account, charge: 'ch_standard', livemode: false, amount: 14, currency: 'usd' }])
+   if (url.pathname === '/v1/balance_transactions') return list(linkedFeeAdjustments.filter(entry => entry.source === url.searchParams.get('source')))
+   if (url.pathname === '/v1/application_fees') return list([{ id: 'fee_standard', account, application: 'ca_blawby', charge: 'ch_standard', livemode: false, amount: 14, currency: 'usd' }])
    if (url.pathname === '/v1/application_fees/fee_standard/refunds' && init?.method === 'GET') return list(feeReceipts)
    if (url.pathname === '/v1/invoices') return list(finalized ? [invoice] : [])
    if (url.pathname === '/v1/invoices/in_volume/lines') return list([line])
@@ -201,7 +203,10 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   const stripe = getStripe(env)
   await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,created_at,updated_at) VALUES('connected',?,'acct_seller',0,'US','ready',?,?)").bind(ORG, NOW, NOW).run()
   const update = async (payment: string, id: string, amount: number, status: Stripe.Refund['status'], created = !refunds.has(id), requested = created) => {
-   const refund = { id, amount, status, created: at + refunds.size, charge: `ch_${payment}`, payment_intent: `pi_${payment}`, currency: 'usd', livemode: false, metadata: {} } as Stripe.Refund
+   const failure = payment === 'standard' && status === 'failed' ? {
+    failure_balance_transaction: { source: id, fee_details: [{ type: 'application_fee', application: 'ca_blawby', amount: 5, currency: 'usd' }] },
+   } : {}
+   const refund = { id, amount, status, created: at + refunds.size, charge: `ch_${payment}`, payment_intent: `pi_${payment}`, currency: 'usd', livemode: false, metadata: {}, ...failure } as Stripe.Refund
    refunds.set(id, refund)
    await processPaymentEvent(db, stripe, { id: `evt_${id}_${status}`, type: created ? 'refund.created' : 'refund.updated', request: requested ? { id: `req_${id}` } : null, account, livemode: false, data: { object: refund } } as unknown as Stripe.Event, env)
    await reconcilePaymentFeeCredits(db, stripe, env, await requirePayment(db, ORG, payment))
@@ -212,10 +217,16 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   await executeRefund(db, stripe, await requirePayment(db, ORG, 'older'), 1000, 'approved:older', null, null, env)
   assert.deepEqual([...flags], [['pi_standard', 'true'], ['pi_older', null]])
   await reconcilePaymentFeeCredits(db, stripe, env, standard)
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).application_fee_refund_json!), { count: 1, amounts: [{ currency: 'USD', amount: 5 }] })
   await update('standard', 're_standard', 333, 'failed')
   assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE id='standard'").first('refunded_amount'), 0)
-  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).application_fee_refund_json!), { count: 1, amounts: [{ currency: 'USD', amount: 5 }] })
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).application_fee_refund_json!), { count: 2, amounts: [] })
   assert.equal((await requirePayment(db, ORG, 'older')).application_fee_refund_json, null)
+  feeReceipts.push({ id: 'fr_replacement', amount: 9, currency: 'usd', fee: 'fee_standard' })
+  linkedFeeAdjustments.push({ source: 're_standard', net: 5, currency: 'usd', reporting_category: 'fee' })
+  await update('standard', 're_standard_replacement', 1000, 'succeeded')
+  await reconcilePaymentFeeCredits(db, stripe, env, standard)
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'standard')).application_fee_refund_json!), { count: 4, amounts: [{ currency: 'USD', amount: 14 }] })
 
   await update('separate-a', 're_pending', 20, 'pending')
   await update('separate-a', 're_automatic', 1, 'succeeded', true, false)

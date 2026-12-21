@@ -143,7 +143,7 @@ function rentInvoiceProcessing(invoice: Stripe.Invoice) {
     && ['processing', 'requires_capture', 'succeeded'].includes(payment.payment_intent?.status ?? ''))
 }
 
-export async function rentReminderPayment(db: DbClient, env: CloudflareEnv, input: RentInvoiceInput) {
+export async function rentReminderPayment(db: DbClient, env: CloudflareEnv, input: RentInvoiceInput & { expectedMinor: number }) {
   const payment = await queryFirst<Pick<Payment, 'price_snapshot_json' | 'stripe_account_id' | 'livemode'>>(db, `SELECT price_snapshot_json,stripe_account_id,livemode FROM payments
     WHERE organization_id=? AND subject_id=? AND ${openRentLink} AND json_extract(price_snapshot_json,'$.installment.period_start')=?`,
   [input.organizationId, input.bookingId, input.periodStart])
@@ -152,12 +152,16 @@ export async function rentReminderPayment(db: DbClient, env: CloudflareEnv, inpu
     const stripe = paymentsStripe(env, Boolean(payment.livemode))
     const account = { stripeAccount: payment.stripe_account_id }
     const invoice = await stripe.invoices.retrieve(stored.invoice_id, { expand: ['payments.data.payment.payment_intent'] }, account)
-    if (invoice.status === 'paid' || rentInvoiceProcessing(invoice)) return null
+    if (invoice.status === 'paid' || invoice.status === 'void' || invoice.status === 'uncollectible' || rentInvoiceProcessing(invoice)) return null
+    const amount = invoice.status === 'draft' ? invoice.total : invoice.amount_remaining
+    if (amount !== input.expectedMinor) {
+      throw new HTTPError({ statusCode: 409, message: 'Stripe’s invoice balance differs from the rent ledger. Review the payment before sending another request.' })
+    }
     if (invoice.collection_method === 'charge_automatically' && invoice.auto_advance) {
       const time = invoice.status === 'draft' ? invoice.automatically_finalizes_at : invoice.next_payment_attempt
-      if (time && time > Date.now() / 1000) return { scheduled_at: time, amount_minor: invoice.amount_remaining ?? invoice.total }
+      if (time && time > Date.now() / 1000) return { scheduled_at: time, amount_minor: amount }
       // A charge may be underway between finalization and Stripe exposing the attempt.
-      if (invoice.status === 'draft' || !invoice.attempted) return null
+      if (time || invoice.status === 'draft' || !invoice.attempted) return null
     }
     if (invoice.status === 'open' && invoice.amount_remaining > 0 && invoice.hosted_invoice_url) {
       return { pay_url: invoice.hosted_invoice_url, amount_minor: invoice.amount_remaining }

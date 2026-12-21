@@ -62,8 +62,9 @@ export async function planRentReminders(db: DbClient, organizationId: string, bo
   await executeBatch(db, [
     { query: `UPDATE scheduled_guest_messages SET status='cancelled', reason='Rent reminder is no longer needed', updated_at=?
       WHERE organization_id=? AND booking_id=? AND substr(id,1,length(?))=? AND status='pending'
-      AND id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(?))`,
-    params: [now, organizationId, bookingId, rentReminderPrefix(bookingId), rentReminderPrefix(bookingId), JSON.stringify(reminders)] },
+      AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.id')=scheduled_guest_messages.id
+        AND (json_extract(value,'$.due_at')=scheduled_guest_messages.due_at OR json_extract(value,'$.due_at')>?))`,
+    params: [now, organizationId, bookingId, rentReminderPrefix(bookingId), rentReminderPrefix(bookingId), JSON.stringify(reminders), now] },
     ...(state && reminders.length ? [{
       query: `INSERT INTO scheduled_guest_messages (id,organization_id,product_id,booking_id,template_title,template_version,body,due_at,timezone,status,created_at,updated_at)
         SELECT json_extract(value,'$.id'),?,?,?,?,1,?,json_extract(value,'$.due_at'),?,'pending',?,? FROM json_each(?)
@@ -86,7 +87,7 @@ export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, orga
   if (!isCurrencyCode(state.stay.currency)) throw new Error(`Reservation ${bookingId} has an invalid rent currency`)
   const stripePeriod = (state.settings.collection_start && period.period_start >= state.settings.collection_start)
     || (state.settings.autopay?.activated_at && period.period_start >= state.settings.autopay.period_start)
-  const stripe = stripePeriod ? await rentReminderPayment(db, env, { organizationId, bookingId, periodStart: period.period_start, sendKey: null }) : null
+  const stripe = stripePeriod ? await rentReminderPayment(db, env, { organizationId, bookingId, periodStart: period.period_start, sendKey: null, expectedMinor: period.amount_minor - period.paid_minor }) : null
   if (stripePeriod && !stripe) return null
   const amount = formatMinorAmount(stripe?.amount_minor ?? period.amount_minor - period.paid_minor, state.stay.currency, 'en')
   const url = new URL('/unsubscribe', platformOrigin(env))

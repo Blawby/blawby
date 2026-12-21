@@ -262,7 +262,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       const credit = Math.max(0, (stay.paid_minor ?? 0) - (stay.total_minor ?? 0))
       return form(title, [{
         key: 'period_start', label: t('first_rent_collection'), kind: 'select', value: eligible[0]!.period_start,
-        choices: eligible.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: date(period.due_on), value_2: amount(open(period)) }) })),
+        choices: eligible.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: date(!autopay && period.due_on < today ? today : period.due_on), value_2: amount(open(period)) }) })),
       }, { key: 'reviewed', label: t('rent_reviewed'), kind: 'toggle', value: 'false', accepted_value: 'true' }],
       { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: autopay ? 'invite_autopay' : 'collect_in_blawby',
         review_key: await rentReviewKey(stay.version, periods) }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },
@@ -270,7 +270,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         ...periods.map(period => ({
           id: period.period_start, label: date(period.due_on),
           value: t('rent_review_amounts', { value_1: amount(period.paid_minor), value_2: amount(open(period)) }),
-          summary: period.proposed_paid_minor > 0 ? t('rent_review_proposed_allocation', { value_1: amount(period.proposed_paid_minor) }) : undefined,
+          lines: period.proposed_paid_minor > 0 ? [t('rent_review_proposed_allocation', { value_1: amount(period.proposed_paid_minor) })] : undefined,
         })),
         { id: 'balance', label: t('rent_review_outstanding'), value: amount(outstanding) },
         ...(credit ? [{ id: 'credit', label: t('rent_review_credit'), value: amount(credit) }] : []),

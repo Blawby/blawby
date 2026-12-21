@@ -94,9 +94,9 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
     + offline.filter(payment => payment.period_start === period.period_start).reduce((sum, payment) => sum + payment.amount_minor, 0))
   // Preserve named receipts. Surplus and receipts without a matching month are proposed for the oldest unpaid months.
   let unassigned = offline.filter(payment => payment.period_start === null || !starts.has(payment.period_start)).reduce((sum, payment) => sum + payment.amount_minor, 0)
-    + named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor), 0)
+    + (plan ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor), 0))
   return periods.map((period, index) => {
-    const assigned = Math.min(named[index]!, period.amount_minor)
+    const assigned = plan ? named[index]! : Math.min(named[index]!, period.amount_minor)
     const applied = Math.max(0, Math.min(unassigned, period.amount_minor - assigned))
     unassigned -= applied
     const paid = assigned + applied + (index === periods.length - 1 ? Math.min(unassigned, 0) : 0)

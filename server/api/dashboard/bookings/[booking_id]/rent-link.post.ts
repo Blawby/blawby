@@ -6,6 +6,7 @@ import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '~/serve
 import { configureRentReminders } from '~/server/domain/rent-reminders'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 import { rentReviewKey, rentState, writeRentSetting } from '~/server/domain/rent-settings'
+import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 
 export default defineHandler(async event => {
@@ -41,6 +42,10 @@ export default defineHandler(async event => {
     if (!state || !state.stay.monthly_rate_minor || body.review_key !== await rentReviewKey(state.booking.version, state.periods)
       || !state.periods.some(period => period.period_start === period_start && period.amount_minor > period.paid_minor)) {
       throw new HTTPError({ statusCode: 409, message: 'Confirm the lease terms and review the latest rent balances.' })
+    }
+    const setup = await readStripeCheckoutSetup(db, organizationId, env)
+    if (setup.missing.length || !setup.connected?.stripe_account_id || setup.livemode === null) {
+      throw new HTTPError({ statusCode: 409, message: 'Set up Stripe payments before switching rent collection to Blawby.' })
     }
     await writeRentSetting(db, { organizationId, bookingId, version: state.booking.version, key: 'collection_start', value: period_start })
     return jsonResponse({ collection_start: period_start })

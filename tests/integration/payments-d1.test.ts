@@ -50,7 +50,7 @@ import { moveBooking } from '../../server/domain/guest-threads/booking-changes.t
 import { approveRefundAuthorization, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
-import { rentReviewKey, rentState } from '../../server/domain/rent-settings.ts'
+import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
 import { configureRentReminders, rentReminderMessage, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
 import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '../../server/domain/payments/installments.ts'
 import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
@@ -1376,6 +1376,9 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
   const voided: string[] = []
   let created = 0
   let paid = false
+  let manual = false
+  let manualInvoices = 0
+  const hostedRentUrl = 'https://invoice.stripe.com/i/lease-pre-due'
   const invoices = new Map<string, Record<string, string>>()
   let sessionMetadata: Record<string, string> = {}
   const session = () => ({ id: 'cs_lease', customer: 'cus_lease', setup_intent: 'seti_lease', status: 'complete', mode: 'setup', livemode: false, metadata: sessionMetadata, url: 'https://checkout.stripe.com/c/setup/proof' })
@@ -1390,6 +1393,12 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
    if (request.pathname === '/v1/checkout/sessions/cs_lease') return Response.json(session())
    if (request.pathname === '/v1/setup_intents/seti_lease') return Response.json({ id: 'seti_lease', status: 'succeeded', customer: 'cus_lease', payment_method: 'pm_lease' })
    if (request.pathname === '/v1/invoices') {
+    if (manual) {
+      manualInvoices++
+      assert.equal(body.get('collection_method'), 'send_invoice')
+      assert.equal(new Date(Number(body.get('due_date')) * 1000).toISOString(), due(2) + 'T23:59:00.000Z')
+      return Response.json({ id: 'in_lease_pre_due', status: 'draft' })
+    }
     assert.equal(body.get('collection_method'), 'charge_automatically')
     assert.equal(body.get('default_payment_method'), 'pm_lease')
     const invoice = `in_lease_${++created}`
@@ -1400,6 +1409,9 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
     assert.equal(body.get('amount'), created === 1 ? '75000' : '100000')
     return Response.json({ id: 'ii_lease' })
    }
+   if (request.pathname === '/v1/invoices/in_lease_pre_due/finalize' || request.pathname === '/v1/invoices/in_lease_pre_due') {
+    return Response.json({ id: 'in_lease_pre_due', status: 'open', hosted_invoice_url: hostedRentUrl, amount_remaining: 100000 })
+   }
    if (request.pathname.startsWith('/v1/invoices/in_lease_')) {
     const invoice = request.pathname.split('/').at(-1)!
     if (init?.method === 'POST') scheduled.push({ invoice, due_at: body.get('automatically_finalizes_at') })
@@ -1409,7 +1421,7 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
       payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_lease_rent' } }] } })
     const charge = scheduled.find(item => item.invoice === invoice)
     return Response.json({ id: invoice, status: 'draft', collection_method: 'charge_automatically', auto_advance: true,
-      automatically_finalizes_at: Number(charge?.due_at), amount_remaining: invoice === 'in_lease_1' ? 75000 : 100000 })
+      automatically_finalizes_at: Number(charge?.due_at), total: invoice === 'in_lease_1' ? 75000 : 100000 })
    }
    if (request.pathname === '/v1/payment_intents/pi_lease_rent') return Response.json({ id: 'pi_lease_rent', status: 'succeeded',
      currency: 'usd', created: Math.floor(Date.now() / 1000), latest_charge: { id: 'ch_lease_rent', amount: 75000, receipt_url: 'https://pay.stripe.com/receipts/lease', billing_details: {} } })
@@ -1448,6 +1460,17 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
   assert.equal(await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at), null)
   await stopRentAutopay(db, env, ORG, bookingId)
   assert.deepEqual(voided.sort(), ['in_lease_2'])
+  assert.ok(collected)
+  manual = true
+  await writeRentSetting(db, { organizationId: ORG, bookingId, version: collected.booking.version, key: 'collection_start', value: day(2) })
+  await configureRentReminders(db, env, ORG, bookingId, true)
+  const upcoming = (await pending()).results.find(reminder => reminder.id.includes(day(2)))
+  assert.ok(upcoming)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const paymentRequest = await rentReminderMessage(db, env, ORG, bookingId, upcoming.id, upcoming.due_at)
+    assert.ok(paymentRequest?.includes(hostedRentUrl))
+  }
+  assert.equal(manualInvoices, 1)
  } finally { await runtime.dispose() }
 })
 

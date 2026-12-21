@@ -1120,7 +1120,7 @@
   "cms.collect_rent_in_blawby_help": "Verifica il contratto. Con i promemoria attivi, l’inquilino riceverà un link Stripe dal periodo scelto.",
   "cms.collect_rent_outside_blawby": "Usa le istruzioni di pagamento attuali",
   "cms.confirm_lease_terms": "Conferma le condizioni del contratto",
-  "cms.confirm_lease_terms_help": "Conferma il canone mensile e la scadenza del contratto firmato. Verifica i pagamenti registrati prima di riscuotere.",
+  "cms.confirm_lease_terms_help": "Conferma il canone mensile e il giorno di pagamento indicati nel contratto firmato. Verifica i pagamenti registrati prima di riscuotere.",
   "cms.import_rent_payment_period": "Inizio del periodo di affitto pagato",
   "cms.rent_due_day": "Giorno di scadenza dell’affitto",
   "cms.first_rent_collection": "Data e saldo del primo incasso",

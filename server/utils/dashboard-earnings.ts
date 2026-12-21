@@ -228,7 +228,8 @@ export async function readRefundAuthorization(event: H3Event, id: unknown) {
  if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
  if(typeof id!=='string') throw new HTTPError({statusCode:400,statusMessage:'Authorization ID required'})
  const plan = prepareRefundAuthorization(id)
- return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+ const { fee_returns: _feeReturns, ...authorization } = await plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+ return authorization
 }
 
 /**
@@ -246,10 +247,11 @@ export function prepareRefundAuthorization(id: string) {
   const found = rows[0]!.results[0] as { id: string; action: string; amount: number | null; note: string | null; payment_id: string; expires_at: string; currency: string; subject_type: string; subject_id: string | null
     title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null; created_at: string; booking_payments: string | null; remaining: number; fee_terms_version: string | null } | undefined
   if (!found) throw new HTTPError({ statusCode: 404, statusMessage: 'Refund authorization is unavailable' })
-  const { remaining, created_at, booking_payments, ...row } = found
+  const { remaining, created_at, booking_payments, fee_terms_version, ...row } = found
   const amount = row.amount ?? remaining
-  const payments = booking_payments === null ? [{ id: row.payment_id, amount, created_at, fee_terms_version: row.fee_terms_version }]
+  const payments = booking_payments === null ? [{ id: row.payment_id, amount, created_at, fee_terms_version }]
     : JSON.parse(booking_payments) as Array<{ id: string; amount: number; created_at: string; fee_terms_version: string | null }>
-  return { ...row, fee_returns: payments.some(refundsPaymentFee), amount: booking_payments === null ? amount : payments.reduce((sum, entry) => sum + entry.amount, 0), payments }
+  return { ...row, fee_returns: payments.some(refundsPaymentFee), amount: booking_payments === null ? amount : payments.reduce((sum, entry) => sum + entry.amount, 0),
+    payments: payments.map(({ id, amount, created_at }) => ({ id, amount, created_at })) }
  } }
 }

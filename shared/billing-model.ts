@@ -123,7 +123,11 @@ export function pricingNotice(betaSpotsLeft: number): string {
 /** The fee as the pricing page and the plan screen state it. */
 export const PAYMENTS_FEE = `${ratePercent(PAYMENTS_FEE_RATE)}% per payment, plus Stripe processing fees`
 
-export const PAYMENTS_FEE_COLLECTION = 'By default, both fees are deducted from each payment. Separate monthly billing is available during setup.'
+export const PAYMENTS_FEE_COLLECTION_LINES = [
+  'By default, both fees are deducted from each payment.',
+  'Separate monthly billing is available during setup.',
+] as const
+export const PAYMENTS_FEE_COLLECTION = PAYMENTS_FEE_COLLECTION_LINES.join(' ')
 
 /** What Business adds to Growth, each with its one line: what an upgrade gains and a change to Growth ends. */
 export const BUSINESS_ADDITIONS = Object.freeze([

@@ -1,6 +1,7 @@
 import { execute, queryAllPages, queryFirst } from '~/server/db'
 import { publishAirbnbSync, publishEvent, type DomainEvent } from '~/server/events'
 import type { CloudflareEnv } from '~/server/utils/auth'
+import { taxedStandardInstallmentBusinessesSql } from '~/server/domain/payments/installments'
 import { runScheduledManagedAdSpend } from '~/server/domain/payments/ad-spend'
 import { cleanupMcpToolCallEvents, MCP_AUDIT_RETENTION_DAYS, MCP_DIAGNOSTIC_RETENTION_DAYS } from '~/server/utils/mcp-telemetry'
 import { expireStripeGa4Intents, STRIPE_GA4_CONSUMED_RETENTION_DAYS } from '~/server/utils/stripe-ga4-intents'
@@ -26,6 +27,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
       UNION ALL SELECT DISTINCT organization_id, 'checkout'
       FROM bookings WHERE status = 'pending' AND product_session_id IS NULL
         AND owner = 'app' AND channel = 'direct' AND json_type(policy_json, '$.stay_request.respond_by') = 'text'
+      UNION ALL ${taxedStandardInstallmentBusinessesSql}
       UNION ALL SELECT DISTINCT organization_id, 'busy_calendars' FROM member_busy_calendars
       UNION ALL SELECT DISTINCT organization_id, 'channex_ari'
       FROM product_channel_mappings WHERE provider = 'channex' AND enabled = 1

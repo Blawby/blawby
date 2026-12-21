@@ -238,7 +238,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const overdue = first && first.due_on <= today && open(first) > 0 ? first : undefined
     const settings = rentSettings(rentData)
     const lease = Boolean(stay && periods && stay.online_payments && !stay.online_payments.some(payment => payment.period_start === null))
-    const canConfirm = stay && stay.status === 'confirmed' && !stay.online_payments.some(payment => payment.period_start === null)
+    const canConfirm = stay && stay.status === 'confirmed' && stay.online_payments && !stay.online_payments.some(payment => payment.period_start === null)
       && (lease || (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000 >= LONG_TERM_STAY_NIGHTS)
     const endpoint = `${path}/rent-link?org=${org}`
     const request = (id: string, label: string, body: Record<string, unknown>, options: { success_label?: string; copy_response_value?: string } = {}): CatalogRow =>
@@ -290,7 +290,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
           value: t('rent_review_amounts', { value_1: amount(period.paid_minor), value_2: amount(open(period)) }),
           lines: period.proposed_paid_minor > 0 ? [t('rent_review_proposed_allocation', { value_1: amount(period.proposed_paid_minor) })] : undefined,
         })),
-        { id: 'balance', label: t('rent_review_outstanding'), value: amount(outstanding) },
+        { id: 'balance', label: t('rent_review_outstanding'), value: amount(stay.ongoing_rent ? stay.balance_minor ?? 0 : outstanding) },
         ...(credit ? [{ id: 'credit', label: t('rent_review_credit'), value: amount(credit) }] : []),
       ] })
     }

@@ -35,7 +35,7 @@ export function listingScreenEndpoint(slug: string, productId: string, screen: s
  * and an extension's question names the nights `from` to `to` that the dates save of `version` added.
  */
 export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
-  const scope: Record<string, string> = Object.fromEntries(['payment', 'back', 'from', 'to', 'version'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
+  const scope: Record<string, string> = Object.fromEntries(['payment', 'back', 'from', 'to', 'version', 'period_start', 'rent_action'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
 }
 

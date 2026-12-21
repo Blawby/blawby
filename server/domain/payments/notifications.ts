@@ -59,8 +59,17 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   if (!organization && (!payment.buyer_user_id || !guestKind)) return
   const snapshot = JSON.parse(payment.price_snapshot_json) as Record<string, unknown> & { title?: unknown; stay?: { guest?: { email?: unknown } }; order?: { guest?: { email?: unknown } } }
   if (typeof snapshot.title !== 'string' || !snapshot.title.trim() || !isCurrencyCode(payment.currency)) throw new Error('Payments notification requires its immutable item and currency')
+  const booking = payment.subject_type === 'booking' && payment.subject_id && organization
+    ? await queryFirst<{ conversation_id: string | null; guest_email: string | null }>(db, `SELECT c.id AS conversation_id,
+      json_extract(c.payload_json, '$.guest.email') AS guest_email FROM bookings b
+      LEFT JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
+      WHERE b.organization_id=? AND b.id=?`, [payment.organization_id, payment.subject_id]) : null
+  const installment = payment.subject_type === 'booking' && Boolean(snapshot.installment)
+  if (installment && organization && !booking?.conversation_id) throw new Error('Rent payment notification has no guest conversation')
   let email: string | null = null
-  if (guestKind && checkout) {
+  if (guestKind && installment) {
+    email = booking?.guest_email ?? input.email ?? null
+  } else if (guestKind && checkout) {
     // The address the guest booked with, which their confirmation went to.
     const booked = snapshot.order ? snapshot.order.guest?.email : snapshot.stay
       ? snapshot.stay.guest?.email
@@ -95,10 +104,9 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   const eventKey = `payments:${payment.stripe_account_id}:${payment.livemode}:${input.nativeId}:${input.status}:${input.kind}`
   // Session and approved stay checkouts already have a guest conversation.
   const nights = Boolean(snapshot.stay)
-  const waitingInConversation = payment.subject_type === 'booking' && (!nights || approvedStayBooking(snapshot) !== null)
+  const waitingInConversation = payment.subject_type === 'booking' && !installment && (!nights || approvedStayBooking(snapshot) !== null)
   const hold = waitingInConversation && organization ? await queryFirst<{ conversation_id: string | null }>(db, 'SELECT conversation_id FROM payment_checkout_holds WHERE payment_id=? AND organization_id=?', [payment.id, payment.organization_id]) : null
   if (waitingInConversation && organization && !hold?.conversation_id) throw new Error('Booking payment notification has no guest conversation')
-  const booking = payment.subject_type === 'booking' && payment.subject_id && organization ? await queryFirst<{ conversation_id: string | null }>(db, "SELECT (SELECT c.id FROM conversations c WHERE c.booking_id = b.id AND c.kind = 'booking') AS conversation_id FROM bookings b WHERE b.organization_id=? AND b.id=?", [payment.organization_id, payment.subject_id]) : null
   // An order's conversation is opened when it is paid.
   const order = payment.subject_type === 'order' && organization ? await queryFirst<{ conversation_id: string | null }>(db, 'SELECT conversation_id FROM orders WHERE organization_id=? AND id=?', [payment.organization_id, payment.subject_id]) : null
   const threadId = hold?.conversation_id ?? booking?.conversation_id ?? order?.conversation_id ?? null

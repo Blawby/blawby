@@ -183,6 +183,13 @@
       "when": 1797822012841,
       "tag": "0025_retire_stripe_delivery_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797827989882,
+      "tag": "0026_lease_payment_settings",
+      "breakpoints": true
     }
   ]
 }

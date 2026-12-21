@@ -292,6 +292,7 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
 }
 
 function activityUpcoming(item: AccountActivityItem, now: Date) {
+  if (item.ongoing_rent) return true
   if (!item.ends_at || !item.timezone) throw new Error('A visit must have an end and timezone')
   if (!isValidCalendarDate(item.ends_at)) return Date.parse(item.ends_at) > now.getTime()
   return item.ends_at >= localDateAt(now, item.timezone)

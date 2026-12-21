@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { isValidCalendarDate } from './calendar-date.ts'
 import { LONG_TERM_STAY_NIGHTS } from './stay-cancellation.ts'
 import { isChannelManagedStay, type StayChannel } from './bookings.ts'
 
@@ -68,6 +70,56 @@ export function monthlyRatePeriods(stay: { check_in_date: string; check_out_date
   if (!Number.isSafeInteger(stay.monthly_rate_minor) || stay.monthly_rate_minor <= 0) throw new Error('A monthly rate is a positive whole number of minor units')
   return calendarMonths(stay.check_in_date, stay.check_out_date).map(month => ({ period_start: month.period_start, period_end: month.period_end,
     amount_minor: Math.round(stay.monthly_rate_minor * month.nights / month.month_days) }))
+}
+
+export const rentScheduleSchema = z.object({
+  first_due_on: z.string().refine(isValidCalendarDate),
+  last_due_on: z.string().refine(isValidCalendarDate).nullable(),
+  stopped_on: z.string().refine(isValidCalendarDate).optional(),
+  second_due_day: z.number().int().min(2).max(31).optional(),
+  second_amount_minor: z.number().int().positive().optional(),
+}).refine(schedule => (schedule.second_due_day === undefined) === (schedule.second_amount_minor === undefined))
+
+export type RentSchedule = z.infer<typeof rentScheduleSchema>
+
+export function rentDueOn(periodStart: string, day: number) {
+  const [year, month] = periodStart.split('-').map(Number) as [number, number]
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return `${periodStart.slice(0, 7)}-${String(Math.min(day, lastDay)).padStart(2, '0')}`
+}
+
+export function nextRentMonth(localDay: string) {
+  const [year, month] = localDay.split('-').map(Number) as [number, number]
+  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
+}
+
+/** The exclusive end of the next full calendar month. An ongoing lease is projected through then without ending. */
+export function rentProjectionEnd(localDay: string) {
+  return nextRentMonth(nextRentMonth(localDay))
+}
+
+/** A signed schedule bills each named occurrence in full, even in a partial calendar month. */
+export function contractualRentPeriods(stay: { check_in_date: string; check_out_date: string; monthly_rate_minor: number },
+  day: number, schedule: RentSchedule, through?: string): (StayInstallment & { due_on: string })[] | null {
+  const { first_due_on: first, last_due_on: last, second_due_day: secondDay, second_amount_minor: secondAmount = 0 } = schedule
+  if (!Number.isSafeInteger(stay.monthly_rate_minor) || stay.monthly_rate_minor <= 0 || first < stay.check_in_date || (last !== null && (first > last || last >= stay.check_out_date)) || !Number.isSafeInteger(day)
+    || day < 1 || day > 31 || (secondDay !== undefined && (day > 28 || secondDay <= day || secondAmount >= stay.monthly_rate_minor))) return null
+  if (first !== rentDueOn(first, day) && (secondDay === undefined || first !== rentDueOn(first, secondDay))) return null
+  const cutoff = last !== null ? stay.check_out_date : through
+  if (cutoff === undefined) throw new Error('Ongoing rent needs a projection window')
+  const accepts = (due: string) => due >= first && (last === null || due <= last) && (schedule.stopped_on === undefined || due <= schedule.stopped_on)
+  const periods = calendarMonths(stay.check_in_date, cutoff).flatMap(month => {
+    const due = rentDueOn(month.period_start, day)
+    const second = secondDay === undefined ? null : rentDueOn(month.period_start, secondDay)
+    const middle = second && second > month.period_start && second < month.period_end ? second : null
+    return [
+      ...(accepts(due) && due >= month.period_start && due < month.period_end
+        ? [{ period_start: month.period_start, period_end: middle ?? month.period_end, amount_minor: stay.monthly_rate_minor - secondAmount, due_on: due }] : []),
+      ...(second && accepts(second) && second >= month.period_start && second < month.period_end
+        ? [{ period_start: second, period_end: month.period_end, amount_minor: secondAmount, due_on: second }] : []),
+    ]
+  })
+  return last === null || (periods[0]?.due_on === first && periods.at(-1)?.due_on === last) ? periods : null
 }
 
 /** What a stay at a monthly rate costs in all: its months added up. */

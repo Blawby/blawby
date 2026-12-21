@@ -164,9 +164,11 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const headerParty = managed?.party_size ?? timed?.party_size ?? stayParty
   const headerImage = timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null)
   const checkoutDay = managed?.actual_check_out_date ?? stay?.check_out_date
+  const ongoing = managed?.ongoing_rent === true
   const nights = stay && checkoutDay ? calendarDayOffset(stay.check_in_date, checkoutDay) : 0
   let phase: string | undefined
-  if (managed && checkoutDay) {
+  if (ongoing && managed?.status === 'confirmed') phase = t('rent_month_to_month')
+  else if (managed && checkoutDay) {
     const today = localDateAt(requestNow(event), managed.timezone)
     phase = managed.status === 'cancelled' ? tx('stay.phase_cancelled')
       : pending ? managed.request_status ? statusLabel ?? tx('stay.phase_pending') : tx('stay.phase_pending')
@@ -182,7 +184,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     return at(end) > at(start) ? dateTimeFormat(locale, { calendar: 'gregory', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).formatRange(at(start), at(end)).replace(/[\u00a0\u2009\u202f]/g, ' ')
       : `${formatTime(start, locale)} – ${formatTime(end, locale)}`
   }
-  const when = stay ? `${formatCalendarRange(stay.check_in_date, checkoutDay!, locale)} · ${nights === 1 ? tx('stay.one_night') : tx('stay.nights_count', { count: nights })}`
+  const when = stay ? (ongoing ? day(stay.check_in_date) : `${formatCalendarRange(stay.check_in_date, checkoutDay!, locale)} · ${nights === 1 ? tx('stay.one_night') : tx('stay.nights_count', { count: nights })}`)
     : timed ? [day(timed.booking_date), timed.booking_time ? timed.booking_end_time ? clock(timed.booking_time, timed.booking_end_time) : formatTime(timed.booking_time, locale) : null].filter(Boolean).join(' · ') : ''
   const headerName = timed?.guest_name ?? stay?.guest_name ?? ''
   // A legal consultation has clients, not a group: one client is their full name, several add the count of clients.
@@ -270,7 +272,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     const editsDates = Boolean(managed && !isChannelManagedStay(managed) && actions.includes('edit'))
     add(bookingColumns({ id: 'stay-dates', group: 'when', ...(editsDates ? link('dates') : {}), columns: [
       { label: t('check_in'), value: when(stay.check_in_date, home?.check_in_time) },
-      { label: t('checkout'), value: when(checkoutDay!, home?.check_out_time) },
+      { label: t(ongoing ? 'rent_calendar_block_ends' : 'checkout'), value: ongoing ? day(checkoutDay!) : when(checkoutDay!, home?.check_out_time) },
     ] }))
     // When the guest said they arrive, where that differs from the home's check-in clock.
     const arrival = isBookingDay(stay.starts_at) ? null : dateTimeFormat('en-GB', { timeZone: stay.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(stay.starts_at))
@@ -282,7 +284,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
 
   // What the team changes about it: one Manage destination on the record, as Airbnb's, holding each change and the cancellation.
   const manage: CatalogRow[] = []
-  if (withPayments && isCurrencyCode(withPayments.currency) && !isChannelManagedStay(withPayments) && !withPayments.request_status) manage.push({ id: 'record_payment', label: t('record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
+  if (withPayments && isCurrencyCode(withPayments.currency) && !isChannelManagedStay(withPayments) && !withPayments.request_status) manage.push({ id: 'record_payment', label: t(withPayments.installments && !withPayments.online_payments.some(payment => payment.period_start === null) ? 'rent_payment' : 'record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
   if (managed && !isChannelManagedStay(managed)) {
     if (actions.includes('edit')) manage.push({ id: 'dates', label: t(withPayments ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), icon: 'i-lucide-pencil', ...link('dates') })
   }
@@ -369,13 +371,13 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     // The amount leads to where it is changed, with the dates and guests it is priced on.
     const priceLink = !channelManaged && actions.includes('edit') ? link('dates') : {}
     if (withPayments.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(withPayments.monthly_rate_minor), ...priceLink })
-    add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { badge: { label: withPayments.payment_status === 'unpaid' ? t('unpaid') : withPayments.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: withPayments.payment_status === 'unpaid' ? 'error' : withPayments.payment_status === 'partial' ? 'warning' : 'success' } }) })
+    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { badge: { label: withPayments.payment_status === 'unpaid' ? t('unpaid') : withPayments.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: withPayments.payment_status === 'unpaid' ? 'error' : withPayments.payment_status === 'partial' ? 'warning' : 'success' } }) })
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(withPayments.channel_booking_url ? { external_url: withPayments.channel_booking_url } : {}) })
     else {
       add({ id: 'paid', group: 'payments', label: t('paid'), value: money(withPayments.paid_minor) })
-      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(Math.max(withPayments.total_minor - withPayments.paid_minor, 0)) })
+      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(withPayments.balance_minor) })
       for (const period of withPayments.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
-        summary: t('due_value_1', { value_1: day(period.period_start) }), value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
+        lines: [t('due_value_1', { value_1: day(period.due_on) })], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
         badge: { label: t(period.status), tone: period.status === 'paid' ? 'success' : period.status === 'partial' ? 'warning' : period.status === 'overdue' ? 'error' : 'neutral' } })
       for (const payment of withPayments.payments) add({ id: payment.id, group: 'payments', label: `${money(payment.amount_minor)} · ${labels[payment.method as StayPaymentMethod]}`,
         summary: `${formatCalendarDate(payment.paid_on, locale)}${payment.reference ? ` · ${payment.reference}` : ''}`,

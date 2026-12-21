@@ -333,6 +333,14 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           await host.openRoute({ to: (response as Record<string, string>)[action.open_response_url]!, presentation: 'external' })
           return
         }
+        if (action.copy_response_value) {
+          const value = isRecord(response) ? response[action.copy_response_value] : null
+          if (typeof value !== 'string' || !value) throw new Error('The server did not return a value to copy.')
+          if (!host.clipboard) throw new Error('Clipboard unavailable.')
+          await host.clipboard.write(value)
+          if (action.success_label) setSucceeded(action.success_label)
+          return
+        }
         const to = action.return_to
         const leave = async () => {
           if (!to || resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) await saved()

@@ -101,6 +101,7 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))),
     /** The key of a URL in the last response to open once they succeed: a payment page the server just created. */
     open_response_url: z.optional(z.string()),
+    copy_response_value: z.optional(z.string()),
     /** What the screen says once they succeed, as Vue's billing services said who will be in touch. */
     success_label: z.optional(z.string()) }),
   /** A file the reader saves: a CSV the server wrote (`text`) or one an endpoint answers with (`path`). */

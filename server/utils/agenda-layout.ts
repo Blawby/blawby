@@ -156,7 +156,8 @@ function agendaStyles(): DashboardLayout['styles'] {
     grid: { fill_width: true, gap: p.gap, min_column_width: 300, max_column_width: 380, single_column_below: 768, justify: 'center', align: 'start' },
     card: { ...surface, gap: p.gap / 2, align: 'center' },
     card_lead: { fill_width: true, gap: p.gap / 2, align: 'center' },
-    graphic: { fill_width: true, image_ratio: 4 / 3, image_fit: 'cover', radius: p.corner_radius },
+    // A card's picture is a small square: the home's photo, or its artwork where it has none.
+    thumbnail: { width: 72, height: 72, image_fit: 'cover', radius: p.corner_radius },
     art: { width: 72, height: 72, image_fit: 'contain' },
     heading: { ...type(28, 700, 34, 'Jost'), text_align: 'center', fill_width: true },
     title: { ...type(22, 600, 28, 'Jost'), text_align: 'center', fill_width: true },
@@ -200,9 +201,9 @@ function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
       expect: { task: { id: taskId, status: 'done' } }, failure }
   }
   if (card.when) children.push(text('when:' + card.id, card.when, 'body_text'))
-  // A photo is requested at twice the widest 4:3 column, not as its stored original.
+  // A photo is requested at twice its square, not as its stored original.
   const image: Node = { id: 'image:' + card.id, kind: 'image',
-    url: cfImageVariant(card.image_url, { width: 760, height: 570, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'graphic' : 'art' }
+    url: cfImageVariant(card.image_url, { width: 144, height: 144, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'thumbnail' : 'art' }
   children.push(image, text('title:' + card.id, card.headline, 'title'))
   if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
   if (navigate && update) children.splice(0, children.length, {

@@ -6338,7 +6338,7 @@
   "cms.scheduled_cancelled_by_author": "작성자가 취소했습니다.",
   "cms.agreement_template_retainer_in_trust": "신탁 예치금",
   "cms.scheduled_template_deleted": "자동 메시지가 삭제되었습니다.",
-  "cms.scheduled_stay_cancelled": "숙박이 취소되었습니다.",
+  "cms.scheduled_stay_cancelled": "예약이 취소되었습니다.",
   "cms.scheduled_booking_cancelled": "예약이 취소되었습니다.",
   "cms.scheduled_channel_removed": "이 예약 채널은 더 이상 포함되지 않습니다.",
   "cms.scheduled_offering_removed": "이 상품은 더 이상 포함되지 않습니다.",

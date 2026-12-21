@@ -183,7 +183,7 @@ export function preparePaymentList(organization: string | { sql: string }, input
     ? { sql: `(? IS NULL OR (created_at,id) < (SELECT created_at,id FROM payments WHERE organization_id=${org} AND id=?))`, params: [input.after ?? null, ...orgParams, input.after ?? null] }
     : { sql: 'id > ?', params: [input.after ?? ''] }
   // One period's payments, as the list and its totals both read them: the totals cover the whole period, never only the page on screen.
-  const period = { sql: `organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (subject_type = 'order' AND captured_amount = 0) AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))`,
+  const period = { sql: `organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL)) AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))`,
     params: [...orgParams, from.toISOString(), to.toISOString(), input.location_id ?? null, input.location_id ?? null, input.earnings_type ?? null, input.earnings_type ?? null] }
   const query: BatchQuery = { query: `SELECT * FROM payments WHERE ${period.sql} AND ${cursor.sql} ORDER BY ${input.newestFirst ? 'created_at DESC,id DESC' : 'id'}${input.all ? '' : ' LIMIT ?'}`,
     params: [...period.params, ...cursor.params, ...input.all ? [] : [limit + 1]] }

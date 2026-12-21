@@ -85,7 +85,7 @@ test('Google Ads diagnostics are read-only tools for the selected Growth tenant'
   expect(result._meta['blawby/catalogFingerprint']).toMatch(/^sha256:[0-9a-f]{64}$/)
   for (const tool of diagnostics) {
     expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false })
-    expect(tool._meta['blawby/toolInfo']).toMatchObject({ domain: expect.any(String), minimumRole: expect.any(String) })
+    expect(tool.outputSchema).toMatchObject({ type: 'object', properties: expect.any(Object) })
   }
 
   const response = await mcpRequest(request, baseURL!, {

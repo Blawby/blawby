@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 register('../tests/unit/support/alias-hooks.mjs', import.meta.url)
 
 const [
-  { catalogFingerprint },
+  { catalogFingerprint, listedMcpTool },
   { MCP_PUBLIC_TOOLS, MCP_TOOLS },
   { MCP_PROMPTS, renderMcpPrompt, referencedMcpTools },
   { mcpDocumentationToolContract, mcpDocumentationFingerprint },
@@ -55,7 +55,7 @@ export function promptSnapshots(tools, previousTools = []) {
 export function catalogSnapshot(tools, previous) {
   return {
     surface: 'tenant',
-    fingerprint: catalogFingerprint(tools),
+    fingerprint: catalogFingerprint(tools.map(listedMcpTool)),
     documentationFingerprint: mcpDocumentationFingerprint(tools),
     tools: tools.map(mcpDocumentationToolContract).sort((a, b) => a.name.localeCompare(b.name)),
     prompts: promptSnapshots(tools, previous?.tools),
@@ -82,7 +82,7 @@ async function main() {
   }
 
   const generated = catalogSnapshot(MCP_PUBLIC_TOOLS, previous)
-  if (generated.fingerprint !== catalogFingerprint([...MCP_PUBLIC_TOOLS].reverse())) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
+  if (generated.fingerprint !== catalogFingerprint([...MCP_PUBLIC_TOOLS].reverse().map(listedMcpTool))) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
 
   if (mode === '--write') {
     if (!failures.length) {
@@ -97,7 +97,8 @@ async function main() {
   }
 
   if (failures.length) throw new Error(`MCP tool catalog check failed:\n${failures.map(failure => `- ${failure}`).join('\n')}`)
-  console.log('MCP tool catalog check passed.')
+  const listBytes = Buffer.byteLength(JSON.stringify(MCP_PUBLIC_TOOLS.map(listedMcpTool)))
+  console.log(`MCP tool catalog check passed. ${MCP_PUBLIC_TOOLS.length} tools, ${Math.round(listBytes / 1000)} KB listed.`)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { authHeaders, BASE_URL, credentialsConfigured, expectStatus, fail, finish, pass, request, run, skip } from './utils/mcp-check.mjs'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { catalogFingerprint } from '../server/utils/mcp-catalog.ts'
+import { catalogFingerprint, listedMcpTool } from '../server/utils/mcp-catalog.ts'
 
 const MCP_VERSION = process.env.MCP_PROTOCOL_VERSION ?? '2025-06-18'
 
@@ -69,12 +69,12 @@ async function main() {
       duplicateNames: actualNames.filter((name, index) => actualNames.indexOf(name) !== index),
     })
   }
-  const expectedFingerprint = catalogFingerprint(snapshot.tools)
+  const expectedFingerprint = catalogFingerprint(snapshot.tools.map(listedMcpTool))
   const actualFingerprint = catalogFingerprint(toolList)
   const advertisedFingerprint = tools.body?.result?._meta?.['blawby/catalogFingerprint']
   if (expectedFingerprint === snapshot.fingerprint && actualFingerprint === expectedFingerprint
     && advertisedFingerprint === expectedFingerprint) {
-    pass(`tools/list complete contracts match the canonical snapshot (${expectedFingerprint})`)
+    pass(`tools/list matches the canonical snapshot (${expectedFingerprint})`)
   } else {
     fail('tools/list contract fingerprint differs from the canonical snapshot', {
       saved: snapshot.fingerprint, expected: expectedFingerprint, actual: actualFingerprint, advertised: advertisedFingerprint,

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { addLocalDays, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '../../shared/prices'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
@@ -22,6 +22,9 @@ import { addConnectedCalendar, exportStayCalendar, listConnectedCalendars, refre
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
+import { endOngoingRent, maintainOngoingRent } from '../../server/domain/rent-reminders.ts'
+import { rentState } from '../../server/domain/rent-settings.ts'
+import { nextRentMonth } from '../../shared/stay-installments.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
@@ -531,7 +534,15 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     assert.deepEqual([moved.monthly_rate_minor, moved.total_minor], [300_000, 145_161 + 300_000 + 154_839])
     // Its write says what the later check-out added: the seven March nights' share of the rate.
     assert.deepEqual(moved.extension, { from: '2027-03-10', nights: 7, amount_minor: 154_839 - 87_097 })
-    await assert.rejects(updateStay(db, env, manager, stay.id, { version: moved.version, monthly_rate_minor: 300_000, total_minor: 1 }, 'en'), code('INVALID_STAY_FIELD'))
+    const lease = await updateStay(db, env, manager, stay.id, { version: moved.version, rent_due_day: 20 }, 'en')
+    const window = { from: '2027-02-01', to: '2027-02-28' }
+    const homeView = await calendarPage(db, { ...window, productId: cabin.id })
+    const allHomes = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
+    for (const view of [homeView.stays, allHomes.stays]) {
+      const dues = view.find(item => item.booking_id === lease.id)?.dues
+      assert.equal(dues?.find(due => due.from === '2027-02-01')?.due_on, '2027-02-20')
+    }
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: lease.version, monthly_rate_minor: 300_000, total_minor: 1 }, 'en'), code('INVALID_STAY_FIELD'))
     // A rate whose part month rounds to nothing is refused on the rate, and nothing is stored.
     const field = (name: string) => (error: unknown) => { assert.deepEqual([(error as { statusCode: number }).statusCode, (error as { data: { code: string; field: string } }).data], [422, { code: 'INVALID_STAY_FIELD', field: name }]); return true }
     await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'thin-rate', check_in_date: '2028-01-31', check_out_date: '2028-03-10', ...guest, total_minor: undefined, monthly_rate_minor: 10 }), field('monthly_rate_minor'))
@@ -552,7 +563,7 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     // The small total was one balance to pay, never a month; free again, nothing is left to pay.
     assert.deepEqual((await db.prepare('SELECT dedupe_key, status FROM tasks WHERE subject_id = ? AND kind = ?').bind(free.id, 'payment_due').all()).results, [{ dedupe_key: `payment:${free.id}:balance`, status: 'done' }])
     // With the total chosen, the hidden rate is not sent: the total replaces the rate.
-    const total = await change({ ...form, check_out_date: '2027-03-17', version: moved.version, total_minor: 610_000 })
+    const total = await change({ ...form, check_out_date: '2027-03-17', version: lease.version, total_minor: 610_000 })
     assert.deepEqual([total.monthly_rate_minor, total.total_minor], [null, 610_000])
     const read = await getStay(db, manager, stay.id)
     assert.deepEqual([read.monthly_rate_minor, read.total_minor], [null, 610_000])
@@ -612,6 +623,81 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
   } finally {
     await runtime.dispose()
   }
+})
+
+test('existing stays keep contractual rent independent of the calendar block', { timeout: 120_000 }, async () => {
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const loft = await home(db, env, { name: 'Loft', location: 'cabin-site' })
+    const fixed = await createStay(db, env, manager, { ...guest, product_id: cabin.id, idempotency_key: 'fixed-contract',
+      check_in_date: '2026-08-16', check_out_date: '2027-08-16' })
+    await updateStay(db, env, manager, fixed.id, { version: fixed.version, monthly_rate_minor: 180000, rent_due_day: 1,
+      rent_full_installments: true, rent_ongoing: false, rent_first_due_on: '2026-09-01', rent_last_due_on: '2027-08-01' }, 'en')
+    const fixedRead = await getStay(db, manager, fixed.id)
+    assert.equal(fixedRead.total_minor, 12 * 180000)
+    assert.deepEqual(fixedRead.installments?.map(period => period.due_on), [
+      '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01',
+      '2027-03-01', '2027-04-01', '2027-05-01', '2027-06-01', '2027-07-01', '2027-08-01',
+    ])
+    assert.equal(fixedRead.installments?.at(-1)?.amount_minor, 180000)
+    assert.equal(fixedRead.installments?.at(-1)?.period_end, '2027-08-16')
+    assert.equal((await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.find(row => row.booking_id === fixed.id)?.items.some(item => item.owed_since === '2026-08-16'), false)
+
+    const today = localDateAt(new Date(), 'America/Denver')
+    const first = today.slice(0, 8) + '01'
+    const second = first.slice(0, 8) + '15'
+    const previous = new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10)
+    const earlier = new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(5, 7)) - 3, 1)).toISOString().slice(0, 10)
+    const blockEnd = nextRentMonth(first)
+    const ongoing = await createStay(db, env, manager, { ...guest, product_id: loft.id, idempotency_key: 'ongoing-contract',
+      check_in_date: earlier, check_out_date: blockEnd })
+    for (const [period, amount] of [[earlier, 60000], [previous, 45000]] as const) {
+      await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: `cash-${period}`, amount_minor: amount,
+        period_start: period, method: 'cash', paid_on: period })
+    }
+    await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: 'unassigned-transfer', amount_minor: 25000, method: 'other', paid_on: first })
+    await updateStay(db, env, manager, ongoing.id, { version: ongoing.version, monthly_rate_minor: 180000, rent_due_day: 1,
+      rent_full_installments: true, rent_ongoing: true, rent_first_due_on: first, rent_second_due_day: 15, rent_second_amount_minor: 90000 }, 'en')
+    const preview = await getStay(db, manager, ongoing.id)
+    assert.equal(preview.paid_minor, 25000)
+    assert.equal(preview.balance_minor, (today >= second ? 180000 : 90000) - 25000)
+    const visibleMonth = { from: first, to: blockEnd }
+    const single = await calendarPage(db, { ...visibleMonth, productId: loft.id })
+    const all = await calendarPage(db, { ...visibleMonth, productId: null, page: { size: 10 } })
+    for (const view of [single, all]) {
+      assert.equal(view.stays.find(entry => entry.booking_id === ongoing.id)?.paid_minor, 25000)
+    }
+    assert.deepEqual(preview.installments?.slice(0, 2).map(period => [period.due_on, period.paid_minor, period.proposed_paid_minor]),
+      [[first, 25000, 25000], [second, 0, 0]])
+    assert.deepEqual(preview.payments.filter(receipt => receipt.method === 'cash').map(receipt => [receipt.period_start, receipt.amount_minor]).sort(),
+      [[earlier, 60000], [previous, 45000]])
+    await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: 'prior-baselane-receipt',
+      amount_minor: 65000, period_start: first, method: 'other', paid_on: first })
+    const reconciled = await rentState(db, ORG, ongoing.id)
+    assert.deepEqual(reconciled?.settings, { rent_due_day: 1, rent_schedule: { first_due_on: first, last_due_on: null, second_due_day: 15, second_amount_minor: 90000 } })
+    assert.deepEqual(reconciled?.periods.slice(0, 2).map(period => [period.due_on, period.amount_minor, period.paid_minor]),
+      [[first, 90000, 90000], [second, 90000, 0]])
+    const tasks = async () => (await db.prepare("SELECT dedupe_key,status FROM tasks WHERE subject_id=? AND kind='payment_due' ORDER BY dedupe_key")
+      .bind(ongoing.id).all<{ dedupe_key: string; status: string }>()).results
+    const taskStates = new Map((await tasks()).map(task => [task.dedupe_key, task.status]))
+    assert.equal(taskStates.get(`payment:${ongoing.id}:rent:${first}`), 'done')
+    assert.equal(taskStates.get(`payment:${ongoing.id}:rent:${second}`), 'open')
+    const rolled = nextRentMonth(blockEnd)
+    await maintainOngoingRent(db, env, ORG, blockEnd + 'T15:00:00.000Z')
+    assert.ok((await tasks()).some(task => task.dedupe_key.endsWith(rolled) && task.status === 'open'))
+    assert.equal((await getStay(db, manager, ongoing.id)).check_out_date, blockEnd)
+    assert.equal(await db.prepare('SELECT MAX(date) AS day FROM stay_nights WHERE booking_id=?').bind(ongoing.id).first('day'),
+      addLocalDays(blockEnd, -1))
+    await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: 'advance-baselane-receipt',
+      amount_minor: 45000, period_start: blockEnd, method: 'other', paid_on: today })
+    const stopped = await endOngoingRent(db, env, ORG, ongoing.id)
+    assert.equal((await endOngoingRent(db, env, ORG, ongoing.id)).stopped_on, stopped.stopped_on)
+    assert.deepEqual((await rentState(db, ORG, ongoing.id))?.periods.map(period => [period.due_on, period.amount_minor, period.paid_minor]),
+      [[first, 90000, 90000], ...(second <= stopped.stopped_on ? [[second, 90000, 0]] : []), [blockEnd, 45000, 45000]])
+    assert.ok(!(await tasks()).some(task => task.dedupe_key.endsWith(rolled) && task.status === 'open'))
+    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM scheduled_guest_messages WHERE booking_id=?').bind(ongoing.id).first('n'), 0)
+  } finally { await runtime.dispose() }
 })
 
 test('a channel stay is read-only here and is paid through its channel; an app stay records offline payments', { timeout: 120_000 }, async () => {

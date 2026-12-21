@@ -1,5 +1,5 @@
 import { defineComponent, h, type PropType } from 'vue'
-import { ESection, EText } from '../vue-email'
+import { ELink, ESection, EText } from '../vue-email'
 import { light, layout, type } from '../tokens'
 import type { NotificationQuote } from '~/server/notifications/messages'
 
@@ -34,7 +34,8 @@ export default defineComponent({
             ])]),
           ]),
           quote.body
-            ? h(EText, { style: `margin:12px 0 0;${type.body};color:${light.text};white-space:pre-wrap` }, () => quote.body)
+            ? h(EText, { style: `margin:12px 0 0;${type.body};color:${light.text};white-space:pre-wrap` }, () => quote.body.split(/(\n)/).map(part => /^https:\/\/[^\s<>]+$/u.test(part)
+              ? h(ELink, { href: part, style: `color:${light.text};text-decoration:underline` }, () => part) : part))
             : null,
           quote.photos.length
             ? h(EText, { style: `margin:12px 0 0;${type.body};color:${light.textMuted}` }, () => quote.photos.length === 1 ? 'Sent a photo' : `Sent ${quote.photos.length} photos`)

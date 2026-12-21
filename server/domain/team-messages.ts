@@ -407,6 +407,8 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   organizationId: string; subject: JobSubject; seatMemberIds: readonly string[]; body: string; idempotencyKey: string
   /** Who is told, by every channel they keep for team messages; the rest of the roster reads it in the conversation. */
   alertUserIds: readonly string[]
+  /** Email them whatever they chose for team messages: a cleaning assignment or an arrival warning. */
+  criticalEmail?: boolean
   /** How the alert names the writer: the business. */
   senderName: string
   /** An existing conversation to post into, seats as they are: what a job's former people are told goes where the job was. */
@@ -454,7 +456,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
       JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id WHERE seat.conversation_id = ? AND seat.role = 'member'`, [threadId])
     const recipients = seated.map(seat => seat.user_id).filter(userId => input.alertUserIds.includes(userId))
     try {
-      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: body, recipientUserIds: recipients })
+      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: body, recipientUserIds: recipients, criticalEmail: input.criticalEmail })
     } catch (error) {
       // The alert is part of the message: one that could not be told is not kept, so the next post writes and tells it again.
       await executeBatch(db, [{ query: 'DELETE FROM messages WHERE organization_id = ? AND id = ?', params: [input.organizationId, row.id] }],

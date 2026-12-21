@@ -1,0 +1,162 @@
+import { HTTPError } from 'nitro'
+import { executeBatch, queryAll, type DbClient } from '~/server/db'
+import type { CloudflareEnv } from '~/server/utils/auth'
+import { rentState, rentBooking, rentSettings, writeRentSetting } from '~/server/domain/rent-settings'
+import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
+import { hmacHex, timingSafeEqual } from '~/server/utils/reply-address'
+import { platformOrigin } from '~/server/utils/dashboard-notification-links'
+import { guestEmailRefusal } from '~/server/utils/email-delivery'
+import { addLocalDays, formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { formatMinorAmount } from '~/shared/prices'
+import { isCurrencyCode } from '~/shared/currencies'
+import { refreshRentAutopay, rentReminderPayment, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
+
+import { contractualRentPeriods, nextRentMonth, rentProjectionEnd } from '~/shared/stay-installments'
+import { receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
+
+const TITLE = 'Rent reminder'
+export const rentReminderPrefix = (bookingId: string) => `rent-reminder:${bookingId}:`
+
+export async function configureRentReminders(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, enabled: boolean) {
+  const state = await rentState(db, organizationId, bookingId)
+  if (!state) throw new HTTPError({ statusCode: 404, message: 'This reservation has no monthly rent to remind the tenant about.' })
+  if (enabled && (!state.booking.guest_email || guestEmailRefusal(env, state.booking.guest_email))) {
+    throw new HTTPError({ statusCode: 422, message: 'Add the tenant’s email address before enabling rent reminders.' })
+  }
+  const now = new Date().toISOString()
+  await writeRentSetting(db, { organizationId, bookingId, version: state.booking.version,
+    key: 'reminders_enabled_at', value: enabled ? state.settings.reminders_enabled_at ?? now : null })
+  await planRentReminders(db, organizationId, bookingId, now)
+  await scheduleBusinessWake(env, organizationId, 'outbox', Date.parse(now))
+  return { reminders_enabled: enabled }
+}
+
+async function tokenFor(env: CloudflareEnv, organizationId: string, bookingId: string, email: string) {
+  if (!env.EMAIL_REPLY_SECRET) throw new Error('EMAIL_REPLY_SECRET is required for rent reminder preferences')
+  return hmacHex(env.EMAIL_REPLY_SECRET, JSON.stringify(['rent-reminders', organizationId, bookingId, email.toLowerCase()]), 16)
+}
+
+export async function unsubscribeRentReminders(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, token: string) {
+  const booking = await rentBooking(db, organizationId, bookingId)
+  const email = booking?.guest_email?.toLowerCase()
+  if (!booking || !email || !timingSafeEqual(await tokenFor(env, organizationId, bookingId, email), token)) {
+    throw new HTTPError({ statusCode: 404, message: 'This rent reminder link is no longer valid.' })
+  }
+  if (booking.status === 'confirmed' && rentSettings(booking.rent_settings_json).reminder_opt_out_email !== email) {
+    await writeRentSetting(db, { organizationId, bookingId, version: booking.version, key: 'reminder_opt_out_email', value: email })
+    await planRentReminders(db, organizationId, bookingId)
+  }
+  return { opted_out: true }
+}
+
+export async function planRentReminders(db: DbClient, organizationId: string, bookingId: string, now = new Date().toISOString()) {
+  const state = await rentState(db, organizationId, bookingId, new Date(now))
+  const email = state?.booking.guest_email?.toLowerCase()
+  const enabledAt = state?.settings.reminders_enabled_at
+  const periods = state && enabledAt && email && email !== state.settings.reminder_opt_out_email
+    ? state.periods.filter(period => period.due_on >= localDateAt(new Date(enabledAt), state.stay.timezone) && period.amount_minor > period.paid_minor)
+    : []
+  const reminders = periods.flatMap(period => [-3, 3].map(offset => {
+    const dueAt = localDateTimeToInstant(addLocalDays(period.due_on, offset), '10:00', state!.stay.timezone, 'compatible').toISOString()
+    return { id: `${rentReminderPrefix(bookingId)}${period.period_start}:${offset}`, due_at: dueAt }
+  })).filter(reminder => reminder.due_at >= enabledAt!)
+  // The outbox owns scheduling and delivery history. Keep sent rows and allow a
+  // still-future reminder that was disabled to be restored on explicit re-enable.
+  await executeBatch(db, [
+    { query: `UPDATE scheduled_guest_messages SET status='cancelled', reason='Rent reminder is no longer needed', updated_at=?
+      WHERE organization_id=? AND booking_id=? AND substr(id,1,length(?))=? AND status='pending'
+      AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.id')=scheduled_guest_messages.id
+        AND (json_extract(value,'$.due_at')=scheduled_guest_messages.due_at OR json_extract(value,'$.due_at')>?))`,
+    params: [now, organizationId, bookingId, rentReminderPrefix(bookingId), rentReminderPrefix(bookingId), JSON.stringify(reminders), now] },
+    ...(state && reminders.length ? [{
+      query: `INSERT INTO scheduled_guest_messages (id,organization_id,product_id,booking_id,template_title,template_version,body,due_at,timezone,status,created_at,updated_at)
+        SELECT json_extract(value,'$.id'),?,?,?,?,1,?,json_extract(value,'$.due_at'),?,'pending',?,? FROM json_each(?)
+        WHERE json_extract(value,'$.due_at') > ?
+        ON CONFLICT(id) DO UPDATE SET status='pending', reason=NULL, updated_at=excluded.updated_at, due_at=excluded.due_at, timezone=excluded.timezone
+        WHERE scheduled_guest_messages.status IN ('cancelled','pending')`,
+      params: [organizationId, state.stay.product_id, bookingId, TITLE, TITLE, state.stay.timezone, now, now, JSON.stringify(reminders), now],
+    }] : []),
+  ], { operation: 'Plan rent reminders' })
+}
+
+export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, id: string, now: string): Promise<string | null> {
+  const state = await rentState(db, organizationId, bookingId, new Date(now))
+  const email = state?.booking.guest_email?.toLowerCase()
+  if (!state?.settings.reminders_enabled_at || !email || state.settings.reminder_opt_out_email === email) return null
+  const [periodStart] = id.slice(rentReminderPrefix(bookingId).length).split(':')
+  const period = state.periods.find(entry => entry.period_start === periodStart)
+  if (!period || period.amount_minor <= period.paid_minor) return null
+  const due = formatCalendarDate(period.due_on, 'en', { month: 'long', day: 'numeric', year: 'numeric' })
+  if (!isCurrencyCode(state.stay.currency)) throw new Error(`Reservation ${bookingId} has an invalid rent currency`)
+  const stripePeriod = (state.settings.collection_start && period.period_start >= state.settings.collection_start)
+    || (state.settings.autopay?.activated_at && period.period_start >= state.settings.autopay.period_start)
+  const stripe = stripePeriod ? await rentReminderPayment(db, env, { organizationId, bookingId, periodStart: period.period_start, sendKey: null, expectedMinor: period.amount_minor - period.paid_minor }) : null
+  if (stripePeriod && !stripe) return null
+  const amount = formatMinorAmount(stripe?.amount_minor ?? period.amount_minor - period.paid_minor, state.stay.currency, 'en')
+  const url = new URL('/unsubscribe', platformOrigin(env))
+  url.search = new URLSearchParams({ rentBooking: bookingId, organization: organizationId, rentToken: await tokenFor(env, organizationId, bookingId, email) }).toString()
+  const tense = period.due_on < localDateAt(new Date(now), state.stay.timezone) ? 'was due on' : 'is due on'
+  let payment = `${amount} ${tense} ${due}. Please use the payment method agreed with your host. If you’ve already paid, reply so your host can review it.`
+  if (stripe?.scheduled_at) {
+    const date = localDateAt(new Date(stripe.scheduled_at * 1000), state.stay.timezone)
+    payment = `Stripe has scheduled an automatic payment of ${amount} for ${formatCalendarDate(date, 'en', { month: 'long', day: 'numeric', year: 'numeric' })}. No payment is needed now.`
+  } else if (stripe?.pay_url) {
+    payment = `${amount} ${tense} ${due}. Pay your rent through Stripe:\n${stripe.pay_url}`
+  }
+  return `Rent for ${state.booking.home_name}\n\n${payment}\n\nTurn off rent reminders:\n${url.href}`
+}
+
+
+/** Wake the same business outbox at the start of a month, even when the host collects rent outside Blawby. */
+export async function maintainOngoingRent(db: DbClient, env: CloudflareEnv, organizationId: string, now: string): Promise<string | null> {
+  const bookings = await queryAll<{ id: string; timezone: string }>(db, `SELECT id,timezone FROM bookings
+    WHERE organization_id=? AND status='confirmed' AND owner='app' AND channel='direct' AND product_session_id IS NULL
+      AND json_type(rent_settings_json,'$.rent_schedule.last_due_on')='null'
+      AND json_extract(rent_settings_json,'$.rent_schedule.stopped_on') IS NULL`, [organizationId])
+  let next: string | null = null
+  for (const { id, timezone } of bookings) {
+    const state = await rentState(db, organizationId, id, new Date(now))
+    if (!state || state.settings.rent_schedule?.last_due_on !== null || state.settings.rent_schedule.stopped_on) continue
+    await executeBatch(db, [
+      receiptsAre(organizationId, id, state.money.payments),
+      ...stayMoneyTaskQueries(organizationId, state.stay, now, {
+        query: `EXISTS (SELECT 1 FROM bookings WHERE organization_id=? AND id=? AND status='confirmed' AND version=? AND rent_settings_json IS ?)
+          AND ?=(SELECT COALESCE(SUM(captured_amount-refunded_amount),0) FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=?)`,
+        params: [organizationId, id, state.booking.version, state.booking.rent_settings_json,
+          state.money.online_payments.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0), organizationId, id],
+      }),
+    ], { operation: 'Plan month-to-month rent tasks' })
+    if (state.settings.autopay?.activated_at) await refreshRentAutopay(db, env, organizationId, id, null)
+    if (state.settings.reminders_enabled_at) await planRentReminders(db, organizationId, id, now)
+    const wake = localDateTimeToInstant(nextRentMonth(localDateAt(new Date(now), timezone)), '00:00', timezone, 'compatible').toISOString()
+    if (next === null || wake < next) next = wake
+  }
+  return next
+}
+
+export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string) {
+  const state = await rentState(db, organizationId, bookingId)
+  const schedule = state?.settings.rent_schedule
+  if (!state || schedule?.last_due_on !== null) throw new HTTPError({ statusCode: 404, message: 'This reservation has no month-to-month rent schedule.' })
+  const now = new Date().toISOString()
+  const stoppedOn = schedule.stopped_on ?? localDateAt(new Date(now), state.stay.timezone)
+  if (state.settings.autopay) await stopRentAutopay(db, env, organizationId, bookingId)
+  const { rent_due_day: dueDay } = state.settings
+  const { monthly_rate_minor: rate } = state.stay
+  if (!dueDay || !rate) throw new Error('The month-to-month schedule is missing its due day or monthly rent')
+  const periods = contractualRentPeriods({ ...state.stay, monthly_rate_minor: rate }, dueDay, { ...schedule, stopped_on: undefined },
+    rentProjectionEnd(stoppedOn < schedule.first_due_on ? schedule.first_due_on : stoppedOn))
+  if (!periods) throw new Error('The month-to-month schedule does not match its reservation')
+  for (const period of periods) {
+    if (period.due_on > stoppedOn) await voidStayRentInvoices(db, env, organizationId, bookingId, period.period_start)
+  }
+  if (!schedule.stopped_on) {
+    await writeRentSetting(db, { organizationId, bookingId, version: state.booking.version, key: 'rent_schedule',
+      value: { ...schedule, stopped_on: stoppedOn }, expectedSession: null })
+  }
+  const updated = await rentState(db, organizationId, bookingId, new Date(now))
+  if (!updated) throw new Error('Could not read the rent ledger after ending collection')
+  await executeBatch(db, stayMoneyTaskQueries(organizationId, updated.stay, now), { operation: 'Close future rent tasks' })
+  await planRentReminders(db, organizationId, bookingId, now)
+  return { stopped_on: stoppedOn }
+}

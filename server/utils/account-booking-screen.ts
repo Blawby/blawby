@@ -123,7 +123,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     const actions = stay.available_actions
     const guide = home.arrival_guide
     const status = processing ? tx('payment.processing') : stay.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : stay.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval')
-      : stay.status === 'cancelled' ? t('cancelled') : stay.status === 'pending' ? t('awaiting_review') : null
+      : stay.status === 'cancelled' ? t('cancelled') : stay.status === 'pending' ? t('awaiting_review') : stay.ongoing_rent ? t('rent_month_to_month') : null
     add({ id: 'summary', group: 'summary', heading: true, label: home.name, ...(status ? { badge: { label: status, tone: stay.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
     if (home.host) add({ id: 'host', group: 'host', label: home.host.name, avatar: true, image: home.host.photo_url })
     if (stay.guest_name) add({ id: 'guest', group: 'party', label: stay.guest_name, image: stay.guest_image_url, avatar: true })
@@ -133,7 +133,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     }
     const arrives = [day(stay.check_in_date), home.check_in_time ? formatTime(home.check_in_time, locale) : ''].filter(Boolean).join('\n')
     const leaves = [day(stay.check_out_date), home.check_out_time ? formatTime(home.check_out_time, locale) : ''].filter(Boolean).join('\n')
-    add(bookingColumns({ id: 'when', group: 'when', columns: [{ label: t('check_in'), value: arrives }, { label: t('checkout'), value: leaves }] }))
+    add(bookingColumns({ id: 'when', group: 'when', columns: [{ label: t('check_in'), value: arrives }, ...(stay.ongoing_rent ? [] : [{ label: t('checkout'), value: leaves }])] }))
     if (actions.includes('request_change') && messages) add({ id: 'change', group: 'actions', label: t('change_reservation'), icon: 'i-lucide-pencil', to: `${messages}?intent=booking-change` })
     const policy = stay.cancellation_policy ? bookedPolicyTerms(stay.cancellation_policy, 'guest', locale) : null
     if (actions.includes('contact_host_cancel') && messages) add({ id: 'cancel', group: 'actions', label: t('cancel_reservation'), icon: 'i-lucide-ban', to: messages,
@@ -185,17 +185,17 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     for (const coHost of home.co_hosts) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
     const channel = stay.channel
     const nights = (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000
-    add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor) })
+    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor) })
     if (channel === 'direct') {
       add({ id: 'paid', group: 'payments', label: t('paid'), value: money(stay.paid_minor) })
       if (stay.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(stay.refunded_minor) })
       add({ id: 'balance', group: 'payments', label: t('balance'), value: money(stay.balance_minor) })
     }
     for (const period of stay.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
-      summary: t('due_value_1', { value_1: day(period.period_start) }), value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
+      lines: [t('due_value_1', { value_1: day(period.due_on) })], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
       badge: { label: t(period.status), tone: period.status === 'paid' ? 'success' : period.status === 'partial' ? 'warning' : period.status === 'overdue' ? 'error' : 'neutral' } })
     for (const online of stay.online_payments.filter(entry => entry.receipt_url)) add({ id: online.payment_id, group: 'payments', label: t('receipt_value_1', { value_1: formatTimestamp(online.created_at, locale, 'UTC', { dateStyle: 'medium' }) }), icon: 'i-lucide-receipt-text', external_url: online.receipt_url })
-    return finish(home.photo_urls, stay.status === 'confirmed' && stay.owner === 'app' ? stayItinerary(stay, home, stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase()) : null, { count: guests, label: partyLabel }, home.contact_phone)
+    return finish(home.photo_urls, stay.status === 'confirmed' && stay.owner === 'app' && !stay.ongoing_rent ? stayItinerary(stay, home, stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase()) : null, { count: guests, label: partyLabel }, home.contact_phone)
   }
 
   if (!record || !record.product_kind || record.type !== 'booking') throw new Error('The booking has no product')

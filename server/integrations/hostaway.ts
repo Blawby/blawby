@@ -129,11 +129,11 @@ export async function hostawayAccount(credentials: HostawayCredentials) {
 }
 
 const EXPORT_FIELDS = {
-  id: ['reservationid', 'hostawayreservationid', 'id'],
-  listingMapId: ['listingid', 'listingmapid', 'hostawaylistingid', 'listingname', 'listing', 'property'],
-  guestName: ['guestname', 'guestfullname', 'name'],
-  arrivalDate: ['arrivaldate', 'checkin', 'checkindate'],
-  departureDate: ['departuredate', 'checkout', 'checkoutdate'],
+  id: ['reservationid', 'hostawayreservationid', 'leaseid', 'id'],
+  listingMapId: ['listingid', 'listingmapid', 'hostawaylistingid', 'listingname', 'listing', 'property', 'unit'],
+  guestName: ['guestname', 'guestfullname', 'tenantname', 'name'],
+  arrivalDate: ['arrivaldate', 'checkin', 'checkindate', 'leasestart', 'leasestartdate'],
+  departureDate: ['departuredate', 'checkout', 'checkoutdate', 'leaseend', 'leaseenddate'],
   channelName: ['channelname', 'channel', 'sourcechannel'],
   status: ['status', 'reservationstatus'],
   totalPrice: ['totalprice', 'total', 'reservationtotal'],
@@ -143,15 +143,20 @@ const EXPORT_FIELDS = {
   infants: ['infants', 'numberofinfants'],
   confirmationCode: ['confirmationcode', 'confirmationnumber'],
   channelReservationId: ['channelreservationid', 'channelbookingid'],
-  guestEmail: ['guestemail', 'email'],
+  guestEmail: ['guestemail', 'tenantemail', 'email'],
   phone: ['guestphone', 'phonenumber', 'phone'],
   hostNote: ['notes', 'hostnote', 'hostnotes'],
-} satisfies Partial<Record<keyof HostawayReservation, string[]>>
+  monthlyRate: ['monthlyrent', 'monthlyrate'],
+  paidAmount: ['paidamount', 'amountalreadypaid'],
+  paidDate: ['paiddate', 'paidon', 'paymentdate'],
+  paidPeriod: ['paidperiod', 'periodstart', 'rentperiodstart'],
+  rentDueDay: ['rentdueday', 'duedayofthemonth'],
+} satisfies Partial<Record<keyof ExportReservation, string[]>>
 
 export const HOSTAWAY_EXPORT_REQUIRED = ['id', 'listingMapId', 'guestName', 'arrivalDate', 'departureDate', 'channelName', 'status', 'totalPrice', 'currency', 'adults'] as const
 export const HOSTAWAY_EXPORT_MAX_BYTES = 1_000_000
 export type HostawayExportField = keyof typeof EXPORT_FIELDS
-export type ExportReservation = Omit<HostawayReservation, 'id' | 'listingMapId'> & { id: string; listingMapId: string }
+export type ExportReservation = Omit<HostawayReservation, 'id' | 'listingMapId'> & { id: string; listingMapId: string; monthlyRate?: number; paidAmount?: number; paidDate?: string; paidPeriod?: string; rentDueDay?: number }
 
 const normalizedHeader = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
 
@@ -207,11 +212,23 @@ export function hostawayExportReservations({ headers, rows }: ReturnType<typeof 
     if (!['new', 'confirmed', 'modified', 'ownerstay'].includes(status)) return invalidExport('HOSTAWAY_EXPORT_ROWS', 'Unknown reservation status in Hostaway export')
     const arrivalDate = date(cell('arrivalDate')), departureDate = date(cell('departureDate'))
     if (arrivalDate >= departureDate || Date.parse(departureDate) - Date.parse(arrivalDate) > MAX_STAY_NIGHTS * 86_400_000) return invalidExport('HOSTAWAY_EXPORT_ROWS', 'Invalid stay length in Hostaway export')
+    const monthlyRate = numeric(cell('monthlyRate'))
+    const paidAmount = numeric(cell('paidAmount'))
+    const paidPeriod = cell('paidPeriod') ? date(cell('paidPeriod')) : undefined
+    const rentDueDay = people(cell('rentDueDay'), true)
+    if ((rentDueDay !== null && (!monthlyRate || rentDueDay < 1 || rentDueDay > 31)) || (paidPeriod && (!paidAmount || !monthlyRate))) {
+      return invalidExport('HOSTAWAY_EXPORT_ROWS', 'A rent due day or named receipt period requires monthly rent. A named period also requires a receipt.')
+    }
+    if ((cell('monthlyRate') && (!monthlyRate || monthlyRate <= 0))
+      || (cell('paidAmount') && paidAmount === null) || (paidAmount && !cell('paidDate'))) {
+      return invalidExport('HOSTAWAY_EXPORT_ROWS', 'Provide a positive monthly rent and a payment date for any amount already received.')
+    }
     const owner = status === 'ownerstay'
     return [{ id, listingMapId, status: owner ? 'ownerStay' : status === 'confirmed' ? 'new' : status, arrivalDate, departureDate,
       guestName: cell('guestName') || null, channelName: cell('channelName'), totalPrice: numeric(cell('totalPrice')), currency: cell('currency').toUpperCase() || null,
       adults: owner ? null : people(cell('adults')), children: people(cell('children'), true), infants: people(cell('infants'), true), numberOfGuests: null,
       confirmationCode: cell('confirmationCode') || null, channelReservationId: cell('channelReservationId') || null,
-      guestEmail: cell('guestEmail') || null, phone: cell('phone') || null, hostNote: cell('hostNote') || null }]
+      guestEmail: cell('guestEmail') || null, phone: cell('phone') || null, hostNote: cell('hostNote') || null,
+      ...(monthlyRate ? { monthlyRate } : {}), ...(paidAmount ? { paidAmount, paidDate: date(cell('paidDate')), ...(paidPeriod ? { paidPeriod } : {}) } : {}), ...(rentDueDay ? { rentDueDay } : {}) }]
   })
 }

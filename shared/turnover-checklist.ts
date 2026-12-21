@@ -11,7 +11,7 @@ import { cyrb53 } from './form-questions'
 
 import type { TurnoverChecklistItem, ChecklistPhoto, HomeTurnoverChecklist, ChecklistArrival, TaskChecklist, SubmittedChecklistItem, ChecklistSubmissionView } from './turnover-checklist-types'
 export { CHECKLIST_ITEM_TYPES, CHECKLIST_LIMITS } from './turnover-checklist-types'
-export type { ChecklistItemType, TurnoverChecklistItem, ChecklistPhoto, HomeTurnoverChecklist, ChecklistItemInput, ChecklistArrival, TaskChecklist, ChecklistAnswer, SubmittedChecklistItem, ChecklistSubmission, ChecklistSubmissionView } from './turnover-checklist-types'
+export type { ChecklistItemType, TaskChecklistItem, TurnoverChecklistItem, ChecklistPhoto, HomeTurnoverChecklist, ChecklistItemInput, ChecklistArrival, TaskChecklist, ChecklistAnswer, SubmittedChecklistItem, ChecklistSubmission, ChecklistSubmissionView } from './turnover-checklist-types'
 
 /** The checklist's content, as a save checks it was read: its items in order with each reference photo. */
 export function checklistRevision(items: HomeTurnoverChecklist['items']): string {
@@ -56,7 +56,7 @@ export function isTaskChecklist(value: unknown): value is TaskChecklist {
     && (value.arrival === null || (isRecord(value.arrival) && isCount(value.arrival.guests) && isText(value.arrival.check_in_date)))
     && Array.isArray(value.items) && value.items.every(item => isRecord(item) && isText(item.id) && isText(item.title)
       && (item.instructions === null || isText(item.instructions)) && (item.type === 'confirm' || item.type === 'count')
-      && (item.required === null || isCount(item.required)) && typeof item.photo_required === 'boolean'
+      && (item.type === 'confirm' ? item.required === null : isCount(item.required)) && typeof item.photo_required === 'boolean'
       && (item.reference_photo === null || isChecklistPhoto(item.reference_photo)))
 }
 

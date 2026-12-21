@@ -390,6 +390,12 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const sameDayArrival = await required()
     assert.deepEqual([sameDayArrival.arrival, sameDayArrival.items.find(item => item.id === towels)!.required], [{ guests: 4, check_in_date: day(12) }, 4])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:20'))
+    // The cleaner's job message opens the home's checklist.
+    const annThread = (await teamThreads(cook)).find(item => item.booking_id === ann.id)!
+    const offered = await conversationPageFor(db, env, cook, annThread.id)
+    const assignment = offered.entries.find(entry => entry.type === 'message' && entry.job)
+    assert.ok(assignment)
+    assert.deepEqual(offered.job_checklists, [assignment.id])
     const submit = async (body: FormData) => app.request(Object.assign(new Request(`https://proof.example/api/organizations/${ORG}/tasks/${annTurnover.id}/complete`, {
       method: 'POST', headers: { authorization: `Bearer ${token}` }, body,
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
@@ -416,9 +422,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const accepted = await submit(answers(true))
     assert.equal(accepted.status, 200, await accepted.clone().text())
     assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'done')
-    const annThread = (await teamThreads(cook)).find(item => item.booking_id === ann.id)!
-    const submitted = (await conversationPageFor(db, env, cook, annThread.id)).entries.filter(entry => entry.type === 'message' && !entry.automatic)
+    const submitted = (await conversationPageFor(db, env, owner, annThread.id)).entries.filter(entry => entry.type === 'message' && !entry.automatic)
     assert.equal(submitted.length, 1, 'one message carries the whole checklist')
+    // The host reads who submitted it, to follow up with them.
+    assert.equal(submitted[0]?.type === 'message' && submitted[0].assigned_user_id, cook.userId)
     const submittedCard = submitted[0]!.type === 'message' ? submitted[0]!.checklist! : null
     assert.deepEqual(submittedCard && [submittedCard.summary, submittedCard.items[0]!.id, submittedCard.items[0]!.shortage, submittedCard.items.find(item => item.id === towels)!.required], ['3 of 4 done · 1 short', paper, 1, 4])
     assert.match((await cyCard(at(day(9), '09:00')))!.line ?? '', /Ready · shortage flagged/)
@@ -470,6 +477,11 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const hostPost = await db.prepare(`SELECT m.id, m.body FROM messages m JOIN conversation_participants seat ON seat.conversation_id = m.conversation_id AND seat.user_id = 'cook'
       WHERE m.author_kind = ? AND json_extract(m.payload_json, '$.key') = ? ORDER BY m.sequence DESC LIMIT 1`).bind(PLATFORM_MESSAGE_AUTHOR_KIND, jobKey(eveClean)).first<{ id: string; body: string }>()
     assert.match(hostPost!.body, /Cara can’t do it: Away that week\.\nDot can’t do it\./)
+    // The host's own clean is never waiting on an Accept: its post carries Done, not Accept or Can't do it.
+    const postPage = async (viewer: typeof cara, postId: string) => conversationPageFor(db, env, viewer.principal,
+      (await db.prepare('SELECT conversation_id FROM messages WHERE id = ?').bind(postId).first<string>('conversation_id'))!)
+    const hostHeld = await postPage(cookViewer, hostPost!.id)
+    assert.deepEqual([hostHeld.job_actions?.[hostPost!.id], hostHeld.job_responses], [eveClean.id, undefined])
     // One alert, sent to the host and nobody else.
     assert.deepEqual((await db.prepare(`SELECT status, json_extract(email_json, '$.message.to') AS recipient FROM guest_thread_deliveries
       WHERE message_id = ? AND purpose = 'owner_alert'`).bind(hostPost!.id).all()).results, [{ status: 'sent', recipient: 'cook@example.test' }], 'the host is alerted')
@@ -514,8 +526,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await returnedJob(dot)
     await updateTask(db, ownerViewer, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version, assigned_member_id: 'm-cara' })
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:31'))
-    assert.notEqual(await returnedJob(cara), returnedPost, 'a later return gets a new post')
+    const givenPost = await returnedJob(cara)
+    assert.notEqual(givenPost, returnedPost, 'a later return gets a new post')
+    // Given to Cara and not yet accepted, the post asks Accept or Can't do it; Done waits for her Accept.
+    const pending = await postPage(cara, givenPost)
+    assert.deepEqual([pending.job_actions?.[givenPost], pending.job_responses?.[givenPost]?.task_id], [eveClean.id, eveClean.id])
     await acceptTask(db, cara, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version })
+    const acceptedPage = await postPage(cara, givenPost)
+    assert.deepEqual([acceptedPage.job_actions?.[givenPost], acceptedPage.job_responses], [eveClean.id, undefined])
     assert.equal((await getTask(db, ownerViewer, eveClean.id)).confirmation?.label, 'Confirmed by Cara')
     // Accept makes a clean confirmed, by name.
     const fayClean = (await taskRow(`turnover:${fay.id}`))!

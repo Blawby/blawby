@@ -86,6 +86,8 @@ export type HistoryRow = Pick<MessageRow, 'id' | 'organization_id' | 'conversati
   photo_rows: string
   file_rows: string | null
   delivery_rows: string | null
+  /** A submitted checklist's cleaner, when they sit in its conversation: who the host follows up with. */
+  assigned_user_id?: string | null
   job_status?: TaskStatus | null
   job_confirmation?: 'confirmed' | 'not_confirmed' | null
   reference_assets?: string | null
@@ -136,6 +138,13 @@ export function conversationHistorySql(
         'cloudflare_image_id', f.cloudflare_image_id, 'public_url', f.public_url, 'thumbnail_url', f.thumbnail_url, 'file_name', f.file_name,
         'file_size', f.file_size)) FROM (${files}) f) END AS file_rows,
       ${receipts} AS delivery_rows,
+      CASE WHEN json_type(m.payload_json, '$.checklist') = 'object' THEN (
+        SELECT assigned.userId FROM tasks t
+        JOIN member assigned ON assigned.id = t.assigned_member_id AND assigned.organizationId = t.organization_id
+        JOIN conversation_participants seat ON seat.conversation_id = m.conversation_id
+          AND seat.organization_id = m.organization_id AND seat.user_id = assigned.userId AND seat.role = 'member'
+        WHERE t.organization_id = m.organization_id AND t.id = json_extract(m.payload_json, '$.checklist.task_id')
+      ) END AS assigned_user_id,
       CASE WHEN m.enrich THEN ${referenceAssetsSql('m')} END AS reference_assets,
       CASE WHEN m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:') = 1
         THEN (SELECT t.status FROM tasks t WHERE t.organization_id = m.organization_id

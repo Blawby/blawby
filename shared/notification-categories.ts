@@ -56,7 +56,7 @@ export function isMandatoryEmailCategory(category: NotificationCategory): boolea
 export const NOTIFICATION_CATEGORY_DEFAULTS = {
   account_security: { email: true, whatsapp: false, push: false },
   reservations_bookings: { email: true, whatsapp: true, push: true },
-  messages: { email: true, whatsapp: true, push: true },
+  messages: { email: false, whatsapp: true, push: true },
   tasks: { email: true, whatsapp: false, push: true },
   reviews: { email: true, whatsapp: false, push: true },
   review_requests: { email: true, whatsapp: false, push: false },

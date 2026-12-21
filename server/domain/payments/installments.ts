@@ -151,30 +151,31 @@ export async function rentReminderPayment(db: DbClient, env: CloudflareEnv, inpu
     WHERE organization_id=? AND subject_id=? AND ${openRentLink} AND json_extract(price_snapshot_json,'$.installment.period_start')=?`,
   [input.organizationId, input.bookingId, input.periodStart])
   const stored = payment ? JSON.parse(payment.price_snapshot_json) as { invoice_id?: string; autopay_session_id?: string } : null
-  if (payment && stored?.invoice_id) {
-    const stripe = paymentsStripe(env, Boolean(payment.livemode))
-    const account = { stripeAccount: payment.stripe_account_id }
-    const invoice = await stripe.invoices.retrieve(stored.invoice_id, { expand: ['payments.data.payment.payment_intent'] }, account)
-    if (invoice.status === 'paid' || invoice.status === 'void' || invoice.status === 'uncollectible' || rentInvoiceProcessing(invoice)) return null
-    const amount = invoice.status === 'draft' ? invoice.total : invoice.amount_remaining
-    if (amount !== input.expectedMinor) {
-      throw new HTTPError({ statusCode: 409, message: 'Stripe’s invoice balance differs from the rent ledger. Review the payment before sending another request.' })
-    }
-    if (invoice.collection_method === 'charge_automatically' && invoice.auto_advance) {
-      const time = invoice.status === 'draft' ? invoice.automatically_finalizes_at : invoice.next_payment_attempt
-      if (time && time > Date.now() / 1000) return { scheduled_at: time, amount_minor: amount }
-      // A charge may be underway between finalization and Stripe exposing the attempt.
-      if (time || invoice.status === 'draft' || !invoice.attempted) return null
-    }
-    if (invoice.status === 'open' && invoice.amount_remaining > 0 && invoice.hosted_invoice_url) {
-      return { pay_url: invoice.hosted_invoice_url, amount_minor: invoice.amount_remaining }
-    }
-    if (stored.autopay_session_id) return null
+  const fail = (message: string): never => {
+    throw new HTTPError({ statusCode: 409, message, data: { code: 'SCHEDULED_MESSAGE_DELIVERY_FAILED', field: 'invoice' } })
   }
-  if (stored?.autopay_session_id) return null
-  const invoice = await rentInvoice(db, env, { ...input, allowFuture: true })
-  return invoice.status === 'open' && invoice.amount_remaining > 0 && invoice.hosted_invoice_url
-    ? { pay_url: invoice.hosted_invoice_url, amount_minor: invoice.amount_remaining } : null
+  let invoice = payment && stored?.invoice_id
+    ? await paymentsStripe(env, Boolean(payment.livemode)).invoices.retrieve(stored.invoice_id, { expand: ['payments.data.payment.payment_intent'] }, { stripeAccount: payment.stripe_account_id })
+    : null
+  if (invoice?.status === 'paid' || (invoice && rentInvoiceProcessing(invoice))) return null
+  if (invoice?.status === 'uncollectible' || invoice?.status === 'void') {
+    return fail('Stripe closed the rent invoice while this rent period still has a balance. Review the invoice before resending.')
+  }
+  if (invoice?.collection_method === 'charge_automatically' && invoice.auto_advance) {
+    const time = invoice.status === 'draft' ? invoice.automatically_finalizes_at : invoice.next_payment_attempt
+    const amount = invoice.status === 'draft' ? invoice.total : invoice.amount_remaining
+    if (amount !== input.expectedMinor) return fail('Stripe’s invoice balance differs from the rent ledger. Review the payment before resending.')
+    if (time && time > Date.now() / 1000) return { scheduled_at: time, amount_minor: amount }
+    if (time || invoice.status === 'draft' || !invoice.attempted) return fail('Stripe has not reported a future charge or a completed attempt for this rent invoice. Check the invoice before resending.')
+  }
+  if (!invoice || invoice.status === 'draft') {
+    if (stored?.autopay_session_id) return fail('The automatic rent invoice is not ready. Review the payment before resending.')
+    invoice = await rentInvoice(db, env, { ...input, allowFuture: true })
+  }
+  if (invoice.status === 'paid' || rentInvoiceProcessing(invoice)) return null
+  if (invoice.status !== 'open' || !invoice.hosted_invoice_url) return fail('Stripe has no open payment link for this rent period. Review the invoice before resending.')
+  if (invoice.amount_remaining !== input.expectedMinor) return fail('Stripe’s invoice balance differs from the rent ledger. Review the payment before resending.')
+  return { pay_url: invoice.hosted_invoice_url, amount_minor: invoice.amount_remaining }
 }
 
 /** Retire the payable invoice before the ledger changes underneath it. */

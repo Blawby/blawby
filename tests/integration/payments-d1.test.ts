@@ -51,6 +51,7 @@ import { approveRefundAuthorization, reconcileRefundState, requirePayment } from
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
+import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
 import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '../../server/domain/payments/installments.ts'
 import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
@@ -1349,6 +1350,9 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
    db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,stripe_refreshed_at,created_at,updated_at) VALUES('lease-account',?,'acct_seller',0,'US','ready','active',?,?,?)").bind(ORG, NOW, NOW, NOW),
    db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','lease-home',?,'Garden flat','garden-flat','host','host')").bind(ORG),
    db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('lease-variant',?,'lease-home','Night','host','host')").bind(ORG),
+   db.prepare("INSERT INTO business_locations(id,organization_id,title,slug,status,timezone) VALUES('lease-site',?,'Garden Flat','garden-flat','active','UTC')").bind(ORG),
+   db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,created_by,updated_by) VALUES(?,'lease-home','lease-site','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_stay_configs(product_id,organization_id,internal_name,location_id,created_by,updated_by) VALUES('lease-home',?,'Garden flat','lease-site','host','host')").bind(ORG),
    db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,scheduling_mode,check_in_time,check_out_time,default_capacity,min_nights,created_by,updated_by) VALUES('lease-home',?,'nights','business','15:00','11:00',4,1,'host','host')").bind(ORG),
    db.prepare(`INSERT INTO bookings(id,organization_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,monthly_rate_minor,currency,rent_settings_json)
      VALUES(?,?,'lease-home','lease-variant',?,?,'UTC',1,1,0,0,'confirmed','{}',300000,100000,'USD','{"rent_due_day":15}')`).bind(bookingId, ORG, day(0), day(3)),
@@ -1378,7 +1382,9 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
   let paid = false
   let manual = false
   let manualInvoices = 0
+  let manualStatus = 'open'
   const hostedRentUrl = 'https://invoice.stripe.com/i/lease-pre-due'
+  let manualHostedUrl: string | null = hostedRentUrl
   const invoices = new Map<string, Record<string, string>>()
   let sessionMetadata: Record<string, string> = {}
   const session = () => ({ id: 'cs_lease', customer: 'cus_lease', setup_intent: 'seti_lease', status: 'complete', mode: 'setup', livemode: false, metadata: sessionMetadata, url: 'https://checkout.stripe.com/c/setup/proof' })
@@ -1410,7 +1416,7 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
     return Response.json({ id: 'ii_lease' })
    }
    if (request.pathname === '/v1/invoices/in_lease_pre_due/finalize' || request.pathname === '/v1/invoices/in_lease_pre_due') {
-    return Response.json({ id: 'in_lease_pre_due', status: 'open', hosted_invoice_url: hostedRentUrl, amount_remaining: 100000 })
+    return Response.json({ id: 'in_lease_pre_due', status: manualStatus, hosted_invoice_url: manualHostedUrl, amount_remaining: 100000 })
    }
    if (request.pathname.startsWith('/v1/invoices/in_lease_')) {
     const invoice = request.pathname.split('/').at(-1)!
@@ -1471,6 +1477,23 @@ test('an existing lease starts autopay only after the tenant authorizes the chos
     assert.ok(paymentRequest?.includes(hostedRentUrl))
   }
   assert.equal(manualInvoices, 1)
+  const reminders = (await pending()).results.filter(reminder => reminder.id.includes(day(2)))
+  assert.equal(reminders.length, 2)
+  const failures = [
+    { status: 'open', url: null, message: /no open payment link/ },
+    { status: 'uncollectible', url: hostedRentUrl, message: /closed the rent invoice/ },
+  ]
+  for (const [index, failure] of failures.entries()) {
+    const reminder = reminders[index]!
+    manualStatus = failure.status
+    manualHostedUrl = failure.url
+    assert.equal((await sendDueOutbox(db, env, ORG, reminder.due_at)).failed, 1)
+    const outcome = await db.prepare('SELECT status,error_code,reason FROM scheduled_guest_messages WHERE id=?').bind(reminder.id)
+      .first<{ status: string; error_code: string; reason: string }>()
+    assert.equal(outcome?.status, 'failed')
+    assert.equal(outcome?.error_code, 'SCHEDULED_MESSAGE_DELIVERY_FAILED')
+    assert.match(outcome?.reason ?? '', failure.message)
+  }
  } finally { await runtime.dispose() }
 })
 

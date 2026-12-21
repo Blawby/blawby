@@ -386,9 +386,9 @@ function sendFailure(outcome: Exclude<OperationOutcome, { ok: true }>): SendFail
   }
 }
 
-async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'needs_review'; reason: string | null; error_code: ScheduledFailureCode | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
+async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'needs_review' | 'skipped'; reason: string | null; error_code: ScheduledFailureCode | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
   const now = new Date().toISOString()
-  const source = row.booking_id && values.status !== 'sent' ? await readBookedRecord(db, row.organization_id, row.booking_id) : null
+  const source = row.booking_id && (values.status === 'failed' || values.status === 'needs_review') ? await readBookedRecord(db, row.organization_id, row.booking_id) : null
   const [result] = await executeBatch(db, [{
     query: `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
       WHERE id = ? AND status = 'sending'`,
@@ -424,19 +424,11 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
   }
   const current = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [row.organization_id, row.id])
   if (!current || current.status !== 'pending' || current.due_at === null || current.due_at > now) return 'not_due'
-  const body = current.booking_id && current.id.startsWith(rentReminderPrefix(current.booking_id))
-    ? await rentReminderMessage(db, env, current.organization_id, current.booking_id, current.id, now)
-    : current.body
-  if (body === null) {
-    await execute(db, `UPDATE scheduled_guest_messages SET status='skipped', reason='Rent reminder is no longer needed', updated_at=?
-      WHERE id=? AND status='pending' AND updated_at=?`, [now, current.id, current.updated_at])
-    return 'not_due'
-  }
   const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ?
     AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
     [now, now, current.id, current.updated_at])
   if (claim.meta.changes !== 1) return 'not_due'
-  return await deliverClaimed(db, env, { ...current, body, status: 'sending' as const, started_at: now, updated_at: now }, 'pending')
+  return await deliverClaimed(db, env, { ...current, status: 'sending' as const, started_at: now, updated_at: now }, 'pending')
 }
 
 /**
@@ -444,7 +436,7 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
  * back to `unclaimed`: pending for the outbox, failed (still started, so still
  * Resend) for a host's Resend.
  */
-async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow, unclaimed: 'pending' | 'failed'): Promise<'sent' | 'failed' | 'needs_review'> {
+async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow & { started_at: string }, unclaimed: 'pending' | 'failed'): Promise<'sent' | 'failed' | 'needs_review' | 'not_due'> {
   const conversationId = sending.conversation_id
   if (conversationId === null) {
     await finishSend(db, env, sending, { status: 'failed', reason: 'There is no guest conversation to send through.', error_code: 'CONVERSATION_REQUIRED', error_field: 'conversation_id', message_id: null, sent_at: null })
@@ -470,7 +462,12 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
   // A booking's reply operation records a send-later reply's own outcome; a session's send is recorded here.
   const session = await readConversation(db, sending.organization_id, conversationId)
   try {
-    let body = sending.body
+    let body = unclaimed === 'pending' && sending.booking_id && sending.id.startsWith(rentReminderPrefix(sending.booking_id))
+      ? await rentReminderMessage(db, env, sending.organization_id, sending.booking_id, sending.id, sending.started_at) : sending.body
+    if (body === null) {
+      await finishSend(db, env, sending, { status: 'skipped', reason: 'Rent reminder is no longer needed', error_code: null, error_field: null, message_id: null, sent_at: null })
+      return 'not_due'
+    }
     if (sending.template_id !== null && hasGuestMessageVariables(body)) {
       const context = await readGuestMessageBooking(db, sending.organization_id, { query: 'br.id = ?', params: [sending.booking_id] })
       if (!context) messagingError(422, 'MESSAGE_VARIABLE_BOOKING_REQUIRED', 'This automatic message has no booking conversation', 'body')

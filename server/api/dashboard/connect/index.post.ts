@@ -4,7 +4,11 @@ import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-br
 import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse } from '~/server/utils/api-response'
-import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, organizationPaymentsLivemode, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
+import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, organizationPaymentsLivemode, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
+
+import { queryFirst } from '~/server/db'
+import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
+import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 
 // Stripe-hosted onboarding: { country?, return_to?: "app" }. The dashboard returns to Payments; the iPhone app
 // (return_to "app") to /app/return/payouts, which hands back to krabiclaw://payouts/<outcome>.
@@ -22,12 +26,27 @@ export default defineHandler(async (event) => {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Your account needs an email address before Stripe onboarding', data: { code: 'ACCOUNT_EMAIL_REQUIRED' } })
   }
 
-  const body = await readBody(event) as { country?: unknown; return_to?: unknown } | undefined
+  const body = await readBody(event) as { country?: unknown; return_to?: unknown; fee_mode?: unknown; accept_fee_terms?: unknown; fee_terms_version?: unknown } | undefined
   if (body?.return_to !== undefined && body.return_to !== 'app') {
     throw new HTTPError({ statusCode: 422, statusMessage: 'return_to must be "app" when given', data: { code: 'VALIDATION_ERROR', field: 'return_to' } })
   }
+  if (body?.fee_mode !== undefined && !isPaymentsFeeMode(body.fee_mode)) {
+    throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { field: 'fee_mode' } })
+  }
+  const existing = await getStripeConnectedAccount(db, organization.id)
+  if (!existing && !body?.fee_mode) {
+    throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { field: 'fee_mode' } })
+  }
+  if (!existing && (body?.accept_fee_terms !== true || body?.fee_terms_version !== PAYMENTS_FEE_TERMS_VERSION)) {
+    throw new HTTPError({ statusCode: 422, message: 'Accept the Blawby Payments terms to continue.', data: { field: 'accept_fee_terms' } })
+  }
+  if (!existing && !await queryFirst(db, publishedPaymentTermsQuery.query, publishedPaymentTermsQuery.params)) {
+    throw new HTTPError({ statusCode: 409, message: 'Payments setup is unavailable until the updated terms are published.' })
+  }
   const { account, url } = await startStripeConnectOnboarding(db, env, {
     organization,
+    feeMode: body?.fee_mode ?? existing?.fee_mode ?? 'standard',
+    acceptedBy: existing ? undefined : session.user.id,
     contactEmail: userEmail,
     country: typeof body?.country === 'string' ? body.country : null,
     urls: body?.return_to === 'app'

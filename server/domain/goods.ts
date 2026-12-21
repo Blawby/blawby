@@ -17,6 +17,7 @@ import type { readCheckoutSeller } from '~/server/utils/billing-access'
 import type { ConnectedBuyer } from '~/server/utils/billing-customer'
 import { conversionOriginSnapshotQuery } from '~/server/utils/organization-conversions'
 import { quotePaymentsBillingFx } from '~/server/domain/payments/fx'
+import { paymentFeeMode } from '~/server/domain/payments/fee-treatment'
 import { tokenHash } from '~/server/domain/payments/buyer'
 import { openPaymentIntent, readCheckoutAttempt, type PaymentHandoff } from '~/server/domain/payments/checkout'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
@@ -494,7 +495,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     const handoff: PaymentHandoff = { payment_id: previous.id, pay_path: `/pay/${encodeURIComponent(previous.id)}`, purchase_claim: previous.return_token!, expires_at: previous.checkout_expires_at! }
     if (previous.stripe_payment_intent_id) return handoff
     // The saved purchase is reopened at the amount and currency it was saved with.
-    const connected = { stripe_account_id: previous.stripe_account_id, livemode: previous.livemode === 1 }
+    const connected = { stripe_account_id: previous.stripe_account_id, livemode: previous.livemode === 1, fee_mode: paymentFeeMode(frozen) }
     const savedCards = await openPaymentIntent(db, paymentsStripe(env, connected.livemode), {
       paymentId: previous.id, organizationId: input.organizationId, idempotencyKey: `checkout:${input.organizationId}:${key}`, retry: true, amount: previous.amount, currency: previous.currency,
       connected, methodConfigurationId: frozen.method_configuration_id, surcharge: validatedSurchargeBasisPoints(previous.surcharge_basis_points), description: frozen.title,
@@ -542,7 +543,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   const purchase = {
     title, tax_code: null, quantity: 1, price: { unit_amount: total, currency: quote.currency, tax_behavior: behaviors.length === 1 ? behaviors[0] : 'unspecified' },
     automatic_tax: acceptance.automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: fingerprint,
-    billing_fx: await quotePaymentsBillingFx(stripe, quote.currency), product_id: quote.lines[0]!.product_id, order,
+    fee_mode: connected.fee_mode, billing_fx: connected.fee_mode === 'separate' ? await quotePaymentsBillingFx(stripe, quote.currency) : undefined, product_id: quote.lines[0]!.product_id, order,
   }
   const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
   const number = `(SELECT COALESCE(MAX(number), 1000) + 1 FROM orders WHERE organization_id = ?)`

@@ -1,11 +1,13 @@
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
-import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishEvent } from '~/server/events'
+import { BusinessWakeFailure } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { paymentsStripe, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { isStayInstallments, type StayInstallment } from '~/shared/stay-installments'
 import { localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { captureBalanceJson, paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { quotePaymentsBillingFx } from './fx'
 import type { Payment } from './index'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
@@ -18,10 +20,9 @@ import { guestEmailRefusal } from '~/server/utils/email-delivery'
 
 /**
  * A long stay's later months (#1907). Stripe collects them: each is a draft
- * invoice on the business's connected account that Stripe finalizes and
- * charges to the card saved at checkout on its due date. Blawby runs no
- * charge job; it records each invoice Stripe reports paid as the stay's
- * payment, and removes the unpaid ones when the stay is cancelled.
+ * invoice on the business's connected account. Stripe charges the card
+ * saved at checkout, and Blawby records paid invoices and cancels unpaid
+ * ones when the stay is cancelled.
  */
 
 const BOOKING_KEY = 'blawby_booking_id'
@@ -73,7 +74,7 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
   }
   const description = `Rent · ${period.period_start} to ${period.period_end}`
   const id = crypto.randomUUID()
-  const snapshot = JSON.stringify({ rent_link: true, ...(authorization ? { autopay_session_id: authorization.sessionId } : {}), title: description, installment: { period_start: periodStart, period_end: period.period_end } })
+  const snapshot = JSON.stringify({ fee_mode: setup.connected.fee_mode, rent_link: true, ...(authorization ? { autopay_session_id: authorization.sessionId } : {}), title: description, installment: { period_start: periodStart, period_end: period.period_end } })
   const stamp = now.toISOString()
   const existingQuery = `organization_id=? AND subject_id=? AND ${openRentLink} AND json_extract(price_snapshot_json, '$.installment.period_start')=?`
   const params = [organizationId, bookingId, periodStart]
@@ -122,6 +123,9 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
       { ...account, idempotencyKey: `rent-item:${payment.id}` })
     await execute(db, `UPDATE payments SET price_snapshot_json=json_set(price_snapshot_json, '$.invoice_id', ?)
       WHERE id=? AND organization_id=? AND ${openRentLink}`, [invoice.id, payment.id, organizationId])
+  }
+  if (invoice.status === 'draft' && !invoice.auto_advance && paymentFeeMode(stored) === 'standard') {
+    invoice = await setInvoiceApplicationFee(stripe, invoice.id, payment.stripe_account_id)
   }
   if (authorization) {
     if (invoice.status === 'draft' && !invoice.auto_advance) {
@@ -229,10 +233,133 @@ async function buyerCustomer(db: DbClient, payment: Payment): Promise<string> {
   return row.stripe_customer_id
 }
 
+/** Configure the draft from Stripe's collectible amount before allowing it to advance. */
+export async function setInvoiceApplicationFee(stripe: Stripe, invoiceId: string, stripeAccount: string, finalizeAt?: number) {
+  const account = { stripeAccount }
+  const invoice = await stripe.invoices.retrieve(invoiceId, {}, account)
+  if (invoice.status !== 'draft') return invoice
+  if (invoice.automatic_tax.enabled) throw new Error('A Stripe Tax invoice must finalize before its payment fee is calculated')
+  return stripe.invoices.update(invoiceId, {
+    application_fee_amount: paymentApplicationFee('standard', invoice.amount_due),
+    ...(finalizeAt === undefined ? {} : { auto_advance: true, automatically_finalizes_at: finalizeAt }),
+  }, account)
+}
+
+export const STAY_INVOICE_COLLECT_AT = 'blawby_collect_at'
+
+const taxedStandardInstallmentsSql = `p.subject_type='booking' AND p.captured_amount>0
+  AND json_extract(p.price_snapshot_json,'$.fee_mode')='standard'
+  AND json_extract(p.price_snapshot_json,'$.automatic_tax')=1
+  AND EXISTS (
+    SELECT 1 FROM json_each(p.price_snapshot_json,'$.installments') AS periods
+    WHERE periods.key > 0 AND NOT EXISTS (
+      SELECT 1 FROM payments collected
+      WHERE collected.organization_id=p.organization_id AND collected.subject_id=p.subject_id
+        AND collected.subject_type='booking' AND collected.captured_amount>0
+        AND json_extract(collected.price_snapshot_json,'$.checkout_payment_id')=p.id
+        AND json_extract(collected.price_snapshot_json,'$.installment.period_start')=json_extract(periods.value,'$.period_start')
+    )
+  )`
+
+export const taxedStandardInstallmentBusinessesSql = `SELECT p.organization_id
+  FROM payments p JOIN bookings b ON b.id=p.subject_id AND b.organization_id=p.organization_id
+  WHERE b.status='confirmed' AND ${taxedStandardInstallmentsSql}`
+
+function revisionSource(invoice: Stripe.Invoice): string | null {
+  const source = invoice.from_invoice?.invoice
+  return typeof source === 'string' ? source : source?.id ?? null
+}
+
+/** Finalize for Stripe Tax, then let Stripe revise the invoice and collect it with the known fee. */
+async function releaseTaxedInvoice(stripe: Stripe, invoice: Stripe.Invoice, stripeAccount: string, draftRevision?: Stripe.Invoice) {
+  if (invoice.auto_advance || (invoice.status !== 'draft' && invoice.status !== 'open')) return
+  const account = { stripeAccount }
+  if (!invoice.lines.data.length) throw new Error(`Stripe invoice ${invoice.id} has no installment line`)
+  const source = revisionSource(invoice)
+  const finalized = source
+    ? await stripe.invoices.retrieve(source, {}, account)
+    : invoice.status === 'draft'
+      ? await stripe.invoices.finalizeInvoice(invoice.id, { auto_advance: false }, account)
+      : invoice
+  if (!source && finalized.status === 'paid' && finalized.amount_due === 0) return
+  if (finalized.automatic_tax.status !== 'complete' || finalized.amount_paid !== 0 || !finalized.default_payment_method ||
+      (finalized.status !== 'open' && !(source && finalized.status === 'void'))) {
+    throw new Error(`Stripe could not finalize taxes and prepare collection for invoice ${finalized.id}`)
+  }
+  const revision = source ? invoice : draftRevision ?? await stripe.invoices.create({
+    from_invoice: { invoice: finalized.id, action: 'revision' },
+  }, { ...account, idempotencyKey: `stay-tax-revision:${finalized.id}` })
+  if (revisionSource(revision) !== finalized.id || revision.livemode !== finalized.livemode) throw new Error('Stripe returned a revision for a different invoice')
+  if (revision.status === 'paid' || revision.auto_advance) return
+  const card = typeof finalized.default_payment_method === 'string' ? finalized.default_payment_method : finalized.default_payment_method.id
+  if (revision.status === 'draft') {
+    await stripe.invoices.update(revision.id, {
+      application_fee_amount: paymentApplicationFee('standard', finalized.amount_due),
+      default_payment_method: card,
+      auto_advance: false,
+    }, { ...account, idempotencyKey: `stay-tax-fee:${revision.id}` })
+  }
+  const ready = revision.status === 'draft'
+    ? await stripe.invoices.finalizeInvoice(revision.id, { auto_advance: false }, { ...account, idempotencyKey: `stay-tax-finalize:${revision.id}` })
+    : revision
+  if (ready.status !== 'open' || ready.automatic_tax.status !== 'complete' || ready.currency !== finalized.currency ||
+      ready.amount_due !== finalized.amount_due || ready.amount_remaining !== ready.amount_due) {
+    throw new Error(`Stripe revised invoice ${ready.id} did not retain the finalized payment total`)
+  }
+  await stripe.invoices.update(ready.id, { auto_advance: true }, { ...account, idempotencyKey: `stay-tax-collect:${ready.id}` })
+}
+
+/** Reuse the business checkout alarm. Scheduled dates and payment attempts belong to Stripe invoices. */
+export async function dispatchTaxedStandardInstallments(env: CloudflareEnv, organizationId: string, now: number): Promise<number | null> {
+  const rows = await queryAllPages<Payment>(env.DB, `SELECT p.* FROM payments p
+    JOIN bookings b ON b.id=p.subject_id AND b.organization_id=p.organization_id
+    WHERE p.organization_id=? AND b.status='confirmed' AND ${taxedStandardInstallmentsSql}
+    ORDER BY p.id`, [organizationId])
+  let next: number | null = null
+  const failures: unknown[] = []
+  for (const payment of rows) {
+    const stripe = paymentsStripe(env, Boolean(payment.livemode))
+    const account = { stripeAccount: payment.stripe_account_id }
+    const customer = await buyerCustomer(env.DB, payment)
+    const invoices: Stripe.Invoice[] = []
+    for (const status of ['draft', 'open'] as const) {
+      for await (const invoice of stripe.invoices.list({ customer, status, limit: 100 }, account)) {
+        if (invoice.metadata?.blawby_payment_id === payment.id && invoice.metadata[BOOKING_KEY] === payment.subject_id) invoices.push(invoice)
+      }
+    }
+    const revisions = new Map(invoices.flatMap(invoice => {
+      const source = revisionSource(invoice)
+      return source ? [[source, invoice] as const] : []
+    }))
+    for (const invoice of invoices) {
+      const source = revisionSource(invoice)
+      if (invoice.auto_advance || (source && invoices.some(entry => entry.id === source))) continue
+      const at = Number(invoice.metadata?.[STAY_INVOICE_COLLECT_AT])
+      if (!Number.isSafeInteger(at) || at <= 0) throw new Error(`Stripe invoice ${invoice.id} has no valid collection date`)
+      if (at > now) next = next === null ? at : Math.min(next, at)
+      else {
+        try {
+          await releaseTaxedInvoice(stripe, invoice, payment.stripe_account_id, revisions.get(invoice.id))
+        } catch (error) {
+          failures.push(error)
+        }
+      }
+    }
+  }
+  if (failures.length) {
+    const message = 'Stripe installment collection could not start'
+    if (next === null) throw new AggregateError(failures, message)
+    throw new BusinessWakeFailure(failures, message, next)
+  }
+  return next
+}
+
 /** After the first month settles: one draft invoice per later month, on the guest's saved card. Idempotent per month. */
 export async function scheduleStayInstallments(env: CloudflareEnv, payment: Payment, bookingId: string): Promise<void> {
   const plan = checkoutPlan(payment)
   if (!plan) return
+  const standard = paymentFeeMode(JSON.parse(payment.price_snapshot_json)) === 'standard'
+  const afterTax = standard && plan.automatic_tax
   // A stay cancelled before its months were scheduled gets none.
   const booking = await queryFirst<{ status: string }>(env.DB, 'SELECT status FROM bookings WHERE organization_id = ? AND id = ?', [payment.organization_id, bookingId])
   if (!booking) throw new Error(`Monthly stay ${bookingId} was not found`)
@@ -245,12 +372,15 @@ export async function scheduleStayInstallments(env: CloudflareEnv, payment: Paym
   const card = typeof intent.payment_method === 'string' ? intent.payment_method : intent.payment_method?.id
   if (!card) throw new Error(`Monthly stay payment ${payment.id} saved no card`)
   for (const period of plan.installments.slice(1)) {
-    const metadata = { [BOOKING_KEY]: bookingId, blawby_payment_id: payment.id, blawby_period_start: period.period_start, blawby_period_end: period.period_end }
+    const dueAt = localDateTimeToInstant(period.period_start, '09:00', plan.timezone, 'compatible').getTime()
+    const finalizeAt = Math.floor(dueAt / 1000)
+    const metadata = { [BOOKING_KEY]: bookingId, blawby_payment_id: payment.id, blawby_period_start: period.period_start, blawby_period_end: period.period_end,
+      ...(afterTax ? { [STAY_INVOICE_COLLECT_AT]: String(dueAt) } : {}) }
     const description = `${plan.title}, ${period.period_start} to ${period.period_end}`
     const invoice = await stripe.invoices.create({
-      customer, currency: payment.currency.toLowerCase(), collection_method: 'charge_automatically', auto_advance: true,
+      customer, currency: payment.currency.toLowerCase(), collection_method: 'charge_automatically', auto_advance: !standard,
       // Due on the period's first day, in the home's own clock.
-      automatically_finalizes_at: Math.floor(localDateTimeToInstant(period.period_start, '09:00', plan.timezone, 'compatible').getTime() / 1000),
+      ...(standard ? {} : { automatically_finalizes_at: finalizeAt }),
       default_payment_method: card, pending_invoice_items_behavior: 'exclude', automatic_tax: { enabled: plan.automatic_tax },
       description, metadata,
     }, { ...account, idempotencyKey: `stay-installment:${bookingId}:${period.period_start}` })
@@ -259,6 +389,8 @@ export async function scheduleStayInstallments(env: CloudflareEnv, payment: Paym
       ...(plan.tax_behavior === 'unspecified' ? {} : { tax_behavior: plan.tax_behavior as 'inclusive' | 'exclusive' }),
       ...(plan.tax_code ? { tax_code: plan.tax_code } : {}),
     }, { ...account, idempotencyKey: `stay-installment-item:${bookingId}:${period.period_start}` })
+    if (afterTax) await publishEvent(env, { type: 'business.wake', organization_id: payment.organization_id, kind: 'checkout', due_at: dueAt })
+    else if (standard) await setInvoiceApplicationFee(stripe, invoice.id, payment.stripe_account_id, finalizeAt)
   }
   // A cancellation that committed while these were created removed only what existed then.
   const after = await queryFirst<{ status: string }>(env.DB, 'SELECT status FROM bookings WHERE organization_id = ? AND id = ?', [payment.organization_id, bookingId])
@@ -271,6 +403,7 @@ export async function recordInstallmentPayment(db: DbClient, stripe: Stripe, env
   if (!bookingId) throw new Error(`Invoice ${invoice.id} names no stay`)
   const first = await queryFirst<Payment>(db, "SELECT * FROM payments WHERE id = ? AND organization_id = ? AND subject_type = 'booking' AND subject_id = ?", [invoice.metadata?.blawby_payment_id, organizationId, bookingId])
   if (!first || first.stripe_account_id !== stripeAccount || Boolean(first.livemode) !== invoice.livemode) throw new Error(`Invoice ${invoice.id} names no payment of its stay`)
+  if (invoice.metadata?.[STAY_INVOICE_COLLECT_AT] && invoice.amount_due === 0 && invoice.amount_paid === 0) return
   const periodStart = invoice.metadata?.blawby_period_start ?? null
   const stay = await readStayMoney(db, organizationId, bookingId)
   if (!stay) throw new Error(`Invoice ${invoice.id} names no stay of its business`)
@@ -280,7 +413,7 @@ export async function recordInstallmentPayment(db: DbClient, stripe: Stripe, env
   }
   await recordPaidInvoice(db, stripe, env, invoice, {
     organizationId, stripeAccount, livemode: first.livemode, subjectType: 'booking', subjectId: bookingId, buyerUserId: first.buyer_user_id, locationId: first.location_id, currency: first.currency,
-    snapshot: { title: invoice.description, ...(!rentLink ? { checkout_payment_id: first.id } : { rent_link: true, autopay_session_id: JSON.parse(first.price_snapshot_json).autopay_session_id }), installment: { period_start: periodStart, period_end: invoice.metadata?.blawby_period_end } },
+    snapshot: { title: invoice.description, fee_mode: paymentFeeMode(JSON.parse(first.price_snapshot_json)), ...(!rentLink ? { checkout_payment_id: first.id } : { rent_link: true, autopay_session_id: JSON.parse(first.price_snapshot_json).autopay_session_id }), installment: { period_start: periodStart, period_end: invoice.metadata?.blawby_period_end } },
     ...(rentLink ? { pendingPaymentId: first.id } : {}),
   }, (_paymentId, applied) => [receiptsAre(organizationId, bookingId, JSON.parse(stay.offline_payments_json)), ...stayMoneyTaskQueries(organizationId, {
     // The month this invoice paid is paid on Today, once, with the payment that records it.
@@ -303,25 +436,27 @@ export async function recordPaidInvoice(db: DbClient, stripe: Stripe, env: Cloud
   const intentId = typeof paid?.payment.payment_intent === 'string' ? paid.payment.payment_intent : paid?.payment.payment_intent?.id
   if (!intentId) throw new Error(`Paid invoice ${invoice.id} has no PaymentIntent`)
   // Stripe expands at most four levels, so the charge is read with its PaymentIntent.
-  const intent = await stripe.paymentIntents.retrieve(intentId, { expand: ['latest_charge'] }, { stripeAccount })
+  const intent = await stripe.paymentIntents.retrieve(intentId, { expand: ['latest_charge.balance_transaction'] }, { stripeAccount })
   const charge = intent.latest_charge
-  if (!charge || typeof charge === 'string' || charge.amount !== invoice.amount_paid) throw new Error(`Paid invoice ${invoice.id} has no matching charge`)
+  if (!charge || typeof charge === 'string' || charge.amount_captured !== invoice.amount_paid) throw new Error(`Paid invoice ${invoice.id} has no matching charge`)
   if (invoice.currency.toUpperCase() !== subject.currency) throw new Error(`Paid invoice ${invoice.id} is in another currency than its ${subject.subjectType}`)
   const now = new Date().toISOString()
   const paidAt = new Date((invoice.status_transitions.paid_at ?? charge.created) * 1000).toISOString()
-  const billingFx = await quotePaymentsBillingFx(stripe, subject.currency as Parameters<typeof quotePaymentsBillingFx>[1])
+  const feeMode = paymentFeeMode(subject.snapshot)
+  if ((charge.application_fee_amount ?? 0) !== paymentApplicationFee(feeMode, invoice.amount_paid)) throw new Error(`Paid invoice ${invoice.id} has an incorrect application fee`)
+  const billingFx = feeMode === 'separate' ? await quotePaymentsBillingFx(stripe, subject.currency as Parameters<typeof quotePaymentsBillingFx>[1]) : undefined
   const id = subject.pendingPaymentId ?? crypto.randomUUID()
   const tax = (invoice.total_taxes ?? []).reduce((sum, entry) => sum + entry.amount, 0)
   const snapshot = { ...subject.snapshot, invoice_id: invoice.id, billing_fx: billingFx }
   const insert = subject.pendingPaymentId ? {
-    query: `UPDATE payments SET price_snapshot_json=?, tax_amount=?, captured_amount=?, stripe_payment_intent_id=?, stripe_charge_id=?, receipt_url=?, created_at=?, updated_at=?
+    query: `UPDATE payments SET price_snapshot_json=?, capture_balance_json=COALESCE(?,capture_balance_json), tax_amount=?, captured_amount=?, stripe_payment_intent_id=?, stripe_charge_id=?, receipt_url=?, created_at=?, updated_at=?
       WHERE id=? AND organization_id=? AND captured_amount=0`,
-    params: [JSON.stringify(snapshot), tax, invoice.amount_paid, intent.id, charge.id, charge.receipt_url, paidAt, now, id, organizationId],
+    params: [JSON.stringify(snapshot), captureBalanceJson(charge), tax, invoice.amount_paid, intent.id, charge.id, charge.receipt_url, paidAt, now, id, organizationId],
   } : { query: `INSERT INTO payments (id, organization_id, buyer_user_id, stripe_account_id, livemode, subject_type, subject_id, location_id, currency, amount, price_snapshot_json,
-      tax_amount, captured_amount, stripe_payment_intent_id, stripe_charge_id, receipt_url, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (stripe_account_id, livemode, stripe_payment_intent_id) DO NOTHING`,
+      capture_balance_json, tax_amount, captured_amount, stripe_payment_intent_id, stripe_charge_id, receipt_url, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (stripe_account_id, livemode, stripe_payment_intent_id) DO NOTHING`,
     params: [id, organizationId, subject.buyerUserId, stripeAccount, subject.livemode, subject.subjectType, subject.subjectId, subject.locationId, subject.currency, invoice.amount_paid, JSON.stringify(snapshot),
-      tax, invoice.amount_paid, intent.id, charge.id, charge.receipt_url, paidAt, now] }
+      captureBalanceJson(charge), tax, invoice.amount_paid, intent.id, charge.id, charge.receipt_url, paidAt, now] }
   const inserted: BatchQuery = { query: 'SELECT 1 FROM payments WHERE id = ? AND updated_at = ? AND stripe_payment_intent_id = ?', params: [id, now, intent.id] }
   const [written] = await executeBatch(db, [insert, ...following(id, inserted)], { operation: `Record paid ${subject.subjectType} invoice` })
   const recorded = (written?.meta.changes ?? 0) === 1 ? id
@@ -346,6 +481,8 @@ export async function recordPaidInvoice(db: DbClient, stripe: Stripe, env: Cloud
 export async function settleInstallmentOutside(env: CloudflareEnv, payment: Payment, bookingId: string, periodStart: string, remaining: number, change: string): Promise<void> {
   const plan = checkoutPlan(payment)
   if (!plan) return
+  const standard = paymentFeeMode(JSON.parse(payment.price_snapshot_json)) === 'standard'
+  const afterTax = standard && plan.automatic_tax
   const period = plan.installments.find(entry => entry.period_start === periodStart)
   if (!period || period === plan.installments[0]) return
   const stripe = paymentsStripe(env, Boolean(payment.livemode))
@@ -369,13 +506,23 @@ export async function settleInstallmentOutside(env: CloudflareEnv, payment: Paym
     return method
   }
   const createFor = async (amount: number, key: string, now: boolean) => {
+    const dueAt = localDateTimeToInstant(period.period_start, '09:00', plan.timezone, 'compatible').getTime()
     const invoice = await stripe.invoices.create({
-      customer, currency, collection_method: 'charge_automatically', auto_advance: true, default_payment_method: await card(),
-      ...(now ? {} : { automatically_finalizes_at: Math.floor(localDateTimeToInstant(period.period_start, '09:00', plan.timezone, 'compatible').getTime() / 1000) }),
-      pending_invoice_items_behavior: 'exclude', automatic_tax: { enabled: plan.automatic_tax }, description, metadata,
+      customer, currency, collection_method: 'charge_automatically', auto_advance: !standard, default_payment_method: await card(),
+      ...(now || standard ? {} : { automatically_finalizes_at: Math.floor(localDateTimeToInstant(period.period_start, '09:00', plan.timezone, 'compatible').getTime() / 1000) }),
+      pending_invoice_items_behavior: 'exclude', automatic_tax: { enabled: plan.automatic_tax }, description,
+      metadata: afterTax ? { ...metadata, [STAY_INVOICE_COLLECT_AT]: String(dueAt) } : metadata,
     }, { ...account, idempotencyKey: `stay-installment:${key}` })
     await stripe.invoiceItems.create({ customer, invoice: invoice.id, amount, currency, description, metadata, ...tax }, { ...account, idempotencyKey: `stay-installment-item:${key}` })
-    if (now && invoice.status === 'draft') await stripe.invoices.finalizeInvoice(invoice.id!, { auto_advance: true }, account)
+    if (afterTax) {
+      const at = Number((await stripe.invoices.retrieve(invoice.id, {}, account)).metadata?.[STAY_INVOICE_COLLECT_AT])
+      if (!Number.isSafeInteger(at) || at <= 0) throw new Error('Stripe did not return the saved installment date')
+      await publishEvent(env, { type: 'business.wake', organization_id: payment.organization_id, kind: 'checkout', due_at: at })
+      return
+    }
+    const configured = standard ? await setInvoiceApplicationFee(stripe, invoice.id, payment.stripe_account_id,
+      now ? undefined : Math.floor(localDateTimeToInstant(period.period_start, '09:00', plan.timezone, 'compatible').getTime() / 1000)) : invoice
+    if (now && configured.status === 'draft') await stripe.invoices.finalizeInvoice(invoice.id, { auto_advance: true }, account)
   }
   if (!scheduled.length) {
     if (remaining > 0) await createFor(remaining, `${bookingId}:${periodStart}:${change}`, periodStart <= localDateAt(new Date(), plan.timezone))
@@ -385,9 +532,10 @@ export async function settleInstallmentOutside(env: CloudflareEnv, payment: Paym
   // open one (a replacement made on an earlier attempt). Every other one is removed before the keeper is set.
   const drafts = scheduled.filter(invoice => invoice.status === 'draft').sort((left, right) => right.created - left.created)
   const opens = scheduled.filter(invoice => invoice.status === 'open').sort((left, right) => right.created - left.created)
-  const keeper = drafts[0] ?? opens[0]!
+  const keeper = drafts.find(invoice => !revisionSource(invoice)) ?? opens[0] ?? drafts[0]!
+  const sameAmount = remaining > 0 && keeper.lines.data.length === 1 && keeper.lines.data[0]!.amount === remaining
   for (const invoice of scheduled) {
-    if (invoice.id === keeper.id) continue
+    if (invoice.id === keeper.id || (sameAmount && revisionSource(invoice) === keeper.id)) continue
     if (invoice.status === 'draft') await stripe.invoices.del(invoice.id!, {}, account)
     else await stripe.invoices.voidInvoice(invoice.id!, {}, account)
   }
@@ -396,14 +544,32 @@ export async function settleInstallmentOutside(env: CloudflareEnv, payment: Paym
     const line = keeper.lines.data[0]
     const item = typeof line?.parent?.invoice_item_details?.invoice_item === 'string' ? line.parent.invoice_item_details.invoice_item : null
     if (!item || keeper.lines.data.length !== 1) throw new Error(`Monthly stay invoice ${keeper.id} has no single month to change`)
-    if (line!.amount !== remaining) await stripe.invoiceItems.update(item, { amount: remaining }, account)
+    const changed = line!.amount !== remaining
+    if (changed) {
+      if (standard && keeper.auto_advance) await stripe.invoices.update(keeper.id, { auto_advance: false }, account)
+      await stripe.invoiceItems.update(item, { amount: remaining }, account)
+    }
+    if (afterTax) {
+      const dueAt = Number(keeper.metadata?.[STAY_INVOICE_COLLECT_AT])
+      if (!Number.isSafeInteger(dueAt) || dueAt <= 0) throw new Error('Stripe did not return the saved installment date')
+      await publishEvent(env, { type: 'business.wake', organization_id: payment.organization_id, kind: 'checkout', due_at: dueAt })
+    } else if (standard && (changed || !keeper.auto_advance)) {
+      const at = Math.floor(localDateTimeToInstant(period.period_start, '09:00', plan.timezone, 'compatible').getTime() / 1000)
+      const due = at <= Date.now() / 1000
+      const configured = await setInvoiceApplicationFee(stripe, keeper.id, payment.stripe_account_id, due ? undefined : at)
+      if (due && configured.status === 'draft') await stripe.invoices.finalizeInvoice(keeper.id, { auto_advance: true }, account)
+    }
     return
   }
-  // An open invoice is already finalized: one owing exactly the rest stays; otherwise its replacement is made, then it is voided.
-  // Compared on its one line, before any tax Stripe adds, as the month's amount is.
-  if (remaining > 0 && keeper.lines.data.length === 1 && keeper.lines.data[0]!.amount === remaining) return
+  if (sameAmount) return
+  // Void a taxable original or revision before arming collection for its replacement.
+  if (afterTax) {
+    await stripe.invoices.voidInvoice(keeper.id, {}, account)
+    if (remaining > 0) await createFor(remaining, `${bookingId}:${periodStart}:${change}`, true)
+    return
+  }
   if (remaining > 0) await createFor(remaining, `${keeper.id}:${change}`, true)
-  await stripe.invoices.voidInvoice(keeper.id!, {}, account)
+  await stripe.invoices.voidInvoice(keeper.id, {}, account)
 }
 
 /** A cancelled stay's months Stripe has not collected: drafts are deleted, finalized ones voided. */

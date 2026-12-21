@@ -13,7 +13,7 @@ export function useLink(own?: string) {
   const origin = own ?? provided
   return (to: string | null | undefined, onPress: () => void) => {
     const target = to && origin ? new URL(to, origin) : undefined
-    const href = Platform.OS === 'web' && target ? (target.origin === origin ? target.pathname + target.search : target.href) : undefined
+    const href = Platform.OS === 'web' && target ? (target.origin === origin ? target.pathname + target.search + target.hash : target.href) : undefined
     return { ...(href ? { href } : {}), role: 'link' as const, onPress: (event?: { preventDefault?(): void }) => { if (href) event?.preventDefault?.(); onPress() } }
   }
 }

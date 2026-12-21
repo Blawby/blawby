@@ -41,7 +41,7 @@ import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/ca
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
-import { deleteSessionPayment, readHomeCalendar, recordSessionPayment } from '../../server/domain/stays.ts'
+import { deleteSessionPayment, dispatchStayCheckoutDeadlines, readHomeCalendar, recordSessionPayment } from '../../server/domain/stays.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
 import { getStripe } from '../../server/utils/billing.ts'
@@ -53,7 +53,7 @@ import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain
 import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
-import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '../../server/domain/payments/installments.ts'
+import { inviteRentAutopay, openStayRentInvoice, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
 import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
@@ -264,7 +264,7 @@ test('a table deposit is the table price once, only for parties at its threshold
   // The configured demo business can start a real checkout for the projected next seating.
   await db.prepare("UPDATE organization SET subdomain='demo' WHERE id=?").bind(ORG).run()
   await db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('test-plan','business',?,'active',1)").bind(ORG).run()
-  const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false })
+  const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false, feeMode: 'separate' })
   await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'TH', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
   const realFetch = globalThis.fetch
   let intents = 0
@@ -1240,11 +1240,11 @@ function fakeStripe(t: TestContext, handle: (url: URL, init: RequestInit | undef
   if (handled) return handled
   const [, , resource, id, action] = url.pathname.split('/')
   const paymentId = id?.replace(/^(pi|ch)_/u, '')
-  const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount: 10000, currency: 'usd', created: 1_790_000_000,
+  const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount: 10000, amount_captured: statuses[paymentId!] === 'succeeded' ? 10000 : 0, currency: 'usd', created: 1_790_000_000,
    payment_intent: `pi_${paymentId}`, receipt_url: 'https://pay.stripe.com/receipts/proof', billing_details: { email: 'buyer@mail-fixture.blawby.com' } }
   const intent = () => ({ id: `pi_${paymentId}`, object: 'payment_intent', livemode: false, currency: 'usd', amount: 10000,
    amount_received: statuses[paymentId!] === 'succeeded' ? 10000 : 0, status: statuses[paymentId!], client_secret: `pi_${paymentId}_secret`,
-   payment_method: 'pm_proof', latest_charge: ['succeeded', 'requires_capture'].includes(statuses[paymentId!]!) ? charge : null,
+   payment_method: 'pm_proof', latest_charge: ['succeeded', 'requires_capture'].includes(statuses[paymentId!]!) ? { ...charge, amount_captured: statuses[paymentId!] === 'succeeded' ? charge.amount : 0 } : null,
    cancellation_reason: cancellations.get(paymentId!) ?? null, last_payment_error: null, metadata: { [paymentId === 'authenticating' ? 'blawby_payment_id' : 'krabiclaw_payment_id']: paymentId } })
   if (resource === 'payment_intents' && action === 'confirm') { calls.confirm.push(paymentId!); return Response.json(intent()) }
   if (resource === 'payment_intents' && action === 'capture') { calls.capture.push(paymentId!); statuses[paymentId!] = 'succeeded'; return Response.json(intent()) }
@@ -1261,14 +1261,14 @@ function fakeStripe(t: TestContext, handle: (url: URL, init: RequestInit | undef
  })
  return calls
 }
-test('a rent link for a manually entered stay closes only its own month after Stripe confirms payment', { timeout: 120_000 }, async t => {
+for (const mode of ['standard', 'separate'] as const) test(`a rent link for a manually entered stay closes only its own month after Stripe confirms payment (${mode})`, { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv, events } = await boot()
  try {
   const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
     NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_proof', STRIPE_PAYMENTS_METHOD_CONFIGURATION: 'pmc_proof' } as CloudflareEnv
   await db.batch([
    db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('rent-plan','business',?,'active',1)").bind(ORG),
-   db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,stripe_refreshed_at,created_at,updated_at) VALUES('rent-account',?,'acct_seller',0,'US','ready','active',?,?,?)").bind(ORG, NOW, NOW, NOW),
+   db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,fee_mode,stripe_refreshed_at,created_at,updated_at) VALUES('rent-account',?,'acct_seller',0,'US','ready','active',?,?,?,?)").bind(ORG, mode, NOW, NOW, NOW),
    db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','rent-home',?,'Garden flat','garden-flat','host','host')").bind(ORG),
    db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('rent-variant',?,'rent-home','Night','host','host')").bind(ORG),
    db.prepare(`INSERT INTO bookings(id,organization_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,currency)
@@ -1284,6 +1284,7 @@ test('a rent link for a manually entered stay closes only its own month after St
   let description: string | null = null
   let status = 'draft'
   let sent = false
+  let applicationFee = 0
   const created = Date.parse(NOW) / 1000
   const url = 'https://invoice.stripe.com/i/rent-proof'
   const stripeCalls = fakeStripe(t, (request, init) => {
@@ -1302,7 +1303,8 @@ test('a rent link for a manually entered stay closes only its own month after St
      status = 'open'
      return Response.json({ id: 'in_rent', status, hosted_invoice_url: url, amount_remaining: 310000 })
     case '/v1/invoices/in_rent':
-     return Response.json({ id: 'in_rent', livemode: false, status, hosted_invoice_url: url, currency: 'usd', description, metadata, customer_email: 'tenant@mail-fixture.blawby.com',
+     if (init?.method === 'POST') applicationFee = Number(body.get('application_fee_amount'))
+     return Response.json({ id: 'in_rent', livemode: false, status, automatic_tax: { enabled: false }, amount_due: 310000, hosted_invoice_url: url, currency: 'usd', description, metadata, customer_email: 'tenant@mail-fixture.blawby.com',
       amount_paid: status === 'paid' ? 310000 : 0, amount_remaining: status === 'paid' ? 0 : 310000, status_transitions: { paid_at: created },
       payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_rent' } }] } })
     case '/v1/invoices/in_rent/send':
@@ -1313,7 +1315,7 @@ test('a rent link for a manually entered stay closes only its own month after St
       created, receipt_url: 'https://pay.stripe.com/receipts/rent', billing_details: {} })
     case '/v1/payment_intents/pi_rent':
      return Response.json({ id: 'pi_rent', currency: 'usd', created, status: 'succeeded',
-      latest_charge: { id: 'ch_rent', amount: 310000, created, receipt_url: 'https://pay.stripe.com/receipts/rent', billing_details: { email: null } } })
+      latest_charge: { id: 'ch_rent', amount: 310000, amount_captured: 310000, application_fee_amount: applicationFee, created, receipt_url: 'https://pay.stripe.com/receipts/rent', billing_details: { email: null } } })
     default: return null
    }
   }, {})
@@ -1331,13 +1333,14 @@ test('a rent link for a manually entered stay closes only its own month after St
   assert.deepEqual((await db.prepare("SELECT captured_amount, created_at FROM payments WHERE subject_id='manual-rent'").all()).results,
     [{ captured_amount: 310000, created_at: NOW }])
   await events.drain(env, 'payment.captured')
-  assert.deepEqual(stripeCalls.billed, ['krabiclaw_captured_volume:310000'])
+  assert.equal(applicationFee, mode === 'standard' ? 4340 : 0)
+  assert.deepEqual(stripeCalls.billed, mode === 'standard' ? [] : ['krabiclaw_captured_volume:310000'])
   assert.deepEqual((await db.prepare("SELECT conversation_id FROM messages WHERE event_name='payment.payment_captured'").all()).results,
     [{ conversation_id: 'rent-conversation' }])
  } finally { await runtime.dispose() }
 })
 
-test('an existing split-rent lease authorizes each remaining installment and reminders honor tenant unsubscribe', { timeout: 120_000 }, async t => {
+for (const mode of ['standard', 'separate'] as const) test(`an existing split-rent lease authorizes each remaining installment and reminders honor tenant unsubscribe (${mode})`, { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv } = await boot()
  try {
   const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
@@ -1349,7 +1352,7 @@ test('an existing split-rent lease authorizes each remaining installment and rem
   const bookingId = 'existing-manual-lease'
   await db.batch([
    db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('lease-plan','business',?,'active',1)").bind(ORG),
-   db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,stripe_refreshed_at,created_at,updated_at) VALUES('lease-account',?,'acct_seller',0,'US','ready','active',?,?,?)").bind(ORG, NOW, NOW, NOW),
+   db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,fee_mode,stripe_refreshed_at,created_at,updated_at) VALUES('lease-account',?,'acct_seller',0,'US','ready','active',?,?,?,?)").bind(ORG, mode, NOW, NOW, NOW),
    db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','lease-home',?,'Garden flat','garden-flat','host','host')").bind(ORG),
    db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('lease-variant',?,'lease-home','Night','host','host')").bind(ORG),
    db.prepare("INSERT INTO business_locations(id,organization_id,title,slug,status,timezone) VALUES('lease-site',?,'Garden Flat','garden-flat','active','UTC')").bind(ORG),
@@ -1389,7 +1392,8 @@ test('an existing split-rent lease authorizes each remaining installment and rem
   let paid = false
   let manual = false
   let manualInvoices = 0
-  let manualStatus = 'open'
+  let manualStatus = 'draft'
+  const fees = new Map<string, number>()
   const hostedRentUrl = 'https://invoice.stripe.com/i/lease-pre-due'
   let manualHostedUrl: string | null = hostedRentUrl
   const invoices = new Map<string, Record<string, string>>()
@@ -1423,21 +1427,24 @@ test('an existing split-rent lease authorizes each remaining installment and rem
     return Response.json({ id: 'ii_lease' })
    }
    if (request.pathname === '/v1/invoices/in_lease_pre_due/finalize' || request.pathname === '/v1/invoices/in_lease_pre_due') {
-    return Response.json({ id: 'in_lease_pre_due', status: manualStatus, hosted_invoice_url: manualHostedUrl, amount_remaining: 50000 })
+    if (request.pathname.endsWith('/finalize')) manualStatus = 'open'
+    if (body.has('application_fee_amount')) fees.set('in_lease_pre_due', Number(body.get('application_fee_amount')))
+    return Response.json({ id: 'in_lease_pre_due', status: manualStatus, hosted_invoice_url: manualHostedUrl, amount_due: 50000, amount_remaining: 50000, automatic_tax: { enabled: false } })
    }
    if (request.pathname.startsWith('/v1/invoices/in_lease_')) {
     const invoice = request.pathname.split('/').at(-1)!
-    if (init?.method === 'POST') scheduled.push({ invoice, due_at: body.get('automatically_finalizes_at') })
+    if (body.has('application_fee_amount')) fees.set(invoice, Number(body.get('application_fee_amount')))
+    if (body.has('automatically_finalizes_at')) scheduled.push({ invoice, due_at: body.get('automatically_finalizes_at') })
     if (init?.method === 'DELETE') voided.push(invoice)
     if (invoice === 'in_lease_1' && paid) return Response.json({ id: invoice, status: 'paid', currency: 'usd', livemode: false,
       amount_paid: 25000, metadata: invoices.get(invoice), status_transitions: { paid_at: Math.floor(Date.now() / 1000) },
       payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_lease_rent' } }] } })
     const charge = scheduled.find(item => item.invoice === invoice)
-    return Response.json({ id: invoice, status: 'draft', collection_method: 'charge_automatically', auto_advance: true,
-      automatically_finalizes_at: Number(charge?.due_at), total: invoice === 'in_lease_1' ? 25000 : 50000 })
+    return Response.json({ id: invoice, status: 'draft', collection_method: 'charge_automatically', auto_advance: Boolean(charge), automatic_tax: { enabled: false },
+      automatically_finalizes_at: Number(charge?.due_at), amount_due: invoice === 'in_lease_1' ? 25000 : 50000, total: invoice === 'in_lease_1' ? 25000 : 50000 })
    }
    if (request.pathname === '/v1/payment_intents/pi_lease_rent') return Response.json({ id: 'pi_lease_rent', status: 'succeeded',
-     currency: 'usd', created: Math.floor(Date.now() / 1000), latest_charge: { id: 'ch_lease_rent', amount: 25000, receipt_url: 'https://pay.stripe.com/receipts/lease', billing_details: {} } })
+     currency: 'usd', created: Math.floor(Date.now() / 1000), latest_charge: { id: 'ch_lease_rent', amount: 25000, amount_captured: 25000, application_fee_amount: fees.get('in_lease_1') ?? 0, receipt_url: 'https://pay.stripe.com/receipts/lease', billing_details: {} } })
    return null
   }, {})
   const review = await rentState(db, ORG, bookingId)
@@ -1461,6 +1468,7 @@ test('an existing split-rent lease authorizes each remaining installment and rem
   for (const id of ['evt_lease_authorized', 'evt_lease_authorized_again']) await processPaymentEvent(db, getStripe(env), {
     id, type: 'checkout.session.completed', livemode: false, account: 'acct_seller', data: { object: session() },
   } as unknown as Stripe.Event, env)
+  assert.deepEqual([...fees.values()], mode === 'standard' ? [350, 700, 700] : [])
   assert.deepEqual(scheduled.map(invoice => new Date(Number(invoice.due_at) * 1000).toISOString()), [due(1), day(2), due(2)].map(value => value + 'T09:00:00.000Z'))
   await db.prepare("UPDATE bookings SET rent_settings_json=json_remove(rent_settings_json,'$.reminder_opt_out_email') WHERE id=?").bind(bookingId).run()
   const scheduledBody = await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at)
@@ -1597,11 +1605,12 @@ test('a card is authorized, booked, then captured, and an expired payment window
  } finally { await runtime.dispose() }
 })
 
-test('a month Stripe collects closes its Today task and a refund of it reopens it, through the payment webhooks (#2079), and a session\'s balance after its deposit closes when the host records it and follows its party size (#2179)', { timeout: 120_000 }, async t => {
- const { db, runtime, env: bootEnv } = await boot()
+test('a Standard installment uses finalized Stripe Tax, then its payment closes its Today task and a refund of it reopens it, through the payment webhooks (#2079), and a session\'s balance after its deposit closes when the host records it and follows its party size (#2179)', { timeout: 120_000 }, async t => {
+ const { db, runtime, env: bootEnv, events } = await boot()
  try {
   const env = stripeEnv(bootEnv)
   await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,created_at,updated_at) VALUES('connected',?,'acct_seller',0,'US','ready',?,?)").bind(ORG, NOW, NOW).run()
+  await db.prepare("INSERT INTO stripe_connected_customers VALUES('guest','acct_seller',0,'cus_guest',?)").bind(NOW).run()
   // A two-month stay booked on the site: its checkout froze the plan and paid January; February has begun unpaid.
   await db.batch([
    db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','home',?,'Garden flat','garden-flat','host','host')").bind(ORG),
@@ -1609,7 +1618,7 @@ test('a month Stripe collects closes its Today task and a refund of it reopens i
    db.prepare(`INSERT INTO bookings(id,organization_id,user_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,currency,channel,owner)
      VALUES('lease',?,'guest','home','home-variant','2026-01-01','2026-03-01','UTC',1,1,0,0,'confirmed','{}',200000,'USD','direct','app')`).bind(ORG),
    db.prepare(`INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,currency,amount,captured_amount,stripe_payment_intent_id,price_snapshot_json,created_at,updated_at)
-     VALUES('january',?,'guest','acct_seller',0,'booking','lease','USD',100000,100000,'pi_january',?,?,?)`).bind(ORG, JSON.stringify({ title: 'Garden flat', stay: { timezone: 'UTC' }, price: { tax_behavior: 'exclusive' }, automatic_tax: false,
+     VALUES('january',?,'guest','acct_seller',0,'booking','lease','USD',100000,100000,'pi_january',?,?,?)`).bind(ORG, JSON.stringify({ title: 'Garden flat', stay: { timezone: 'UTC' }, price: { tax_behavior: 'exclusive' }, automatic_tax: true, fee_mode: 'standard',
      installments: [{ period_start: '2026-01-01', period_end: '2026-02-01', amount_minor: 100000 }, { period_start: '2026-02-01', period_end: '2026-03-01', amount_minor: 100000 }] }), '2025-12-20T00:00:00.000Z', '2025-12-20T00:00:00.000Z'),
   ])
   // Debts from before payment tasks were stored get theirs, one per thing still to pay.
@@ -1618,27 +1627,97 @@ test('a month Stripe collects closes its Today task and a refund of it reopens i
   const owes = async () => (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.flatMap(booking => booking.items.map(item => [booking.booking_id, item.label, item.owed_minor]))
   assert.deepEqual([await february(), await owes()], ['open', [['lease', 'Rent for Feb 1 – Mar 1', 100000]]])
 
-  const created = Date.parse('2026-02-01T09:00:00.000Z') / 1000
-  fakeStripe(t, (url) => {
-   if (url.pathname === '/v1/invoices/in_february') return Response.json({ id: 'in_february', object: 'invoice', livemode: false, currency: 'usd', amount_paid: 100000, description: 'Garden flat, 2026-02-01 to 2026-03-01',
-    metadata: { blawby_booking_id: 'lease', blawby_payment_id: 'january', blawby_period_start: '2026-02-01', blawby_period_end: '2026-03-01' }, total_taxes: [], status_transitions: { paid_at: created },
-    payments: { object: 'list', data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_february' } }] } })
-   if (url.pathname === '/v1/payment_intents/pi_february') return Response.json({ id: 'pi_february', object: 'payment_intent', livemode: false, created, currency: 'usd', amount: 100000, amount_received: 100000, status: 'succeeded',
-    latest_charge: { id: 'ch_february', object: 'charge', amount: 100000, created, receipt_url: 'https://pay.stripe.com/receipts/february', billing_details: { email: null } }, metadata: {} })
-   if (url.pathname === '/v1/refunds/re_february') return Response.json({ id: 're_february', object: 'refund', amount: 100000, currency: 'usd', status: 'succeeded', payment_intent: 'pi_february', reason: 'requested_by_customer', metadata: {} })
+  const dueAt = Date.parse('2026-02-01T09:00:00.000Z')
+  const created = dueAt / 1000
+  const metadata = {
+   blawby_booking_id: 'lease', blawby_payment_id: 'january', blawby_period_start: '2026-02-01',
+   blawby_period_end: '2026-03-01', blawby_collect_at: String(dueAt),
+  }
+  const draft = { id: 'in_tax', object: 'invoice', livemode: false, currency: 'usd', status: 'draft', amount_paid: 0,
+   amount_due: 100000, amount_remaining: 100000, auto_advance: false, automatic_tax: { enabled: true, status: null as string | null },
+   default_payment_method: 'pm_proof', metadata, lines: { data: [{ amount: 100000 }] } }
+  const revision = { ...draft, id: 'in_february', from_invoice: { invoice: draft.id } }
+  let fee = 0, listReads = 0, paid = false
+  const response = (invoice: typeof draft) => Response.json(invoice)
+  const list = (data: (typeof draft)[]) => Response.json({ object: 'list', data, has_more: false })
+  fakeStripe(t, (url, init) => {
+   const body = new URLSearchParams(String(init?.body))
+   if (url.pathname === '/v1/invoices' && init?.method === 'POST') {
+    if (body.has('from_invoice[invoice]')) {
+     assert.equal(body.get('from_invoice[invoice]'), draft.id)
+     assert.equal(draft.automatic_tax.status, 'complete')
+     return response(revision)
+    }
+    assert.equal(body.get('auto_advance'), 'false')
+    assert.equal(body.get('metadata[blawby_collect_at]'), String(dueAt))
+    return response(draft)
+   }
+   if (url.pathname === '/v1/invoiceitems') return Response.json({ object: 'invoiceitem', id: 'ii_february' })
+   if (url.pathname === '/v1/invoices') {
+    listReads++
+    const status = url.searchParams.get('status')
+    return list([draft, revision].filter(invoice => invoice.status === status && (invoice === draft || fee > 0)))
+   }
+   if (url.pathname === '/v1/invoices/in_tax/finalize') {
+    assert.equal(body.get('auto_advance'), 'false')
+    Object.assign(draft, { status: 'open', amount_due: 106625, amount_remaining: 106625, automatic_tax: { enabled: true, status: 'complete' } })
+    return response(draft)
+   }
+   if (url.pathname === '/v1/invoices/in_february/finalize') {
+    assert.equal(body.get('auto_advance'), 'false')
+    assert.equal(fee, 1493)
+    draft.status = 'void'
+    Object.assign(revision, { status: 'open', amount_due: draft.amount_due, amount_remaining: draft.amount_due, automatic_tax: draft.automatic_tax })
+    return response(revision)
+   }
+   if (url.pathname === '/v1/invoices/in_february') {
+    if (init?.method === 'POST') {
+     if (body.get('auto_advance') === 'true') {
+      assert.equal(revision.status, 'open')
+      assert.equal(revision.auto_advance, false)
+      revision.auto_advance = true
+     } else {
+      assert.equal(body.get('default_payment_method'), 'pm_proof')
+      fee = Number(body.get('application_fee_amount'))
+     }
+     return response(revision)
+    }
+    return Response.json({ ...revision, description: 'Garden flat, 2026-02-01 to 2026-03-01',
+     ...(paid ? { status: 'paid', amount_paid: 106625, total_taxes: [{ amount: 6625 }], status_transitions: { paid_at: created },
+      payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_february' } }] } } : {}) })
+   }
+   if (url.pathname === '/v1/payment_intents/pi_february') return Response.json({ id: 'pi_february', object: 'payment_intent', livemode: false, created, currency: 'usd', amount: 106625, amount_received: 106625, status: 'succeeded',
+    latest_charge: { id: 'ch_february', object: 'charge', amount: 106625, amount_captured: 106625, application_fee_amount: 1493, created, receipt_url: 'https://pay.stripe.com/receipts/february', billing_details: { email: null } }, metadata: {} })
+   if (url.pathname === '/v1/refunds/re_february') return Response.json({ id: 're_february', object: 'refund', amount: 106625, currency: 'usd', status: 'succeeded', payment_intent: 'pi_february', reason: 'requested_by_customer', metadata: {} })
    return null
-  }, {})
+  }, { january: 'succeeded' })
   const stripe = getStripe(env)
   const deliver = (id: string, type: string, object: Record<string, unknown>) => processPaymentEvent(db, stripe, { id, type, account: 'acct_seller', livemode: false, data: { object } } as unknown as Stripe.Event, env)
+
+  await scheduleStayInstallments(env, await requirePayment(db, ORG, 'january'), 'lease')
+  assert.deepEqual(events.take('business.wake')?.body, { type: 'business.wake', organization_id: ORG, kind: 'checkout', due_at: dueAt })
+  assert.equal(await dispatchStayCheckoutDeadlines(env, ORG, dueAt - 1), dueAt)
+  assert.equal(draft.status, 'draft')
+  assert.equal(await dispatchStayCheckoutDeadlines(env, ORG, dueAt), null)
+  assert.deepEqual([draft.status, revision.status, revision.auto_advance, fee], ['void', 'open', true, 1493])
+  await deliver('evt_declined', 'invoice.payment_failed', revision)
+  assert.deepEqual(events.take('payment.financial')?.body, { type: 'payment.financial', organization_id: ORG, payment_id: 'january',
+   notice: { kind: 'payment_failed', nativeId: revision.id, status: 'invoice.payment_failed', amount: 106625, hostedInvoiceId: revision.id } })
+  assert.equal(await dispatchStayCheckoutDeadlines(env, ORG, dueAt + 1000), null)
+  paid = true
 
   // Stripe collects February: its payment is recorded and its Today task closes in the same batch; a redelivery changes nothing.
   for (const id of ['evt_in_february', 'evt_in_february_again']) await deliver(id, 'invoice.paid', { id: 'in_february', metadata: {} })
   assert.equal(await db.prepare("SELECT count(*) n FROM payments WHERE subject_id = 'lease'").first('n'), 2)
   assert.deepEqual([await february(), await owes()], ['done', []])
+  assert.deepEqual(await db.prepare("SELECT captured_amount,tax_amount FROM payments WHERE stripe_payment_intent_id='pi_february'").first(), { captured_amount: 106625, tax_amount: 6625 })
+  const before = listReads
+  await dispatchStayCheckoutDeadlines(env, ORG, dueAt + 2000)
+  assert.equal(listReads, before)
 
   // February's money given back is owed again.
   await deliver('evt_re_february', 'refund.updated', { id: 're_february', metadata: {} })
-  assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE stripe_payment_intent_id = 'pi_february'").first('refunded_amount'), 100000)
+  assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE stripe_payment_intent_id = 'pi_february'").first('refunded_amount'), 106625)
   assert.deepEqual([await february(), await owes()], ['open', [['lease', 'Rent for Feb 1 – Mar 1', 100000]]])
 
   // A table for two at $100 a guest, booked with a $50 deposit (#2179): the rest is one balance due on its day.
@@ -2329,7 +2408,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   // The configured demo business takes real checkouts.
   await db.prepare("UPDATE organization SET subdomain='demo' WHERE id=?").bind(ORG).run()
   await db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('goods-plan','business',?,'active',1)").bind(ORG).run()
-  const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false })
+  const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false, feeMode: 'standard' })
   await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'TH', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
   // A studio that ships to Laos: one set in Ruby reds on the shelf (sold only from stock), Celadon made to order.
   await db.batch([
@@ -2355,14 +2434,15 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
    const url = new URL(request instanceof Request ? request.url : String(request))
    if (url.origin !== 'https://api.stripe.com') return realFetch(request, init)
-   if (url.pathname === '/v2/core/accounts/acct_seller') return Response.json({ id: 'acct_seller', livemode: false, dashboard: 'express', identity: { country: 'TH' }, defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'stripe' } }, configuration: { merchant: { capabilities: { card_payments: { status: 'active', status_details: [] } } } }, requirements: { entries: [] } })
-   if (url.pathname === '/v1/payment_method_configurations') return Response.json({ data: [{ id: 'pmc_child', parent: 'pmc_parent', active: true }], has_more: false })
-   if (url.pathname === '/v1/billing/meter_events') return Response.json({ object: 'billing.meter_event' })
+   if (url.pathname === '/v2/core/accounts/acct_seller') return Response.json({ id: 'acct_seller', livemode: false, dashboard: 'full', identity: { country: 'TH' }, defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' } }, configuration: { merchant: { capabilities: { card_payments: { status: 'active', status_details: [] } } } }, requirements: { entries: [] } })
+   if (url.pathname === '/v1/payment_method_configurations') return Response.json({ data: [{ id: 'pmc_child', parent: null, is_default: true, active: true }], has_more: false })
+   if (url.pathname === '/v1/billing/meter_events') assert.fail('A Standard payment must not be reported to Stripe Billing')
    if (url.pathname === '/v1/refunds' && init?.method === 'GET') return Response.json({ object: 'list', data: [], has_more: false })
    const body = new URLSearchParams(String(init?.body ?? ''))
    if (url.pathname === '/v1/checkout/sessions' && init?.method === 'POST') {
     const key = new Headers(init.headers).get('idempotency-key')
     assert.ok(key)
+    assert.equal(body.get('subscription_data[application_fee_percent]'), '1.4')
     membershipKeys.push(key)
     return Response.json({ object: 'checkout.session', livemode: false, url: `https://checkout.stripe.com/c/pay/cs_test_${new Set(membershipKeys).size}` })
    }
@@ -2370,6 +2450,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     const id = body.get('metadata[blawby_payment_id]')!
     statuses[id] = 'requires_payment_method'
     amounts[id] = Number(body.get('amount'))
+    assert.equal(Number(body.get('application_fee_amount')), Math.round(amounts[id]! * 0.014))
     calls.push(`create:${body.get('amount')}`)
     return Response.json({ id: `pi_${id}`, object: 'payment_intent', client_secret: `pi_${id}_secret`, livemode: false, amount: Number(body.get('amount')), currency: 'usd', status: 'requires_payment_method', metadata: { blawby_payment_id: id } })
    }
@@ -2381,12 +2462,12 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    const [, , resource, id, action] = url.pathname.split('/')
    const paymentId = id!.replace(/^(pi|ch)_/u, '')
    const amount = amounts[paymentId]
-   const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount, amount_captured: statuses[paymentId] === 'succeeded' ? amount : 0, amount_refunded: 0,
+   const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount, amount_captured: statuses[paymentId] === 'succeeded' ? amount : 0, amount_refunded: 0, application_fee_amount: Math.round(amount * 0.014),
     currency: 'usd', created: 1_790_000_000, payment_intent: `pi_${paymentId}`, receipt_url: 'https://pay.stripe.com/receipts/order', billing_details: { email: 'buyer@example.com' } }
-   const intent = () => ({ id: `pi_${paymentId}`, object: 'payment_intent', livemode: false, currency: 'usd', amount, amount_received: statuses[paymentId] === 'succeeded' ? amount : 0, status: statuses[paymentId],
-    payment_method: 'pm_proof', latest_charge: ['succeeded', 'requires_capture'].includes(statuses[paymentId]!) ? charge : null, cancellation_reason: statuses[paymentId] === 'canceled' ? 'abandoned' : null, last_payment_error: null, metadata: { blawby_payment_id: paymentId } })
+   const intent = () => ({ id: `pi_${paymentId}`, object: 'payment_intent', livemode: false, currency: 'usd', amount, amount_received: statuses[paymentId] === 'succeeded' ? amount : 0, status: statuses[paymentId], amount_capturable: amount,
+    payment_method: 'pm_proof', latest_charge: ['succeeded', 'requires_capture'].includes(statuses[paymentId]!) ? { ...charge, amount_captured: statuses[paymentId!] === 'succeeded' ? charge.amount : 0 } : null, cancellation_reason: statuses[paymentId] === 'canceled' ? 'abandoned' : null, last_payment_error: null, metadata: { blawby_payment_id: paymentId } })
    if (resource === 'payment_intents' && action === 'capture' && declined.has(paymentId)) { calls.push(`capture:${paymentId}`); return Response.json({ error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.' } }, { status: 402 }) }
-   if (resource === 'payment_intents' && action === 'capture') { calls.push(`capture:${paymentId}`); statuses[paymentId] = 'succeeded'; return Response.json(intent()) }
+   if (resource === 'payment_intents' && action === 'capture') { assert.equal(Number(body.get('application_fee_amount')), Math.round(amount * 0.014)); calls.push(`capture:${paymentId}`); statuses[paymentId] = 'succeeded'; return Response.json(intent()) }
    if (resource === 'payment_intents' && action === 'cancel') { calls.push(`cancel:${paymentId}`); statuses[paymentId] = 'canceled'; return Response.json(intent()) }
    if (resource === 'payment_intents') return Response.json(intent())
    if (resource === 'charges') return Response.json(charge)
@@ -2458,6 +2539,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal(paid?.ship_by, quote.ship_by)
   assert.equal(await db.prepare("SELECT due_at FROM tasks WHERE subject_id = ?").bind(paid!.id).first('due_at'), new Date(`${quote.ship_by}T23:59:00+07:00`).toISOString())
   await events.drain(env, 'payment.captured')
+  assert.equal(await db.prepare("SELECT count(*) FROM usage_events WHERE resource='captured_volume' AND payment_id=?").bind(handoff.payment_id).first('count(*)'), 0)
   // The receipt lists what was paid as Shopify's does: subtotal, the shipping rate, total.
   const receipt = String(await db.prepare("SELECT email_json FROM guest_thread_deliveries WHERE email_json LIKE '%#1001 confirmed%'").first('email_json'))
   assert.match(receipt, /Subtotal[\s\S]*\$90\.00[\s\S]*EMS · \$10\.00/u)

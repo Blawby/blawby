@@ -1,3 +1,4 @@
+import { PAYMENTS_FEE_RATE, ratePercent } from '~/shared/billing-model'
 /**
  * Memberships (#1907): an offering bought for a recurring price, with no
  * session to book. Stripe owns the agreement: Checkout in subscription mode on
@@ -85,7 +86,7 @@ export async function createMembershipCheckout(db: DbClient, env: CloudflareEnv,
   const customer = input.buyer.isAnonymous ? null : await connectedBuyerCustomer(db, stripe, input.buyer, stripeAccount, connected.livemode)
   const title = product.variants.filter(entry => entry.active).length > 1 ? `${product.name} (${variant.name})` : product.name
   const metadata = {
-    [PRODUCT_KEY]: product.id, blawby_variant_id: variant.id, blawby_price_id: price.id, blawby_location_id: locationId ?? '',
+    [PRODUCT_KEY]: product.id, blawby_fee_mode: connected.fee_mode, blawby_variant_id: variant.id, blawby_price_id: price.id, blawby_location_id: locationId ?? '',
     blawby_buyer_user_id: input.buyer.id, blawby_guest_name: guest.name, blawby_guest_email: guest.email, blawby_guest_phone: guest.phone ?? '',
     blawby_title: title, blawby_terms: formatBillingTerms(formatMinorAmount(price.unit_amount, price.currency), price),
   }
@@ -106,7 +107,7 @@ export async function createMembershipCheckout(db: DbClient, env: CloudflareEnv,
     automatic_tax: { enabled: acceptance.automaticTax },
     // The member pays the price the business set, in its currency, as the page and the business's records state it; Stripe's Adaptive Pricing would show another currency's amount.
     adaptive_pricing: { enabled: false },
-    subscription_data: { description: title, metadata },
+    subscription_data: { description: title, metadata, ...(connected.fee_mode === 'standard' ? { application_fee_percent: Number(ratePercent(PAYMENTS_FEE_RATE)) } : {}) },
     metadata,
     success_url: new URL(`/memberships/{CHECKOUT_SESSION_ID}`, input.siteOrigin).toString().replace('%7BCHECKOUT_SESSION_ID%7D', '{CHECKOUT_SESSION_ID}'),
     cancel_url: new URL(productPath, input.siteOrigin).toString(),
@@ -368,7 +369,7 @@ export async function recordMembershipPayment(db: DbClient, stripe: Stripe, env:
   const conversationId = crypto.randomUUID()
   await recordPaidInvoice(db, stripe, env, invoice, {
     organizationId, stripeAccount, livemode: Number(livemode), subjectType: 'membership', subjectId: subscriptionId, buyerUserId, locationId, currency,
-    snapshot: { title, product_id: productId, variant_id: metadata.blawby_variant_id ?? null, price_id: metadata.blawby_price_id ?? null, quantity: 1,
+    snapshot: { title, fee_mode: metadata.blawby_fee_mode, product_id: productId, variant_id: metadata.blawby_variant_id ?? null, price_id: metadata.blawby_price_id ?? null, quantity: 1,
       membership: { subscription_id: subscriptionId, member_name: guest.name, ...period, ...(first ? { conversation_id: conversationId } : {}) } },
   }, paymentId => first ? requestInsertQueries({
     id: conversationId, kind: 'contact', organization_id: organizationId, location_id: locationId, booking_id: null, user_id: buyerUserId, created_at: new Date().toISOString(),

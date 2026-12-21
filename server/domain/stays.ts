@@ -1093,11 +1093,16 @@ export async function unitHomeRemovalQueries(db: DbClient, organizationId: strin
 }
 
 /** The nights two homes both hold from today: their reservations and pending requests, which sharing availability would turn into a double booking. */
-const unitOverlapSql = `FROM occupied_stay_nights mine
+const unitOverlapSql = `SELECT mine.date, mine.booking_id, theirs.booking_id AS other_booking_id, a.version, b.version AS other_version,
+    a.status, b.status AS other_status
+  FROM occupied_stay_nights mine
   JOIN occupied_stay_nights theirs ON theirs.organization_id = mine.organization_id AND theirs.product_id = ? AND theirs.date = mine.date AND theirs.booking_id <> mine.booking_id
-  WHERE mine.organization_id = ? AND mine.product_id = ? AND mine.source_product_id = mine.product_id AND mine.date >= ?`
+  JOIN bookings a ON a.organization_id = mine.organization_id AND a.id = mine.booking_id
+  JOIN bookings b ON b.organization_id = theirs.organization_id AND b.id = theirs.booking_id
+  WHERE mine.organization_id = ? AND mine.product_id = ? AND mine.source_product_id = mine.product_id AND mine.date >= ?
+  ORDER BY mine.date, mine.booking_id, theirs.booking_id`
 
-export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: StayAccess, productId: string, unit_with_product_id: unknown, locale = 'en') {
+export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: StayAccess, productId: string, unit_with_product_id: unknown, locale = 'en', reviewed_overlaps?: unknown) {
   if (access.manage && access.operationalOnly) fail(403, 'STAY_ROLE_REQUIRED', 'This change requires access to every home sharing the unit.', 'unit_with_product_id')
   const homeAccess = await stayOperationAccess(db, access, { listingId: productId })
   const home = await readStayHome(db, homeAccess, productId)
@@ -1119,6 +1124,18 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
   const from = homeToday(home.timezone), to = addLocalDays(from, STAY_CALENDAR_DAYS)
   const dates = nightDates([[from, to]])
   const joining = target && !(home.unit_id && home.unit_id === target.unit_id)
+  const reviewed: unknown[][] = []
+  if (reviewed_overlaps !== undefined) {
+    requireManager(access)
+    if (!joining || !Array.isArray(reviewed_overlaps) || !reviewed_overlaps.length) {
+      fail(422, 'INVALID_STAY_FIELD', 'Review the conflicting nights before linking the homes.', 'reviewed_overlaps')
+    }
+    for (const row of reviewed_overlaps) {
+      if (!Array.isArray(row) || row.length !== 5) fail(422, 'INVALID_STAY_FIELD', 'Review each conflicting date and both reservations.', 'reviewed_overlaps')
+      reviewed.push([...row, 'confirmed', 'confirmed'])
+    }
+  }
+  // Compare the exact reservation pairs and dates inside the join batch. A pending request can never be acknowledged.
   const overlapParams = target ? [target.product_id, access.organizationId, productId, from] : []
   const affectedBefore = 1 + manage.length + Number(Boolean(joining))
   const results = await executeBatch(db, [
@@ -1130,7 +1147,9 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
         THEN NULL ELSE json_extract('{}', 'STAY_UNIT_HOME_CHANGED') END`,
       params: [JSON.stringify([home, ...(target ? [target] : [])].map(home => ({ product_id: home.product_id, unit_id: home.unit_id ?? null }))), access.organizationId, home.timezone, target ? 2 : 1] },
     ...manage,
-    ...(joining ? [{ query: `SELECT CASE WHEN EXISTS (SELECT 1 ${unitOverlapSql}) THEN json_extract('{}', 'STAY_UNIT_OVERLAP') END`, params: overlapParams }] : []),
+    ...(joining ? [{ query: `SELECT CASE WHEN (SELECT json_group_array(json_array(date, booking_id, other_booking_id, version, other_version, status, other_status))
+        FROM (${unitOverlapSql})) <> ? THEN json_extract('{}', 'STAY_UNIT_OVERLAP') END`,
+      params: [...overlapParams, JSON.stringify(reviewed)] }] : []),
     members,
     pendingConnectedChannelNightsQuery(access.organizationId, productId, dates, now, null, 'unit'),
     ...(target ? [
@@ -1147,12 +1166,14 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
     if (String(cause).includes('STAY_UNIT_ACCESS_CHANGED')) fail(403, 'STAY_ROLE_REQUIRED', 'This change requires access to every home sharing the unit.', 'unit_with_product_id')
     if (String(cause).includes('STAY_UNIT_HOME_CHANGED')) fail(409, 'STAY_HOME_CHANGED', 'A selected home changed. Reload and choose it again.', 'unit_with_product_id')
     if (String(cause).includes('STAY_UNIT_OVERLAP')) {
-      const nights = await queryAll<{ date: string }>(db, `SELECT DISTINCT mine.date ${unitOverlapSql} ORDER BY mine.date`, overlapParams)
+      const nights = await queryAll<{ date: string; booking_id: string; other_booking_id: string; version: number; other_version: number; status: string; other_status: string }>(db, unitOverlapSql, overlapParams)
       const day = (date: string) => new Date(`${date}T00:00:00Z`)
       const shown = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
       const first = nights[0], last = nights.at(-1)
       const blocked = first && last ? (first.date === last.date ? shown.format(day(first.date)) : shown.formatRange(day(first.date), day(last.date))) : null
-      fail(409, 'STAY_UNIT_OVERLAP', blocked ? `Both homes have reservations on ${blocked}.` : 'Both homes have reservations on the same nights.', 'unit_with_product_id')
+      fail(409, 'STAY_UNIT_OVERLAP', blocked ? `Both homes have reservations on ${blocked}.` : 'Both homes have reservations on the same nights.', 'unit_with_product_id',
+        access.manage && nights.every(row => row.status === 'confirmed' && row.other_status === 'confirmed')
+          ? { overlaps: nights.map(row => [row.date, row.booking_id, row.other_booking_id, row.version, row.other_version]) } : {})
     }
     throw cause
   })
@@ -1179,8 +1200,8 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
  */
 export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, stayImport?: StayImportWrite): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced }> {
   if ('unit_with_product_id' in body) {
-    if (Object.keys(body).some(key => !['unit_with_product_id', 'updated_at'].includes(key))) fail(422, 'INVALID_DETAIL', 'Change shared availability on its own.', 'unit_with_product_id')
-    return setStayUnit(db, env, access, productId, body.unit_with_product_id)
+    if (Object.keys(body).some(key => !['unit_with_product_id', 'updated_at', 'reviewed_overlaps'].includes(key))) fail(422, 'INVALID_DETAIL', 'Change shared availability on its own.', 'unit_with_product_id')
+    return setStayUnit(db, env, access, productId, body.unit_with_product_id, 'en', body.reviewed_overlaps)
   }
   requireManager(access)
   const home = await readStayHome(db, access, productId)

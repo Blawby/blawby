@@ -5,7 +5,7 @@ import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { applyChannelBooking, cancelStay, createStay, getStay, readStayHome, releaseStayNights, setStayNights, setStayUnit, updateStay } from '../../server/domain/stays.ts'
+import { applyChannelBooking, cancelStay, createStay, getStay, readStayHome, releaseStayNights, setStayNights, setStayUnit, updateStay, updateStayHome } from '../../server/domain/stays.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
@@ -526,7 +526,7 @@ test('early Airbnb checkout releases room availability and keeps the provider st
   }
 })
 
-test('shared homes route revisions and inventory through their own Channex accounts and refuse a conflicting rejoin', async () => {
+test('shared homes route revisions and inventory through their own Channex accounts and require review of every conflicting night to rejoin', async () => {
   const { runtime, db, env, queue, productId: a } = await boot()
   const source = new FakeChannex()
   const destination = new FakeChannex()
@@ -584,10 +584,25 @@ test('shared homes route revisions and inventory through their own Channex accou
     await setStayUnit(db, split, manager, b, null)
     const outbox = () => db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all().then(result => result.results)
     const before = await outbox()
-    await assert.rejects(setStayUnit(db, split, manager, b, a), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_UNIT_OVERLAP')
+    let overlaps: unknown[] = []
+    await assert.rejects(setStayUnit(db, split, manager, b, a), (error: { status?: number; data?: { code?: string; overlaps?: unknown[] } }) => {
+      overlaps = error.data?.overlaps ?? []
+      return error.status === 409 && error.data?.code === 'STAY_UNIT_OVERLAP'
+    })
+    assert.equal(overlaps.length, 2)
+    const link = (reviewed_overlaps: unknown[]) => updateStayHome(split, db, manager, b, { unit_with_product_id: a, reviewed_overlaps })
+    await assert.rejects(link(overlaps.slice(0, 1)), (error: { status?: number }) => error.status === 409)
     assert.deepEqual(await outbox(), before)
     assert.equal((await readStayHome(db, manager, a)).unit_id, null)
     assert.equal((await readStayHome(db, manager, b)).unit_id, null)
+    await link(overlaps)
+    const linked = (await readStayHome(db, manager, a)).unit_id
+    assert.ok(linked)
+    assert.equal((await readStayHome(db, manager, b)).unit_id, linked)
+    assert.equal((await getStay(db, manager, first.booking_id)).overbooked, false)
+    assert.equal((await getStay(db, manager, later.booking_id)).overbooked, true)
+    assert.deepEqual(await nights(db, first.booking_id), [arrival, middle])
+    assert.deepEqual(await nights(db, later.booking_id), [arrival, middle])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

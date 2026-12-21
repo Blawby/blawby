@@ -2,12 +2,11 @@ import type Stripe from 'stripe'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishEvent } from '~/server/events'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { paymentsStripe, platformLivemode } from '~/server/utils/stripe-connect'
+import { paymentsStripe } from '~/server/utils/stripe-connect'
 import { isStayInstallments, type StayInstallment } from '~/shared/stay-installments'
 import { localDateAt, localDateTimeToInstant } from '~/utils/timezone'
-import { quotePaymentsBillingFx, paymentsBillingBasis } from './fx'
+import { quotePaymentsBillingFx } from './fx'
 import type { Payment } from './index'
-import { paymentUsageEventQuery } from './usage'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
 
 /**
@@ -124,14 +123,7 @@ export async function recordPaidInvoice(db: DbClient, stripe: Stripe, env: Cloud
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (stripe_account_id, livemode, stripe_payment_intent_id) DO NOTHING`,
     params: [id, organizationId, subject.buyerUserId, stripeAccount, subject.livemode, subject.subjectType, subject.subjectId, subject.locationId, subject.currency, invoice.amount_paid, JSON.stringify(snapshot),
       tax, invoice.amount_paid, intent.id, charge.id, charge.receipt_url, paidAt, now] }
-  const inserted: BatchQuery = { query: 'SELECT 1 FROM payments WHERE id = ?', params: [id] }
-  // Usage is billed in the platform's mode only, and only with the payment it counts.
-  const usage = Boolean(subject.livemode) === platformLivemode(env) ? [paymentUsageEventQuery({
-    organizationId, paymentId: id, kind: 'captured_volume', currency: subject.currency, amount: invoice.amount_paid,
-    billingBasis: paymentsBillingBasis(invoice.amount_paid, subject.currency, billingFx), sourceId: `capture:${stripeAccount}:${subject.livemode}:${intent.id}`,
-    occurredAt: paidAt, createdAt: now,
-  }, inserted)] : []
-  const [written] = await executeBatch(db, [insert, ...usage, ...following(id)], { operation: `Record paid ${subject.subjectType} invoice` })
+  const [written] = await executeBatch(db, [insert, ...following(id)], { operation: `Record paid ${subject.subjectType} invoice` })
   const recorded = (written?.meta.changes ?? 0) === 1 ? id
     : (await queryFirst<{ id: string }>(db, 'SELECT id FROM payments WHERE stripe_account_id = ? AND livemode = ? AND stripe_payment_intent_id = ?', [stripeAccount, subject.livemode, intent.id]))?.id
   if (!recorded) throw new Error(`Payment for invoice ${invoice.id} was not recorded`)

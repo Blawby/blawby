@@ -86,6 +86,10 @@ test('transfers keep the recorded order of existing night claims', async () => {
             ('moved', 'org', 'cabin', 'night', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD', '2026-01-01T00:00:00.000Z'),
             ('holder', 'org', 'cabin', 'night', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD', '2026-01-02T00:00:00.000Z');
           INSERT INTO stay_nights (organization_id, product_id, date, booking_id) VALUES ('org', 'cabin', '2099-01-05', 'moved'), ('org', 'cabin', '2099-01-05', 'holder');
+          INSERT INTO usage_events (id, organization_id, provider_occurred_at, resource, source, provider, quantity, unit, idempotency_key, delivery_at)
+            VALUES ('receipt', 'org', '2026-12-01T00:00:00.000Z', 'stripe_cost', 'payments', 'stripe', 124, 'USD', 'posted-debit', '2026-12-01T01:00:00.000Z');
+          INSERT INTO payment_fee_reports (id, livemode, interval_start, interval_end, status, created_at, updated_at)
+            VALUES ('fees:1:1', 1, 0, 1, 'processed', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
         `)
         if (recordedMove) source.exec("UPDATE bookings SET nights_held_at = '2026-01-03T00:00:00.000Z' WHERE id = 'moved'")
       } finally { source.close() }
@@ -99,6 +103,11 @@ test('transfers keep the recorded order of existing night claims', async () => {
           { id: 'moved', held_order: Date.parse('2026-01-01T00:00:00.000Z') },
           { id: 'holder', held_order: Date.parse('2026-01-02T00:00:00.000Z') },
         ], environment)
+        // The retired Stripe delivery tracking is not carried; the usage receipt it marked is.
+        assert.deepEqual(target.prepare('SELECT id, organization_id, quantity, unit, idempotency_key FROM usage_events').all(), [
+          { id: 'receipt', organization_id: 'org', quantity: 124, unit: 'USD', idempotency_key: 'posted-debit' },
+        ], environment)
+        assert.deepEqual(target.prepare("SELECT name FROM sqlite_schema WHERE name = 'payment_fee_reports'").all(), [], environment)
       } finally { target.close() }
     }
   } finally { rmSync(directory, { recursive: true, force: true }) }

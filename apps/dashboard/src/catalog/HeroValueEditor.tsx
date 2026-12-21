@@ -9,6 +9,7 @@ import { NumberStepper, TextField, type Problem } from '../FormControls'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
 import { ValueSlider } from './ValueSlider'
+import { Picture } from '../Picture'
 
 const figureType = { fontSize: 44, lineHeight: 56, fontWeight: '600' as const }
 type MoneyField = Pick<CatalogField, 'kind' | 'figure' | 'min' | 'signed' | 'zero_allowed'>
@@ -34,7 +35,10 @@ export function HeroValueEditor({ field, value, draft, change, disabled, problem
   const entered = enteredFigureAmount(field, value)
   const formatted = money && currency && entered !== null && entered >= 0
     ? formatMinorAmount(field.kind === 'number' ? majorAmountToMinor(String(entered), currency) : entered, currency, money.locale, 'omit_whole_fraction') : undefined
-  const display = money ? { value: formatted, style: editorType }
+  // An amount at rest shows it can be changed, as Airbnb's pencil beside its per-night price.
+  const mark = <View style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
+    <Picture name="i-lucide-pencil" size={16} color={ink.text} /></View>
+  const display = money ? { value: formatted, style: editorType, mark: range || field.figure!.result_hero || field.kind === 'number' && step ? undefined : mark }
     : range && field.suffix === '%' ? { value: value.trim() ? `${signed_percent && amount !== undefined && amount >= 0 && !value.startsWith('+') ? '+' : ''}${value}%` : undefined, style: editorType } : undefined
   let result: string | undefined
   let unitDetail: string | undefined

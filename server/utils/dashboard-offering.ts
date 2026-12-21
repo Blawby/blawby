@@ -77,14 +77,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const description = t(service ? 'short_description' : experience ? 'what_you_ll_do' : 'description')
     const placeLabel = t(service ? 'offices' : experience ? 'venues' : 'locations')
-    // The sections the offering is in. Sections at more than one location each name theirs, since one section name can exist at every location;
-    // a section of every location says so beside them.
-    const sectionsSummary = () => {
-      const chosen = collections.filter(section => product.collections.some(row => row.collection_id === section.id))
-      if (new Set(chosen.map(section => section.location_id)).size < 2) return chosen.map(section => section.name).join(', ')
-      return chosen.map(section => t('value_1_dot_value_2', { value_1: section.name, value_2: section.location_id
-        ? (locations.find(location => location.id === section.location_id) ?? missing('Collection location not found')).title : t('shared_by_every_location') })).join(', ')
-    }
+    // The sections the offering is in, each name once: a section of the same name at every location is one section to the reader, and its own screen lists where.
+    const sectionsSummary = () => [...new Set(collections.filter(section => product.collections.some(row => row.collection_id === section.id)).map(section => section.name))].join(', ')
     const bookingLabel = t(service ? 'consultations_8963a0' : experience ? 'bookings_4e5f81' : 'scheduling')
     const priceLabel = location ? t('price_at_value_1', { value_1: location.title }) : t(service ? 'consultation_pricing' : 'price')
     const orderUrlLabel = t(dish ? 'ordering_link' : item ? 'external_link' : service ? 'external_consultation_link' : 'external_booking_link')
@@ -120,6 +114,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       const value = product.details[definition.key]
       const kind = definition.key === 'featured' ? 'radio' : definition.value_type === 'boolean' ? 'toggle' : definition.value_type === 'list.single_line_text' ? 'tags' :
         definition.value_type === 'multi_line_text' ? 'textarea' : 'text'
+      // A list of facts says what it is for and gives examples of its values, in a law office's words on a practice area.
+      const listed = kind === 'tags' ? `${definition.key}${service && ['included_items', 'what_to_bring'].includes(definition.key) ? '_service' : ''}` : null
       field_documents[`attributes/${definition.id}`] = form(definition.name, [{
         key: definition.key, section: 'details', label: definition.name, kind, value: kind === 'toggle' || definition.key === 'featured' ? String(value === true) : text(value),
         ...(definition.key === 'featured' ? { choice_layout: 'cards' as const, choices: [
@@ -127,8 +123,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
           { value: 'false', label: t('not_featured'), description: t(`not_featured_description_${product.kind}`), body: { details: { featured: false } } },
         ] } : {}),
         optional: true, empty_as_null: true, max_length: definition.validations.max_length,
-        ...(kind === 'tags' ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: t('add_a_value') } : {}),
-      }], undefined, undefined, false)
+        ...(listed ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: t('add_a_value'), hint: t(`product_detail_examples_${listed}`) } : {}),
+      }], listed ? t(`product_detail_purpose_${listed}`) : undefined, undefined, false)
       if (definition.key === 'featured') field_documents[`attributes/${definition.id}`]!.commit = { kind: 'submit_request', path: endpoint, method: 'PATCH', base: { updated_at: product.updated_at, details_mode: 'merge' }, return_to: `${web}${webQuery}` }
     }
     if (wide || stay) {

@@ -338,7 +338,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     {commit}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
-  // Below md a compact title keeps to one line and ends in an ellipsis where it is longer; from md it is drawn as before.
+  // A compact header's title is read whole: it starts at its own width, so where it and the actions cannot share one row the actions move to a row under it.
+  const wholeTitle = { flexGrow: 1, flexShrink: 1, flexBasis: 'auto' as const, minWidth: 0 }
+  // Below md a large title keeps to one line and ends in an ellipsis where it is longer; from md it is drawn as before.
   const oneLine = Platform.OS === 'web'
     ? { style: { whiteSpace: at('md', 'nowrap', 'pre-wrap'), overflow: at('md', 'hidden', 'visible'), textOverflow: at('md', 'ellipsis', 'clip') } as object }
     : { numberOfLines: at<number | undefined>('md', 1, undefined), style: {} }
@@ -356,28 +358,32 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
   const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
   const header = head?.step_heading ? null : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
-    : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: gutter, ...(head?.compact_sheet
-      ? { gap: 8, paddingTop: 4, paddingBottom: 4 } : { gap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
-      {stepBack ?? close}
-      <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 16 }, oneLine.style]}>{head?.title ?? ''}</Text>
+    : leaf ? <View style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8, paddingHorizontal: gutter, ...(head?.compact_sheet
+      ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
+      <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: head?.compact_sheet ? 8 : 12 }]}>
+        {stepBack ?? close}
+        <Text {...titleProps} style={[heading, wholeTitle, { textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
+      </View>
       {head?.compact_sheet && head.date_chip ? <View style={{ maxWidth: '38%', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: ink.muted }}>
         <Text style={{ color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>
       </View> : head?.header_actions?.length || commit
         // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
-        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate(true)}{headerActions(false)}{commit}{stepBack ? close : null}</View>
+        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>{translate(true)}{headerActions(false)}{commit}{stepBack ? close : null}</View>
         : translateButton ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.
-      : record || backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
-        {record ? null : <View style={{ minWidth: 40 }}>{back}</View>}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }, oneLine.style]}>{head?.title ?? ''}</Text>
+      : record || backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
+        <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+          {record ? null : <View style={{ minWidth: 40 }}>{back}</View>}
+          <Text {...titleProps} style={[heading, wholeTitle, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
         </View>
-        {actions(false)}
-        {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
-        {record && backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-record-close" to={backTo}
-          onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><X size={20} color={ink.text} /></Round> : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginLeft: 'auto' }}>
+          {actions(false)}
+          {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
+          {record && backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-record-close" to={backTo}
+            onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><X size={20} color={ink.text} /></Round> : null}
+        </View>
       </View>
         // A tab root opens on its large title with its actions on the same row.
         : <View style={[{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>

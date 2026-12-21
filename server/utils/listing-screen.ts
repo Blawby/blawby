@@ -372,23 +372,21 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     }
     case 'property-type': {
       const groups = Object.entries(stayPropertyTypeGroups(locale)), types = stayPropertyTypes(locale)
-      const unset = { value: '', label: t('not_set') }
-      // Airbnb's one grid: a home with no type yet simply has no tile chosen.
+      // Airbnb's order in one picker: each property group, then the types within it. A type in several groups is chosen under the one it is saved with.
+      const chosen = stay.property_type_group && stay.property_type ? `${stay.property_type_group}/${stay.property_type}` : ''
+      // A count not given yet is an empty stepper at 0, as Airbnb's.
+      const count = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}) => number(key, label, value, min, max, { optional: true, placeholder: '0', ...extra })
       return form(t('property_type'), base, [
-        { key: 'stay.property_type_group', label: t('which_is_most_like_your_place'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type_group ?? '', clears: ['stay.property_type'], optional: true, empty_as_null: true,
-          choices: groups.map(([value, entry]) => ({ value, label: entry.label, icon: entry.icon, body: { property_type_group: value } })) },
-        { key: 'stay.property_type', label: t('property_type'), kind: 'radio', choice_layout: 'cards', value: stay.property_type ?? '',
-          visible_when: [{ field: 'stay.property_type_group', values: groups.map(([group]) => group) }],
-          choices_by_field: { field: 'stay.property_type_group', values: Object.fromEntries(groups.map(([group, entry]) => [group, [...entry.types]])) },
-          choices: Object.entries(types).map(([value, entry]) => ({ value, label: entry.label, description: entry.description, icon: entry.icon })) },
-        { key: 'stay.listing_type', label: t('listing_type'), kind: 'select', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
-          choices: [unset, ...Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description }))] },
-        number('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors, 1, 999, { optional: true }),
-        number('stay.listing_floor', t('which_floor_is_the_listing_on'), stay.listing_floor, 1, 999, { optional: true }),
-        number('stay.year_built', t('year_built'), stay.year_built, 1, 9999, { optional: true }),
-        number('stay.property_size', t('property_size'), stay.property_size, 0, 1_000_000, { optional: true, hint: t('the_amount_of_indoor_space_that_s_available_to_guests') }),
-        { key: 'stay.property_size_unit', label: t('size_unit'), kind: 'select', value: stay.property_size_unit ?? '', optional: true, empty_as_null: true,
-          choices: [unset, ...Object.entries(stayPropertySizeUnits(locale)).map(([value, entry]) => ({ value, label: entry.label }))] }])
+        { key: 'stay.property_type', label: t('which_is_most_like_your_place'), kind: 'radio', value: chosen, optional: true,
+          choices: groups.flatMap(([group, entry]) => entry.types.map(type => ({ value: `${group}/${type}`, label: types[type].label, group: entry.label, body: { property_type_group: group, property_type: type } }))) },
+        { key: 'stay.listing_type', label: t('listing_type'), kind: 'radio', choice_layout: 'cards', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
+          choices: Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description })) },
+        count('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors, 1, 999),
+        count('stay.listing_floor', t('which_floor_is_the_listing_on'), stay.listing_floor, 1, 999),
+        count('stay.year_built', t('year_built'), stay.year_built, 1, 9999),
+        count('stay.property_size', t('property_size'), stay.property_size, 0, 1_000_000, { hint: t('the_amount_of_indoor_space_that_s_available_to_guests') }),
+        { key: 'stay.property_size_unit', label: t('size_unit'), kind: 'radio', choice_layout: 'compact', value: stay.property_size_unit ?? '', optional: true, empty_as_null: true,
+          choices: Object.entries(stayPropertySizeUnits(locale)).map(([value, entry]) => ({ value, label: entry.label })) }])
     }
     case 'guest-safety': {
       const sections = staySafetySections(locale)

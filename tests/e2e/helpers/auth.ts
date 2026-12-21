@@ -56,7 +56,7 @@ export async function loginAs(request: APIRequestContext, baseURL: string, userI
   return res
 }
 
-export async function sendOrganizationInvitation(request: APIRequestContext, baseURL: string, organizationId: string, email: string, role: 'member' | 'admin') {
+export async function sendOrganizationInvitation(request: APIRequestContext, baseURL: string, organizationId: string, email: string, role: 'member' | 'admin' | 'paralegal') {
   const response = await request.post('/api/auth/organization/invite-member', {
     headers: authRequestHeaders(baseURL), data: { organizationId, email, role },
   })

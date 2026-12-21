@@ -165,7 +165,8 @@ test('a dashboard link refuses membership removed after issuance and sets no bro
   } finally {
     try {
       if (removed) {
-        const invitation = await sendOrganizationInvitation(request, baseURL!, tenant.organizationId, actor.email, 'member')
+        // A law office offers its own roles, not general staff.
+        const invitation = await sendOrganizationInvitation(request, baseURL!, tenant.organizationId, actor.email, 'paralegal')
         const joined = await acceptOrganizationInvitation(member, baseURL!, invitation)
         const restored = await request.post('/api/auth/organization/update-member-role', {
           headers: authRequestHeaders(baseURL!), data: { organizationId: tenant.organizationId, memberId: joined.id, role: originalRole },

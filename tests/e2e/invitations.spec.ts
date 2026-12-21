@@ -15,12 +15,13 @@ test('the email link returns through normal sign-in and only the invited account
   const other = findE2eAuthFixture('user-e2e-oauth-private-cimd')
   await loginAs(request, baseURL!)
   // A law office is offered its own roles and its legal staff, not maintenance; another vertical is offered general staff and maintenance.
-  for (const [key, roles] of [['legal', ['member', 'owner', 'admin', 'attorney', 'paralegal']], ['experience', ['member', 'owner', 'admin', 'maintenance']]] as const) {
+  // Owner leads and general (legal) staff close the list.
+  for (const [key, roles] of [['legal', ['owner', 'admin', 'attorney', 'paralegal', 'member']], ['experience', ['owner', 'admin', 'maintenance', 'member']]] as const) {
     const workspace = seededTenant(key)
     const form = await request.get('/api/dashboard/members/invitations', { params: { org: workspace.slug } })
     expect(form.status(), await form.text()).toBe(200)
     const { fields } = await form.json() as { fields: Array<{ key: string; choices?: Array<{ value: string }> }> }
-    expect(fields.find(field => field.key === 'role')!.choices!.map(role => role.value).sort()).toEqual([...roles].sort())
+    expect(fields.find(field => field.key === 'role')!.choices!.map(role => role.value)).toEqual(roles)
   }
   const owner = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 } })
   let invitationId: string

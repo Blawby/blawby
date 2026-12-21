@@ -2901,6 +2901,26 @@ test('the calendar of one home opens its year, month, night editor and booking l
   await open(page, route('month', month))
   await expect(page.getByRole('heading', { name: 'Cabin 02', exact: true })).toBeVisible()
   await saveDashboardFixesEvidence(page, testInfo, 'calendar-single-home-heading.png')
+  // A night low in the month opens Selected nights without reading the calendar again, and the grid scrolls it above the sheet.
+  const late = calendar.homes[0]!.nights.filter(item => item.date > today && item.available && item.date.startsWith(month)).at(-1)!
+  const gridReads: string[] = []
+  const countRead = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname === '/api/dashboard/bookings/calendar') gridReads.push(request.url()) }
+  page.on('request', countRead)
+  await page.getByTestId(`month-${month}`).getByTestId(`day-${late.date}`).getByRole('link').first().click()
+  const nights = page.locator('#dashboard-panel-stay-nights')
+  await expect(nights.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+  const lateDay = page.getByTestId(`month-${month}`).getByTestId(`day-${late.date}`)
+  await expect.poll(async () => (await lateDay.boundingBox())!.y + (await lateDay.boundingBox())!.height).toBeLessThanOrEqual((await nights.boundingBox())!.y)
+  page.off('request', countRead)
+  expect(gridReads).toEqual([])
+  await page.screenshot({ path: testInfo.outputPath('calendar-single-home-selected-night-375.png') })
+  // Cancel on the nightly price returns to Selected nights with the same nights chosen.
+  await nights.getByTestId('dashboard-menu-night-price').click()
+  const setting = page.locator('#dashboard-panel-stay-night-setting')
+  await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
+  await setting.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(nights.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(url => url.pathname === `${path}/nights` && url.searchParams.get('from') === late.date && url.searchParams.get('to') === addLocalDays(late.date, 1))
 })
 
 test('All Homes opens two homes\' selected nights as a summary whose price, minimum and reset screens each write both homes in one request', async ({ page, baseURL }, testInfo) => {

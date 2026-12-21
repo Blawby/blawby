@@ -148,6 +148,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   /** A style's value as a sheet and as a pane: the page's CSS chooses where the pane is a sheet only below the pane width. */
   const asSheet = <T,>(yes: T, no: T, unitless?: boolean): T => sheet === 'flex' ? yes : sheet === 'none' ? no : at('lg', yes, no, unitless)
   const [drawn, whenShown] = useShown(frameRef, deepest || sheetable)
+  // A pane drawn before it became the sheet (a page served at its address, then hydrated) has had its layout already, so its height is read as
+  // it becomes one; later changes come through onLayout.
+  useLayoutEffect(() => { if (measured) frameRef.current?.measure((_x, _y, _width, height) => measured(height)) }, [measured])
   // A hidden pane's reads (its refreshes, and the intervals its screen keeps) wait until it shows, then go out once per address.
   const held = useRef(new Map<string, Promise<unknown>>())
   const [failure, setFailure] = useState('')

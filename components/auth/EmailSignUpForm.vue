@@ -17,7 +17,7 @@ import { authClient } from '~/lib/auth-client'
 import { validatePassword } from '~/utils/password-validation'
 import { isEmailAddress } from '~/shared/email-address'
 import type { FormError } from '@nuxt/ui'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 
 const props = withDefaults(defineProps<{ callbackUrl: string; initialEmail?: string }>(), { initialEmail: '' })
@@ -27,7 +27,7 @@ const { loading, error, run } = useAuthOperation()
 
 function validate({ email, password }: typeof state): FormError[] {
   const emailError = isEmailAddress(email.trim()) ? '' : t('cms.please_enter_a_valid_email_address')
-  const passwordError = validatePassword(password)
+  const passwordError = validatePassword(password, t, locale.value)
   return [...emailError ? [{ name: 'email', message: emailError }] : [], ...passwordError ? [{ name: 'password', message: passwordError }] : []]
 }
 

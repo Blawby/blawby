@@ -208,10 +208,14 @@ export async function clearStayHomeSetupDraft(db: DbClient, organization: Scope,
  * Removes an unfinished home. Before Finish its setup writes one row, this draft (its photos are the workspace's library uploads), so the delete
  * is that row. A draft that is finishing is refused: its home is being created.
  */
-export async function removeStayHomeSetupDraft(db: DbClient, organization: Scope) {
+/** Removes the reader's unfinished home. One that has begun finishing is being created and stays; one already gone says so. */
+export async function removeStayHomeSetupDraft(db: DbClient, organization: Scope, locale: string) {
   const result = await execute(db, `DELETE FROM stay_home_setup_drafts WHERE organization_id = ? AND member_id = ? AND json_type(payload_json, '$.finishHash') IS NULL`,
     [organization.id, organization.memberId])
-  if (result.meta.changes !== 1) throw stayHomeDraftChanged()
+  if (result.meta.changes === 1) return
+  const finishing = await readStayHomeSetupDraft(db, organization)
+  throw new HTTPError({ statusCode: 409, message: platformText(locale, finishing ? 'cms.listing_being_created_cannot_remove' : 'cms.no_unfinished_listing_to_remove'),
+    data: { code: finishing ? 'STAY_HOME_DRAFT_FINISHING' : 'STAY_HOME_DRAFT_GONE' } })
 }
 
 /** Remove listing, asked first: the one operation that removes an unfinished home, from its Continue card and from inside its setup. */

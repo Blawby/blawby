@@ -63,7 +63,7 @@ test('the email link returns through normal sign-in and only the invited account
     await team.getByRole('button', { name: 'Send invite', exact: true }).click()
     // A pending invitation is a row with its own •••, which resends or revokes it; the row opens nothing.
     const pending = team.locator('[data-testid^="catalog-"]').filter({ hasText: invitee.email }).first()
-    await expect(pending).toContainText('Email: recorded locally')
+    await expect(pending).toContainText(/Invitation sent /)
     await expect(pending).toContainText('Kitchen, Host')
     const list = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
     expect(list.status()).toBe(200)
@@ -86,9 +86,10 @@ test('the email link returns through normal sign-in and only the invited account
     expect((await resent).status()).toBe(200)
     await expect(team).toHaveURL(url => url.pathname === `/dashboard/${restaurant.slug}/team`)
     const resentInvitation = (await roster()).find(invitation => invitation.id === invitationId)
-    expect(resentInvitation).toMatchObject({ email: invitee.email, delivery: { sent: true, failed: false, message: 'Email: recorded locally' } })
+    expect(resentInvitation).toMatchObject({ email: invitee.email, delivery: { sent: true, failed: false } })
+    expect(Date.parse((resentInvitation!.delivery as { sent_at: string }).sent_at)).toBeGreaterThan(0)
     expect(Date.parse(resentInvitation!.expiresAt)).toBeGreaterThan(Date.parse(invitedUntil))
-    await expect(pending).toContainText('Email: recorded locally')
+    await expect(pending).toContainText(/Invitation sent /)
 
     // Revoking is asked first, through the invitation's own •••, and takes the invitation out of Better Auth.
     const withdrawn = `withdrawn-${Date.now()}@playwright.example`

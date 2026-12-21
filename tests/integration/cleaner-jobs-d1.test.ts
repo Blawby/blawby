@@ -25,6 +25,7 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
+import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { applySchema } from './support/schema.ts'
 import { prepareDashboardWorkspaceAccess } from '../../server/utils/dashboard-context-service.ts'
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
@@ -108,6 +109,18 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     }
     assert.deepEqual(await tabs('sweeper'), { calendar: null, tabs: ['today', 'messages', 'menu'] })
     assert.deepEqual(await tabs('owner'), { calendar: 'all_homes', tabs: ['today', 'calendar', 'catalog', 'messages', 'menu'] })
+    // The server refuses what the tab leaves out: the calendar's document and its night window.
+    await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('sweeper-account', 'sweeper', 'credential', 'sweeper', ?, 0, 0)").bind(await hashPassword('sweeper-fixture-password')).run()
+    const sweeperToken = (await createAuth(env).api.signInEmail({ body: { email: 'sweeper@example.test', password: 'sweeper-fixture-password' }, asResponse: true })).headers.get('set-auth-token')
+    const calendarApp = new H3()
+    calendarApp.get('/api/dashboard/bookings/calendar', calendarRoute)
+    const calendarRead = async (query: Record<string, string>) => {
+      const response = await calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${new URLSearchParams(query)}`, {
+        headers: { authorization: `Bearer ${sweeperToken}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      return [response.status, ((await response.json()) as { data?: { code?: string } }).data?.code]
+    }
+    assert.deepEqual(await calendarRead({ view: 'screen', path: `/dashboard/${ORG}/calendar`, pagination: 'grid' }), [403, undefined])
+    assert.deepEqual(await calendarRead({ org: ORG, view: 'all_homes', unit: 'nights', from: '2026-01-01', to: '2026-01-08' }), [403, 'FORBIDDEN'])
     await db.prepare("DELETE FROM member WHERE id = 'm-sweeper'").run()
     const principal = (userId: string, role: string, memberId = 'm-' + userId) => memberAccessPrincipal({ userId, role, memberId, organizationId: ORG } as never, { env })
     const owner = principal('owner', 'owner', 'm-owner')

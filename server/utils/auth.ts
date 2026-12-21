@@ -27,6 +27,7 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
 import { validatePassword } from '~/utils/password-validation'
+import { applicationLocale } from '~/server/utils/localization'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { assertStaffRoles, staffAccessWritesEnabled, validateInvitationGrants } from '~/server/domain/listing-access'
 import { organizationAccessControl, organizationRoleDefinitions, organizationRoles } from '~/utils/organization-access'
@@ -660,7 +661,8 @@ function buildAuth(env: CloudflareEnv) {
         const field = NEW_PASSWORD_FIELD[ctx.path]
         const chosen = field ? ctx.body?.[field] : undefined
         if (typeof chosen === 'string') {
-          const passwordError = validatePassword(chosen)
+          const locale = applicationLocale({ req: new Request('https://blawby.com', { headers: ctx.headers }) })
+          const passwordError = validatePassword(chosen, (key, values) => platformText(locale, key, values), locale)
           if (passwordError) throw APIError.from('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: passwordError })
         }
       }),

@@ -18,13 +18,21 @@ const KNOWN_PATTERNS = new Map([
   ['^([01]\\d|2[0-3]):[0-5]\\d$', 'HH:MM'], ['^([01][0-9]|2[0-3]):[0-5][0-9]$', 'HH:MM'], ['^\\d{4}-\\d{2}-\\d{2}$', 'YYYY-MM-DD'], ['^[A-Z]{3}$', 'ISO 4217'],
 ])
 
-// `0-24|48|72`, not every number between; `sky[_xs|_sm]`, not every size of one name.
+// `items.N.image`, for a pattern that is only fixed text around a number.
+function plainPattern(pattern: string): string {
+  const text = pattern.replace(/^\^|\$$/g, '').replaceAll('\\d+', 'N').replaceAll('\\.', '.')
+  return /^[\w.-]+$/.test(text) ? text : pattern
+}
+
+// `0-24|48|72`, not every number between; `parallax_(sky|clouds)[_xs|_sm]`, not every size of every name.
 function enumLine(values: unknown[]): string {
   const parts: string[] = []
   const sizes = ['_xxs', '_xs', '_sm', '_md', '_lg']
   if (values.some(value => values.includes(`${value}${sizes[0]}`))) {
-    const sized = values.filter(value => sizes.every(size => values.includes(`${value}${size}`)))
-    return enumLine(values.filter(value => !sized.some(base => sizes.some(size => value === `${base}${size}`))).map(value => sized.includes(value) ? `${value}[${sizes.join('|')}]` : value))
+    const sized = values.filter(value => sizes.every(size => values.includes(`${value}${size}`))) as string[]
+    const family = sized[0]!.slice(0, sized[0]!.indexOf('_') + 1)
+    const names = sized.every(name => name.startsWith(family)) ? `${family}(${sized.map(name => name.slice(family.length)).join('|')})` : `(${sized.join('|')})`
+    return [enumLine(values.filter(value => !sized.some(name => value === name || sizes.some(size => value === `${name}${size}`)))), `${names}[${sizes.join('|')}]`].join('|')
   }
   for (let at = 0; at < values.length; at++) {
     let end = at
@@ -36,12 +44,13 @@ function enumLine(values: unknown[]): string {
 }
 
 /** Long values and shapes already written out, by where they were, so each is written once. */
-type Written = { tool: string; first: Map<string, { name: string; tool: string }> }
+type Written = { tool: string; near?: boolean; first: Map<string, { name: string; tool: string }> }
 const nowhere = (): Written => ({ tool: '', first: new Map() })
 function once(line: string, where: string, written: Written): string {
-  if (line.length < 100) return line
+  if (line.length < 60) return line
   const first = written.first.get(line)
-  if (first) return `as ${first.name}${first.tool === written.tool ? '' : ` in ${first.tool}`}`
+  if (first?.tool === written.tool) return first.name === where ? 'as above' : `as ${first.name}`
+  if (first && (line.length >= 100 || written.near)) return `as ${first.name} in ${first.tool}`
   written.first.set(line, { name: where, tool: written.tool })
   return line
 }
@@ -61,7 +70,8 @@ function schemaLine(value: JsonSchema, root: JsonSchema, written: Written = nowh
       return once(`{${Object.entries(schema.properties as Record<string, JsonSchema>).map(([name, field]) => {
         const full = schemaLine(field, root, written, name)
         const line = required.has(name) ? full : full.replace(/(?: or |\|)null$/, '')
-        const note = field.description ?? resolveSchema(field, root).description
+        const described = field.description ?? resolveSchema(field, root).description
+        const note = described === `${name[0]!.toUpperCase()}${name.slice(1)}.` ? undefined : described
         return `${name}${required.has(name) ? '' : line === full ? '?' : '??'}${line === 'string' ? '' : `: ${line}`}${note ? ` (${once(note as string, name, written)})` : ''}`
       }).join(', ')}}`, where, written)
     }
@@ -69,7 +79,7 @@ function schemaLine(value: JsonSchema, root: JsonSchema, written: Written = nowh
     const limits = [
       ...(range.every(limit => limit !== undefined) ? [range.join(' to ')] : range[0] !== undefined ? [`>=${range[0]}`] : range[1] !== undefined ? [`<=${range[1]}`] : []),
       ...(schema.maxLength && Number(schema.maxLength) < 1000 ? [`max ${schema.maxLength}`] : []),
-      ...(typeof schema.pattern === 'string' && !NOT_BLANK.has(schema.pattern) ? [KNOWN_PATTERNS.get(schema.pattern) ?? schema.pattern] : []),
+      ...(typeof schema.pattern === 'string' && !NOT_BLANK.has(schema.pattern) ? [KNOWN_PATTERNS.get(schema.pattern) ?? plainPattern(schema.pattern)] : []),
     ]
     return [...(type === 'string' && (schema.format || limits.length) ? [schema.format].filter(Boolean) : [type]), ...limits].join(' ')
   }).join(' or ')
@@ -80,11 +90,27 @@ const isBlockUnion = (branches: unknown): branches is JsonSchema[] => Array.isAr
 const isBlockData = (branches: unknown): branches is JsonSchema[] => Array.isArray(branches) && branches.length > 1
   && branches.every(branch => String(branch.$ref).startsWith('#/$defs/content_') && branch.title)
 
+// A type that repeats an earlier type's fields says only what it adds or leaves out.
 function blockDataSchema(fields: [unknown, JsonSchema][], root: JsonSchema): JsonSchema {
-  return { type: 'object', description: `${BLOCK_FIELDS}${
-    fields.map(([type, data]) => `${type} ${schemaLine(data, root)}`).join('; ')}` }
+  const { first } = nowhere()
+  const lines = fields.map(([type, data]) => {
+    const schema = resolveSchema(data, root)
+    return { type, schema, fields: Object.entries((schema.properties ?? {}) as Record<string, JsonSchema>), line: schemaLine(schema, root, { tool: type as string, near: true, first }) }
+  })
+  const described = lines.map(({ type, schema, fields: own, line }, index) => {
+    const shorter = lines.slice(0, index).map((earlier) => {
+      const kept = own.filter(([name, field]) => earlier.fields.some(([other, same]) => other === name && size(same) === size(field)))
+      const added = own.filter(field => !kept.includes(field))
+      const missing = earlier.fields.map(([name]) => name).filter(name => !kept.some(([other]) => other === name))
+      if (kept.length < 3) return line
+      return [`as ${earlier.type}`, ...(missing.length ? [`without ${missing.join(', ')}`] : []),
+        ...(added.length ? [`plus ${schemaLine({ type: 'object', required: schema.required, properties: Object.fromEntries(added) }, root)}`] : [])].join(' ')
+    })
+    return `${type} ${[line, ...shorter].sort((a, b) => a.length - b.length)[0]}`
+  })
+  return { type: 'object', description: `${BLOCK_FIELDS}${described.join('; ')}` }
 }
-const BLOCK_FIELDS = 'Fields by block type: ? is optional, ?? is optional or null, no type shown is text. '
+const BLOCK_FIELDS = 'By type; ? is optional, ?? also takes null, no type shown is text. '
 
 // Every block type repeats one wrapper around its own data, so the wrapper is listed once and the data by type.
 function listedInputSchema(value: unknown, root: JsonSchema): unknown {
@@ -160,7 +186,7 @@ const withoutNull = (schema: JsonSchema): JsonSchema => {
 
 // An update takes what its create tool takes, so only what differs is said.
 function asInCreate(name: string, field: JsonSchema, created: JsonSchema | undefined, createTool: string, root: JsonSchema): string | null {
-  const [fields, known] = [field, created].map(schema => schema?.properties as Record<string, JsonSchema> | undefined)
+  const [fields, known] = [field, created].map(schema => ((schema?.items as JsonSchema | undefined) ?? schema)?.properties as Record<string, JsonSchema> | undefined)
   if (!fields || !known) return null
   const own = Object.entries(fields).filter(([key, value]) => !known[key] || size(withoutNull(value)) !== size(withoutNull(known[key])))
   const missing = Object.keys(known).filter(key => !fields[key])
@@ -172,11 +198,29 @@ function asInCreate(name: string, field: JsonSchema, created: JsonSchema | undef
 // The fields of a list's items that another tool already explains, each pointing there.
 const ITEMS_EXPLAINED_IN: Record<string, [field: string, tool: string]> = { batch_create_products: ['products', 'create_product'], replace_resource_localizations: ['items', 'put_resource_localization'] }
 
+// OpenAI's Codex deletes every note of a tool whose inputs are longer than this, but keeps field names in the schema itself.
+const NOTES_LIMIT = 5000
+
+// The same long list of values twice in one tool is written once.
+function withValuesOnce(value: unknown, seen = new Map<string, string>(), name = ''): unknown {
+  if (Array.isArray(value)) return value.map(item => withValuesOnce(item, seen, name))
+  if (!value || typeof value !== 'object') return value
+  const schema = value as JsonSchema
+  if (schema.enum && size(schema.enum) > 200) {
+    const key = JSON.stringify(schema.enum), first = seen.get(key)
+    if (first) return { type: schema.type, description: `${schema.description ? `${schema.description} ` : ''}Values as ${first}.` }
+    seen.set(key, name)
+  }
+  return Object.fromEntries(Object.entries(schema).map(([key, nested]) => [key, key === 'properties'
+    ? Object.fromEntries(Object.entries(nested as object).map(([field, inner]) => [field, withValuesOnce(inner, seen, field)])) : withValuesOnce(nested, seen, name)]))
+}
+
 function listedInput(tool: McpCatalogToolSnapshot, explained: Map<string, JsonSchema>, written: Written): JsonSchema {
   const isTranslation = (tool.inputSchema.allOf as { if?: JsonSchema }[] | undefined)?.every(rule => (rule.if?.properties as JsonSchema | undefined)?.resource_type)
   const listed = listedInputSchema(isTranslation ? listedTranslationInput(tool.inputSchema) : tool.inputSchema, tool.inputSchema) as JsonSchema
   const root = (tool.name === 'append_content_block' ? listed : pointToBlocks(listed)) as JsonSchema
-  const { $defs, ...schema } = root
+  const { $defs, ...whole } = root
+  const schema = structuredClone(whole) as JsonSchema
   const fields = schema.properties as Record<string, JsonSchema> | undefined
   if (!fields) return schema
   // The selected business and its ID are explained once, in the server's instructions.
@@ -189,6 +233,12 @@ function listedInput(tool: McpCatalogToolSnapshot, explained: Map<string, JsonSc
     const known = explained.get(source!)!.properties as Record<string, JsonSchema>
     for (const [name, item] of Object.entries(items)) if (known[name] && size(item) > 200) items[name] = { type: item.type, description: `as ${name} in ${source}` }
   }
+  if (tool.name === 'append_content_block') {
+    fields.type = { type: 'string', description: 'A type listed in data.' }
+    // What a read adds to a picture is sent back as read, so only what a caller chooses is listed.
+    const { asset_id, slot, sort_order, alt_text } = resolveSchema(fields.media!.items as JsonSchema, root).properties as Record<string, JsonSchema>
+    fields.media = { ...fields.media, items: { type: 'object', required: ['asset_id', 'slot'], properties: { asset_id, slot, sort_order, alt_text } } }
+  }
   for (const [name, field] of Object.entries(fields)) {
     const values = (field.enum ?? (field.items as JsonSchema | undefined)?.enum) as unknown[] | undefined
     const listedIn = values && once(enumLine(values), name, written)
@@ -200,7 +250,8 @@ function listedInput(tool: McpCatalogToolSnapshot, explained: Map<string, JsonSc
     const line = describedField(resolved, note ? `${note} ${contents}` : contents)
     if (size(line) < size(field) || JSON.stringify(field).includes('"$ref"')) fields[name] = line
   }
-  return schema
+  if (size(schema) <= NOTES_LIMIT) return schema
+  return withValuesOnce({ ...whole, properties: { ...whole.properties as object, organization_id: { type: 'string' } } }) as JsonSchema
 }
 
 // The tool that explains a value comes first, whatever order the catalog is in.

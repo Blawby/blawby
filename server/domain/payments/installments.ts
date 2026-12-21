@@ -154,7 +154,7 @@ export async function rentReminderPayment(db: DbClient, env: CloudflareEnv, inpu
   const fail = (message: string): never => {
     throw new HTTPError({ statusCode: 409, message, data: { code: 'SCHEDULED_MESSAGE_DELIVERY_FAILED', field: 'invoice' } })
   }
-  let invoice = payment && stored?.invoice_id
+  let invoice: Stripe.Invoice | null = payment && stored?.invoice_id
     ? await paymentsStripe(env, Boolean(payment.livemode)).invoices.retrieve(stored.invoice_id, { expand: ['payments.data.payment.payment_intent'] }, { stripeAccount: payment.stripe_account_id })
     : null
   if (invoice?.status === 'paid' || (invoice && rentInvoiceProcessing(invoice))) return null

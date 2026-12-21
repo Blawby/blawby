@@ -232,11 +232,11 @@ async function plan(db: DbClient, access: StayAccess, body: unknown, draft?: Exp
   if (csv) {
     const inventory = new Map(homes.map(home => [home.product_id, home.unit_id ? `unit:${home.unit_id}` : `home:${home.product_id}`]))
     const placed = listings.flatMap(listing => listing.product_id ? listing.stays.map(stay => ({ stay, key: inventory.get(listing.product_id!) })) : [])
-    for (const { stay, key } of placed.filter(entry => entry.stay.state === 'ready')) {
-      const overlapping = placed.filter(other => other.key === key && other.stay.check_in_date < stay.check_out_date && other.stay.check_out_date > stay.check_in_date)
-      if (!overlapping.some(other => other.stay !== stay && other.stay.state === 'ready')) continue
-      overlapping.filter(other => other.stay.state !== 'existing').forEach(({ stay: other }) => { other.state = 'needs_attention'; other.issue = 'Two exported reservations occupy the same home or unit on these nights' })
-    }
+      .filter(entry => entry.stay.state !== 'existing')
+    // Every exported row that shares a night with another on its home or unit, whatever that row's own state.
+    const clashing = placed.filter(({ stay, key }) => placed.some(other => other.stay !== stay && other.key === key
+      && other.stay.check_in_date < stay.check_out_date && other.stay.check_out_date > stay.check_in_date))
+    for (const { stay } of clashing) if (stay.state === 'ready') { stay.state = 'needs_attention'; stay.issue = 'Two exported reservations occupy the same home or unit on these nights' }
   }
   for (const listing of listings) {
     listing.remaining = listing.product_id ? Number(listing.rules_pending) + listing.minimums.length + listing.blocks.length + listing.stays.filter(stay => stay.state === 'ready').length : 0

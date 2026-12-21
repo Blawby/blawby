@@ -6,7 +6,7 @@ import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { getStay, readStayHome, updateStay, type StayAccess } from '../../server/domain/stays.ts'
+import { getStay, readStayHome, setStayUnit, updateStay, type StayAccess } from '../../server/domain/stays.ts'
 import { importStayMigration, previewStayMigration } from '../../server/domain/stay-migration.ts'
 import { advanceHostawayScreen } from '../../server/utils/hostaway-screen.ts'
 import previewRoute from '../../server/api/dashboard/stays/migration/preview.post.ts'
@@ -139,6 +139,32 @@ test('a reviewed Hostaway export moves a stay and a closure without provider cre
     assert.deepEqual([saved.product_id, saved.check_in_date, saved.check_out_date, saved.total_minor], [home.id, '2026-12-01', '2026-12-24', 370_000])
     assert.equal((await readStayHome(db, access, home.id)).min_nights, 2)
     assert.deepEqual((await db.prepare('SELECT date, closed FROM product_nights WHERE product_id = ?').bind(home.id).all()).results, [{ date: '2026-12-26', closed: 1 }])
+  } finally { await runtime.dispose() }
+})
+
+test('an export holding one night twice on homes that share a unit flags every row that holds it', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env, home } = await boot()
+  try {
+    const other = await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: { kind: 'stay', name: '0D', variants: [{ name: '0D', prices: [{ unit_amount: 15_000, currency: 'USD' }] }], stay: { location_id: 'cabin', check_in_time: '16:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, assigned_member_id: `m-${OWNER}` } } })
+    await setStayUnit(db, env, access, other.id, home.id)
+    // A overlaps B on one listing; C, on the other listing of the same unit, overlaps B only.
+    const file = { csv: ['Reservation ID,Listing ID,Guest Name,Arrival Date,Departure Date,Channel,Status,Total Price,Currency,Adults',
+      '1,101,Guest A,2026-12-01,2026-12-05,direct,new,600,USD,1', '2,101,Guest B,2026-12-04,2026-12-08,direct,new,600,USD,1', '3,102,Guest C,2026-12-07,2026-12-10,direct,new,450,USD,1'].join('\n'), paused: true }
+    const upload = await advanceHostawayScreen(db, env, access, 'en', { ...file, step: 'upload' })
+    const columns = Object.fromEntries(upload.steps.find(step => step.id === 'columns')!.controls!
+      .filter(field => field.key.startsWith('columns.')).map(field => [field.key.split('.')[1], field.value]))
+    const matching = { ...file, columns, date_format: 'iso', decimal_format: 'dot' }
+    const listings = (await advanceHostawayScreen(db, env, access, 'en', { ...matching, step: 'columns' })).steps.find(step => step.id === 'homes')!.controls!
+      .filter(field => /^listing_\d+$/.test(field.key)).map(field => field.key)
+    assert.equal(listings.length, 2)
+    const review = await advanceHostawayScreen(db, env, access, 'en', { ...matching, listing_0: home.id, listing_1: other.id, checked_blocks: true, step: 'homes' })
+    const summaries = Object.fromEntries(review.steps.find(step => step.id === 'review')!.rows!.filter(row => !row.heading).map(row => [row.id, row.summary]))
+    const ready = (await advanceHostawayScreen(db, env, access, 'en', { ...matching, csv: file.csv.split('\n').slice(0, 2).join('\n'), listing_0: home.id, checked_blocks: true, step: 'homes' }))
+      .steps.find(step => step.id === 'review')!.rows!.find(row => row.id === '1')!.summary
+    assert.equal(new Set(Object.values(summaries)).size, 1, JSON.stringify(summaries))
+    assert.notEqual(summaries['3'], ready, 'C needs attention though the row it overlaps was already flagged')
+    assert.equal(review.steps.find(step => step.id === 'review')!.next_label, undefined)
   } finally { await runtime.dispose() }
 })
 

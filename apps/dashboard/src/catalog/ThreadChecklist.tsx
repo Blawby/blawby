@@ -21,7 +21,7 @@ function arrivalWords(arrival: ChecklistArrival | null, L: ThreadWords, locale: 
 /** One answer as the checklist reads it: Done or Not done, or the count against what was required and what it is short by. */
 function resultWords(item: ChecklistSubmissionView['items'][number], L: ThreadWords) {
   if (item.type === 'confirm') return item.confirmed ? L('cms.done') : L('cms.not_done')
-  const count = L('cms.value_1_of_value_2', { value_1: item.counted ?? 0, value_2: item.required ?? 0 })
+  const count = L('cms.value_1_of_value_2', { value_1: item.counted, value_2: item.required })
   return item.shortage ? `${count} · ${L('cms.short_by_value_1', { value_1: item.shortage })}` : count
 }
 
@@ -42,7 +42,7 @@ export function ChecklistCard({ checklist, ink, L, open }: { checklist: Checklis
   const photos = checklist.items.filter(item => item.photo).length
   return <View testID="turnover-checklist-card" style={{ width: '100%', maxWidth: 448, padding: 16, borderRadius: 24, backgroundColor: ink.card, gap: 4 }}>
     <Text style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{L('cms.checklist_submitted')}</Text>
-    <Text style={{ color: ink.secondary }}>{photos ? `${checklist.summary} · ${L('cms.checklist_photo_count', { count: photos })}` : checklist.summary}</Text>
+    <Text style={{ color: ink.secondary }}>{photos ? `${checklist.summary} · ${L('cms.checklist_photo_count', { value_1: photos })}` : checklist.summary}</Text>
     {flagged ? <Text style={{ color: ink.text, marginTop: 4 }}>{`${flagged.title} `}<Text style={{ color: ink.accent }}>{`· ${resultWords(flagged, L)}`}</Text></Text> : null}
     <Pressable testID="turnover-checklist-view" accessibilityRole="button" onPress={open} style={{ alignSelf: 'flex-start', paddingVertical: 8, marginTop: 4 }}>
       <Text style={{ color: ink.text, fontWeight: '600' }}>{`${L('cms.view_checklist')} ›`}</Text></Pressable>
@@ -97,7 +97,7 @@ export function ChecklistSheet({ photoUpload, checklist, path, locale, host, ink
     const answer = answers[item.id]
     return (item.type === 'confirm' ? answer?.confirmed !== undefined : Number.isSafeInteger(answer?.counted)) && (!item.photo_required || Boolean(photos[item.id]))
   }
-  const shortage = (item: TaskChecklist['items'][number]) => { const counted = answers[item.id]?.counted; return counted === undefined || item.required === null ? 0 : Math.max(0, item.required - counted) }
+  const shortage = (item: TaskChecklist['items'][number]) => { const counted = answers[item.id]?.counted; return item.type !== 'count' || counted === undefined ? 0 : Math.max(0, item.required - counted) }
   const go = (index: number) => { setError(''); setStep(index) }
   const attempt = async (work: () => Promise<void>) => {
     if (busy) return
@@ -138,9 +138,13 @@ export function ChecklistSheet({ photoUpload, checklist, path, locale, host, ink
     else setError(current.photo_required && !photos[current.id] ? L('cms.photo_required') : L('cms.checklist_enter_count'))
   }
   const blocked = busy || (!review && current !== undefined && current.type !== 'count' && !answered(current))
-  const result = (item: TaskChecklist['items'][number]) => item.type === 'count'
-    ? `${L('cms.value_1_of_value_2', { value_1: answers[item.id]?.counted ?? 0, value_2: item.required ?? 0 })}${shortage(item) > 0 ? ` · ${L('cms.short_by_value_1', { value_1: shortage(item) })}` : ''}`
-    : answers[item.id]?.confirmed ? L('cms.done') : L('cms.not_done')
+  // Review follows every item answered; a count not entered draws no count.
+  const result = (item: TaskChecklist['items'][number]) => {
+    if (item.type === 'confirm') return answers[item.id]?.confirmed ? L('cms.done') : L('cms.not_done')
+    const counted = answers[item.id]?.counted
+    if (counted === undefined) return ''
+    return `${L('cms.value_1_of_value_2', { value_1: counted, value_2: item.required })}${shortage(item) > 0 ? ` · ${L('cms.short_by_value_1', { value_1: shortage(item) })}` : ''}`
+  }
   const choice = (label: string, selected: boolean, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: selected ? ink.text : 'transparent' }}>
     <Text style={{ color: selected ? ink.background : ink.text }}>{label}</Text></Pressable>
   return <ChecklistFrame testID="turnover-checklist-sheet" close={close} closeLabel={L('cms.cancel')} busy={busy} ink={ink} L={L}>
@@ -167,7 +171,7 @@ export function ChecklistSheet({ photoUpload, checklist, path, locale, host, ink
           </> : <>
             <TextField ink={ink} accessibilityLabel={current.title} keyboardType="number-pad" value={answers[current.id]?.counted === undefined ? '' : String(answers[current.id]!.counted)}
               onChangeText={value => setAnswers({ ...answers, [current.id]: /^\d+$/.test(value) ? { counted: Number(value) } : {} })} style={{ width: 96 }} />
-            <Text style={{ color: ink.secondary }}>{`/ ${current.required ?? 0}`}</Text>
+            <Text style={{ color: ink.secondary }}>{`/ ${current.required}`}</Text>
             {shortage(current) > 0 ? <Text style={{ color: ink.accent, fontWeight: '500' }}>{L('cms.short_by_value_1', { value_1: shortage(current) })}</Text> : null}
           </>}
           <View style={{ marginLeft: 'auto', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>

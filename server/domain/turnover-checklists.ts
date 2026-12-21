@@ -5,7 +5,7 @@ import { isRecord } from '~/utils/api-clients'
 import {
   CHECKLIST_ITEM_TYPES, CHECKLIST_LIMITS, checklistSummary, flaggedFirst, requiredCount, submittedItemLine,
   type ChecklistArrival, type ChecklistPhoto, type ChecklistSubmission, type ChecklistSubmissionView, type HomeTurnoverChecklist,
-  type SubmittedChecklistItem, type TaskChecklist, type TurnoverChecklistItem,
+  type SubmittedChecklistItem, type TaskChecklist, type TaskChecklistItem, type TurnoverChecklistItem,
 } from '~/shared/turnover-checklist'
 
 /*
@@ -133,7 +133,13 @@ export function resolveTaskChecklist(items: HomeTurnoverChecklist['items'], arri
   if (!items.length) return null
   return {
     arrival, arrival_label: arrivalLabel(arrival), close_without: closeWithout,
-    items: items.map(item => ({ id: item.id, title: item.title, instructions: item.instructions, type: item.type, required: requiredCount(item, arrival), photo_required: item.photo_required, reference_photo: item.reference_photo })),
+    items: items.map((item): TaskChecklistItem => {
+      const base = { id: item.id, title: item.title, instructions: item.instructions, photo_required: item.photo_required, reference_photo: item.reference_photo }
+      if (item.type === 'confirm') return { ...base, type: 'confirm', required: null }
+      const required = requiredCount(item, arrival)
+      if (required === null) throw new Error(`Checklist item ${item.id} is a count with no number`)
+      return { ...base, type: 'count', required }
+    }),
   }
 }
 
@@ -142,7 +148,7 @@ export function resolveTaskChecklist(items: HomeTurnoverChecklist['items'], arri
  * needs an answer and every photo-required item its photo; a refusal names
  * each one. A shortage is not a refusal. `photos` are the items that carry one.
  */
-export function checkedSubmission(taskId: string, checklist: TaskChecklist, raw: unknown, photos: ReadonlySet<string>): Omit<ChecklistSubmission, 'items' | 'note'> & { items: Array<Omit<SubmittedChecklistItem, 'photo_id'>> } {
+export function checkedSubmission(taskId: string, checklist: TaskChecklist, raw: unknown, photos: ReadonlySet<string>): Omit<ChecklistSubmission, 'items' | 'note'> & { items: SubmittedChecklistItem[] } {
   if (!isRecord(raw) || !Array.isArray(raw.items) || Object.keys(raw).some(key => key !== 'items')) fail(422, 'INVALID_CHECKLIST', 'checklist must be { items: [{ id, confirmed } or { id, counted }] }', 'checklist')
   const known = new Set(checklist.items.map(item => item.id))
   const answers = new Map<string, Record<string, unknown>>()
@@ -153,21 +159,29 @@ export function checkedSubmission(taskId: string, checklist: TaskChecklist, raw:
     answers.set(answer.id, answer)
   }
   for (const id of photos) if (!known.has(id)) fail(409, 'CHECKLIST_CHANGED', 'The checklist changed since you opened it; reload it', `photo:${id}`)
+  const confirmedOf = (id: string) => { const value = answers.get(id)?.confirmed; return typeof value === 'boolean' ? value : null }
+  const countedOf = (id: string) => { const value = answers.get(id)?.counted; return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null }
   const missing: Array<{ id: string; title: string; missing: 'answer' | 'photo' }> = []
-  const items = checklist.items.map((item) => {
-    const answer = answers.get(item.id)
-    const confirmed = item.type === 'confirm' && typeof answer?.confirmed === 'boolean' ? answer.confirmed : null
-    const counted = item.type === 'count' && Number.isSafeInteger(answer?.counted) && (answer!.counted as number) >= 0 ? answer!.counted as number : null
-    if (item.type === 'confirm' ? confirmed === null : counted === null) missing.push({ id: item.id, title: item.title, missing: 'answer' })
+  for (const item of checklist.items) {
+    if ((item.type === 'confirm' ? confirmedOf(item.id) : countedOf(item.id)) === null) missing.push({ id: item.id, title: item.title, missing: 'answer' })
     if (item.photo_required && !photos.has(item.id)) missing.push({ id: item.id, title: item.title, missing: 'photo' })
-    const shortage = item.type === 'count' && counted !== null ? Math.max(0, item.required! - counted) : null
-    return { id: item.id, title: item.title, instructions: item.instructions, type: item.type, photo_required: item.photo_required, required: item.required,
-      counted, confirmed, shortage, flagged: item.type === 'count' ? (shortage ?? 0) > 0 : confirmed === false, reference_photo: item.reference_photo ? { id: item.reference_photo.id } : null }
-  })
+  }
   if (missing.length) {
     const needs = missing.map(entry => entry.missing === 'photo' ? `add a photo of ${entry.title}` : `answer ${entry.title}`)
     fail(422, 'CHECKLIST_INCOMPLETE', `Before Done: ${needs.join('; ')}.`, 'checklist', { missing })
   }
+  // Every item is answered: each reads its own answer.
+  const items = checklist.items.map((item): SubmittedChecklistItem => {
+    const base = { id: item.id, title: item.title, instructions: item.instructions, photo_required: item.photo_required, photo_id: null,
+      reference_photo: item.reference_photo ? { id: item.reference_photo.id } : null }
+    if (item.type === 'confirm') {
+      const confirmed = confirmedOf(item.id)!
+      return { ...base, type: 'confirm', required: null, counted: null, confirmed, shortage: null, flagged: !confirmed }
+    }
+    const counted = countedOf(item.id)!
+    const shortage = Math.max(0, item.required - counted)
+    return { ...base, type: 'count', required: item.required, counted, confirmed: null, shortage, flagged: shortage > 0 }
+  })
   return { task_id: taskId, arrival: checklist.arrival, arrival_label: checklist.arrival_label, items }
 }
 

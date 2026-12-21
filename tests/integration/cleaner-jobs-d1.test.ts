@@ -468,6 +468,11 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const hostPost = await db.prepare(`SELECT m.id, m.body FROM messages m JOIN conversation_participants seat ON seat.conversation_id = m.conversation_id AND seat.user_id = 'cook'
       WHERE m.author_kind = ? AND json_extract(m.payload_json, '$.key') = ? ORDER BY m.sequence DESC LIMIT 1`).bind(PLATFORM_MESSAGE_AUTHOR_KIND, jobKey(eveClean)).first<{ id: string; body: string }>()
     assert.match(hostPost!.body, /Cara can’t do it: Away that week\.\nDot can’t do it\./)
+    // The host's own clean is never waiting on an Accept: its post carries Done, not Accept or Can't do it.
+    const postPage = async (viewer: typeof cara, postId: string) => conversationPageFor(db, env, viewer.principal,
+      (await db.prepare('SELECT conversation_id FROM messages WHERE id = ?').bind(postId).first<string>('conversation_id'))!)
+    const hostHeld = await postPage(cookViewer, hostPost!.id)
+    assert.deepEqual([hostHeld.job_actions?.[hostPost!.id], hostHeld.job_responses], [eveClean.id, undefined])
     // One alert, sent to the host and nobody else.
     assert.deepEqual((await db.prepare(`SELECT status, json_extract(email_json, '$.message.to') AS recipient FROM guest_thread_deliveries
       WHERE message_id = ? AND purpose = 'owner_alert'`).bind(hostPost!.id).all()).results, [{ status: 'sent', recipient: 'cook@example.test' }], 'the host is alerted')
@@ -512,8 +517,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await returnedJob(dot)
     await updateTask(db, ownerViewer, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version, assigned_member_id: 'm-cara' })
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:31'))
-    assert.notEqual(await returnedJob(cara), returnedPost, 'a later return gets a new post')
+    const givenPost = await returnedJob(cara)
+    assert.notEqual(givenPost, returnedPost, 'a later return gets a new post')
+    // Given to Cara and not yet accepted, the post asks Accept or Can't do it; Done waits for her Accept.
+    const pending = await postPage(cara, givenPost)
+    assert.deepEqual([pending.job_actions?.[givenPost], pending.job_responses?.[givenPost]?.task_id], [eveClean.id, eveClean.id])
     await acceptTask(db, cara, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version })
+    const acceptedPage = await postPage(cara, givenPost)
+    assert.deepEqual([acceptedPage.job_actions?.[givenPost], acceptedPage.job_responses], [eveClean.id, undefined])
     assert.equal((await getTask(db, ownerViewer, eveClean.id)).confirmation?.label, 'Confirmed by Cara')
     // Accept makes a clean confirmed, by name.
     const fayClean = (await taskRow(`turnover:${fay.id}`))!

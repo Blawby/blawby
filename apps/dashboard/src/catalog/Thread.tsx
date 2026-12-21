@@ -448,7 +448,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <Text style={{ ...text, fontWeight: '600', fontSize: 16 }}>{entry.body}</Text>
         <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2', { value_1: n, value_2: entry.photos.length })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} />
         {page.job_responses?.[entry.id] ? <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.accept'), () => void respond(entry.id, 'accept'), closing)}{button(L('cms.can_t_do_it'), () => setDeclining(entry.id), closing)}</View> : null}
-        {page.job_actions?.[entry.id] ? button(page.job_checklists?.includes(entry.id) ? L('cms.open_checklist') : L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
+        {page.job_actions?.[entry.id] && !page.job_responses?.[entry.id] ? button(page.job_checklists?.includes(entry.id) ? L('cms.open_checklist') : L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
       </View>
       : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
     // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
@@ -599,7 +599,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <ThreadSheet visible={sheet} manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={() => refresh(true)} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} />
     {checklist ? <ChecklistSheet photoUpload={data.photo_upload} checklist={checklist.checklist} path={checklist.path} locale={data.locale} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh(true) }} /> : null}
     {submitted ? <ChecklistDetail {...submitted} locale={data.locale} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setSubmitted(null)}
-      message={name => { setSubmitted(null); setDraft(current => current.trim() ? current : L('cms.checklist_message_greeting', { name })); composer.current?.focus() }} /> : null}
+      message={name => { setSubmitted(null); setDraft(current => current.trim() ? current : L('cms.checklist_message_greeting', { value_1: name })); composer.current?.focus() }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.report_this_message')}</Text>

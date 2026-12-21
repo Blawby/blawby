@@ -857,7 +857,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     const first = `${addLocalDays(range.from, -1)}T00:00:00.000Z`
     const last = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
     const tracksMoney = 'b.total_minor IS NOT NULL'
-    const gridColumns = `b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
+    const gridColumns = `b.id, b.product_id, b.booked_product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
           b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency,
           CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
             CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END

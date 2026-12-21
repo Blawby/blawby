@@ -249,6 +249,17 @@ test('a Calendar bar remains overbooked when the conflict is outside the page da
     assert.deepEqual(before.stays.map(stay => [stay.booking_id, stay.overbooked]), [[later.id, true]])
     await cancelStay(db, env, manager, holder.id, { version: holder.version, reason: 'Guest changed plans' })
     assert.deepEqual((await read(true)).stays.map(stay => [stay.booking_id, stay.overbooked]), [[later.id, undefined]])
+
+    // Homes grouped in a unit share their nights: the stay put on the sibling's night after the unit's first stay is the overbooked one,
+    // on the grid of both homes and on each stay read alone.
+    const loft = await home(db, env, { name: 'Loft', location: 'cabin-site' })
+    const suite = await home(db, env, { name: 'Suite', location: 'cabin-site' })
+    await setStayUnit(db, env, manager, suite.id, loft.id)
+    const first = await createStay(db, env, manager, { ...guest, product_id: loft.id, idempotency_key: 'unit-first', check_in_date: '2026-11-10', check_out_date: '2026-11-12' })
+    const second = await createStay(db, env, manager, { ...guest, product_id: suite.id, idempotency_key: 'unit-second', overbooking: true, check_in_date: '2026-11-11', check_out_date: '2026-11-13' })
+    const grid = await calendarPage(db, { ...stayWindow, productId: null, locationId: 'cabin-site', page: { size: 3 } })
+    assert.deepEqual(grid.stays.filter(stay => stay.booking_id !== later.id).map(stay => [stay.booking_id, stay.overbooked]), [[first.id, undefined], [second.id, true]])
+    assert.deepEqual([(await getStay(db, manager, first.id)).overbooked, (await getStay(db, manager, second.id)).overbooked], [false, true])
   } finally {
     await runtime.dispose()
   }

@@ -208,7 +208,10 @@ export function rowsJson(statement: BatchQuery & { order?: string }): string {
  * whole row sets rather than ids pass no `set`: each set is a `derived` CTE of rowsJson, named in `beside`.
  */
 export function mergeStatements(set: BatchQuery & { context?: string } | null, parts: Array<BatchQuery & { order?: string }>, derived: BatchQuery[] = [], beside: string[] = []) {
-  const columns = parts.map((part, index) => `(${rowsJson(part)}) AS part_${index}`)
+  // Each row is a JSON array of its values, read back by the part's column names: an object per row repeats every name and costs D1 the time to build it.
+  const names = parts.map(part => selectedColumnNames(part.query))
+  const columns = parts.map((part, index) => `(SELECT json_group_array(json_array(${names[index]!.map(name => `"${name}"`).join(', ')})${
+    part.order ? ` ORDER BY ${part.order}` : ''}) AS rows FROM (${part.query})) AS part_${index}`)
   // A correlated set carries the existing outer context into the parts without another CTE reference.
   const rows = set && `SELECT json_group_array(id) AS ids FROM (${set.query})`
   const source = set?.context ? `SELECT ${set.context}.*, (${rows}) AS ids FROM ${set.context}` : rows
@@ -220,7 +223,8 @@ export function mergeStatements(set: BatchQuery & { context?: string } | null, p
     },
     read(result: D1Result): D1Result[] {
       const row = result.results[0] as Record<string, string>
-      return parts.map((_, index) => ({ ...result, results: JSON.parse(row[`part_${index}`]!) as unknown[] }))
+      return names.map((columns, index) => ({ ...result, results: (JSON.parse(row[`part_${index}`]!) as unknown[][])
+        .map(values => Object.fromEntries(columns.map((name, at) => [name, values[at]]))) }))
     },
   }
 }

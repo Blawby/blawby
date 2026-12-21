@@ -139,7 +139,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const base = `/dashboard/${encodeURIComponent(slug)}/website/blog`
   const creating = postId === 'new'
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog`
-  const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type).has(slot))
+  const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type, platform).has(slot))
   const upload = photoUpload(locale, organization.id)
   const saved_blocks = (post?.content_document?.blocks ?? [NEW_BLOCKS.markdown!]) as EditorBlock[]
   // Blocks being added go after the saved block at `at` (-1 before the first, as a cover), where a block was put at the cursor, or at the end.

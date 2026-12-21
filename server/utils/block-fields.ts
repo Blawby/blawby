@@ -60,10 +60,10 @@ export function requestBlock(block: EditorBlock, own: (slot: string) => boolean 
   return { ...block, media: (block.media ?? []).filter(item => !own(item.slot)).map(item => ({ asset_id: item.asset_id, slot: item.slot, ...(item.sort_order === undefined ? {} : { sort_order: item.sort_order }) })) }
 }
 
-/** The slots a block's own form fills: its top-level media fields. */
-export function blockMediaSlots(locale: string, type: string): Set<string> {
+/** The slots a block's own form fills: its top-level media fields it draws, so a picture in a field it does not draw is sent back as it was. */
+export function blockMediaSlots(locale: string, type: string, platform: boolean): Set<string> {
   const definition = tenantPageBlockRegistry(locale)[type as keyof ReturnType<typeof tenantPageBlockRegistry>]
-  return new Set(Object.values(definition?.fields ?? {}).flatMap(field => field.kind === 'media' && field.slot ? [field.slot] : []))
+  return new Set(Object.values(definition?.fields ?? {}).flatMap(field => field.kind === 'media' && field.slot && (platform || !field.platformOnly) ? [field.slot] : []))
 }
 
 export function blockFields(locale: string, block: EditorBlock, prefix: string, upload: NonNullable<CatalogField['upload']>, platform: boolean, options: BlockFieldOptions): CatalogField[] {

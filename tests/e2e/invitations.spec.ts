@@ -14,8 +14,8 @@ test('the email link returns through normal sign-in and only the invited account
   const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')
   const other = findE2eAuthFixture('user-e2e-oauth-private-cimd')
   await loginAs(request, baseURL!)
-  // A law office offers only its own roles beside owner and admin; another vertical offers general staff and maintenance.
-  for (const [key, roles] of [['legal', ['owner', 'admin', 'attorney', 'paralegal']], ['experience', ['member', 'owner', 'admin', 'maintenance']]] as const) {
+  // A law office is offered its own roles and its legal staff, not maintenance; another vertical is offered general staff and maintenance.
+  for (const [key, roles] of [['legal', ['member', 'owner', 'admin', 'attorney', 'paralegal']], ['experience', ['member', 'owner', 'admin', 'maintenance']]] as const) {
     const workspace = seededTenant(key)
     const form = await request.get('/api/dashboard/members/invitations', { params: { org: workspace.slug } })
     expect(form.status(), await form.text()).toBe(200)

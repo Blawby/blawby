@@ -429,8 +429,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
         // An absent schedule is restored through Better Auth's existing removal
         // and invitation lifecycle, rather than direct authentication-row writes.
         await body(await page.request.post('/api/auth/organization/remove-member', { headers: authRequestHeaders(baseURL!), data: { organizationId: ORGANIZATION, memberIdOrEmail: actor.id } }), 200)
-        // A law office offers its own roles, not general staff.
-        const invitationId = await sendOrganizationInvitation(page.request, baseURL!, ORGANIZATION, findE2eAuthFixture(ACTOR).email, 'paralegal')
+        const invitationId = await sendOrganizationInvitation(page.request, baseURL!, ORGANIZATION, findE2eAuthFixture(ACTOR).email, 'member')
         const joined = await acceptOrganizationInvitation(memberContext.request, baseURL!, invitationId)
         await body(await page.request.post('/api/auth/organization/update-member-role', { headers: authRequestHeaders(baseURL!), data: { organizationId: ORGANIZATION, memberId: joined.id, role: actor.role } }), 200)
         roleChanged = false

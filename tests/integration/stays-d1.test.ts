@@ -783,6 +783,20 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     assert.deepEqual([removed.paid_minor, removed.payment_status], [45_000, 'paid'])
     assert.deepEqual([await balanceTask(), await owes()], ['done', []])
     await assert.rejects(deleteStayPayment(db, env, manager, stay.id, 'missing'), code('PAYMENT_NOT_FOUND'))
+    // A refund comes out of what was paid above the total first: 10,000 over, 15,000 refunded is the excess plus 5,000 given back. It reads paid, owing nothing.
+    const over = await recordStayPayment(db, env, manager, stay.id, { amount_minor: 10_000, method: 'cash', paid_on: '2026-11-04', idempotency_key: 'pay-7' })
+    assert.deepEqual([over.stay.payment_status, over.stay.paid_minor], ['overpaid', 55_000])
+    const back = await recordStayPayment(db, env, manager, stay.id, { amount_minor: -15_000, method: 'cash', paid_on: '2026-11-05', idempotency_key: 'pay-8' })
+    assert.deepEqual([back.stay.payment_status, back.stay.paid_minor, back.stay.refunded_minor, back.stay.balance_minor], ['paid', 40_000, 15_000, 0])
+    assert.deepEqual([await balanceTask(), await owes()], ['done', []])
+    for (const receipt of [back.payment, over.payment]) await deleteStayPayment(db, env, manager, stay.id, receipt.id)
+    // A month paid past its rent and refunded the difference carries nothing into the next: February still owes all of it.
+    const months = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'months', check_in_date: '2027-01-01', check_out_date: '2027-03-01', ...guest, total_minor: 590_000 })
+    await recordStayPayment(db, env, manager, months.id, { amount_minor: 465_000, period_start: '2027-01-01', method: 'cash', paid_on: '2027-01-01', idempotency_key: 'jan-paid' })
+    const excess = await recordStayPayment(db, env, manager, months.id, { amount_minor: -155_000, period_start: '2027-01-01', method: 'cash', paid_on: '2027-01-02', idempotency_key: 'jan-excess' })
+    assert.deepEqual(excess.stay.installments?.map(period => [period.period_start, period.amount_minor, period.paid_minor, period.status]),
+      [['2027-01-01', 310_000, 310_000, 'paid'], ['2027-02-01', 280_000, 0, 'upcoming']])
+    assert.deepEqual([excess.stay.paid_minor, excess.stay.refunded_minor, excess.stay.balance_minor], [310_000, 155_000, 280_000])
 
     // The deposit is a liability: it never counts as paid, and only what is held can go back or be kept.
     const depositor = { organizationId: ORG, actorId: OWNER }

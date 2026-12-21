@@ -114,7 +114,7 @@ function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'time
 }
 
 /** Post and schedule only the tasks recorded by the write. */
-export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean): Promise<void> {
+export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, actorUserId: string | null): Promise<void> {
   const now = new Date()
   // A repair reported by a guest carries the active photos of their message, read with the task.
   const tasks = await queryAll<TaskRow & { job_booking_id: string | null; report_photo_ids: string }>(db, `SELECT t.*, ${jobBookingIdSql('t')} AS job_booking_id,
@@ -221,9 +221,8 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         const label = { open: 'No longer yours', done: 'Completed', skipped: 'Skipped', cancelled: 'Cancelled' }[task.status]
         const body = `${label}: ${details}.`
         // The person whose change to the stay cancelled its clean already knows: the notice is read for them.
-        const canceller = task.status === 'cancelled' && subject?.unit === 'nights' ? await stayChangedBy(db, organizationId, subject.id) : null
-        await post(task, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body, seated.filter(userId => !hostUsers.includes(userId) && userId !== canceller), threadId,
-          { readByUserIds: canceller && seated.includes(canceller) ? [canceller] : [] })
+        await post(task, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body, seated.filter(userId => !hostUsers.includes(userId) && userId !== actorUserId), threadId,
+          { readByUserIds: actorUserId && seated.includes(actorUserId) ? [actorUserId] : [] })
       }
       if (task.status !== 'open' || !view || !task.assigned_member_id) {
         await executeBatch(db, plannedSendQueries(task, plan, stamp), { operation: 'Cancel job reminders' })
@@ -263,14 +262,6 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     }
   }
   if (failures.length) throw new AggregateError(failures, `${failures.length} jobs of ${organizationId} could not be posted in their conversations: ${failures.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`)
-}
-
-/** Who made the stay's latest recorded change (its cancellation, move or new dates), from the stay's own activity record; null when Blawby or a channel made it. */
-async function stayChangedBy(db: DbClient, organizationId: string, stayId: string): Promise<string | null> {
-  return (await queryFirst<{ actor_user_id: string | null }>(db, `SELECT actor_user_id FROM activity_entries
-    WHERE organization_id = ? AND event_name IN ('stay.cancelled', 'stay.moved', 'stay.updated')
-      AND json_extract(payload_json, '$.entityType') = 'stay' AND json_extract(payload_json, '$.entityId') = ?
-    ORDER BY occurred_at DESC, rowid DESC LIMIT 1`, [organizationId, stayId]))?.actor_user_id ?? null
 }
 
 /**

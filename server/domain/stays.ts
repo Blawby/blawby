@@ -3130,8 +3130,8 @@ export interface HostawayStaySource {
   rent_due_day?: number
 }
 
-async function publishBookingNights(env: StayMutationEnv, organizationId: string, stay: StayDetail, taskIds: string[], quiet = false): Promise<StayDetail> {
-  await publishStayChange(env, organizationId, stay, [[stay.check_in_date, stay.check_out_date]], true, taskIds, quiet)
+async function publishBookingNights(env: StayMutationEnv, organizationId: string, stay: StayDetail, taskIds: string[], quiet = false, actorUserId: string | null = null): Promise<StayDetail> {
+  await publishStayChange(env, organizationId, stay, [[stay.check_in_date, stay.check_out_date]], true, taskIds, quiet, undefined, undefined, actorUserId)
   return stay
 }
 
@@ -3446,7 +3446,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     if (scheduleChanged && rentSchedule?.last_due_on === null && !rentSchedule.stopped_on) {
       await scheduleBusinessWake(env, access.organizationId, 'outbox', Date.parse(now))
     }
-    await publishStayChange(env, access.organizationId, stay, ranges, nightsChanged, changedTaskIds(results))
+    await publishStayChange(env, access.organizationId, stay, ranges, nightsChanged, changedTaskIds(results), false, undefined, undefined, access.actorId)
   } catch (publicationError) {
     if (ari.length && results.at(-2)?.meta.changes) {
       try {
@@ -3648,7 +3648,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   const stay = stayDetailFrom(targetAccess, results.at(-1)?.results[0])
   try {
     await publishStayChange(env, access.organizationId, stay, dates.length ? [[dates[0]!, occupiedCheckout]] : [], true, changedTaskIds(results), false, undefined,
-      [{ product_id: from.product_id, location_id: from.location_id }])
+      [{ product_id: from.product_id, location_id: from.location_id }], access.actorId)
   } catch (publicationError) {
     // The move is saved: the channel learns its nights at the business's next wake even when the change could not be published now.
     if (ari.length) {
@@ -3682,7 +3682,7 @@ export async function releaseStayNights(db: DbClient, env: StayMutationEnv, inpu
     if (ranges.length) await scheduleBusinessWake(env, access.organizationId, 'channex_ari', Date.now())
     const bookedHome = saved.booked_product_id ? await readStayHome(db, { ...access, listingId: saved.booked_product_id }, saved.booked_product_id) : null
     await publishStayChange(env, access.organizationId, saved, ranges, true, taskIds, true, undefined,
-      bookedHome ? [{ product_id: bookedHome.product_id, location_id: bookedHome.location_id }] : undefined)
+      bookedHome ? [{ product_id: bookedHome.product_id, location_id: bookedHome.location_id }] : undefined, access.actorId)
     return saved
   }
   if (stay.actual_check_out_date !== null && checkout === stay.actual_check_out_date && input.version === stay.version - 1) {
@@ -3796,7 +3796,7 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
     stayDetailQuery(access, stayId),
   ], { operation: 'Cancel stay' })
   if (!versionChanged(results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
-  const cancelled = await publishBookingNights(env, access.organizationId, stayDetailFrom(access, results.at(-1)?.results[0]), changedTaskIds(results))
+  const cancelled = await publishBookingNights(env, access.organizationId, stayDetailFrom(access, results.at(-1)?.results[0]), changedTaskIds(results), false, access.actorId)
   await cancelMonthlyPayments(db, env, access.organizationId, stayId)
   return cancelled
 }
@@ -5108,12 +5108,14 @@ async function publishStayChange(
   quiet = false,
   guestCancellationRefund?: number,
   priorHomes?: ReadonlyArray<{ product_id: string; location_id: string }>,
+  actorUserId: string | null = null,
 ): Promise<void> {
   await publishEvent(env, {
     type: 'stay.changed', organization_id: organizationId, booking_id: stay.id, product_id: stay.product_id,
     location_id: stay.location_id, conversation_id: stay.conversation_id, version: stay.version,
     nights_changed: nightsChanged, push_ranges: ranges, quiet, task_ids: taskIds,
     ...(priorHomes?.length ? { prior_homes: priorHomes } : {}),
+    ...(actorUserId === null ? {} : { actor_user_id: actorUserId }),
     ...(stay.status === 'confirmed' && stay.channel === 'direct' && !stay.ongoing_rent ? { review_due_at: bookingReviewDueAt(stay.ends_at) } : {}),
     ...(stay.status === 'pending' && stay.respond_by ? { checkout_expires_at: stay.pay_by ?? stay.respond_by } : {}),
     ...(guestCancellationRefund === undefined ? {} : { guest_cancellation_refund_minor: guestCancellationRefund }),
@@ -5809,7 +5811,7 @@ async function completeStayFromCheckout(db: DbClient, env: CloudflareEnv, organi
   const taskIds = changedTaskIds(results)
   if (taskIds.length) {
     const { postJobs } = await import('~/server/domain/cleaner-jobs')
-    await postJobs(env, db, organizationId, taskIds, false)
+    await postJobs(env, db, organizationId, taskIds, false, null)
   }
 }
 

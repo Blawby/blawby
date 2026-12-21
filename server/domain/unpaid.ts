@@ -78,21 +78,23 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const online = JSON.parse(row.online_payments_json) as StayOnlinePayment[]
   const schedule = row.rent_schedule_json && !row.installments_json ? rentScheduleSchema.parse(JSON.parse(row.rent_schedule_json)) : null
   const today = localDateAt(now, stay.timezone)
-  const installments = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today)
+  const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today)
+  const installments = ledger?.periods ?? null
   const ongoing_rent = schedule?.last_due_on === null
   // Receipts for earlier contractual periods remain in the history, outside the new schedule's totals.
   const scheduledStarts = schedule ? new Set(installments?.map(period => period.period_start)) : null
   const countsTowardRent = ({ period_start: start }: { period_start: string | null }) => start === null || !scheduledStarts || scheduledStarts.has(start)
-  // A refund lowers what was paid and what is owed alike: what the guest owes is measured against everything they paid, so a stay
-  // paid in full stays paid in full after the host sends one back. A stay paid past its total (shortened, not yet refunded) is overpaid.
+  // A refund first returns what was paid above what was due; only the rest is the host giving money back, and that never
+  // reopens what was paid. A stay paid past its total (shortened, not yet refunded) is overpaid.
   const received = payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0)
     + online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.captured_minor, 0)
   const refunded = online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.refunded_minor, 0)
     - payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0)
   const paid = received - refunded
+  const returnedExcess = ledger ? ledger.returned_excess_minor : Math.min(refunded, Math.max(0, received - stay.total_minor))
   const balance_minor = schedule && installments
     ? installments.filter(period => !ongoing_rent || period.due_on <= today).reduce((sum, period) => sum + Math.max(period.amount_minor - period.paid_minor, 0), 0)
-    : Math.max(stay.total_minor - received, 0)
+    : Math.max(stay.total_minor - received + returnedExcess, 0)
   const status = isChannelManagedStay(stay) ? null
     : balance_minor > 0 ? received === 0 ? 'unpaid' : 'partial'
       : !ongoing_rent && paid > stay.total_minor ? 'overpaid' : 'paid'
@@ -105,7 +107,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
  * recorded outside Stripe the month it names. A month is overdue once its
  * first day has passed in the home's clock without being paid.
  */
-function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string): StayLedgerPeriod[] | null {
+function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string): { periods: StayLedgerPeriod[]; returned_excess_minor: number } | null {
   const projection = schedule?.stopped_on ?? today
   const scheduled = schedule && stay.monthly_rate_minor && dueDay
     ? contractualRentPeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor }, dueDay, { ...schedule, stopped_on: undefined },
@@ -121,17 +123,24 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
   const periods = scheduled ?? (plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, online.some(payment => payment.period_start === null)))
   if (!periods) return null
   // A payment naming no month is the checkout's, which paid the first. A month is paid by what the guest paid toward it:
-  // a refund the host sent later does not make it owed again.
+  // a refund first returns what it was paid above its rent, and the rest the host gives back never makes it owed again.
   const monthOf = (payment: StayOnlinePayment) => payment.period_start ?? periods[0]!.period_start
   const starts = new Set(periods.map(period => period.period_start))
-  const named = periods.map(period => online.filter(payment => monthOf(payment) === period.period_start)
-    .reduce((sum, payment) => sum + payment.captured_minor, 0)
-    + offline.filter(payment => payment.period_start === period.period_start).reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0))
-  // Only receipts without an assigned period can carry forward under a signed schedule.
-  let unassigned = offline.filter(payment => payment.period_start === null || (!schedule && !starts.has(payment.period_start)))
-    .reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0)
-    + (plan || schedule ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor), 0))
-  return periods.map((period, index) => {
+  const toward = (period: { period_start: string }) => ({
+    online: online.filter(payment => monthOf(payment) === period.period_start),
+    offline: offline.filter(payment => payment.period_start === period.period_start),
+  })
+  const named = periods.map(period => toward(period).online.reduce((sum, payment) => sum + payment.captured_minor, 0)
+    + toward(period).offline.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0))
+  const returned = periods.map((period, index) => Math.min(Math.max(0, named[index]! - period.amount_minor),
+    toward(period).online.reduce((sum, payment) => sum + payment.refunded_minor, 0) - toward(period).offline.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0)))
+  // Only receipts without an assigned period can carry forward under a signed schedule; a refund naming no month comes out of them first.
+  const loose = offline.filter(payment => payment.period_start === null || (!schedule && !starts.has(payment.period_start)))
+  const carried = loose.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0)
+    + (plan || schedule ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor - returned[index]!), 0))
+  const returnedLoose = Math.min(carried, -loose.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0))
+  let unassigned = carried - returnedLoose
+  return { returned_excess_minor: returned.reduce((sum, amount) => sum + amount, 0) + returnedLoose, periods: periods.map((period, index) => {
     const assigned = plan ? named[index]! : Math.min(named[index]!, period.amount_minor)
     const applied = Math.max(0, Math.min(unassigned, period.amount_minor - assigned))
     unassigned -= applied
@@ -139,7 +148,7 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
     const dueOn = scheduled?.[index]?.due_on ?? (!plan && dueDay ? rentDueOn(period.period_start, dueDay) : period.period_start)
     const status = paid >= period.amount_minor ? 'paid' : paid > 0 ? 'partial' : dueOn < today ? 'overdue' : dueOn === today ? 'due' : 'upcoming'
     return { ...period, paid_minor: paid, due_on: dueOn, proposed_paid_minor: applied, status }
-  })
+  }) }
 }
 
 /** One thing a booking still has to pay, and from when. */

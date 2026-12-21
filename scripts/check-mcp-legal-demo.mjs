@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Prepare reviewable states in the existing legal demo through the product APIs.
-// Uses only the existing canary login. Does not rewrite published site content.
+// Uses the existing canary login, and the existing App Store review login to accept its legal staff invitation.
+// Does not rewrite published site content.
 // corepack yarn test:mcp:legal --base-url https://staging.blawby.com
 import { credentialSession } from './utils/e2e-auth.mjs'
 import { BASE_URL, mcp, run, toolData } from './utils/mcp-check.mjs'
@@ -108,6 +109,40 @@ async function main() {
   if ((await readGuide('duration')).step?.id !== 'duration') throw new Error('The incomplete practice-area duration could not be resumed')
   console.log(`Verified ${BASE_URL}/dashboard/cedar-legal-demo/first-practice-area/${setup.id}?step=duration: incomplete guide and Save & exit return to Today`)
 
+  await saveLegalStaff(headers, CEDAR_ORG_ID)
+}
+
+/**
+ * The existing App Store review account holds Cedar's legal staff role (`member`), so the team list and role editor show a held role.
+ * It is invited once and accepts as itself; a run that finds it a member, or its invitation open, goes on from there.
+ */
+async function saveLegalStaff(headers, organizationId) {
+  const email = process.env.APP_REVIEW_EMAIL
+  const password = process.env.APP_REVIEW_PASSWORD
+  if (!email || !password) throw new Error('Set APP_REVIEW_EMAIL and APP_REVIEW_PASSWORD to the existing App Store review account')
+  const origin = new URL(BASE_URL).origin
+  const api = async (method, path, cookie, body) => {
+    const response = await fetch(`${BASE_URL}${path}`, { method, headers: { ...cookie, origin, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) })
+    if (response.status !== 200) throw new Error(`${method} ${path} returned ${response.status}: ${(await response.text()).slice(0, 400)}`)
+    return response
+  }
+  const staff = async () => (await (await api('GET', '/api/dashboard/team/members?org=cedar-legal-demo', headers)).json()).members.find(member => member.email === email)
+  if (!(await staff())) {
+    const invitations = await (await api('GET', `/api/auth/organization/list-invitations?organizationId=${organizationId}`, headers)).json()
+    const open = invitations.find(invitation => invitation.email === email && invitation.status === 'pending')
+      ?? await (await api('POST', '/api/auth/organization/invite-member', headers, { organizationId, email, role: 'member' })).json()
+    const signIn = await api('POST', '/api/auth/sign-in/email', {}, { email, password, rememberMe: false })
+    const cookie = { cookie: signIn.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') }
+    await api('POST', '/api/auth/organization/accept-invitation', cookie, { invitationId: open.id })
+  }
+  const member = await staff()
+  if (member?.role !== 'member') throw new Error(`The review account holds ${member?.role ?? 'no'} role at Cedar, not legal staff`)
+  const roleQuery = new URLSearchParams({ org: 'cedar-legal-demo', document: 'true', view: 'team', leaf: 'role', member_id: member.member_id })
+  const role = await (await api('GET', `/api/dashboard/catalog?${roleQuery}`, headers)).json()
+  const field = role.fields?.find(candidate => candidate.key === 'role')
+  const held = field?.choices?.find(choice => field.values?.includes(choice.value))
+  if (held?.label !== 'Legal staff') throw new Error('The Cedar role editor did not show the held Legal staff role chosen')
+  console.log(`Verified ${BASE_URL}/dashboard/cedar-legal-demo/team/${member.member_id}/role: ${member.name} holds Legal staff`)
 }
 
 run(main)

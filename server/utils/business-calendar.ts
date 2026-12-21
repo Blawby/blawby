@@ -115,7 +115,7 @@ function productPlacement(productId: string) {
   ]
 }
 
-type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name' | 'booking_id' | 'product_kind'> & Partial<Pick<AgendaItem, 'ends_at' | 'stay_moment' | 'party_size'>> & { blocked?: boolean }
+type CalendarItem = Pick<AgendaItem, 'id' | 'check_out_date' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name' | 'booking_id' | 'product_kind'> & Partial<Pick<AgendaItem, 'ends_at' | 'stay_moment' | 'party_size'>> & { blocked?: boolean }
 
 type DateGrid = NonNullable<CatalogScreenDocument['date_grid']>
 type GridWeek = NonNullable<DateGrid['months'][number]['weeks']>[number]
@@ -190,7 +190,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const yearDays = yearView ? prepareAgendaDays({ from: first, to: last, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, q: params.q }) : null
   const agenda = !yearView && !params.product_id && !gridOnly && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? params.week ?? first, to: day ?? (params.week ? addLocalDays(params.week, 6) : last),
-    organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, spanningStays: Boolean(params.week),
+    organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, spanningStays: Boolean(params.week || day),
   }, null, { calendarStays: requestedView === 'month' || requestedView === undefined }) : null
   const operations = !day && requestedView === 'availability' && !params.product_id ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
@@ -359,7 +359,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     if (params.location_id === 'online' ? session.location_id !== null : params.location_id && session.location_id !== params.location_id) return []
     const dayKey = localDateAt(new Date(session.starts_at), session.timezone)
     const place = session.location_id ? calendarLocations.find(row => row.id === session.location_id) : undefined
-    return [{ id: session.id, day_key: dayKey, title: product!.name, name: null, booking_id: null,
+    return [{ id: session.id, check_out_date: null, day_key: dayKey, title: product!.name, name: null, booking_id: null,
       subtitle: text('value_1_reserved_value_2', { value_1: `${session.claimed}`, value_2: session.capacity === null ? '' : ` · ${session.capacity}` }),
       location_title: session.location_id ? place?.title ?? null : text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
       kind: 'booking', product_kind: product!.kind, status: session.status, blocked: sessionBlocked(session),
@@ -653,7 +653,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const stay = item.kind === 'stay'
     const state = item.blocked ? text('blocked') : item.kind === 'post' ? undefined : status(item.status)
     const current = item.stay_moment === 'current'
-    const schedule = current && item.ends_at ? formatCalendarRange(localDateAt(new Date(item.starts_at), item.timezone), localDateAt(new Date(item.ends_at), item.timezone), locale)
+    // A stay being hosted reads from its check-in to its effective checkout: an early checkout ends it there.
+    const schedule = current && item.check_out_date ? formatCalendarRange(localDateAt(new Date(item.starts_at), item.timezone), item.check_out_date, locale)
       : stay && item.stay_moment ? text(item.stay_moment === 'arrival' ? 'check_in' : 'checkout') : undefined
     const summary = stay ? item.name : [item.subtitle, item.location_title].filter(Boolean).join(' · ')
     const booking = item.booking_id && item.to && (!day || item.to === bookingEditorPath(slug, item.booking_id))

@@ -6340,7 +6340,7 @@
   "cms.scheduled_cancelled_by_author": "建立者已取消。",
   "cms.agreement_template_retainer_in_trust": "信託預付金",
   "cms.scheduled_template_deleted": "自動訊息已刪除。",
-  "cms.scheduled_stay_cancelled": "住宿已取消。",
+  "cms.scheduled_stay_cancelled": "預訂已取消。",
   "cms.scheduled_booking_cancelled": "預訂已取消。",
   "cms.scheduled_channel_removed": "訊息不再涵蓋此預訂管道。",
   "cms.scheduled_offering_removed": "訊息不再涵蓋此項目。",

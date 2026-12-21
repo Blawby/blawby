@@ -6340,7 +6340,7 @@
   "cms.scheduled_cancelled_by_author": "ผู้เขียนยกเลิกแล้ว",
   "cms.agreement_template_retainer_in_trust": "เงินค่าทนายในบัญชีทรัสต์",
   "cms.scheduled_template_deleted": "ข้อความอัตโนมัติถูกลบแล้ว",
-  "cms.scheduled_stay_cancelled": "การเข้าพักถูกยกเลิกแล้ว",
+  "cms.scheduled_stay_cancelled": "การจองถูกยกเลิกแล้ว",
   "cms.scheduled_booking_cancelled": "การจองถูกยกเลิกแล้ว",
   "cms.scheduled_channel_removed": "ข้อความนี้ไม่ครอบคลุมช่องทางการจองนี้แล้ว",
   "cms.scheduled_offering_removed": "ข้อความนี้ไม่ครอบคลุมรายการนี้แล้ว",

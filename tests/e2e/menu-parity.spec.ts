@@ -771,7 +771,7 @@ test('the Menu\'s Earnings figure shows an ordinary and a seven-figure month who
   }
 })
 
-test('a month\'s Transactions link lists a payment made just after midnight on its first day in the business\'s clock', async ({ page, baseURL }, info) => {
+test('a month\'s Transactions link lists a payment made just after midnight on its first day in the business\'s clock, and no checkout abandoned before it became a booking', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
   const sql = (command: string) => localSql(baseURL!, command)
@@ -785,7 +785,8 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
   const paidAt = new Date(wall - (Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!) - wall)).toISOString()
   try {
     sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
-      VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 123400, 0, '${paidAt}', '${paidAt}')`)
+      VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 123400, 0, '${paidAt}', '${paidAt}'),
+        ('${fixture}-abandoned', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 0, 0, '${paidAt}', '${paidAt}')`)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.goto(`/dashboard/${tenant.slug}/earnings/performance?month=${month}`)
     await visibleRow(page, 'month-transactions').click()
@@ -793,9 +794,11 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await expect(page).toHaveURL(new RegExp(`/earnings/transactions\\?from=${month}-01&through=${last}$`))
     const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
     await expect(visibleRow(page, fixture)).toContainText(`Paid · ${day}`)
+    // A checkout that charged nothing and never became a booking (no subject) is not a transaction.
+    await expect(page.getByTestId(`catalog-${fixture}-abandoned`)).toHaveCount(0)
     await picture(page, info, 'row-07-transactions-local-day')
   } finally {
-    try { sql(`DELETE FROM payments WHERE id = '${fixture}'`) } finally { await release() }
+    try { sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned')`) } finally { await release() }
   }
 })
 

@@ -903,6 +903,10 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     assert.deepEqual(reservedDays, ['arrival', 'departure'].map(stay_moment => ({
       booking_id: stay.id, title: 'Cabin', conversation_id: null, guest_first_name: null, stay_moment, to: null,
     })))
+    // A day inside the stay, opened from the calendar, lists the stay that covers it, at its home and to its checkout.
+    const hosted = await listAgenda(db, { organizationId: ORG }, { from: '2026-11-02', to: '2026-11-02', spanningStays: true, principal: { env, membership: calendarMembership }, organizationSlug: 'org' })
+    assert.deepEqual(hosted.items.map(({ booking_id, product_id, stay_moment, day_key, check_out_date }) => ({ booking_id, product_id, stay_moment, day_key, check_out_date })),
+      [{ booking_id: stay.id, product_id: cabin.id, stay_moment: 'current', day_key: '2026-11-02', check_out_date: '2026-11-03' }])
 
     // MCP returns the same projection, and each tool's output schema admits both views.
     const ajv = new Ajv({ strict: false })

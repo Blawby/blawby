@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:aa4169f24e1f07d1d67db361b1ecf68ea0e01c4445bf31ae48b25c018e9fcdff",
-  "documentationFingerprint": "sha256:c240dae1b41356cc188c3f87e16b71e0b94d29246fa5d2679b1b3fd4d25d6331",
+  "fingerprint": "sha256:d073b3f5c46c797ffec1292a3c3c0731a4fee4a60fe0f014088b19bb6380ad12",
+  "documentationFingerprint": "sha256:ddf71c40e4d2606f7e4418fd3d7765a7065b1fce08453a37d1de8b73c48370dd",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -60610,16 +60610,12 @@
                 },
                 "kind": {
                   "type": "string"
-                },
-                "pending_delivery": {
-                  "type": "integer"
                 }
               },
               "required": [
                 "currency",
                 "kind",
-                "amount",
-                "pending_delivery"
+                "amount"
               ],
               "type": "object"
             },

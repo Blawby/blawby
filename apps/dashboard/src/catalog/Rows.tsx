@@ -14,6 +14,7 @@ import { EmptyPanel } from './Chrome'
 import { CardSummary, TileGrid, ValueCardSummary, valueCardFigure } from './OverviewCards'
 import { MapCard } from './MapCard'
 import { formatTimestamp } from '../../../../utils/timezone'
+import { useBreakpoints } from '../shell/breakpoints'
 
 export { tones } from './ink'
 
@@ -24,6 +25,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const link = useLink()
   const image = useImage()
   const scheme = useInkScheme()
+  const wide = useBreakpoints().md
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -151,6 +153,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
           <Text style={bodyText}>{row.note.label}</Text>
         </View> : null}
         {row.lines?.map(line => <Text key={line} style={bodyText}>{line}</Text>)}</>}
+      {/* At phone width a list row's badge is a line of its own under its words, as a member's role under their email, so the words keep the row's width. */}
+      {row.badge && !wide && !(row.hero || valueCard || card) ? <View style={{ flexDirection: 'row' }}><Badge badge={row.badge} ink={ink} /></View> : null}
       {row.photos?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
           style={{ width: 96, height: 96, borderRadius: 8, backgroundColor: ink.muted }} />)}</View> : null}
@@ -163,7 +167,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
-    {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
+    {row.badge && (wide || row.hero || valueCard || card) ? <Badge badge={row.badge} ink={ink} /> : null}
     {row.avatar && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
     {leaves && (!card || row.status) ? <Picture name="i-lucide-arrow-up-right" size={20} color={ink.secondary} />
       : opens && (!card || row.status) && !valueCard && <ChevronRight size={20} color={ink.secondary} />}

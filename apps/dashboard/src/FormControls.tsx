@@ -50,7 +50,7 @@ export const problemProps = (problem?: Problem, hint?: string) => ({
  * starts three lines high (84 px) unless it asks for more, its text starting at the top, and grows with its text so all of it is read without an
  * inner scroll. A problem is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, onLayout, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle }
+export function TextField({ ink, style, multiline, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, onLayout, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle; mark?: React.ReactNode }
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
@@ -96,8 +96,10 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
     {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text></View>
     : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>
       {input}
-      {formatted ? <View aria-hidden pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-        <Figure minimumScale={0.66} style={[display.style, { color: props.editable === false ? ink.disabled : ink.text, textAlign: 'center' }]}>{formatted}</Figure>
+      {/* The value at rest, and beside it the mark that says it can be changed, as Airbnb's pencil by its price: a tap on either reaches the field under them. */}
+      {formatted ? <View aria-hidden pointerEvents="none" style={[StyleSheet.absoluteFill, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
+        <Figure minimumScale={0.66} style={[display.style, { flexShrink: 1, color: props.editable === false ? ink.disabled : ink.text, textAlign: 'center' }]}>{formatted}</Figure>
+        {props.editable === false ? null : display.mark}
       </View> : null}
     </View> : input
 }

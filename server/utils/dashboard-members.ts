@@ -11,7 +11,7 @@ import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/serv
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
-import { listingAccessDefinitions, organizationRoleDefinitions, organizationRoleLabel, rolesForVertical, type OrganizationRole } from '~/utils/organization-access'
+import { isOrganizationRole, listingAccessDefinitions, organizationRoleDefinitions, organizationRoleLabel, rolesOfferedForVertical, type OrganizationRole } from '~/utils/organization-access'
 import type { GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
 
 type InvitationDelivery = Pick<GuestThreadDeliveryRow, 'status' | 'provider' | 'provider_message_id' | 'error'>
@@ -78,10 +78,10 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
   const creatorRole = organizationOptions.creatorRole
   const hasCreatorRole = (role: string) => role.split(',').map(value => value.trim()).includes(creatorRole)
   const canGrantOwner = hasCreatorRole(organization.role)
-  const memberRoles = rolesForVertical(organization.vertical).filter(role => staffAccessWritesEnabled(env) || !organizationRoleDefinitions()[role].vertical)
+  const memberRoles = rolesOfferedForVertical(organization.vertical).filter(role => staffAccessWritesEnabled(env) || !organizationRoleDefinitions()[role].vertical)
   const roleChoices = memberRoles
     .filter(role => role !== creatorRole || canGrantOwner)
-    .map(value => ({ value, label: organizationRoleLabel(value) }))
+    .map(value => ({ value, label: organizationRoleLabel(value, 'en', organization.vertical) }))
   const inviteRoles = canInvite ? roleChoices.filter(({ value }) => !organizationRoleDefinitions()[value].vertical) : []
   const canViewInvitations = canInvite || canCancel
   const invitationRows = canViewInvitations ? pendingRows : []
@@ -95,9 +95,12 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
         isCurrentUser: member.userId === userId,
         user: { name: member.user.name, email: member.user.email, image: member.user.image ?? null },
         role: member.role,
-        roleLabel: organizationRoleLabel(member.role),
-        // Your own roles too: Better Auth refuses the one change it forbids, a last owner dropping the owner role.
-        roleChoices: canUpdate && (!owner || canGrantOwner) ? roleChoices : [],
+        roleLabel: organizationRoleLabel(member.role, 'en', organization.vertical),
+        // Your own roles too: Better Auth refuses the one change it forbids, a last owner dropping the owner role. A role the member holds is
+        // always a choice, offered here or not, so it stays chosen until it is unticked.
+        roleChoices: canUpdate && (!owner || canGrantOwner) ? [...roleChoices, ...member.role.split(',').map(value => value.trim())
+          .filter(value => isOrganizationRole(value) && !roleChoices.some(choice => choice.value === value))
+          .map(value => ({ value: value as OrganizationRole, label: organizationRoleLabel(value, 'en', organization.vertical) }))] : [],
         canRemove: canRemove && !owner && member.userId !== userId,
       }
     })
@@ -108,7 +111,7 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
         id: invitation.id,
         email: invitation.email,
         role: invitation.role,
-        roleLabel: organizationRoleLabel(invitation.role),
+        roleLabel: organizationRoleLabel(invitation.role, 'en', organization.vertical),
         expiresAt: invitation.expiresAt,
         statusLabel: platformText('en', 'cms_metadata.registry.pending_331551'),
         canResend: canInvite && (!hasCreatorRole(invitation.role) || canGrantOwner),
@@ -137,8 +140,8 @@ export async function readStaffInviteForm(event: H3Event, released = false) {
   const canInvite = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { invitation: ['create'] } })
   if (!canInvite) throw new HTTPError({ statusCode: 403, message: 'You cannot invite staff to this workspace', data: { code: 'FORBIDDEN' } })
   const enabled = staffAccessWritesEnabled(env)
-  const definitions = organizationRoleDefinitions(locale)
-  const roles = rolesForVertical(organization.vertical)
+  const definitions = organizationRoleDefinitions(locale, organization.vertical)
+  const roles = rolesOfferedForVertical(organization.vertical)
     .filter(role => enabled || !definitions[role].vertical)
     .filter(role => role !== 'owner' || organization.role.split(',').some(value => value.trim() === 'owner'))
   const listings = enabled ? staffListings : []

@@ -477,7 +477,7 @@ export async function taskViewer(principal: MemberAccessPrincipal): Promise<Task
  */
 const claimRoles = rolesAllowing({ task: ['claim'] })
 export function taskClaimRoleChoices(vertical: string | null, locale = 'en') {
-  const definitions = organizationRoleDefinitions(locale)
+  const definitions = organizationRoleDefinitions(locale, vertical)
   return rolesForVertical(vertical)
     .filter(role => claimRoles.includes(role) && definitions[role].access.includes('tasks'))
     .map(value => ({ value, label: definitions[value].label }))

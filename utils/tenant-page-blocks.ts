@@ -148,6 +148,8 @@ export interface TenantPageField {
   /** Shown only when another field holds one of these values. */
   availableWhen?: { field: string; equals: readonly string[] }
   default?: string
+  /** Drawn only by Blawby's own pages: a business's site does not show it, so its editor does not offer it. */
+  platformOnly?: true
 }
 
 export interface TenantPageBlockDefinition {
@@ -194,11 +196,11 @@ const link = (label: string, extra: Partial<TenantPageField> = {}): TenantPageFi
 
 // Product captures retain their original file; the page owns the visible crop.
 const productImageFields = memoize((locale: string = 'en') => ({
-  image_ratio: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_proportions_966b48'), translatable: false, section: 'image_display', options: [
+  image_ratio: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_proportions_966b48'), translatable: false, section: 'image_display', platformOnly: true, options: [
     { value: 'original', label: platformText(locale, 'cms_metadata.registry.original_88d759') }, { value: 'portrait', label: platformText(locale, 'cms_metadata.registry.portrait_4_5_66a1d9') },
     { value: 'square', label: platformText(locale, 'cms.square') }, { value: 'landscape', label: platformText(locale, 'cms_metadata.registry.landscape_6_5_a185ea') },
   ] },
-  image_position: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_focus_8fc981'), translatable: false, section: 'image_display', options: [
+  image_position: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_focus_8fc981'), translatable: false, section: 'image_display', platformOnly: true, options: [
     { value: 'top', label: platformText(locale, 'cms_metadata.registry.top_d5cdfc') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centre_45c193') }, { value: 'bottom', label: platformText(locale, 'cms_metadata.registry.bottom_479ad2') },
   ] },
 } as const), { getKey: (locale: string = 'en') => locale })
@@ -386,15 +388,15 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
     title: text(platformText(locale, 'cms.headline'), { required: true, section: 'headline' }),
     accent: text(platformText(locale, 'cms_metadata.registry.emphasised_phrase_32e30b'), { section: 'headline' }),
     // Phrases that take turns as the headline's closing line, one at a time.
-    rotating_accents: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.rotating_closing_phrases_4e1c67'), section: 'headline' },
+    rotating_accents: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.rotating_closing_phrases_4e1c67'), section: 'headline', platformOnly: true },
     eyebrow: text(platformText(locale, 'cms_metadata.registry.eyebrow_d821dd')),
     subtitle: prose(platformText(locale, 'cms_metadata.registry.subheading_f593a1')),
     align: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.text_alignment_9a5e5a'), translatable: false, section: 'settings', default: 'left', options: [
       { value: 'left', label: platformText(locale, 'cms_metadata.registry.left_58eb90') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') },
     ] },
     media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
-    featured: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.product_image_1d9518'), translatable: false, section: 'featured', slot: 'featured' },
-    caption: text(platformText(locale, 'cms_metadata.registry.product_image_caption_623b82'), { section: 'featured' }),
+    featured: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.product_image_1d9518'), translatable: false, section: 'featured', slot: 'featured', platformOnly: true },
+    caption: text(platformText(locale, 'cms_metadata.registry.product_image_caption_623b82'), { section: 'featured', platformOnly: true }),
     ...productImageFields(locale),
     cta_label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'cta_url' }),
     cta_url: link(platformText(locale, 'cms.button_url'), { pairedWith: 'cta_label' }),

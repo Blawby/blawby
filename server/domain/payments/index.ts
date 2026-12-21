@@ -111,16 +111,11 @@ export async function requirePayment(db: DbClient, organizationId: string, payme
 type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null }
 
 /**
- * The name of whoever paid the payment `p`: the guest of its order's or membership's conversation, the membership's member, or the buyer's account.
- * The purchase and every receipt of it name the payer from this one expression.
+ * Who paid the payment `p`: the account the payment record stores as its buyer, by its name, never an anonymous account's placeholder. A name typed
+ * at checkout is the guest's, not the payer's. The Transactions rows, a payment's detail and receipts, the refund form and its approval, and the
+ * payment tools all name the payer from this one expression; it reads at most one row.
  */
-export const PAYER_NAME_SQL = `COALESCE(
-  (SELECT json_extract(pc.payload_json, '$.guest.name') FROM conversations pc WHERE pc.organization_id = p.organization_id AND pc.id = CASE p.subject_type
-    WHEN 'order' THEN (SELECT po.conversation_id FROM orders po WHERE po.id = p.subject_id AND po.organization_id = p.organization_id)
-    WHEN 'membership' THEN (SELECT json_extract(pf.price_snapshot_json, '$.membership.conversation_id') FROM payments pf WHERE pf.organization_id = p.organization_id
-      AND pf.subject_type = 'membership' AND pf.subject_id = p.subject_id AND json_type(pf.price_snapshot_json, '$.membership.conversation_id') = 'text' LIMIT 1) END),
-  json_extract(p.price_snapshot_json, '$.membership.member_name'),
-  (SELECT pu.name FROM user pu WHERE pu.id = p.buyer_user_id))`
+export const PAYER_NAME_SQL = `(SELECT pu.name FROM user pu WHERE pu.id = p.buyer_user_id AND COALESCE(pu."isAnonymous", 0) = 0)`
 
 /** The receipt fields shown for an authorized booking or standalone purchase, with who paid it. */
 export function paymentReceiptsQuery(organizationId: string | { sql: string }, scope: { bookingId: string | { sql: string } } | { paymentId: string | { sql: string } }, buyerUserId?: string | BatchQuery) {

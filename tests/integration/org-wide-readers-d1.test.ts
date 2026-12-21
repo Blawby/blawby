@@ -15,6 +15,7 @@ import integrationRowsRoute from '../../server/api/dashboard/integrations/rows.g
 import discardDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.delete.ts'
 import { applySchema } from './support/schema.ts'
 import { OPEN_TERMS_JSON } from './support/booking-terms.ts'
+import { formatCalendarRange } from '../../utils/timezone.ts'
 
 const BASE = 'https://proof.example'
 const PASSWORD = 'org-wide-readers-proof-password'
@@ -75,7 +76,7 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar': ['Google Calendar sync', 'Never get double-booked'],
 }
 
-test('a member whose role reaches only their own work is refused the workspace-wide pages the owner reads', async () => {
+test('a member whose role reaches only their own work is refused the workspace-wide pages the owner reads', async (t) => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'org-wide-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
@@ -200,10 +201,34 @@ test('a member whose role reaches only their own work is refused the workspace-w
     // The invitation form asks for the email and the role.
     const invite = shown['/api/dashboard/members/invitations?org=org-a']!.fields as Array<{ key: string; kind: string }>
     assert.deepEqual(invite.map(field => [field.key, field.kind]), [['email', 'email'], ['role', 'tags']])
-    // The released apps decode the approval's keys as they were, beside who paid and what for; the rest of the charge is what no refund that is under way or done took back.
-    const approval = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/payments/authorization?org=org-a&id=auth-1`, { headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-    assert.deepEqual(await approval.json(), { id: 'auth-1', action: 'refund', amount: 4500, note: null, payment_id: 'pay-1', expires_at: '2999-01-01T00:00:00.000Z', currency: 'USD', subject_type: 'booking', subject_id: null,
-      title: 'Stay', buyer_name: null, starts_at: null, ends_at: null, timezone: null })
+    await t.test('a refund of a payment with no booking or paying account names neither, and reads that one payment', async () => {
+      // The released apps decode the approval's keys as they were, beside who paid and what for; the rest of the charge is what no refund that is under way or done took back.
+      const approval = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/payments/authorization?org=org-a&id=auth-1`, { headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.deepEqual(await approval.json(), { id: 'auth-1', action: 'refund', amount: 4500, note: null, payment_id: 'pay-1', expires_at: '2999-01-01T00:00:00.000Z', currency: 'USD', subject_type: 'booking', subject_id: null,
+        title: 'Stay', buyer_name: null, starts_at: null, ends_at: null, timezone: null, payments: [{ id: 'pay-1', amount: 4500, created_at: '2026-12-01T00:00:00.000Z' }] })
+    })
+    await t.test('a booked stay\'s approval names the paying account and the stay, and cancelling it reads every payment it refunds', async () => {
+      // A refund of a booked stay names the account that paid and the stay; cancelling that booking refunds every payment still holding money on it,
+      // so its approval reads each one and their total.
+      const stay = await db.prepare("SELECT starts_at, ends_at FROM bookings WHERE id = 'owed-stay'").first<{ starts_at: string; ends_at: string }>()
+      await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('payer', 'Dana Payer', 'payer@proof.example', 1, 0, 0)")
+      for (const [id, captured, refunded, at] of [['pay-2', 20000, 0, '2026-12-03T00:00:00.000Z'], ['pay-3', 15000, 5000, '2026-12-04T00:00:00.000Z']] as const) {
+        await run("INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, buyer_user_id, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at) VALUES (?, 'org-a', 'acct_proof', 0, 'booking', 'owed-stay', 'payer', 'USD', ?, ?, ?, ?, ?, ?)",
+          id, captured, JSON.stringify({ title: 'Garden house' }), captured, refunded, at, at)
+      }
+      await run("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES ('auth-2', 'org-a', 'owner', 'pay-2', 'refund', NULL, '2999-01-01T00:00:00.000Z'), ('auth-3', 'org-a', 'owner', 'pay-2', 'cancel_booking', NULL, '2999-01-01T00:00:00.000Z')")
+      const authorization = async (id: string) => (await app.request(Object.assign(new Request(`${BASE}/api/dashboard/payments/authorization?org=org-a&id=${id}`, { headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))).json()
+      const booked = { note: null, payment_id: 'pay-2', expires_at: '2999-01-01T00:00:00.000Z', currency: 'USD', subject_type: 'booking', subject_id: 'owed-stay',
+        title: 'Garden house', buyer_name: 'Dana Payer', starts_at: stay!.starts_at, ends_at: stay!.ends_at, timezone: 'UTC' }
+      assert.deepEqual(await authorization('auth-2'), { id: 'auth-2', action: 'refund', amount: 20000, ...booked, payments: [{ id: 'pay-2', amount: 20000, created_at: '2026-12-03T00:00:00.000Z' }] })
+      assert.deepEqual(await authorization('auth-3'), { id: 'auth-3', action: 'cancel_booking', amount: 30000, ...booked,
+        payments: [{ id: 'pay-2', amount: 20000, created_at: '2026-12-03T00:00:00.000Z' }, { id: 'pay-3', amount: 10000, created_at: '2026-12-04T00:00:00.000Z' }] })
+      const sheet = (await read(catalog('view=earnings&leaf=refund-approval&id=auth-3'), owner)).body as { lead: string; rows: Array<{ id: string; label: string; value?: string }>; cancel_label: string }
+      assert.equal(sheet.lead, 'Cancel the booking and refund $300.00?')
+      assert.deepEqual(sheet.rows.filter(row => row.id !== 'balance' && !row.id.startsWith('help')).map(row => [row.label, row.value]), [
+        ['To', 'Dana Payer'], ['For', `Garden house · ${formatCalendarRange(stay!.starts_at.slice(0, 10), stay!.ends_at.slice(0, 10), 'en')}`], ['Dec 3, 2026', '$200.00'], ['Dec 4, 2026', '$100.00']])
+      assert.equal(sheet.cancel_label, 'Cancel')
+    })
     // A retry of a draft's discard shown before another window saved a new draft leaves the new draft as it is.
     await run("INSERT INTO onboarding_drafts (id, user_id, name, vertical, source_type, payload_json, status, updated_at) VALUES ('draft-2', 'owner', 'New draft', 'lodging', 'manual', '{}', 'active', '2026-12-09T00:00:00.000Z')")
     const retry = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/onboarding/drafts/active?draft=draft-1&revision=2026-12-08T00%3A00%3A00.000Z`, { method: 'DELETE', headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))

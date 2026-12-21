@@ -43,9 +43,9 @@ const invitationDeliveriesFrom = (result: D1Result) =>
   new Map((result.results as Array<InvitationDelivery & { invitationId: string }>).map(({ invitationId, ...delivery }) => [invitationId, delivery]))
 
 /** The members list of a business, read by the dashboard's batch or this request's own. */
-export async function getOrganizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string) {
+export async function getOrganizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, locale: string) {
   const plan = prepareOrganizationMembersData({ query: '?', params: [organization.id] })
-  return plan.read(env, organization, userId, await executeBatch(env.DB, plan.queries, { operation: 'Read the team' }))
+  return plan.read(env, organization, userId, await executeBatch(env.DB, plan.queries, { operation: 'Read the team' }), locale)
 }
 
 /**
@@ -59,13 +59,14 @@ export function prepareOrganizationMembersData(organization: BatchQuery) {
     organizationMembersQuery(organization),
     { query: `SELECT id, email, role, expiresAt, createdAt FROM invitation WHERE id IN (${pending.query})`, params },
     invitationDeliveriesQuery(organization, pending),
-  ], read: (env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, [members, invited, receipts]: D1Result[]) =>
-    organizationMembersData(env, organization, userId, organizationMembersFrom(members!),
+  ], read: (env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, [members, invited, receipts]: D1Result[], locale: string) =>
+    organizationMembersData(env, organization, userId, locale, organizationMembersFrom(members!),
     (invited!.results as Array<{ id: string; email: string; role: string; expiresAt: number; createdAt: number }>)
       .map(invitation => ({ ...invitation, expiresAt: new Date(invitation.expiresAt * 1000), createdAt: new Date(invitation.createdAt * 1000) })), invitationDeliveriesFrom(receipts!)) }
 }
 
-async function organizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string,
+/** Roles and states are named in `locale`, in the workspace's vertical's words, as the Team screen names them. */
+async function organizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, locale: string,
   memberRows: Array<{ id: string; userId: string; role: string; user: { name: string; email: string; image: string | null } }>,
   pendingRows: Array<{ id: string; email: string; role: string; expiresAt: Date; createdAt: Date }>, deliveries: Map<string, InvitationDelivery>) {
   const principal = { organizationId: organization.id, role: organization.role }
@@ -81,7 +82,7 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
   const memberRoles = rolesOfferedForVertical(organization.vertical).filter(role => staffAccessWritesEnabled(env) || !organizationRoleDefinitions()[role].vertical)
   const roleChoices = memberRoles
     .filter(role => role !== creatorRole || canGrantOwner)
-    .map(value => ({ value, label: organizationRoleLabel(value, 'en', organization.vertical) }))
+    .map(value => ({ value, label: organizationRoleLabel(value, locale, organization.vertical) }))
   const inviteRoles = canInvite ? roleChoices.filter(({ value }) => !organizationRoleDefinitions()[value].vertical) : []
   const canViewInvitations = canInvite || canCancel
   const invitationRows = canViewInvitations ? pendingRows : []
@@ -95,12 +96,12 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
         isCurrentUser: member.userId === userId,
         user: { name: member.user.name, email: member.user.email, image: member.user.image ?? null },
         role: member.role,
-        roleLabel: organizationRoleLabel(member.role, 'en', organization.vertical),
+        roleLabel: organizationRoleLabel(member.role, locale, organization.vertical),
         // Your own roles too: Better Auth refuses the one change it forbids, a last owner dropping the owner role. A role the member holds is
         // always a choice, offered here or not, so it stays chosen until it is unticked.
         roleChoices: canUpdate && (!owner || canGrantOwner) ? [...roleChoices, ...member.role.split(',').map(value => value.trim())
           .filter(value => isOrganizationRole(value) && !roleChoices.some(choice => choice.value === value))
-          .map(value => ({ value: value as OrganizationRole, label: organizationRoleLabel(value, 'en', organization.vertical) }))] : [],
+          .map(value => ({ value: value as OrganizationRole, label: organizationRoleLabel(value, locale, organization.vertical) }))] : [],
         canRemove: canRemove && !owner && member.userId !== userId,
       }
     })
@@ -111,9 +112,9 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
         id: invitation.id,
         email: invitation.email,
         role: invitation.role,
-        roleLabel: organizationRoleLabel(invitation.role, 'en', organization.vertical),
+        roleLabel: organizationRoleLabel(invitation.role, locale, organization.vertical),
         expiresAt: invitation.expiresAt,
-        statusLabel: platformText('en', 'cms_metadata.registry.pending_331551'),
+        statusLabel: platformText(locale, 'cms_metadata.registry.pending_331551'),
         canResend: canInvite && (!hasCreatorRole(invitation.role) || canGrantOwner),
         canCancel,
         delivery: {

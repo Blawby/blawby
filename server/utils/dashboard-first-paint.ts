@@ -110,8 +110,11 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     const read = async (panes: DashboardLevel[]) => {
       const fresh = panes.filter(level => readsOnArrival(level) && !(level.documentPath in documents))
       // Each document's read is a phase of the request's timing, named by its endpoint.
-      const values = await Promise.all(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
-      fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
+      const settled = await Promise.allSettled(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
+      // A page whose screens refuse is the deepest one's refusal: the screen the address names says what it cannot show, not the one beneath it.
+      const refused = settled.findLast((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
+      if (refused) throw refused.reason
+      fresh.forEach((level, at) => { const outcome = settled[at]!; if (outcome.status === 'fulfilled' && outcome.value !== undefined) documents[level.documentPath] = outcome.value })
     }
     // Only the levels on screen at this width are drawn; a level stepped aside reads its own document once the shell mounts it.
     const desktop = desktopDashboardRequest(event)

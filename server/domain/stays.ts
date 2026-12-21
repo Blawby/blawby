@@ -2054,7 +2054,9 @@ function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery, driv
 
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar(
-  input: Parameters<typeof stayCalendarHomeIds>[0] & { from: string; to: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean },
+  input: Parameters<typeof stayCalendarHomeIds>[0] & { from: string; to: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean
+    /** False for a screen that draws the homes' nights and not their stays: the bookings are not read. */
+    stays?: false },
 ) {
   const memberFields = (alias: string) => ({
     organization: `${alias}.organization_id`, user: `${alias}.user_id`, member: `${alias}.member_id`,
@@ -2078,12 +2080,13 @@ export function prepareStayCalendar(
     ...stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar', Boolean(input.page), undefined, viewer),
     mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners }),
   ]
-  const merged = mergeStatements(lookahead, [bookings, ...homeQueries, ...(input.page ? [...nightQueries, { query: 'SELECT json_array_length(merged_set.ids) AS page_count' }] : [])])
+  const merged = mergeStatements(lookahead, [...input.stays === false ? [] : [bookings], ...homeQueries, ...(input.page ? [...nightQueries, { query: 'SELECT json_array_length(merged_set.ids) AS page_count' }] : [])])
   return {
     homes, queries: input.page ? [merged.query] : [merged.query, ...nightQueries],
     read([mergedRow, ...nightRows]: D1Result[], manage: boolean) {
-      const [bookingRows, ...rows] = merged.read(mergedRow!)
-      const records = bookingRows!.results as CalendarBookedRecord[]
+      const parts = merged.read(mergedRow!)
+      const records = (input.stays === false ? [] : parts.shift()!.results) as CalendarBookedRecord[]
+      const rows = parts
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
       const mapped = input.page ? new Map((nightData[2]!.results as Array<{ product_id: string; channel_enabled: number; channel_stage: string }>).map(row => [row.product_id, row])) : null
       const listed = homesWithPhotosFrom(rows, (home, row) => {
@@ -4746,6 +4749,7 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   date(booking.check_in_date, 'check_in_date')
   date(booking.check_out_date, 'check_out_date')
   if (booking.check_out_date <= booking.check_in_date) throw new Error(`Channel booking ${booking.external_booking_id} ends before it starts`)
+  if (days(booking.check_in_date, booking.check_out_date) > MAX_STAY_NIGHTS) throw new Error(`Channel booking ${booking.external_booking_id} is longer than ${MAX_STAY_NIGHTS} nights`)
   if (booking.adults < 1) throw new Error(`Channel booking ${booking.external_booking_id} has no adult guest`)
   if (!/^[A-Z]{3}$/.test(booking.currency)) throw new Error(`Channel booking ${booking.external_booking_id} has an invalid currency`)
   type ChannelStayRow = { id: string; product_id: string; booked_product_id: string | null; provider_updated_at: string | null; revision_id: string | null; external_booking_id: string | null; user_id: string | null; conversation_id: string | null }

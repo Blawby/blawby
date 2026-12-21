@@ -25,7 +25,7 @@ export function prepareOwnedBuyerRequest(userId:string|BatchQuery,id:string,look
 type ActivityRow = {
  kind: 'booking'|'stay'; id:string; conversation_id:string|null; booking_id:string; organization_id:string;
  organization_name:string; organization_slug:string; title:string; status:string;
- starts_at:string; ends_at:string; timezone:string; created_at:string; location_id:string|null;
+ starts_at:string; ends_at:string; ongoing_rent:number; timezone:string; created_at:string; location_id:string|null;
  location_title:string|null; product_id:string; party_size:number
 }
 type BuyerPaymentRow = {id:string;organization_id:string;organization_name:string|null;organization_slug:string|null;currency:string;captured_amount:number;refunded_amount:number;subject_type:string;subject_id:string;price_snapshot_json:string;created_at:string;hold_conversation_id:string|null;hold_starts_at:string|null;hold_ends_at:string|null;hold_timezone:string|null}
@@ -33,7 +33,7 @@ function prepareBuyerActivityRows(userId:string | BatchQuery) {
  const user = typeof userId === 'string' ? {query:'?',params:[userId]} : userId
  // Every booking the account made on a business's site, one row each: a stay's ends are its stored instants, or its days where its home had no time.
  const queries=[
-  {query:`SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END kind,COALESCE(r.id,b.id) id,r.id conversation_id,b.id booking_id,b.organization_id,o.name organization_name,o.slug organization_slug,p.name title,b.status,b.starts_at,b.ends_at,b.timezone,b.created_at,b.location_id,l.title location_title,b.product_id,b.party_size
+  {query:`SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END kind,COALESCE(r.id,b.id) id,r.id conversation_id,b.id booking_id,b.organization_id,o.name organization_name,o.slug organization_slug,p.name title,b.status,b.starts_at,COALESCE(b.actual_check_out_date,b.ends_at) AS ends_at,(b.actual_check_out_date IS NULL AND json_type(b.rent_settings_json,'$.rent_schedule.last_due_on') IS 'null') AS ongoing_rent,b.timezone,b.created_at,b.location_id,l.title location_title,b.product_id,b.party_size
    FROM bookings b LEFT JOIN conversations r ON r.booking_id=b.id AND r.kind='booking' JOIN organization o ON o.id=b.organization_id JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id LEFT JOIN business_locations l ON l.id=b.location_id AND l.organization_id=b.organization_id
    WHERE b.user_id=${user.query} AND b.owner='app' AND (r.id IS NULL OR (r.organization_id=b.organization_id AND r.kind='booking' AND r.user_id=${user.query} AND ${CURRENT_GUEST_SQL('r')}))`,params:[...user.params ?? [],...user.params ?? []]},
   {query:`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,p.subject_type,p.subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE p.buyer_user_id=${user.query} ORDER BY p.created_at DESC`,params:user.params},
@@ -47,7 +47,7 @@ async function buyerActivityRows(db:DbClient,userId:string) {
  return plan.read(await executeBatch(db,plan.queries,{operation:'Read buyer activity rows'}))
 }
 function visitActivity(row:ActivityRow):AccountActivityItem {
- return {kind:row.kind,id:row.id,conversation_id:row.conversation_id,booking_id:row.booking_id,payment_id:null,organization_id:row.organization_id,organization_name:row.organization_name,organization_slug:row.organization_slug,title:row.title,status:row.status,starts_at:row.starts_at,ends_at:row.ends_at,timezone:row.timezone,created_at:row.created_at,image_url:null,location_title:row.location_title,party_size:row.party_size}
+ return {kind:row.kind,id:row.id,conversation_id:row.conversation_id,booking_id:row.booking_id,payment_id:null,organization_id:row.organization_id,organization_name:row.organization_name,organization_slug:row.organization_slug,title:row.title,status:row.status,starts_at:row.starts_at,ends_at:row.ends_at,...row.ongoing_rent===1&&{ongoing_rent:true},timezone:row.timezone,created_at:row.created_at,image_url:null,location_title:row.location_title,party_size:row.party_size}
 }
 function paymentTitle(row:BuyerPaymentRow):string {
  const snapshot:unknown=JSON.parse(row.price_snapshot_json)

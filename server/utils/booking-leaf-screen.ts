@@ -8,6 +8,7 @@ import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFac
 import { prepareStayHomeCores, stayAccessFor, stayExtension, stayExtensionNightsFrom, stayExtensionNightsQueries, stayMoveDate, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
+import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { prepareDashboardBookingChangeRead, prepareDashboardBookingDatesRead } from '~/server/utils/dashboard-bookings'
@@ -236,17 +237,30 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const first = selected ? periods?.find(period => period.period_start === selected) : periods?.find(period => open(period) > 0)
     const overdue = first && first.due_on <= today && open(first) > 0 ? first : undefined
     const settings = rentSettings(rentData)
-    const lease = Boolean(stay && periods?.length && stay.online_payments && !stay.online_payments.some(payment => payment.period_start === null))
+    const lease = Boolean(stay && periods && stay.online_payments && !stay.online_payments.some(payment => payment.period_start === null))
+    const canConfirm = stay && stay.status === 'confirmed' && !stay.online_payments.some(payment => payment.period_start === null)
+      && (lease || (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000 >= LONG_TERM_STAY_NIGHTS)
     const endpoint = `${path}/rent-link?org=${org}`
     const request = (id: string, label: string, body: Record<string, unknown>, options: { success_label?: string; copy_response_value?: string } = {}): CatalogRow =>
       ({ id, label, action: { kind: 'request', label, requests: [{ path: endpoint, method: 'POST', body }], ...options } })
     const future = periods?.filter(period => period.due_on > today && open(period) > 0) ?? []
     const rentAction = query.get('rent_action')
-    if (lease && stay && rentAction === 'terms') {
+    if (canConfirm && stay && rentAction === 'terms') {
+      const contractual = { field: 'rent_full_installments', values: ['true'] }
+      const schedule = settings.rent_schedule
+      const fixed = { field: 'rent_ongoing', values: ['false'] }
       return form(t('confirm_lease_terms'), [
         { key: 'monthly_rate_minor', label: t('monthly_rent'), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency),
           value: stay.monthly_rate_minor ? String(minorAmountToMajor(stay.monthly_rate_minor, currency)) : '' },
         { key: 'rent_due_day', label: t('rent_due_day'), kind: 'number', value: settings.rent_due_day ? String(settings.rent_due_day) : '', min: 1, max: 31 },
+        { key: 'rent_full_installments', label: t('rent_full_installments'), kind: 'toggle', value: String(Boolean(schedule)) },
+        { key: 'rent_ongoing', label: t('rent_month_to_month'), kind: 'toggle', value: String(schedule?.last_due_on === null), visible_when: [contractual] },
+        { key: 'rent_first_due_on', label: t('rent_first_full_due_date'), kind: 'date', value: schedule?.first_due_on ?? '', visible_when: [contractual] },
+        { key: 'rent_last_due_on', label: t('rent_last_full_due_date'), kind: 'date', value: schedule?.last_due_on ?? '', visible_when: [contractual, fixed] },
+        { key: 'rent_second_due_day', label: t('rent_second_due_day'), kind: 'number', value: schedule?.second_due_day ? String(schedule.second_due_day) : '',
+          min: 2, max: 31, optional: true, omit_empty: true, visible_when: [contractual] },
+        { key: 'rent_second_amount_minor', label: t('rent_second_amount'), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency),
+          value: schedule?.second_amount_minor ? minorAmountToMajor(schedule.second_amount_minor, currency) : '', optional: true, omit_empty: true, visible_when: [contractual] },
       ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: stay.version }, return_to: childAddress(back, 'payment') },
       { lead: t('confirm_lease_terms_help') })
     }
@@ -255,11 +269,11 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       const eligible = autopay && settings.autopay && !settings.autopay.activated_at
         ? future.filter(period => period.period_start === settings.autopay?.period_start)
         : autopay ? future : periods.filter(period => open(period) > 0)
-      if (!eligible.length || (autopay && settings.autopay?.activated_at)) throw notFound(t('no_future_rent_to_collect'))
+      if (!eligible.length || settings.rent_schedule?.stopped_on || (autopay && settings.autopay?.activated_at)) throw notFound(t('no_future_rent_to_collect'))
       const amount = (value: number) => formatMinorAmount(value, currency, locale)
       const date = (value: string) => formatCalendarDate(value, locale, { month: 'short', day: 'numeric', year: 'numeric' })
       const title = t(autopay ? 'invite_rent_autopay' : 'collect_rent_in_blawby')
-      const credit = Math.max(0, (stay.paid_minor ?? 0) - (stay.total_minor ?? 0))
+      const credit = Math.max(0, (stay.paid_minor ?? 0) - periods.reduce((sum, period) => sum + period.paid_minor, 0))
       return form(title, [{
         key: 'period_start', label: t('first_rent_collection'), kind: 'select', value: eligible[0]!.period_start,
         choices: eligible.map(period => {
@@ -289,27 +303,33 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (lease && !selected) {
       const enabled = Boolean(settings.reminders_enabled_at)
       actions.push(request('rent-reminders', enabled ? t('turn_off_rent_reminders') : t('turn_on_rent_reminders'), { operation: 'reminders', enabled: !enabled }))
-      if (!settings.autopay) {
-        const termsQuery = { rent_action: 'terms' }
-        actions.push({ id: 'rent-lease-terms', label: t('confirm_lease_terms'),
-          to: childAddress(back, 'payment', termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', termsQuery) } })
+      if (settings.rent_schedule?.last_due_on === null && !settings.rent_schedule.stopped_on) {
+        actions.push({ id: 'end-ongoing-rent', label: t('rent_end_collection'), action: {
+          kind: 'request', label: t('rent_end_collection'), requests: [{ path: endpoint, method: 'POST', body: { operation: 'end_ongoing_rent' } }],
+          confirm: { title: t('rent_end_collection'), detail: t('rent_end_collection_help'), confirm_label: t('rent_end_collection'), cancel_label: t('cancel') },
+        } })
       }
       if (settings.collection_start) {
         actions.push(request('rent-collect-outside', t('collect_rent_outside_blawby'), { operation: 'collect_outside_blawby' }))
-      } else if (stay?.monthly_rate_minor && periods?.some(period => open(period) > 0)) {
+      } else if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && periods?.some(period => open(period) > 0)) {
         const setupQuery = { rent_action: 'collection' }
         actions.push({ id: 'rent-collect-blawby', label: t('collect_rent_in_blawby'),
           to: childAddress(back, 'payment', setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
       }
-      if (stay?.monthly_rate_minor && future.length && !settings.autopay?.activated_at) {
+      if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && future.length && !settings.autopay?.activated_at) {
         const setupQuery = { rent_action: 'autopay' }
         actions.push({ id: 'rent-autopay-invite', label: t('invite_rent_autopay'), value: settings.autopay ? t('rent_autopay_invitation_pending') : undefined,
           to: childAddress(back, 'payment', setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
       }
       if (settings.autopay) actions.push(request('rent-autopay-stop', t('stop_rent_autopay'), { operation: 'stop_autopay' }))
     }
+    if (canConfirm && !selected && !settings.autopay) {
+      const termsQuery = { rent_action: 'terms' }
+      actions.push({ id: 'rent-lease-terms', label: t('confirm_lease_terms'),
+        to: childAddress(back, 'payment', termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', termsQuery) } })
+    }
     const months = periods ? [
-      ...periods.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: formatCalendarDate(period.period_start, locale), value_2: formatMinorAmount(open(period), currency, locale) }),
+      ...periods.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: formatCalendarDate(period.due_on, locale), value_2: formatMinorAmount(open(period), currency, locale) }),
         sets: { amount_minor: minorAmountToMajor(open(period), currency) }, body: { period_start: period.period_start } })),
       // One transfer covering several months pays the oldest months first: it names no month.
       { value: 'whole-stay', label: t('whole_stay_oldest_months_first_value_1_left', { value_1: formatMinorAmount(outstanding, currency, locale) }), sets: { amount_minor: minorAmountToMajor(outstanding, currency) }, body: {} },
@@ -322,7 +342,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       { key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone), today: localDateAt(new Date(), timezone) },
       { key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true },
     ], { kind: 'submit_request', path: `${path}/payments?org=${org}`, method: 'POST', idempotency_key: 'idempotency_key', return_to: back },
-    { rows: actions, save_label: t('record_payment'), lead: overdue ? t('value_1_value_2_left', { value_1: formatCalendarDate(overdue.period_start, locale, { month: 'long', year: 'numeric' }),
+    { rows: actions, save_label: t('record_payment'), lead: overdue ? t('value_1_value_2_left', { value_1: formatCalendarDate(overdue.due_on, locale, { month: 'long', day: 'numeric', year: 'numeric' }),
       value_2: formatMinorAmount(open(overdue), currency, locale) }) : t('money_you_received_or_refunded_outside_blawby_recording_it_moves_no_money') })
   }
 

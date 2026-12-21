@@ -22,6 +22,9 @@ import { addConnectedCalendar, exportStayCalendar, listConnectedCalendars, refre
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
+import { endOngoingRent, maintainOngoingRent } from '../../server/domain/rent-reminders.ts'
+import { rentState } from '../../server/domain/rent-settings.ts'
+import { nextRentMonth } from '../../shared/stay-installments.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
@@ -620,6 +623,59 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
   } finally {
     await runtime.dispose()
   }
+})
+
+test('existing stays keep contractual rent independent of the calendar block', { timeout: 120_000 }, async () => {
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const loft = await home(db, env, { name: 'Loft', location: 'cabin-site' })
+    const fixed = await createStay(db, env, manager, { ...guest, product_id: cabin.id, idempotency_key: 'fixed-contract',
+      check_in_date: '2026-08-16', check_out_date: '2027-08-16' })
+    await updateStay(db, env, manager, fixed.id, { version: fixed.version, monthly_rate_minor: 180000, rent_due_day: 1,
+      rent_full_installments: true, rent_ongoing: false, rent_first_due_on: '2026-09-01', rent_last_due_on: '2027-08-01' }, 'en')
+    const fixedRead = await getStay(db, manager, fixed.id)
+    assert.equal(fixedRead.total_minor, 12 * 180000)
+    assert.deepEqual(fixedRead.installments?.map(period => period.due_on), [
+      '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01',
+      '2027-03-01', '2027-04-01', '2027-05-01', '2027-06-01', '2027-07-01', '2027-08-01',
+    ])
+    assert.equal(fixedRead.installments?.at(-1)?.amount_minor, 180000)
+    assert.equal(fixedRead.installments?.at(-1)?.period_end, '2027-08-16')
+    assert.equal((await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.find(row => row.booking_id === fixed.id)?.items.some(item => item.owed_since === '2026-08-16'), false)
+
+    const today = new Date().toISOString().slice(0, 10)
+    const first = today.slice(0, 8) + '01'
+    const second = first.slice(0, 8) + '15'
+    const previous = new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10)
+    const blockEnd = nextRentMonth(first)
+    const ongoing = await createStay(db, env, manager, { ...guest, product_id: loft.id, idempotency_key: 'ongoing-contract',
+      check_in_date: previous, check_out_date: blockEnd })
+    await updateStay(db, env, manager, ongoing.id, { version: ongoing.version, monthly_rate_minor: 180000, rent_due_day: 1,
+      rent_full_installments: true, rent_ongoing: true, rent_first_due_on: first, rent_second_due_day: 15, rent_second_amount_minor: 90000 }, 'en')
+    await recordStayPayment(db, env, manager, ongoing.id, { idempotency_key: 'prior-baselane-receipt',
+      amount_minor: 90000, period_start: first, method: 'other', paid_on: first })
+    const reconciled = await rentState(db, ORG, ongoing.id)
+    assert.deepEqual(reconciled?.settings, { rent_due_day: 1, rent_schedule: { first_due_on: first, last_due_on: null, second_due_day: 15, second_amount_minor: 90000 } })
+    assert.deepEqual(reconciled?.periods.slice(0, 2).map(period => [period.due_on, period.amount_minor, period.paid_minor]),
+      [[first, 90000, 90000], [second, 90000, 0]])
+    const tasks = async () => (await db.prepare("SELECT dedupe_key,status FROM tasks WHERE subject_id=? AND kind='payment_due' ORDER BY dedupe_key")
+      .bind(ongoing.id).all<{ dedupe_key: string; status: string }>()).results
+    const taskStates = new Map((await tasks()).map(task => [task.dedupe_key, task.status]))
+    assert.equal(taskStates.get(`payment:${ongoing.id}:rent:${first}`), 'done')
+    assert.equal(taskStates.get(`payment:${ongoing.id}:rent:${second}`), 'open')
+    const rolled = nextRentMonth(blockEnd)
+    await maintainOngoingRent(db, env, ORG, blockEnd + 'T15:00:00.000Z')
+    assert.ok((await tasks()).some(task => task.dedupe_key.endsWith(rolled) && task.status === 'open'))
+    assert.equal((await getStay(db, manager, ongoing.id)).check_out_date, blockEnd)
+    assert.equal(await db.prepare('SELECT MAX(date) AS day FROM stay_nights WHERE booking_id=?').bind(ongoing.id).first('day'),
+      addLocalDays(blockEnd, -1))
+    const stopped = await endOngoingRent(db, env, ORG, ongoing.id)
+    assert.equal((await endOngoingRent(db, env, ORG, ongoing.id)).stopped_on, stopped.stopped_on)
+    assert.ok((await rentState(db, ORG, ongoing.id))?.periods.every(period => period.due_on <= stopped.stopped_on))
+    assert.ok(!(await tasks()).some(task => task.dedupe_key.endsWith(rolled) && task.status === 'open'))
+    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM scheduled_guest_messages WHERE booking_id=?').bind(ongoing.id).first('n'), 0)
+  } finally { await runtime.dispose() }
 })
 
 test('a channel stay is read-only here and is paid through its channel; an app stay records offline payments', { timeout: 120_000 }, async () => {

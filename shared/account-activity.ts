@@ -28,6 +28,7 @@ export interface AccountActivityItem {
   status: string
   starts_at: string | null
   ends_at: string | null
+  ongoing_rent?: boolean
   timezone: string | null
   created_at: string
   image_url: string | null

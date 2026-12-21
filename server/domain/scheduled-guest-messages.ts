@@ -1,4 +1,4 @@
-import { planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
+import { maintainOngoingRent, planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { expireStayDeliveryTasks, messageDeliveryTaskQueries } from './tasks'
@@ -489,7 +489,7 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
     // A send may already have committed before its publication failed. Keep
     // the sent outcome; the thrown error still fails the run for the caller.
     const latest = await queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE id = ?', [sending.id])
-    if (latest?.status === 'sent' && latest.message_id === entry?.id) throw error
+    if (latest?.status === 'skipped' || (latest?.status === 'sent' && latest.message_id === entry?.id)) throw error
     await finishSend(db, env, sending, { status: 'failed', reason: error instanceof Error ? error.message : String(error), error_code: typed?.code ?? 'SCHEDULED_MESSAGE_DELIVERY_FAILED', error_field: typed?.field ?? 'delivery', message_id: entry?.id ?? null, sent_at: null })
     if (!typed) throw error
     return 'failed'
@@ -558,6 +558,8 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
   }
   const expiry = await expireStayDeliveryTasks(db, organizationId, now)
   if (failures.length) throw new AggregateError(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}, needs review ${counts.needs_review}): ${failures.map(error => error.message).join('; ')}`)
+  const nextRent = await maintainOngoingRent(db, env, organizationId, now)
   const next = await queryFirst<{ next: string | null }>(db, "SELECT MIN(due_at) AS next FROM scheduled_guest_messages WHERE organization_id = ? AND status = 'pending'", [organizationId])
-  return { ...counts, next: expiry && (!next?.next || expiry < next.next) ? expiry : next?.next ?? null }
+  const wakes = [expiry, next?.next, nextRent].filter((value): value is string => typeof value === 'string').sort()
+  return { ...counts, next: wakes[0] ?? null }
 }

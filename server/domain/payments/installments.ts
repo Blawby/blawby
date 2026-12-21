@@ -447,6 +447,8 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
     throw new HTTPError({ statusCode: 409, message: 'Set up Stripe payments before inviting the tenant.' })
   }
   const today = localDateAt(new Date(), stay.timezone)
+  if (settings.rent_schedule?.stopped_on) throw new HTTPError({ statusCode: 409, message: 'Rent collection has ended for this lease.' })
+  const ongoing = settings.rent_schedule?.last_due_on === null
   const future = periods.filter(period => period.period_start >= periodStart && period.amount_minor > period.paid_minor)
   const first = future.find(period => period.period_start === periodStart && period.due_on > today)
   if (!first || !isCurrencyCode(stay.currency)) {
@@ -478,17 +480,23 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
   const scope = `rent-autopay:${bookingId}:${idempotencyKey}`
   const maximum = Math.max(...future.map(period => period.amount_minor))
   const total = future.reduce((sum, period) => sum + period.amount_minor, 0)
+  const second = settings.rent_schedule?.second_amount_minor
+  const scheduleText = second && stay.monthly_rate_minor && settings.rent_schedule?.second_due_day
+    ? `Monthly rent is split into ${formatMinorAmount(stay.monthly_rate_minor - second, stay.currency, 'en')} due on day ${settings.rent_due_day} and ${formatMinorAmount(second, stay.currency, 'en')} due on day ${settings.rent_schedule.second_due_day}.`
+    : `Up to ${formatMinorAmount(maximum, stay.currency, 'en')} per rent period.`
   if (!previous) {
     const customer = await stripe.customers.create({ email, ...(booking.guest_name ? { name: booking.guest_name } : {}), metadata: { [BOOKING_KEY]: bookingId } },
       { ...account, idempotencyKey: `${scope}:customer` })
     session = await stripe.checkout.sessions.create({
       mode: 'setup', currency: stay.currency.toLowerCase(), customer: customer.id, integration_identifier: 'blawby-rent-autopay-rxkfrqpa',
       metadata: { [BOOKING_KEY]: bookingId, blawby_rent_autopay: '1', blawby_period_start: periodStart,
-        blawby_maximum_minor: String(maximum), blawby_total_minor: String(total), blawby_rent_end: stay.check_out_date,
-        blawby_due_day: String(settings.rent_due_day ?? ''), blawby_first_due: first.due_on },
+        blawby_maximum_minor: String(maximum), blawby_total_minor: ongoing ? 'ongoing' : String(total),
+        blawby_rent_end: ongoing ? 'ongoing' : settings.rent_schedule?.last_due_on ?? stay.check_out_date,
+        blawby_due_day: String(settings.rent_due_day ?? ''), blawby_first_due: first.due_on,
+        blawby_rent_schedule: JSON.stringify(settings.rent_schedule ?? null) },
       success_url: `${platformOrigin(env)}/rent-autopay?status=submitted`,
       cancel_url: `${platformOrigin(env)}/rent-autopay?status=cancelled`,
-      custom_text: { submit: { message: `Save your payment method to authorize monthly rent for ${booking.home_name} starting ${first.due_on}. Up to ${formatMinorAmount(maximum, stay.currency, 'en')} per period through ${stay.check_out_date}, less rent already paid. Nothing is charged today. Contact ${booking.organization_name} to stop automatic payments.` } },
+      custom_text: { submit: { message: `Save your payment method to authorize monthly rent for ${booking.home_name} starting ${first.due_on}. ${scheduleText} ${ongoing ? 'The schedule continues until automatic payments are stopped.' : `The authorization ends ${settings.rent_schedule?.last_due_on ?? stay.check_out_date}.`} Payments already recorded reduce what is charged. Nothing is charged today. Contact ${booking.organization_name} to stop automatic payments.` } },
     }, { ...account, idempotencyKey: `${scope}:checkout` })
     await writeRentSetting(db, { organizationId, bookingId, version: booking.version, key: 'autopay', expectedSession: settings.autopay?.session_id ?? null,
       value: { session_id: session.id, stripe_account_id: stripeAccount, livemode, period_start: periodStart } })
@@ -520,12 +528,14 @@ export async function activateRentAutopay(db: DbClient, stripe: Stripe, env: Clo
   if (intent.status !== 'succeeded' || !customer || customer !== sessionCustomer || !paymentMethod) throw new Error('Stripe has not authorized this tenant payment method')
   const due = state.periods.filter(period => period.period_start >= enrollment.period_start && localDateTimeToInstant(period.due_on, '09:00', state.stay.timezone, 'compatible').getTime() > Date.now() && period.amount_minor > period.paid_minor)
   const max = Number(session.metadata?.blawby_maximum_minor)
+  const ongoing = state.settings.rent_schedule?.last_due_on === null
   const total = Number(session.metadata?.blawby_total_minor)
-  if (!Number.isSafeInteger(max) || !Number.isSafeInteger(total)
-    || session.metadata?.blawby_rent_end !== state.stay.check_out_date
+  if (!Number.isSafeInteger(max) || (ongoing ? session.metadata?.blawby_total_minor !== 'ongoing' : !Number.isSafeInteger(total))
+    || session.metadata?.blawby_rent_end !== (ongoing ? 'ongoing' : state.settings.rent_schedule?.last_due_on ?? state.stay.check_out_date)
     || session.metadata?.blawby_due_day !== String(state.settings.rent_due_day ?? '')
+    || (session.metadata?.blawby_rent_schedule ?? 'null') !== JSON.stringify(state.settings.rent_schedule ?? null)
     || session.metadata?.blawby_first_due !== state.periods.find(period => period.period_start === enrollment.period_start)?.due_on
-    || due.some(period => period.amount_minor > max) || due.reduce((sum, period) => sum + period.amount_minor, 0) > total) {
+    || due.some(period => period.amount_minor > max) || (!ongoing && due.reduce((sum, period) => sum + period.amount_minor, 0) > total)) {
     throw new Error('The future rent differs from the amount or schedule the tenant authorized')
   }
   for (const period of due.filter(period => !changedPeriod || period.period_start === changedPeriod)) await rentInvoice(db, env, { organizationId, bookingId, periodStart: period.period_start, sendKey: null },

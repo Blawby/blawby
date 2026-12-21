@@ -3,7 +3,7 @@ import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { dashboardBookingContext } from '~/server/utils/dashboard-bookings'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '~/server/domain/payments/installments'
-import { configureRentReminders } from '~/server/domain/rent-reminders'
+import { configureRentReminders, endOngoingRent } from '~/server/domain/rent-reminders'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 import { rentReviewKey, rentState, writeRentSetting } from '~/server/domain/rent-settings'
 import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
@@ -19,6 +19,7 @@ export default defineHandler(async event => {
     return jsonResponse(await configureRentReminders(db, env, organizationId, bookingId, body.enabled))
   }
   await assertRoleAllows({ ...principal, permissions: { payments: ['read'] } })
+  if (body.operation === 'end_ongoing_rent') return jsonResponse(await endOngoingRent(db, env, organizationId, bookingId))
   if (body.operation === 'stop_autopay') return jsonResponse(await stopRentAutopay(db, env, organizationId, bookingId))
   if (body.operation === 'collect_outside_blawby') {
     const state = await rentState(db, organizationId, bookingId)
@@ -39,7 +40,7 @@ export default defineHandler(async event => {
       return jsonResponse(await inviteRentAutopay(db, env, { organizationId, bookingId, periodStart: period_start, idempotencyKey: idempotency_key, reviewKey: body.review_key }))
     }
     const state = await rentState(db, organizationId, bookingId)
-    if (!state || !state.stay.monthly_rate_minor || body.review_key !== await rentReviewKey(state.booking.version, state.periods)
+    if (!state || !state.stay.monthly_rate_minor || state.settings.rent_schedule?.stopped_on || body.review_key !== await rentReviewKey(state.booking.version, state.periods)
       || !state.periods.some(period => period.period_start === period_start && period.amount_minor > period.paid_minor)) {
       throw new HTTPError({ statusCode: 409, message: 'Confirm the lease terms and review the latest rent balances.' })
     }

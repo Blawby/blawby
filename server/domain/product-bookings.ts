@@ -805,6 +805,7 @@ export interface BookedRecordInRange {
   online_payments_json?: string | null
   installments_json?: string | null
   rent_due_day?: number | null
+  rent_schedule_json?: string | null
   /** The offering's responsible member, and how the team names them. */
   assigned_member_id: string | null
   assigned_member_name: string | null
@@ -861,6 +862,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     const gridColumns = `b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
           b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency,
           json_extract(b.rent_settings_json, '$.rent_due_day') AS rent_due_day,
+          json_extract(b.rent_settings_json, '$.rent_schedule') AS rent_schedule_json,
           CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
             CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END
           END AS request_status,

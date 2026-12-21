@@ -2,10 +2,12 @@ import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { execute, queryFirst, type DbClient } from '~/server/db'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
+import { rentScheduleSchema } from '~/shared/stay-installments'
 import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
 
 export const rentSettingsSchema = z.object({
   rent_due_day: z.number().int().min(1).max(31).optional(),
+  rent_schedule: rentScheduleSchema.optional(),
   collection_start: z.string().optional(),
   reminders_enabled_at: z.string().optional(),
   reminder_opt_out_email: z.string().optional(),

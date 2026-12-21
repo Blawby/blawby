@@ -5,7 +5,7 @@ import { createStay, listStayHomes, requireManager, setStayNightsAtHomes, update
 import { hostawayAccount, hostawayExportReservations, readHostawayCredentials, readHostawayExport, type ExportReservation, type HostawayCalendarDay, type HostawayListing, type HostawayReservation } from '~/server/integrations/hostaway'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookingDay } from '~/server/domain/requests'
-import { monthlyRateTotal } from '~/shared/stay-installments'
+import { monthlyRatePeriods, monthlyRateTotal } from '~/shared/stay-installments'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { STAY_BOOKING_LEAD_TIMES, STAY_CALENDAR_DAYS, STAY_GAP_NIGHTS, parseStayCalendarRules, type StayCalendarRules, type StayPricingRule } from '~/shared/bookings'
 import type { StayChannel } from '~/shared/stay-channels'
@@ -50,9 +50,9 @@ function importedRent(source: Reservation, currency: StayHome['currency']) {
   const scale = 10 ** currencyFractionDigits(currency)
   const monthly = 'monthlyRate' in source && source.monthlyRate ? Math.round(source.monthlyRate * scale) : null
   const paid = 'paidAmount' in source && source.paidAmount && source.paidDate
-    ? { amount_minor: Math.round(source.paidAmount * scale), paid_on: source.paidDate, method: 'other' }
+    ? { amount_minor: Math.round(source.paidAmount * scale), paid_on: source.paidDate, method: 'other', ...('paidPeriod' in source && source.paidPeriod ? { period_start: source.paidPeriod } : {}) }
     : null
-  return { monthly, paid }
+  return { monthly, paid, rent_due_day: 'rentDueDay' in source ? source.rentDueDay : undefined }
 }
 
 function percent(factor: number | string | null): number | null {
@@ -227,8 +227,10 @@ async function plan(db: DbClient, access: StayAccess, body: unknown, draft?: Exp
                 || nights(stay.arrivalDate, stay.departureDate).length < 28
                 || monthlyRateTotal({ check_in_date: stay.arrivalDate, check_out_date: stay.departureDate, monthly_rate_minor: rent.monthly }) !== Math.round(stay.totalPrice * 10 ** currencyFractionDigits(home.currency)))
                 ? 'The monthly rent, dates, and total must agree for a direct lease'
-              : rent?.paid && (channel !== 'direct' || rent.paid.paid_on > today(home.timezone))
-                ? 'Record only payments already received for a direct lease'
+              : rent?.paid && (channel !== 'direct' || rent.paid.paid_on > today(home.timezone) || rent.paid.amount_minor <= 0
+                || (rent.paid.period_start && (!rent.monthly || !monthlyRatePeriods({ check_in_date: stay.arrivalDate, check_out_date: stay.departureDate,
+                  monthly_rate_minor: rent.monthly }).some(period => period.period_start === rent.paid?.period_start))))
+                ? 'Use a positive amount already received and a valid rent period for a direct lease'
               : Math.max(1, stay.adults ?? stay.numberOfGuests ?? 1) + (stay.children ?? 0) > home.max_guests ? `More guests than this home's ${home.max_guests}`
               : stay.currency !== home.currency ? `Priced in ${stay.currency ?? 'no currency'}; this home is in ${home.currency}`
                 : csv && blockDates.some(date => date >= stay.arrivalDate && date < stay.departureDate) ? 'This stay overlaps a blocked date in the move'
@@ -312,7 +314,7 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
         product_id: home.product_id, idempotency_key: keyFor(stay.source_id), guest_name: stay.guest_name, guest_email: source.guestEmail || null, guest_phone: source.phone || null,
         check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: Math.max(1, source.adults ?? source.numberOfGuests ?? 1), children: source.children ?? 0, infants: source.infants ?? 0,
         total_minor: total, monthly_rate_minor: rent.monthly, ...(rent.paid ? { payment: rent.paid } : {}), private_notes: source.hostNote || null,
-      }, { imported: { source: 'hostaway', source_id: stay.source_id, channel: stay.channel!, channel_booking_id: code } })
+      }, { imported: { source: 'hostaway', source_id: stay.source_id, channel: stay.channel!, channel_booking_id: code, rent_due_day: rent.rent_due_day } })
       writes++
     }
   }

@@ -23,7 +23,7 @@ import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils
 */
 
 /** What a stay's money is read from, as `stayMoneyColumns` selects it. */
-export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null }
+export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null; rent_due_day?: number | null }
 
 /**
  * A stay's receipts outside Stripe, its frozen monthly plan and its Stripe
@@ -40,7 +40,8 @@ export const stayMoneyColumns = (alias: string, when = '1') => `
       'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))
       FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id
         AND (captured_amount > 0 OR json_extract(price_snapshot_json, '$.rent_link') IS NOT 1) ORDER BY created_at, id)
-    ) END AS online_payments_json`
+    ) END AS online_payments_json,
+    json_extract(${alias}.rent_settings_json, '$.rent_due_day') AS rent_due_day`
 
 /** Totals by installment for the calendar's overdue indicator. Receipt details belong to the reservation. */
 export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
@@ -49,6 +50,7 @@ export const stayCalendarMoneySql = (booking: string, online: string, when: stri
     WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start)),
   'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
   'installments_json', json(${online}.installments_json),
+  'rent_due_day', json_extract(${booking}.rent_settings_json, '$.rent_due_day'),
   'deposit_received_minor', ${depositReceivedSql(`${booking}.organization_id`, `${booking}.id`)}
 ) END`
 
@@ -71,7 +73,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const paid = payments.reduce((sum, payment) => sum + payment.amount_minor, 0) + online.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
   const status = isChannelManagedStay(stay) ? null
     : paid === stay.total_minor ? 'paid' : paid === 0 ? 'unpaid' : paid < stay.total_minor ? 'partial' : 'overpaid'
-  return { payments, online_payments: online, installments: stayLedger(stay, row.installments_json, online, payments, now), paid_minor: paid, payment_status: status }
+  return { payments, online_payments: online, installments: stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, now), paid_minor: paid, payment_status: status }
 }
 
 /**
@@ -80,7 +82,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
  * recorded outside Stripe the month it names. A month is overdue once its
  * first day has passed in the home's clock without being paid.
  */
-function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], now: Date): StayLedgerPeriod[] | null {
+function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, now: Date): StayLedgerPeriod[] | null {
   const periods = plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, online.some(payment => payment.period_start === null))
   if (!periods) return null
   const today = localDateAt(now, stay.timezone)
@@ -90,14 +92,19 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
   const named = periods.map(period => online.filter(payment => monthOf(payment) === period.period_start)
     .reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
     + offline.filter(payment => payment.period_start === period.period_start).reduce((sum, payment) => sum + payment.amount_minor, 0))
-  // A receipt recorded for the stay as a whole, or for a month its dates no longer have, pays the oldest months first; what is left over (or refunded) is the last month's.
+  // Preserve named receipts. Surplus and receipts without a matching month are proposed for the oldest unpaid months.
   let unassigned = offline.filter(payment => payment.period_start === null || !starts.has(payment.period_start)).reduce((sum, payment) => sum + payment.amount_minor, 0)
+    + named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor), 0)
   return periods.map((period, index) => {
-    const applied = Math.max(0, Math.min(unassigned, period.amount_minor - named[index]!))
+    const assigned = Math.min(named[index]!, period.amount_minor)
+    const applied = Math.max(0, Math.min(unassigned, period.amount_minor - assigned))
     unassigned -= applied
-    const paid = named[index]! + applied + (index === periods.length - 1 ? unassigned : 0)
-    const status = paid >= period.amount_minor ? 'paid' : paid > 0 ? 'partial' : period.period_start < today ? 'overdue' : period.period_start === today ? 'due' : 'upcoming'
-    return { ...period, paid_minor: paid, status }
+    const paid = assigned + applied + (index === periods.length - 1 ? Math.min(unassigned, 0) : 0)
+    const month = period.period_start.slice(0, 7)
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate()
+    const dueOn = !plan && dueDay ? `${month}-${String(Math.min(dueDay, lastDay)).padStart(2, '0')}` : period.period_start
+    const status = paid >= period.amount_minor ? 'paid' : paid > 0 ? 'partial' : dueOn < today ? 'overdue' : dueOn === today ? 'due' : 'upcoming'
+    return { ...period, paid_minor: paid, due_on: dueOn, proposed_paid_minor: applied, status }
   })
 }
 
@@ -150,7 +157,7 @@ export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, mo
     const months: Due[] = money.installments.filter(period => period.paid_minor < period.amount_minor).map(period => ({
       key: `rent:${period.period_start}`, reason: 'rent', label: `Rent for ${shortDay(period.period_start)} – ${shortDay(period.period_end)}`,
       period_start: period.period_start, period_end: period.period_end, owed_minor: period.amount_minor - period.paid_minor,
-      due_at: dayStart(period.period_start, stay.timezone), due_on: period.period_start, owed: period.period_start < today,
+      due_at: dayStart(period.due_on, stay.timezone), due_on: period.due_on, owed: period.due_on < today,
     }))
     // A total raised past the plan the checkout froze (a longer stay agreed later) owes the difference as the stay's balance;
     // one lowered below it owes no more than the new total leaves, the latest months first forgiven.

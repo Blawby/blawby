@@ -26,7 +26,7 @@ const columnLabels: Record<HostawayExportField, string> = {
   departureDate: 'hostaway_checkout', channelName: 'booking_channels', status: 'status', totalPrice: 'total', currency: 'insights_currency',
   adults: 'hostaway_adults', children: 'hostaway_children', infants: 'hostaway_infants', confirmationCode: 'hostaway_confirmation',
   channelReservationId: 'hostaway_channel_confirmation', guestEmail: 'email', phone: 'phone', hostNote: 'private_note',
-  monthlyRate: 'monthly_rent', paidAmount: 'import_rent_already_paid', paidDate: 'date_received',
+  monthlyRate: 'monthly_rent', paidAmount: 'import_rent_already_paid', paidDate: 'date_received', paidPeriod: 'import_rent_payment_period', rentDueDay: 'rent_due_day',
 }
 
 function guide(locale: string) {
@@ -147,7 +147,7 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
       { id: listing.listing_id, heading: true, label: homeChoices.find(home => home.value === listing.product_id)?.label ?? listing.name },
       ...listing.stays.map(stay => ({
         id: stay.source_id, label: stay.guest_name || stay.source_id, lines: [`${stay.check_in_date} → ${stay.check_out_date}`],
-        summary: t(stay.state === 'existing' ? 'hostaway_existing' : stay.state === 'ready' ? 'hostaway_ready' : 'hostaway_stay_issue'),
+        summary: stay.issue ?? t(stay.state === 'existing' ? 'hostaway_existing' : stay.state === 'ready' ? 'hostaway_ready' : 'hostaway_stay_issue'),
       })),
       ...listing.blocks.map(block => ({ id: `${listing.listing_id}-${block.from}`, label: t('hostaway_blocks'), summary: `${block.from} → ${block.to}` })),
     ])

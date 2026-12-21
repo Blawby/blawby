@@ -5,6 +5,7 @@ import { assertRoleAllows } from '~/server/utils/member-access'
 import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '~/server/domain/payments/installments'
 import { configureRentReminders } from '~/server/domain/rent-reminders'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
+import { rentReviewKey, rentState, writeRentSetting } from '~/server/domain/rent-settings'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 
 export default defineHandler(async event => {
@@ -18,13 +19,31 @@ export default defineHandler(async event => {
   }
   await assertRoleAllows({ ...principal, permissions: { payments: ['read'] } })
   if (body.operation === 'stop_autopay') return jsonResponse(await stopRentAutopay(db, env, organizationId, bookingId))
+  if (body.operation === 'collect_outside_blawby') {
+    const state = await rentState(db, organizationId, bookingId)
+    if (!state) throw new HTTPError({ statusCode: 404, message: 'This reservation has no monthly rent.' })
+    await writeRentSetting(db, { organizationId, bookingId, version: state.booking.version, key: 'collection_start', value: null })
+    return jsonResponse({ collection_start: null })
+  }
   const { period_start, idempotency_key } = body
   if (!isValidCalendarDate(period_start)
     || (idempotency_key !== null && (typeof idempotency_key !== 'string' || !/^[0-9a-f-]{36}$/.test(idempotency_key)))) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a rent period.' })
   }
-  if (body.operation === 'invite_autopay' && idempotency_key) {
-    return jsonResponse(await inviteRentAutopay(db, env, { organizationId, bookingId, periodStart: period_start, idempotencyKey: idempotency_key }))
+  if (body.operation === 'invite_autopay' || body.operation === 'collect_in_blawby') {
+    if (body.reviewed !== true || typeof body.review_key !== 'string' || !idempotency_key) {
+      throw new HTTPError({ statusCode: 422, message: 'Review the rent ledger before switching how the tenant pays.' })
+    }
+    if (body.operation === 'invite_autopay') {
+      return jsonResponse(await inviteRentAutopay(db, env, { organizationId, bookingId, periodStart: period_start, idempotencyKey: idempotency_key, reviewKey: body.review_key }))
+    }
+    const state = await rentState(db, organizationId, bookingId)
+    if (!state || !state.stay.monthly_rate_minor || body.review_key !== await rentReviewKey(state.booking.version, state.periods)
+      || !state.periods.some(period => period.period_start === period_start && period.amount_minor > period.paid_minor)) {
+      throw new HTTPError({ statusCode: 409, message: 'Confirm the lease terms and review the latest rent balances.' })
+    }
+    await writeRentSetting(db, { organizationId, bookingId, version: state.booking.version, key: 'collection_start', value: period_start })
+    return jsonResponse({ collection_start: period_start })
   }
   if (body.operation !== 'payment_link') throw new HTTPError({ statusCode: 422, message: 'Choose a rent payment action.' })
   const result = await openStayRentInvoice(db, env, { organizationId, bookingId, periodStart: period_start, sendKey: idempotency_key })

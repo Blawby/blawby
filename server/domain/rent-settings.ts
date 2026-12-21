@@ -5,6 +5,8 @@ import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
 import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
 
 export const rentSettingsSchema = z.object({
+  rent_due_day: z.number().int().min(1).max(31).optional(),
+  collection_start: z.string().optional(),
   reminders_enabled_at: z.string().optional(),
   reminder_opt_out_email: z.string().optional(),
   autopay: z.object({
@@ -53,6 +55,13 @@ export async function rentState(db: DbClient, organizationId: string, bookingId:
   const money = stayMoney(stay, stay, now)
   if (!money.installments) return null
   return { booking, stay, money, periods: money.installments, settings: rentSettings(booking.rent_settings_json) }
+}
+
+export async function rentReviewKey(version: number, periods: NonNullable<ReturnType<typeof stayMoney>['installments']>) {
+  const bytes = new TextEncoder().encode(JSON.stringify([version, periods.map(period => [
+    period.period_start, period.period_end, period.due_on, period.amount_minor, period.paid_minor, period.proposed_paid_minor,
+  ])]))
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 export async function writeRentSetting(db: DbClient, input: {

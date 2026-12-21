@@ -9,8 +9,10 @@ import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { addLocalDays, formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
+import { rentReminderPayment } from '~/server/domain/payments/installments'
 
-export const RENT_REMINDER_TITLE = 'Rent reminder'
+const TITLE = 'Rent reminder'
+export const rentReminderPrefix = (bookingId: string) => `rent-reminder:${bookingId}:`
 
 export async function configureRentReminders(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, enabled: boolean) {
   const state = await rentState(db, organizationId, bookingId)
@@ -49,26 +51,26 @@ export async function planRentReminders(db: DbClient, organizationId: string, bo
   const email = state?.booking.guest_email?.toLowerCase()
   const enabledAt = state?.settings.reminders_enabled_at
   const periods = state && enabledAt && email && email !== state.settings.reminder_opt_out_email
-    ? state.periods.filter(period => period.period_start >= localDateAt(new Date(enabledAt), state.stay.timezone) && period.amount_minor > period.paid_minor)
+    ? state.periods.filter(period => period.due_on >= localDateAt(new Date(enabledAt), state.stay.timezone) && period.amount_minor > period.paid_minor)
     : []
   const reminders = periods.flatMap(period => [-3, 3].map(offset => {
-    const dueAt = localDateTimeToInstant(addLocalDays(period.period_start, offset), '10:00', state!.stay.timezone, 'compatible').toISOString()
-    return { id: `rent-reminder:${bookingId}:${period.period_start}:${offset}`, due_at: dueAt }
+    const dueAt = localDateTimeToInstant(addLocalDays(period.due_on, offset), '10:00', state!.stay.timezone, 'compatible').toISOString()
+    return { id: `${rentReminderPrefix(bookingId)}${period.period_start}:${offset}`, due_at: dueAt }
   })).filter(reminder => reminder.due_at >= enabledAt!)
   // The outbox owns scheduling and delivery history. Keep sent rows and allow a
   // still-future reminder that was disabled to be restored on explicit re-enable.
   await executeBatch(db, [
     { query: `UPDATE scheduled_guest_messages SET status='cancelled', reason='Rent reminder is no longer needed', updated_at=?
-      WHERE organization_id=? AND booking_id=? AND template_title=? AND status='pending'
+      WHERE organization_id=? AND booking_id=? AND substr(id,1,length(?))=? AND status='pending'
       AND id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(?))`,
-    params: [now, organizationId, bookingId, RENT_REMINDER_TITLE, JSON.stringify(reminders)] },
+    params: [now, organizationId, bookingId, rentReminderPrefix(bookingId), rentReminderPrefix(bookingId), JSON.stringify(reminders)] },
     ...(state && reminders.length ? [{
       query: `INSERT INTO scheduled_guest_messages (id,organization_id,product_id,booking_id,template_title,template_version,body,due_at,timezone,status,created_at,updated_at)
         SELECT json_extract(value,'$.id'),?,?,?,?,1,?,json_extract(value,'$.due_at'),?,'pending',?,? FROM json_each(?)
         WHERE json_extract(value,'$.due_at') > ?
-        ON CONFLICT(id) DO UPDATE SET status='pending', reason=NULL, updated_at=excluded.updated_at
-        WHERE scheduled_guest_messages.status='cancelled'`,
-      params: [organizationId, state.stay.product_id, bookingId, RENT_REMINDER_TITLE, RENT_REMINDER_TITLE, state.stay.timezone, now, now, JSON.stringify(reminders), now],
+        ON CONFLICT(id) DO UPDATE SET status='pending', reason=NULL, updated_at=excluded.updated_at, due_at=excluded.due_at, timezone=excluded.timezone
+        WHERE scheduled_guest_messages.status IN ('cancelled','pending')`,
+      params: [organizationId, state.stay.product_id, bookingId, TITLE, TITLE, state.stay.timezone, now, now, JSON.stringify(reminders), now],
     }] : []),
   ], { operation: 'Plan rent reminders' })
 }
@@ -77,16 +79,25 @@ export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, orga
   const state = await rentState(db, organizationId, bookingId, new Date(now))
   const email = state?.booking.guest_email?.toLowerCase()
   if (!state?.settings.reminders_enabled_at || !email || state.settings.reminder_opt_out_email === email) return null
-  const [, , periodStart, offset] = id.split(':')
+  const [periodStart] = id.slice(rentReminderPrefix(bookingId).length).split(':')
   const period = state.periods.find(entry => entry.period_start === periodStart)
   if (!period || period.amount_minor <= period.paid_minor) return null
-  const due = formatCalendarDate(period.period_start, 'en', { month: 'long', day: 'numeric', year: 'numeric' })
+  const due = formatCalendarDate(period.due_on, 'en', { month: 'long', day: 'numeric', year: 'numeric' })
   if (!isCurrencyCode(state.stay.currency)) throw new Error(`Reservation ${bookingId} has an invalid rent currency`)
-  const amount = formatMinorAmount(period.amount_minor - period.paid_minor, state.stay.currency, 'en')
+  const stripePeriod = (state.settings.collection_start && period.period_start >= state.settings.collection_start)
+    || (state.settings.autopay?.activated_at && period.period_start >= state.settings.autopay.period_start)
+  const stripe = stripePeriod ? await rentReminderPayment(db, env, { organizationId, bookingId, periodStart: period.period_start, sendKey: null }) : null
+  if (stripePeriod && !stripe) return null
+  const amount = formatMinorAmount(stripe?.amount_minor ?? period.amount_minor - period.paid_minor, state.stay.currency, 'en')
   const url = new URL('/unsubscribe', platformOrigin(env))
   url.search = new URLSearchParams({ rentBooking: bookingId, organization: organizationId, rentToken: await tokenFor(env, organizationId, bookingId, email) }).toString()
-  const payment = state.settings.autopay?.activated_at && period.period_start >= state.settings.autopay.period_start
-    ? 'If you have a scheduled payment, check its status before paying again.'
-    : 'Please use the payment method agreed with your host. If you’ve already paid, reply so your host can review it.'
-  return `Rent for ${state.booking.home_name}\n\n${amount} ${offset === '-3' ? 'is due on' : 'was due on'} ${due}. ${payment}\n\nTurn off rent reminders:\n${url.href}`
+  const tense = period.due_on < localDateAt(new Date(now), state.stay.timezone) ? 'was due on' : 'is due on'
+  let payment = `${amount} ${tense} ${due}. Please use the payment method agreed with your host. If you’ve already paid, reply so your host can review it.`
+  if (stripe?.scheduled_at) {
+    const date = localDateAt(new Date(stripe.scheduled_at * 1000), state.stay.timezone)
+    payment = `Stripe has scheduled an automatic payment of ${amount} for ${formatCalendarDate(date, 'en', { month: 'long', day: 'numeric', year: 'numeric' })}. No payment is needed now.`
+  } else if (stripe?.pay_url) {
+    payment = `${amount} ${tense} ${due}. Pay your rent through Stripe:\n${stripe.pay_url}`
+  }
+  return `Rent for ${state.booking.home_name}\n\n${payment}\n\nTurn off rent reminders:\n${url.href}`
 }

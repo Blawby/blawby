@@ -56,7 +56,6 @@ const loadOrganizationConversions = () => import('~/server/utils/organization-co
 const loadAuthEmail = () => import('~/server/utils/auth-email')
 const loadStripeGa4 = () => import('~/server/utils/stripe-ga4')
 const loadStripeMeterUsage = () => import('~/server/utils/stripe-meter-usage')
-const loadPaymentUsage = () => import('~/server/domain/payments/usage')
 const loadBilling = () => import('~/server/utils/billing')
 const loadBillingPlanEnd = () => import('~/server/utils/billing-plan-end')
 const loadPaymentCosts = () => import('~/server/domain/payments/costs')
@@ -1009,13 +1008,7 @@ function buildAuth(env: CloudflareEnv) {
           await (await loadStripeGa4()).handleStripeGa4Event(env, db, stripeClient, event)
           if (env.STRIPE_BILLING_METER_MIGRATION === 'true') {
             const { replaceRenewedStripeMeters } = await loadStripeMeterUsage()
-            const customer = await replaceRenewedStripeMeters(stripeClient, event)
-            if (customer) {
-              const [owner, ...duplicates] = await queryAll<{ id: string }>(db, 'SELECT id FROM organization WHERE "stripeCustomerId" = ?', [customer])
-              if (!owner || duplicates.length) throw new Error('The renewing Stripe subscription must belong to one Blawby organization')
-              const { deliverPaymentsUsage } = await loadPaymentUsage()
-              await deliverPaymentsUsage(db, env, owner.id)
-            }
+            await replaceRenewedStripeMeters(stripeClient, event)
           }
           const { reportBillingUsageForSubscriptionEvent } = await loadBilling()
           const organizationId = await reportBillingUsageForSubscriptionEvent(env, db, event)

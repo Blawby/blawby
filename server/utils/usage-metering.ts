@@ -28,7 +28,7 @@ function parseLedgerQuantity(value: unknown, label = 'Ledger quantity'): number 
   return value
 }
 
-/** A recorded quantity, optionally queued for delivery to a Stripe meter in the same batch as its source write. */
+/** A recorded quantity, with its originating currency and activity date for Stripe-metered payments. */
 export function usageEventInsert(input: UsageEventInput, meter?: {
   paymentId?: string | null; billingBasis?: unknown; occurredAt: string
 }, guard?: BatchQuery): BatchQuery {

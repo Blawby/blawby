@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ba37241b-7dec-438e-90af-d5019442449f",
+  "id": "189a55f8-87ba-4add-b7f0-4b470d9b770a",
   "prevId": "05d14c42-b8de-48d0-89f1-fb42dd721d56",
   "tables": {
     "account": {
@@ -1247,13 +1247,6 @@
         },
         "private_notes": {
           "name": "private_notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rent_settings_json": {
-          "name": "rent_settings_json",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -10558,79 +10551,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "payment_fee_reports": {
-      "name": "payment_fee_reports",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "stripe_report_id": {
-          "name": "stripe_report_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "livemode": {
-          "name": "livemode",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "interval_start": {
-          "name": "interval_start",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "interval_end": {
-          "name": "interval_end",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "payment_refunds": {
       "name": "payment_refunds",
       "columns": {
@@ -17552,20 +17472,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "delivery_at": {
-          "name": "delivery_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "resource": {
           "name": "resource",
           "type": "text",
@@ -17671,15 +17577,6 @@
           ],
           "isUnique": false
         },
-        "usage_events_pending_meter_idx": {
-          "name": "usage_events_pending_meter_idx",
-          "columns": [
-            "organization_id",
-            "created_at"
-          ],
-          "isUnique": false,
-          "where": "provider_occurred_at IS NOT NULL AND delivery_at IS NULL"
-        },
         "usage_events_meter_key_unique": {
           "name": "usage_events_meter_key_unique",
           "columns": [
@@ -17730,7 +17627,7 @@
         },
         "usage_events_meter_check": {
           "name": "usage_events_meter_check",
-          "value": "(provider_occurred_at IS NULL AND payment_id IS NULL AND billing_basis_json IS NULL AND delivery_at IS NULL AND error IS NULL)\n\t  OR (provider_occurred_at IS NOT NULL AND resource IN ('captured_volume', 'stripe_cost', 'stripe_cost_adjustment', 'ad_spend') AND length(unit) = 3 AND unit = upper(unit))"
+          "value": "(provider_occurred_at IS NULL AND payment_id IS NULL AND billing_basis_json IS NULL)\n\t  OR (provider_occurred_at IS NOT NULL AND resource IN ('captured_volume', 'stripe_cost', 'stripe_cost_adjustment', 'ad_spend') AND length(unit) = 3 AND unit = upper(unit))"
         }
       }
     },

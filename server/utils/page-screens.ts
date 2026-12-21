@@ -299,7 +299,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   if (insert && (!creating || !after || before || blocks[anchorIndex]?.type !== 'markdown')) throw new HTTPError({ statusCode: 404, message: 'Text section not found' })
   const prefix = `blocks.${index}`
   const definition = registry[block.type as TenantPageBlockType]
-  const own = blockMediaSlots(locale, block.type)
+  const own = blockMediaSlots(locale, block.type, platform)
   const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })

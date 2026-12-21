@@ -88,6 +88,13 @@ export const SCHEDULED_CANCELLATION_REASONS = {
   job_changed: 'scheduled_job_changed',
 } as const
 export type ScheduledCancellationCode = keyof typeof SCHEDULED_CANCELLATION_REASONS
+/**
+ * The catalog sentence for a cancellation. The check-in planner stores `stay_unconfirmed` for any stay that is not confirmed, so that a stay
+ * confirmed again gets its message back; a stay that is cancelled reads as the reservation cancelled.
+ */
+export function scheduledCancellationReason(code: ScheduledCancellationCode, bookingCancelled: boolean) {
+  return code === 'stay_unconfirmed' && bookingCancelled ? SCHEDULED_CANCELLATION_REASONS.stay_cancelled : SCHEDULED_CANCELLATION_REASONS[code]
+}
 export function isScheduledCancellationCode(value: unknown): value is ScheduledCancellationCode {
   return typeof value === 'string' && Object.hasOwn(SCHEDULED_CANCELLATION_REASONS, value)
 }

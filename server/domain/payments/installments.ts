@@ -3,12 +3,11 @@ import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishEvent } from '~/server/events'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { paymentsStripe, platformLivemode, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
+import { paymentsStripe, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { isStayInstallments, type StayInstallment } from '~/shared/stay-installments'
 import { localDateAt, localDateTimeToInstant } from '~/utils/timezone'
-import { quotePaymentsBillingFx, paymentsBillingBasis } from './fx'
+import { quotePaymentsBillingFx } from './fx'
 import type { Payment } from './index'
-import { paymentUsageEventQuery } from './usage'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
 import { rentState, rentBooking, rentSettings, rentReviewKey, writeRentSetting } from '~/server/domain/rent-settings'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
@@ -315,22 +314,16 @@ export async function recordPaidInvoice(db: DbClient, stripe: Stripe, env: Cloud
   const tax = (invoice.total_taxes ?? []).reduce((sum, entry) => sum + entry.amount, 0)
   const snapshot = { ...subject.snapshot, invoice_id: invoice.id, billing_fx: billingFx }
   const insert = subject.pendingPaymentId ? {
-    query: `UPDATE payments SET price_snapshot_json=?, tax_amount=?, captured_amount=?, stripe_payment_intent_id=?, stripe_charge_id=?, receipt_url=?, updated_at=?
+    query: `UPDATE payments SET price_snapshot_json=?, tax_amount=?, captured_amount=?, stripe_payment_intent_id=?, stripe_charge_id=?, receipt_url=?, created_at=?, updated_at=?
       WHERE id=? AND organization_id=? AND captured_amount=0`,
-    params: [JSON.stringify(snapshot), tax, invoice.amount_paid, intent.id, charge.id, charge.receipt_url, now, id, organizationId],
+    params: [JSON.stringify(snapshot), tax, invoice.amount_paid, intent.id, charge.id, charge.receipt_url, paidAt, now, id, organizationId],
   } : { query: `INSERT INTO payments (id, organization_id, buyer_user_id, stripe_account_id, livemode, subject_type, subject_id, location_id, currency, amount, price_snapshot_json,
       tax_amount, captured_amount, stripe_payment_intent_id, stripe_charge_id, receipt_url, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (stripe_account_id, livemode, stripe_payment_intent_id) DO NOTHING`,
     params: [id, organizationId, subject.buyerUserId, stripeAccount, subject.livemode, subject.subjectType, subject.subjectId, subject.locationId, subject.currency, invoice.amount_paid, JSON.stringify(snapshot),
       tax, invoice.amount_paid, intent.id, charge.id, charge.receipt_url, paidAt, now] }
   const inserted: BatchQuery = { query: 'SELECT 1 FROM payments WHERE id = ? AND updated_at = ? AND stripe_payment_intent_id = ?', params: [id, now, intent.id] }
-  // Usage is billed in the platform's mode only, and only with the payment it counts.
-  const usage = Boolean(subject.livemode) === platformLivemode(env) ? [paymentUsageEventQuery({
-    organizationId, paymentId: id, kind: 'captured_volume', currency: subject.currency, amount: invoice.amount_paid,
-    billingBasis: paymentsBillingBasis(invoice.amount_paid, subject.currency, billingFx), sourceId: `capture:${stripeAccount}:${subject.livemode}:${intent.id}`,
-    occurredAt: paidAt, createdAt: now,
-  }, inserted)] : []
-  const [written] = await executeBatch(db, [insert, ...usage, ...following(id, inserted)], { operation: `Record paid ${subject.subjectType} invoice` })
+  const [written] = await executeBatch(db, [insert, ...following(id, inserted)], { operation: `Record paid ${subject.subjectType} invoice` })
   const recorded = (written?.meta.changes ?? 0) === 1 ? id
     : (await queryFirst<{ id: string }>(db, 'SELECT id FROM payments WHERE stripe_account_id = ? AND livemode = ? AND stripe_payment_intent_id = ?', [stripeAccount, subject.livemode, intent.id]))?.id
   if (!recorded) throw new Error(`Payment for invoice ${invoice.id} was not recorded`)

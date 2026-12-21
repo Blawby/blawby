@@ -62,35 +62,18 @@ export async function reportStripeMeterUsage(
   identifier?: string,
 ): Promise<void> {
   const { eventName, replacementEventName } = BILLING_METERS[key]
-  const payload = { stripe_customer_id: customer, value: String(value) }
   const transition = contract?.transition
-  const replacementIdentifier = identifier ? `blawby:${identifier}` : undefined
   const onReplacement = contract?.replacementMeters.has(key)
-  if (onReplacement && (!identifier || !transition?.completed)) {
-    await stripe.billing.meterEvents.create({
-      event_name: replacementEventName,
-      payload,
-      ...(replacementIdentifier ? { identifier: replacementIdentifier } : {}),
-    }, replacementIdentifier ? { idempotencyKey: replacementIdentifier } : undefined)
-    return
+  if (!onReplacement && transition && !transition.completed && Math.floor(Date.now() / 1000) >= transition.renewal) {
+    throw new Error('Stripe has not yet activated the replacement meter for this billing period')
   }
-  const original = await stripe.billing.meterEvents.create({
-    event_name: eventName,
-    payload,
-    ...(identifier ? { identifier } : {}),
-  }, identifier ? { idempotencyKey: identifier } : undefined)
-  if (!transition || !identifier || original.timestamp < transition.renewal) return
 
-  // The closing invoice only includes usage strictly before renewal. Stripe
-  // excludes replacement events sent before the new price becomes effective.
-  // Keep these events pending in usage_events until the price has switched.
-  if (!transition.completed) throw new Error('Stripe has not yet activated the replacement meter for this billing period')
-  if (!onReplacement) return
+  const sourceIdentifier = onReplacement && identifier ? `blawby:${identifier}` : identifier
   await stripe.billing.meterEvents.create({
-    event_name: replacementEventName,
-    payload,
-    identifier: replacementIdentifier,
-  }, { idempotencyKey: replacementIdentifier })
+    event_name: onReplacement ? replacementEventName : eventName,
+    payload: { stripe_customer_id: customer, value: String(value) },
+    ...(sourceIdentifier ? { identifier: sourceIdentifier } : {}),
+  }, sourceIdentifier ? { idempotencyKey: sourceIdentifier } : undefined)
 }
 
 /**

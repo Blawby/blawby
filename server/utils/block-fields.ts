@@ -31,6 +31,8 @@ const GROUP_HEADINGS: Record<string, string> = {
 }
 /** How a section looks and how search engines read it come after what it says. */
 const LAST_GROUPS = ['settings', 'search']
+/** A section written as an article is: its headline and the line under it on the page itself, unframed, before the fields of how it is shown. */
+const WRITTEN: Partial<Record<string, Record<string, 'heading' | 'lead'>>> = { hero: { title: 'heading', subtitle: 'lead' } }
 
 
 /** The words of a rich text field's controls. */
@@ -58,10 +60,10 @@ export function requestBlock(block: EditorBlock, own: (slot: string) => boolean 
   return { ...block, media: (block.media ?? []).filter(item => !own(item.slot)).map(item => ({ asset_id: item.asset_id, slot: item.slot, ...(item.sort_order === undefined ? {} : { sort_order: item.sort_order }) })) }
 }
 
-/** The slots a block's own form fills: its top-level media fields. */
-export function blockMediaSlots(locale: string, type: string): Set<string> {
+/** The slots a block's own form fills: its top-level media fields it draws, so a picture in a field it does not draw is sent back as it was. */
+export function blockMediaSlots(locale: string, type: string, platform: boolean): Set<string> {
   const definition = tenantPageBlockRegistry(locale)[type as keyof ReturnType<typeof tenantPageBlockRegistry>]
-  return new Set(Object.values(definition?.fields ?? {}).flatMap(field => field.kind === 'media' && field.slot ? [field.slot] : []))
+  return new Set(Object.values(definition?.fields ?? {}).flatMap(field => field.kind === 'media' && field.slot && (platform || !field.platformOnly) ? [field.slot] : []))
 }
 
 export function blockFields(locale: string, block: EditorBlock, prefix: string, upload: NonNullable<CatalogField['upload']>, platform: boolean, options: BlockFieldOptions): CatalogField[] {
@@ -69,23 +71,29 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
   const definition = tenantPageBlockRegistry(locale)[block.type as keyof ReturnType<typeof tenantPageBlockRegistry>]
   if (!definition) throw new Error(`Block type ${block.type} is not registered.`)
   const key = (name: string) => `${prefix}.data.${name}`
+  const written = options.grouped ? WRITTEN[block.type] ?? {} : {}
   let previous = 'content'
   const groups = Object.entries(definition.fields).map(([name, field]) => {
     previous = field.section === 'image_display' ? 'settings' : field.section ?? previous
-    return { group: previous, fields: control(name, field) }
+    return { group: written[name] ? 'written' : previous, fields: control(name, field) }
   })
   if (!options.grouped) return groups.flatMap(entry => entry.fields)
-  // Each group sits where its first field is declared; the layout and search groups go last.
+  // The written words lead; each other group sits where its first field is declared; the layout and search groups go last.
   const order = [...new Set(groups.filter(entry => entry.fields.length).map(entry => entry.group))]
-  const ordered = [...order.filter(group => !LAST_GROUPS.includes(group)), ...LAST_GROUPS.filter(group => order.includes(group))]
+  const ordered = [...order.filter(group => group === 'written'), ...order.filter(group => group !== 'written' && !LAST_GROUPS.includes(group)), ...LAST_GROUPS.filter(group => order.includes(group))]
   const headed = ordered.filter(group => GROUP_HEADINGS[group])
   return ordered.flatMap(group => groups.filter(entry => entry.group === group).flatMap(entry => entry.fields)
     .map((field, at) => at === 0 && headed.length >= 2 && GROUP_HEADINGS[group] ? { ...field, section_heading: platformText(locale, GROUP_HEADINGS[group]!) } : field))
 
   function control(name: string, field: TenantPageField): CatalogField[] {
+    if (field.platformOnly && !platform) return []
     const optional = !field.required
     const visible = field.availableWhen ? { visible_when: [{ field: key(field.availableWhen.field), values: [...field.availableWhen.equals] }] } : {}
     const hint = field.description
+    const canvas = written[name]
+    if (canvas && field.kind === 'text') {
+      return [{ key: key(name), label: field.label, placeholder: field.label, kind: canvas === 'lead' ? 'textarea' : 'text', canvas, value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...visible }]
+    }
     if (field.kind === 'media') {
       const media = (block.media ?? []).filter(item => item.slot === field.slot)
       return [{ key: `${prefix}.media:${field.slot}`, label: field.label, kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload: field.slot === 'gallery' ? upload : { ...upload, replace_label: t('change_photo') },

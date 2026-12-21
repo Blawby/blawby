@@ -183,7 +183,7 @@ export function preparePaymentList(organization: string | { sql: string }, input
     ? { sql: `(? IS NULL OR (created_at,id) < (SELECT created_at,id FROM payments WHERE organization_id=${org} AND id=?))`, params: [input.after ?? null, ...orgParams, input.after ?? null] }
     : { sql: 'id > ?', params: [input.after ?? ''] }
   // One period's payments, as the list and its totals both read them: the totals cover the whole period, never only the page on screen.
-  const period = { sql: `organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (subject_type = 'order' AND captured_amount = 0) AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))`,
+  const period = { sql: `organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL)) AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))`,
     params: [...orgParams, from.toISOString(), to.toISOString(), input.location_id ?? null, input.location_id ?? null, input.earnings_type ?? null, input.earnings_type ?? null] }
   const query: BatchQuery = { query: `SELECT * FROM payments WHERE ${period.sql} AND ${cursor.sql} ORDER BY ${input.newestFirst ? 'created_at DESC,id DESC' : 'id'}${input.all ? '' : ' LIMIT ?'}`,
     params: [...period.params, ...cursor.params, ...input.all ? [] : [limit + 1]] }
@@ -208,7 +208,7 @@ export async function paymentSummary(db: DbClient, principal: FinancialPrincipal
   const amounts = await queryAll(db, `SELECT currency, SUM(captured_amount) AS captured_amount, SUM(refunded_amount) AS refunded_amount,
     COALESCE((SELECT SUM(d.amount) FROM payment_disputes d JOIN payments p2 ON p2.id=d.payment_id WHERE p2.organization_id=p.organization_id AND d.currency=p.currency AND p2.created_at>=? AND p2.created_at<? AND d.status NOT IN ('won','warning_closed')),0) AS disputed_amount
     FROM payments p WHERE organization_id=? AND created_at>=? AND created_at<? GROUP BY currency`, [from,to,principal.organizationId,from,to])
-  const usage = await queryAll(db, `SELECT unit AS currency, resource AS kind, SUM(quantity) AS amount, SUM(CASE WHEN delivery_at IS NULL THEN 1 ELSE 0 END) AS pending_delivery FROM usage_events WHERE organization_id=? AND provider_occurred_at>=? AND provider_occurred_at<? GROUP BY unit,resource`, [principal.organizationId,from,to])
+  const usage = await queryAll(db, `SELECT unit AS currency, resource AS kind, SUM(quantity) AS amount FROM usage_events WHERE organization_id=? AND provider_occurred_at>=? AND provider_occurred_at<? GROUP BY unit,resource`, [principal.organizationId,from,to])
   return { organization_id: principal.organizationId, timezone: 'UTC', from, to, amounts, usage, usage_status: 'Stripe meters bill captured volume on the plan subscription; Stripe costs follow once Stripe itemizes them', source: 'Stripe authenticated projections', refreshed_at: new Date().toISOString() }
 }
 

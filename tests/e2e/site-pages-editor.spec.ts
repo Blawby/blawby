@@ -146,8 +146,11 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     const browse = page.getByRole('button', { name: 'Browse your media library', exact: true })
     const removePhoto = page.getByRole('button', { name: 'Remove photo', exact: true })
     await page.goto(sectionPath('hero'))
-    await expect(browse.first()).toBeEnabled()
+    await expect(browse).toBeEnabled()
     await expect(removePhoto).toBeVisible()
+    // A business's hero is written as its page shows it: the headline and the line under it, then its picture and buttons; Blawby's own product image and its proportions are not offered.
+    await expect(page.getByRole('textbox', { name: 'Headline', exact: true })).toHaveValue('Welcome')
+    for (const platformOnly of ['Product image', 'Image proportions']) await expect(page.getByText(platformOnly, { exact: true })).toHaveCount(0)
     await browse.first().scrollIntoViewIfNeeded()
     await shot('hero-media')
     const subheading = page.getByRole('textbox', { name: 'Supporting line', exact: true })

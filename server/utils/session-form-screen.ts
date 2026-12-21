@@ -119,7 +119,8 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
     }
     const ends = fields.find(field => field.key === 'ends')!
     if (timezone) ends.note = t('times_are_in_value_1', { value_1: zoneName(locale, timezone) })
-    fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.default_capacity ?? ''),
+    // A consultation is one client's request, so a law office's time has no client limit to set; it keeps the practice area's own.
+    if (!service) fields.push({ key: 'capacity', label: t('guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.default_capacity ?? ''),
       optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
     if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })),
       ...hasGuests && { note: t('this_value_1_has_value_2_or_active_checkouts_manage_their_bookings', { value_1: t(service ? 'consultation' : 'session'), value_2: t(service ? 'clients_8f4d90' : 'guests_21d1f8') }) } })
@@ -159,8 +160,9 @@ export async function writeSession(event: H3Event) {
   }
   const startsAt = instant(date, startTime, saved?.starts_at), endsAt = instant(endDate, endTime, saved?.ends_at)
   if (endsAt <= startsAt) throw new HTTPError({ statusCode: 422, message: 'The end time must be after the start time' })
-  const capacity = body.capacity === null || body.capacity === undefined || body.capacity === '' ? null : Number(body.capacity)
-  if (capacity !== null && (!Number.isSafeInteger(capacity) || capacity < (saved?.claimed ?? 0))) throw new HTTPError({ statusCode: 422, message: `Enter a whole limit of ${saved?.claimed ?? 0} or more, or leave it blank` })
+  const capacity = product.kind === 'service' ? saved ? saved.capacity : product.default_capacity
+    : body.capacity === null || body.capacity === undefined || body.capacity === '' ? null : Number(body.capacity)
+  if (product.kind !== 'service' && capacity !== null && (!Number.isSafeInteger(capacity) || capacity < (saved?.claimed ?? 0))) throw new HTTPError({ statusCode: 422, message: `Enter a whole limit of ${saved?.claimed ?? 0} or more, or leave it blank` })
   const common = { env, organizationId: organization.id, productId: product.id, actorId: auth.user.id, startsAt, endsAt, capacity }
   let result
   if (saved) {

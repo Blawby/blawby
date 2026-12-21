@@ -542,18 +542,18 @@ for (const collection of ['blog', 'docs'] as const) {
       await page.getByLabel('Title', { exact: true }).fill(`${title} edited`)
       await expect(page.getByRole('button', { name: 'Documents to bring: Move up, 2 of 2 Save changes', exact: true })).toBeDisabled()
 
-      // On a phone the article's header keeps its title, whole or ending in an ellipsis, on one visible line; the actions past the first are under More,
-      // the settings as their own named group, and each still opens what it opened.
+      // On a phone the article's header reads its title whole, its actions moving to a row under it where both cannot share one; the actions past the first
+      // are under More, the settings as their own named group, and each still opens what it opened.
       await page.setViewportSize({ width: 375, height: 844 })
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       const heading = page.getByRole('heading', { name: 'Article', level: 1, exact: true })
       await expect(heading).toBeVisible()
       const drawn = await heading.evaluate(element => {
         const style = getComputedStyle(element)
-        return { opacity: style.opacity, whiteSpace: style.whiteSpace, width: element.getBoundingClientRect().width }
+        return { opacity: style.opacity, whole: element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight, width: element.getBoundingClientRect().width }
       })
       expect(drawn.opacity).toBe('1')
-      expect(drawn.whiteSpace).toBe('nowrap')
+      expect(drawn.whole).toBe(true)
       expect(drawn.width).toBeGreaterThanOrEqual(80)
       const more = page.getByTestId('dashboard-action-more')
       await more.click()

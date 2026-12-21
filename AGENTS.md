@@ -1,5 +1,10 @@
 # Blawby — agent instructions
 
+[Blawby](https://blawby.com) runs the website, bookings, payments and messaging
+for restaurants, experience operators, law firms and lodging hosts. This is its
+source. The hosted product is at https://blawby.com and its MCP server is at
+https://blawby.com/api/mcp.
+
 ## Completion standard
 
 Complete the requested outcome end to end.

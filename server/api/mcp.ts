@@ -17,7 +17,8 @@ import {
   type McpRequestContext,
 } from "@modelcontextprotocol/server";
 import { asMcpError, mcpFailure, MCP_ERROR, type JsonRpcId } from "~/server/utils/mcp-protocol";
-import { catalogFingerprint, listedMcpTool } from "~/server/utils/mcp-catalog";
+import { catalogFingerprint } from "~/server/utils/mcp-catalog";
+import { listedMcpTools } from "~/server/utils/mcp-listing";
 import { executeMcpToolCall, mcpToolInputSchema, MCP_PUBLIC_TOOLS, MCP_TOOLS } from "~/server/utils/mcp-tools";
 import { isMcpRenderResponse } from "~/server/utils/mcp-render";
 import {
@@ -35,7 +36,7 @@ import { mcpFinancialApprovalErrorResult } from "~/server/utils/mcp-financial-ha
 import { mcpServerIdentity } from "~/server/utils/mcp-discovery";
 import { BLAWBY_BUG_REPORT_URL, BLAWBY_FEATURE_REQUEST_URL } from "~/shared/open-source";
 
-const LISTED_TOOLS = new Map(MCP_PUBLIC_TOOLS.map(tool => [tool.name, listedMcpTool(tool)]));
+const LISTED_TOOLS = new Map(listedMcpTools(MCP_PUBLIC_TOOLS).map(tool => [tool.name, tool]));
 const TENANT_CATALOG_FINGERPRINT = catalogFingerprint([...LISTED_TOOLS.values()]);
 
 // Preparing a schema walks all of it, so each is prepared once per isolate and shared by every request.

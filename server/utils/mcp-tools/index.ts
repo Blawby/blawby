@@ -35,6 +35,7 @@ import { activateOnboardingDraft, saveOnboardingDraft } from '~/server/utils/onb
 import { mcpProtocolError, MCP_ERROR } from '~/server/utils/mcp-protocol'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { fromJsonSchema, type JsonSchemaType } from '@modelcontextprotocol/server'
+import { blocksInCall } from '~/server/utils/mcp-listing'
 import { paginateMcpCollection } from '~/server/utils/mcp-pagination'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
@@ -120,7 +121,14 @@ export function mcpToolInputSchema(event: H3Event, tool: McpToolDefinition, user
     validate: async (value: unknown) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return schema['~standard'].validate(value)
       const args = await normalizeWorkspaceArguments(event, tool.name, tool.inputSchema, value as Record<string, unknown>, user)
-      return schema['~standard'].validate(args)
+      const result = await schema['~standard'].validate(args)
+      if (!result.issues) return result
+      const issues = []
+      for (const block of blocksInCall(args, tool.inputSchema)) {
+        const checked = await fromJsonSchema(block.schema as JsonSchemaType)['~standard'].validate(block.value)
+        if (checked.issues) issues.push({ message: `${block.path}: ${checked.issues.map(issue => issue.message).join(', ')}. ${block.takes}. Nothing was saved.` })
+      }
+      return issues.length ? { issues } : result
     },
   } }
 }

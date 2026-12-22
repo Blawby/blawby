@@ -1,3 +1,6 @@
+import listWebhooks from '../../server/api/organizations/[organization_id]/integrations/webhooks/index.get.ts'
+import createWebhook from '../../server/api/organizations/[organization_id]/integrations/webhooks/index.post.ts'
+import removeWebhook from '../../server/api/organizations/[organization_id]/integrations/webhooks/[endpoint_id].delete.ts'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -117,6 +120,18 @@ test('consultations, classes and table bookings are sent their automatic message
     const app = new H3()
     app.get('/api/dashboard/message-templates', listTemplatesRoute)
     app.get('/api/dashboard/message-templates/offerings', listOfferingsRoute)
+    const webhookPath = (organization: string) => `/api/organizations/${organization}/integrations/webhooks`
+    app.get(webhookPath(':organization_id'), listWebhooks)
+    app.post(webhookPath(':organization_id'), createWebhook)
+    app.delete(webhookPath(':organization_id') + '/:endpoint_id', removeWebhook)
+    const request = async (path: string, method: string, expected: number, body?: unknown) => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, {
+        method, headers: { authorization: `Bearer ${token}`, ...(body && { 'content-type': 'application/json' }) },
+        ...(body && { body: JSON.stringify(body) }),
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, expected, await response.clone().text())
+      return response.json()
+    }
     const read = async (path: string) => {
       const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/message-templates${path}`, {
         headers: { authorization: `Bearer ${token}` },
@@ -145,6 +160,18 @@ test('consultations, classes and table bookings are sent their automatic message
     // A restaurant's tables are named by their product; nothing outside the workspace is accepted.
     await assert.rejects(saveMessageTemplate(db, env, law, null, { title: 'Wrong', body: 'x', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [wheel] } }),
       { statusCode: 404, data: { code: 'MESSAGE_OFFERING_NOT_FOUND', field: 'schedule.product_ids' } })
+
+    const subscription = async (organization: string) => {
+      const path = webhookPath(organization)
+      const created = await request(path, 'POST', 201, { url: `https://receiver.example/${organization}` })
+      assert.match(created.signing_secret, /^whsec_/)
+      assert.deepEqual((await request(path, 'GET', 200)).endpoints, [{ id: created.id, url: created.url, created_at: created.created_at }])
+      return String(created.id)
+    }
+    const lawEndpoint = await subscription(law.organizationId)
+    const studioEndpoint = await subscription(studio.organizationId)
+    const bistroEndpoint = await subscription(bistro.organizationId)
+    await request(webhookPath(studio.organizationId) + '/' + lawEndpoint, 'DELETE', 404)
 
     const book = async (organizationId: string, slug: string, sessionId: string, guest: string) => {
       const result = await createProductBooking(new H3Event(runAs(organizationId)), { organizationId, slug, operator: operator(`${guest}-key`),
@@ -224,6 +251,25 @@ test('consultations, classes and table bookings are sent their automatic message
     const movedTable = await db.prepare('SELECT s.ends_at FROM bookings b JOIN product_sessions s ON s.id = b.product_session_id WHERE b.id = ?').bind(dee.reservationId).first<string>('ends_at')
     assert.equal(movedTable, plus(localDateTimeToInstant(dinner.date, '20:30', 'Asia/Bangkok', 'reject').toISOString(), 120))
     assert.deepEqual([(await planned(dee.reservationId, thanks.id))?.status, (await planned(dee.reservationId, thanks.id))?.due_at], ['pending', plus(movedTable!, 120)])
+
+    const captured = await db.prepare(`SELECT event_name, organization_id, payload_json FROM activity_entries
+      WHERE event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')`).all<{
+        event_name: string; organization_id: string; payload_json: string
+      }>()
+    assert.deepEqual(captured.results.map(row => {
+      const { endpoint_ids, data } = JSON.parse(row.payload_json)
+      assert.equal(data.organization_id, row.organization_id)
+      assert(!row.payload_json.includes('@proof.example'))
+      return [row.event_name, data.booking_id, data.status, data.version, ...endpoint_ids].join(':')
+    }).sort(), [
+      ['reservation.created', ana.bookingId, 'confirmed', 1, lawEndpoint],
+      ['reservation.created', ben.bookingId, 'confirmed', 1, lawEndpoint],
+      ['reservation.created', cy.bookingId, 'confirmed', 1, studioEndpoint],
+      ['reservation.created', dee.reservationId, 'confirmed', 1, bistroEndpoint],
+      ['reservation.cancelled', ben.bookingId, 'cancelled', 2, lawEndpoint],
+      ['reservation.updated', cy.bookingId, 'confirmed', 2, studioEndpoint],
+      ['reservation.updated', dee.reservationId, 'confirmed', 2, bistroEndpoint],
+    ].map(row => row.join(':')).sort())
 
     // Ten days on, every due message has gone out, once, into its own conversation.
     const later = hourOn(10, 0)

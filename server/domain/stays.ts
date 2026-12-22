@@ -2708,9 +2708,9 @@ function stayTurnoverHomeQuery(organization: BatchQuery, stayId: string, checkIn
   }
 }
 
-/** The version-guarded update leads its batch; whether it applied is read from its result. */
-function versionChanged(results: unknown): boolean {
-  return (results as Array<{ meta?: { changes?: number } }>)[0]?.meta?.changes === 1
+/** The guarded update leads its batch. D1 counts webhook trigger writes in meta.changes. */
+function versionChanged(results: readonly D1Result[]): boolean {
+  return results[0]?.results.length === 1
 }
 
 /** Dashboard edits load these tenant-scoped rows with booking access in one read batch, with the nights a later check-out may add. */
@@ -2795,7 +2795,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     results = await executeBatch(db, [
       {
         query: `UPDATE bookings SET starts_at = ?, ends_at = ?, party_size = ?, adults = ?, children = ?, infants = ?, total_minor = ?, monthly_rate_minor = ?, private_notes = ?, version = ?, updated_at = ?
-                WHERE organization_id = ? AND id = ? AND version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL`,
+                WHERE organization_id = ? AND id = ? AND version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL RETURNING id`,
         params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now,
           access.organizationId, stayId, current.version],
       },
@@ -2876,7 +2876,7 @@ export async function releaseStayNights(db: DbClient, env: StayMutationEnv, inpu
   const homes = [...new Set([stay.product_id, stay.booked_product_id].filter((id): id is string => id !== null))]
   const results = await executeBatch(db, [
     {
-      query: "UPDATE bookings SET actual_check_out_date = ?, version = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND version = ? AND status = 'confirmed'",
+      query: "UPDATE bookings SET actual_check_out_date = ?, version = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND version = ? AND status = 'confirmed' RETURNING id",
       params: [checkout, version, now, access.organizationId, stayId, stay.version],
     },
     organizationEventQuery({ organizationId: access.organizationId, locationId: stay.location_id, actorId: access.actorId,
@@ -4525,7 +4525,7 @@ async function cancelUnpaidStayRequest(db: DbClient, env: StayMutationEnv, organ
     }).queries,
     ...conversationTaskQueries(stay.conversation_id, now),
   ], { operation: 'Release unpaid stay request' })
-  if (result?.meta.changes !== 1) return null
+  if (result?.results.length !== 1) return null
   return publishStayRequest(db, env, organizationId, stay.id)
 }
 

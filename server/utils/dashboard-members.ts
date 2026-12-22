@@ -125,7 +125,7 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
           sent_at: delivery !== null && isDeliverySent(delivery) ? delivery.created_at : null,
           // Released iPhone builds (contract/1.9.6-74) show this sentence under the invitation.
           message: delivery !== null && isDeliverySent(delivery)
-            ? platformText(locale, 'cms.invitation_sent_value_1', { value_1: formatTimestamp(delivery.created_at, locale, 'UTC', { dateStyle: 'medium' }) })
+            ? platformText(locale, 'cms.sent_value_1', { value_1: formatTimestamp(delivery.created_at, locale, 'UTC', { dateStyle: 'medium' }) })
             : platformText(locale, delivery?.status === 'failed' ? 'cms.invitation_not_sent' : 'cms.invitation_saved_email_delivery_is_unconfirmed'),
         },
       }

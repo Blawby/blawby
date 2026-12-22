@@ -63,8 +63,8 @@ test('the email link returns through normal sign-in and only the invited account
     await team.getByRole('button', { name: 'Send invite', exact: true }).click()
     // A pending invitation is a row with its own •••, which resends or revokes it; the row opens nothing.
     const pending = team.locator('[data-testid^="catalog-"]').filter({ hasText: invitee.email }).first()
-    // Its row says the role and when it expires, and only an email that was not sent adds a line.
-    await expect(pending).toContainText(/Kitchen, Host · Expires \w+ \d+, \d{4}/)
+    // Its row says the role, when its email went and when it expires, and only an email that was not sent adds a line.
+    await expect(pending).toContainText(/Kitchen, Host · Sent \w+ \d+, \d{4} · Expires \w+ \d+, \d{4}/)
     await expect(pending).not.toContainText('The invitation email wasn’t sent.')
     const list = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
     expect(list.status()).toBe(200)

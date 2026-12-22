@@ -53,8 +53,8 @@ export interface IntegrationDefinition {
    * one Facebook Page, many Airbnb listings.
    */
   items?: IntegrationItems
-  /** What connecting gets the business: three lines the leaf shows before it is connected. */
-  gains: readonly [IntegrationGain, IntegrationGain, IntegrationGain]
+  /** What connecting gets the business: two or three lines the leaf shows before it is connected. */
+  gains: readonly [IntegrationGain, IntegrationGain, ...IntegrationGain[]]
   /** What the provider asks the host to approve, said under the Connect button. */
   asks: string
 }

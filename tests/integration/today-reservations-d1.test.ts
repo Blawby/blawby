@@ -14,7 +14,12 @@ import { setListingAccess } from '../../server/domain/conversation-participants.
 import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
 import { sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
-import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { memberAccessPrincipal, resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { acceptTask, taskViewer } from '../../server/domain/tasks.ts'
+import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
+import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
+import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
+import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
 import { handleTaskTools } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
 import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
@@ -510,4 +515,90 @@ test('All Homes marks the reader’s today in its header and each home’s civil
   } finally {
     await runtime.dispose()
   }
+})
+
+test('Today and Tasks say the same next step for a task, and Tasks says whose it is and what kind', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, events, app, token, event, today } = await boot()
+  try {
+    const day = addLocalDays(localDateAt(new Date(), ZONE), 2)
+    // Sam is an attorney at the firm and Mia cleans at the inn.
+    const signIn = async (id: string, name: string, org: Org, role: string) => {
+      await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(id, name, `${id}@proof.example`).run()
+      await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, 0, 0)").bind(`${id}-account`, id, id, await hashPassword(PASSWORD)).run()
+      await db.prepare('INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, 0)').bind(`${org}-${id}`, org, id, role).run()
+      const signed = await createAuth(env).api.signInEmail({ body: { email: `${id}@proof.example`, password: PASSWORD }, asResponse: true })
+      assert.equal(signed.status, 200)
+      return signed.headers.get('set-auth-token')!
+    }
+    await signIn('sam', 'Sam Hill', 'law', 'admin')
+    const miaToken = await signIn('mia', 'Mia Torres', 'inn', 'cleaner')
+
+    // The words of one task's card on the Tasks list, top to bottom, without the clock's.
+    const card = async (org: Org, id: string, bearer = token!, range = 'today') => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/today?${new URLSearchParams({ document: 'true', view: 'tasks', org, range })}`, {
+        headers: { authorization: `Bearer ${bearer}`, origin: 'https://proof.example' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const { screen } = layoutDocumentSchema.parse(await response.json())
+      const words = new Map<string, string>()
+      const visit = (node: DashboardLayoutNode) => { if (node.text) words.set(node.id, node.text); node.children?.forEach(visit) }
+      visit(screen.layout.body)
+      return ['title', 'line', 'action-title', 'action-detail'].map(part => words.get(`${part}:task:${id}`))
+    }
+    const task = async (kind: string, bookingId: string) => String(await db.prepare("SELECT id FROM tasks WHERE kind = ? AND status = 'open' AND ? IN (subject_id, (SELECT booking_id FROM scheduled_guest_messages g WHERE g.id = subject_id))").bind(kind, bookingId).first('id'))
+
+    // The firm proposed Eva another time: it has nothing to accept or decline.
+    const estate = await offering(db, env, 'law', { kind: 'service', name: 'Estate Planning Consultation', day })
+    const laterAt = localDateTimeToInstant(day, '15:00', ZONE, 'compatible').toISOString()
+    const [later] = await createSession(db, { env, organizationId: 'law', productId: estate.product.id, locationId: 'law-site', startsAt: laterAt, endsAt: new Date(Date.parse(laterAt) + 3_600_000).toISOString(), actorId: OWNER, idempotencyKey: 'later' })
+    const eva = await createProductBooking(event(), { organizationId: 'law', slug: estate.product.slug, financialWritesAllowed: false, operator: operator('eva'),
+      body: { guest_name: 'Eva Ortiz', guest_email: 'eva@proof.example', product_session_id: estate.session.id, party_size: 1 } })
+    assert.equal(eva.status, 201, JSON.stringify(eva.body))
+    const evaId = String(eva.body.booking_id)
+    const version = Number(await db.prepare('SELECT version FROM bookings WHERE id = ?').bind(evaId).first('version'))
+    await changeBooking(db, env, { organizationId: 'law', bookingId: evaId, actorUserId: OWNER, body: { product_session_id: later!.id, party_size: 1, version }, apply: false, idempotencyKey: 'propose' }, 'en')
+    await events.drain(env, 'booking.change')
+    const proposal = await task('booking_change', evaId)
+    assert.deepEqual(await card('law', proposal, token!, 'upcoming'), ['Change proposed to Eva', 'Estate Planning Consultation', 'Change proposal waiting on the client', 'Open conversation'])
+    const proposed = (await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)
+    assert.deepEqual([proposed?.headline, proposed?.action], ['Change proposed to Eva', { title: 'Change proposal waiting on the client', detail: 'Open conversation' }])
+
+    // A request Sam looks after is still the owner's to review.
+    const review = await offering(db, env, 'law', { kind: 'service', name: 'Initial Case Review', day })
+    await db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, timezone, weekly_json, time_off_json, updated_at, updated_by)
+      SELECT 'law-sam', organization_id, 'Sam Hill', 1, timezone, weekly_json, '[]', updated_at, updated_by FROM member_scheduling WHERE member_id = 'law-owner'`).run()
+    await setProductBookingConfig(db, { organizationId: 'law', productId: review.product.id, actorId: OWNER, env, patch: { confirmation_mode: 'review', assigned_member_id: 'law-sam' } })
+    const requestedAt = localDateTimeToInstant(day, '18:00', ZONE, 'compatible').toISOString()
+    const [requested] = await createSession(db, { env, organizationId: 'law', productId: review.product.id, locationId: 'law-site', startsAt: requestedAt, endsAt: new Date(Date.parse(requestedAt) + 3_600_000).toISOString(), actorId: OWNER, idempotencyKey: 'requested' })
+    const ian = await createProductBooking(event(), { organizationId: 'law', slug: review.product.slug, financialWritesAllowed: false, operator: operator('ian'),
+      body: { guest_name: 'Ian Reed', guest_email: 'ian@proof.example', product_session_id: requested!.id, party_size: 1 } })
+    assert.equal(ian.status, 201, JSON.stringify(ian.body))
+    assert.deepEqual(await card('law', await task('booking_review', String(ian.body.booking_id)), token!, 'upcoming'),
+      ['Ian wants to book', 'Initial Case Review · Assigned to Sam', 'Review the request', 'Accept or decline'])
+    assert.deepEqual((await today('law', 'today')).cards.find(item => item.id === `booking:${ian.body.booking_id}`)?.action, { title: 'Review the request', detail: 'Accept or decline' })
+
+    // Diana's welcome could not reach her: nobody can send it from here.
+    const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
+    const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Seaview Cottage', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'inn-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1, assigned_member_id: 'inn-mia' },
+    } })
+    await saveMessageTemplate(db, env, manager, null, { title: 'Welcome', body: 'Thanks for booking.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [home.id] } })
+    const stay = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'diana', check_in_date: day, check_out_date: addLocalDays(day, 3), adults: 2, guest_name: 'Diana Lee', guest_email: 'diana@proof.example', total_minor: 45_000 })
+    // The contact as stored on a stay created before email was required.
+    await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.email', NULL) WHERE id = ?").bind(stay.conversation_id).run()
+    await events.drain(env, 'stay.changed')
+    await sendDueOutbox(db, env, 'inn', new Date(Date.now() + 10 * 60_000).toISOString())
+    const unsent = { title: 'Open conversation', detail: 'The recipient cannot be reached here. Check their contact details or try another channel.' }
+    const delivery = await task('message_delivery', stay.id)
+    assert.deepEqual(await card('inn', delivery), ['Welcome to Diana didn’t send', 'Seaview Cottage', unsent.title, unsent.detail])
+    assert.deepEqual((await today('inn', 'today')).cards.find(item => item.id === `task:${delivery}`)?.action, unsent)
+
+    // The clean Mia accepted says so to her, and to the owner names her.
+    const clean = await task('turnover', stay.id)
+    const mia = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: 'mia' })
+    await acceptTask(db, await taskViewer(memberAccessPrincipal(mia!, { env })), clean,
+      { version: await db.prepare('SELECT version FROM tasks WHERE id = ?').bind(clean).first('version') })
+    assert.deepEqual(await card('inn', clean, miaToken, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage · Confirmed by you', 'Open the job', 'Tap Done when it’s finished'])
+    assert.deepEqual(await card('inn', clean, token!, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Mia accepted', 'Open the job'])
+  } finally { await runtime.dispose() }
 })

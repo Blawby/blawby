@@ -379,7 +379,7 @@ async function presentToday(
       } else {
         add({ id: `task:${work.id}`, noun: 'change', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to, draft: null,
           headline: changeTitle(group, { proposed: work.starts_at !== null, service: facts.service, nights: work.booking_unit === 'nights' }, locale),
-          action: taskNextStep({ ...facts, kind: work.kind, proposal: changeProposal(work.starts_at, now), conversation: opens }, locale) })
+          action: taskNextStep({ ...facts, kind: 'booking_change', proposal: changeProposal(work.starts_at, now), conversation: opens }, locale) })
       }
       continue
     }

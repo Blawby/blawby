@@ -261,8 +261,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     const code = screen.slice('amenities/'.length)
     if (!isStayAmenity(code)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
     const amenity = stayAmenities(locale)[code], answer = stayAmenityAvailability(stay.amenity_answers, code)
-    return form(amenity.label, `${base}/amenities/unavailable`, [{ key: 'stay.amenity_answers.0.available', label: amenity.label, ...'description' in amenity ? { hint: amenity.description } : {}, kind: 'radio', value: answer === null ? 'unset' : answer ? 'yes' : 'no', choices: [
-      { value: 'yes', label: t('yes'), body: { code, available: true } }, { value: 'no', label: t('not_available'), body: { code, available: false } }, { value: 'unset', label: t('not_set'), body: { code, available: null } }] }])
+    return form(amenity.label, `${base}/amenities/unavailable`, [{ key: 'stay.amenity_answers.0.available', label: amenity.label, ...'description' in amenity ? { hint: amenity.description } : {}, kind: 'radio', value: answer === null ? 'unset' : answer ? 'yes' : 'no', pair: { none: 'unset' }, choices: [
+      { value: 'no', label: t('not_available'), icon: 'i-lucide-x', body: { code, available: false } }, { value: 'yes', label: t('yes'), icon: 'i-lucide-check', body: { code, available: true } }, { value: 'unset', label: t('not_set'), body: { code, available: null } }] }])
   }
   if (screen.startsWith('photo/rooms/')) {
     // A room's own facts (beds, bathroom, amenities, accessibility), saved through the home's room operation at the version read.
@@ -350,9 +350,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'arrival-time': case 'house-rules/arrival-time':
       // Airbnb takes check-in and checkout in whole hours, and an empty end of check-in is Flexible; a saved time between hours is still listed.
       return form(t('check_in_checkout'), screen === 'arrival-time' ? base : `${base}/house-rules`, [
-        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true, choices: wholeHours },
-        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true, placeholder: t('flexible'), choices: wholeHours },
-        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true, choices: wholeHours }])
+        { key: 'stay.check_in_time', section_heading: t('check_in_window'), label: t('start_time'), accessible_label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true, choices: wholeHours },
+        { key: 'stay.check_in_end_time', label: t('end_time'), accessible_label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true, placeholder: t('flexible'), choices: wholeHours },
+        { key: 'stay.check_out_time', section_heading: t('checkout'), label: t('time'), accessible_label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true, choices: wholeHours }])
     case 'house-rules': {
       const rules = Object.entries(stayHouseRuleToggles(locale))
       const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
@@ -378,7 +378,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const count = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}) => number(key, label, value, min, max, { optional: true, placeholder: '0', ...extra })
       return form(t('property_type'), base, [
         { key: 'stay.property_type', label: t('which_is_most_like_your_place'), kind: 'radio', value: chosen, optional: true,
-          choices: groups.flatMap(([group, entry]) => entry.types.map(type => ({ value: `${group}/${type}`, label: types[type].label, group: entry.label, body: { property_type_group: group, property_type: type } }))) },
+          choices: groups.flatMap(([group, entry]) => entry.types.map(type => ({ value: `${group}/${type}`, label: types[type].label, icon: types[type].icon, group: entry.label, body: { property_type_group: group, property_type: type } }))) },
         { key: 'stay.listing_type', label: t('listing_type'), kind: 'radio', choice_layout: 'cards', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
           choices: Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description })) },
         count('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors, 1, 999),

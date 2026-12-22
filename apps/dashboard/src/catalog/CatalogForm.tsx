@@ -318,7 +318,7 @@ function PairControl({ field, value, disabled, problem, choose, ink }: { field: 
 
 /**
  * Choices sorted under headings, as a booking's open times under each day: each heading's choices are pills that wrap, and with nothing to choose the
- * field says so with its `empty_label`.
+ * field says so with its `empty_label`. Choices with pictures are tiles, three across, as Airbnb's property types.
  */
 function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field: CatalogField; value: string; disabled: boolean; problem: Problem | undefined; choose(value: string): void; ink: CatalogInk }) {
   const choices = field.choices ?? []
@@ -331,8 +331,10 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
         {choices.filter(choice => (choice.group ?? '') === group).map(choice => { const on = value === choice.value
           return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={group ? `${choice.label}, ${group}` : choice.label} aria-checked={on} disabled={disabled} onPress={() => choose(choice.value)}
             {...spacePresses(() => choose(choice.value), disabled)}
-            style={{ height: 40, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.text : undefined }}>
-            <Text style={{ color: on ? ink.background : ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{choice.label}</Text></Pressable> })}
+            style={choice.icon ? { flexBasis: '29%', flexGrow: 1, maxWidth: '32%', minHeight: 92, gap: 8, padding: 12, borderRadius: 12, borderWidth: 2, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.muted : ink.background }
+              : { height: 40, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.text : undefined }}>
+            {choice.icon ? <Picture name={choice.icon} size={26} color={ink.text} /> : null}
+            <Text style={{ color: on && !choice.icon ? ink.background : ink.text, fontSize: choice.icon ? 13 : 14, lineHeight: choice.icon ? 18 : 20, fontWeight: choice.icon ? '600' as const : '500' as const }}>{choice.label}</Text></Pressable> })}
       </View>
     </View>)}
   </View>
@@ -1019,7 +1021,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             }} />
           </View> : <OutlineButton ink={ink} label={field.add_choice.label} disabled={busy} onPress={() => { setChoiceName(''); setAddingChoice(field.key) }} /> : null}
         </View>
-          : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField {...dateKind(field.kind, following(field)?.today ?? field.today)} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
+          : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField {...dateKind(field.kind, following(field)?.today ?? field.today)} label={field.accessible_label ?? field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} clearable={Boolean(field.suggested_end) || field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)}
             times={field.kind === 'time' ? field.choices?.map(choice => choice.value) : undefined} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>

@@ -47,7 +47,8 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
       const patch = (unit_with_product_id: string | null) => ({ kind: 'request' as const, label: t(unit_with_product_id === null ? 'remove' : 'save'), requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { unit_with_product_id } }], return_to: base })
       const canManage = Boolean(homes.find(other => other.product_id === productId)?.can_manage_unit)
       const rows: CatalogRow[] = [
-          ...peers.map(other => ({ id: `peer-${other.product_id}`, label: other.internal_name, summary: t('same_unit_as') })),
+          ...peers.map(other => ({ id: `peer-${other.product_id}`, label: other.internal_name, summary: t('same_unit_as'),
+            to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(other.product_id)}`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, other.product_id, 'index') } })),
           ...(canManage ? [
             ...homes.filter(other => !other.removed_at && other.can_manage_unit && other.timezone === home.timezone && other.product_id !== productId && !peers.some(peer => peer.product_id === other.product_id)).map(other => ({ id: other.product_id, label: other.internal_name, action: patch(other.product_id) })),
             ...(home.unit_id ? [{ id: 'remove', label: t('remove'), action: patch(null) }] : []),
@@ -96,7 +97,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const form = stayHomeForm(slug, productId, access, t)
   const text = (key: keyof typeof STAY_ARRIVAL_TEXT_LIMITS, label: string, kind: 'text' | 'textarea', extra: Partial<CatalogField> = {}) =>
-    ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key], ...extra } satisfies CatalogField)
+    ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key], ...(kind === 'textarea' ? { text_editor: {} } : {}), ...extra } satisfies CatalogField)
   // When a guest is given each part of the guide: their reservation shows it once the booking is confirmed (stays.ts showArrival),
   // and check-in instructions are also messaged the day before arrival (scheduled-guest-messages.ts planCheckInMessage).
   const shared = { hint: t('shared_with_guests_who_book_directly_once_their_booking_is_confirmed') }
@@ -125,7 +126,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     const existing = instructions.findIndex(entry => entry.task === task)
     const index = existing === -1 ? instructions.length : existing
     const others = instructions.filter(entry => entry.task !== task)
-    return form(tasks[task].label, checkout, [{ key: `checkout_instructions.${index}.details`, label: tasks[task].label, kind: 'textarea', value: instructions[existing]?.details ?? '', max_length: STAY_CHECKOUT_DETAILS_LIMIT,
+    return form(tasks[task].label, checkout, [{ key: `checkout_instructions.${index}.details`, label: tasks[task].label, kind: 'textarea', value: instructions[existing]?.details ?? '', max_length: STAY_CHECKOUT_DETAILS_LIMIT, text_editor: {},
       placeholder: t(task === 'additional' ? 'describe_your_request' : 'add_details_optional'), ...(task === 'additional' ? {} : { optional: true, empty_as_null: true }) }],
     { allow_unchanged: existing === -1 && task !== 'additional', rows: existing === -1 || !access.manage ? [] : [{ id: 'remove', label: t('remove_instruction'), summary: '', icon: 'i-lucide-trash-2', action: { kind: 'request', label: t('remove_instruction'),
       requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH', body: { checkout_instructions: others } }],

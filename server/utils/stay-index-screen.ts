@@ -23,7 +23,7 @@ import { formatTime } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { STAY_PRICING_RULE_TYPES, stayWeekendPrice, type StayPricingRuleType } from '~/shared/bookings'
 import { memberProfilePlan } from '~/server/utils/account-screen'
-import { stayLocationMap } from '~/server/utils/listing-screen'
+import { stayAvailabilitySettings, stayLocationMap } from '~/server/utils/listing-screen'
 import { DURATION_DISCOUNTS, stayDiscountRows } from '~/server/utils/stay-home-screen'
 import { platformText } from '~/shared/platform-locales'
 import { catalogProductDocument, listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -150,6 +150,9 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
       .map(rule => t(`value_1_${id}_discount`, { value_1: percent.format(rule.price_change / 100) }))),
     ...(Object.keys(STAY_PRICING_RULE_TYPES) as StayPricingRuleType[]).flatMap(type => stayDiscountRows(type, rules, locale, t, type === 'STAYED_AT_LEAST_X_DAYS').entries.map(entry => t('value_1_dot_value_2', { value_1: entry.percent, value_2: entry.window }))),
   ]
+  // The Availability card, as Airbnb's: the minimum, then the maximum and the advance notice once the host has set them.
+  const availabilityLines = stayAvailabilitySettings(stay, locale, airbnbLinked).entries.filter(({ id, field }) => ['maximum-nights', 'advance-notice'].includes(id) && field.value !== '')
+    .map(({ field, summary }) => t('value_1_dot_value_2', { value_1: field.label, value_2: summary }))
   const priceRoute = (leaf: string) => ({ to: `${base}/${leaf}`, document: listing(leaf) })
   const pricingNote = product.details[PRICING_NOTE_HANDLE]
   const safety = [...safetyLines, ...alarmLines]
@@ -214,7 +217,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     { placeholder: !stay.cancellation_policy && !stay.long_term_cancellation_policy }),
     { ...row('agreement', agreementLabel('stay', false, locale), product.agreement_template ? t('your_template') : product.agreement?.file_name ?? platformText(locale, 'cms_semantics.no_agreement'), { placeholder: !product.agreement && !product.agreement_template }) },
     row('booking', platformText(locale, 'cms_metadata.registry.booking_settings_f06170'), lodgingBookingChoices(locale).find(choice => choice.value === stay.confirmation_mode)!.label),
-    row('availability', t('availability'), t('value_1_value_2_minimum', { value_1: stay.min_nights, value_2: stay.min_nights === 1 ? t('night') : t('nights') })),
+    row('availability', t('availability'), '', { lines: [t('value_1_value_2_minimum', { value_1: stay.min_nights, value_2: stay.min_nights === 1 ? t('night') : t('nights') }), ...availabilityLines] }),
     row('guests', t('number_of_guests'), count(stay.max_guests, 'value_1_guest', 'value_1_guests')),
     row('security-deposit', t('security_deposit'), stay.deposit_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : formatMinorAmount(stay.deposit_minor, currency), { placeholder: stay.deposit_minor === null }),
     { ...row('house-rules', t('house_rules'), houseRuleSummary), ...iconRows(ruleFeatures) },

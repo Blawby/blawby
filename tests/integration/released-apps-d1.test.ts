@@ -7,6 +7,7 @@ import { H3 } from 'nitro/h3'
 import { createTenantPage } from '../../server/utils/content/pages.ts'
 import { createStay, setStayNights } from '../../server/domain/stays.ts'
 import { addLocalDays } from '../../shared/calendar-date.ts'
+import { formatCalendarDate } from '../../utils/timezone.ts'
 import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
@@ -87,7 +88,7 @@ async function boot(t: TestContext) {
   const queue = captureEvents()
   const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: queue.binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_released_apps', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help',
-    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
+    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'released-apps-proof-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
   await applySchema(db)
   const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
   await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)", OWNER)
@@ -477,6 +478,7 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   bindDatabaseEvents(db, env)
   const cabin = await home('Cabin 7')
   const today = new Date().toISOString().slice(0, 10)
+  const checkout = (options: Intl.DateTimeFormatOptions) => formatCalendarDate(addLocalDays(today, 23), 'en', { month: 'short', day: 'numeric', ...options })
   await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'omar', guest_name: 'Omar Reyes', check_in_date: addLocalDays(today, 20), check_out_date: addLocalDays(today, 23), adults: 3, total_minor: 45_000 })
   await queue.drain(env, 'stay.changed')
   await queue.drain(env, 'jobs.changed')
@@ -484,8 +486,8 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
     const { threads } = await call('GET', `/api/messages?organization_id=${ORG}&kind=jobs`, undefined, 200, from)
     assert.equal(threads.length, 1)
     assert.ok(threads[0].when)
-    return [threads[0].title, threads[0].home, threads[0].preview.replace(/\w{3}, \w{3} \d+|\w{3} \d+/, 'day'), threads[0].preview_from]
+    return [threads[0].title, threads[0].home, threads[0].preview, threads[0].preview_from]
   }
-  assert.deepEqual(await row('app'), ['Clean up after Omar’s group of 3', 'Cabin 7', 'Clean Cabin 7 after Omar checks out, day, 11:00 AM.', 'Blawby'])
-  assert.deepEqual(await row('dashboard'), ['Clean up after Omar’s group of 3', 'Cabin 7', 'Checkout: day, 11:00 AM', 'Blawby'])
+  assert.deepEqual(await row('app'), ['Clean up after Omar’s group of 3', 'Cabin 7', `Clean Cabin 7 after Omar checks out, ${checkout({ weekday: 'short' })}, 11:00 AM.`, 'Blawby'])
+  assert.deepEqual(await row('dashboard'), ['Clean up after Omar’s group of 3', 'Cabin 7', `Checkout: ${checkout({})}, 11:00 AM`, 'Blawby'])
 })

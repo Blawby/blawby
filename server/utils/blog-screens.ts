@@ -6,6 +6,7 @@ import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/
 import { sectionText } from '~/server/utils/page-screens'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
+import type { BatchQuery } from '~/server/db'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
@@ -73,7 +74,7 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
   const categories = collections.map(collection => articleCategoriesQuery(websiteEditorOrganization, collection))
   const resource = { resource: `blog-order:${slug}` }
   const siblings = saved && platform ? prepareBlogList(websiteEditorOrganization, null, mcpPageWindow({ limit: 100 }, resource), null) : null
-  return { slug, statements: [...saved?.queries ?? [], ...categories, ...siblings?.queries ?? [], siteAuthorsQuery(websiteEditorOrganization)], read: async ({ env, organization, rows }) => {
+  return { slug, statements: [...saved?.queries ?? [], ...categories, ...siblings?.queries ?? [], articleContextQuery()], read: async ({ env, organization, rows }) => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) as Post : null
     const offset = saved?.queries.length ?? 0
@@ -83,14 +84,22 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const at = one('at') === null ? null : Number(one('at'))
     const savedCount = (post?.content_document?.blocks ?? []).length
     if (at !== null && (!Number.isInteger(at) || at < -1 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
-    const authors = rows.at(-1)!.results as Array<{ id: string; name: string }>
+    const context = rows.at(-1)!.results[0] as { authors: string; youtube: 0 | 1 }
+    const authors = JSON.parse(context.authors) as Array<{ id: string; name: string }>
     const setting = one('article_field')
     if (setting) {
       if (!post || !ARTICLE_SETTINGS.includes(setting as ArticleSetting)) throw new HTTPError({ statusCode: 404, message: 'Article setting not found' })
       return articleSettingDocument(event, slug, organization, post, collectionParam, setting as ArticleSetting, trees, collection)
     }
-    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, trees, collection, order, env, authors)
+    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, trees, collection, order, env, authors, context.youtube === 1)
   } }
+}
+
+/** The business's authors and whether its YouTube channel is connected, as one statement's one row. */
+function articleContextQuery(): BatchQuery {
+  const authors = siteAuthorsQuery(websiteEditorOrganization)
+  return { query: `SELECT (SELECT json_group_array(json_object('id', id, 'name', name)) FROM (${authors.query})) AS authors,
+    EXISTS (SELECT 1 FROM organization_integrations WHERE organization_id = ${websiteEditorOrganization.sql} AND provider = 'youtube') AS youtube`, params: authors.params }
 }
 
 /** The list of articles, a page at a time, filtered by status or, on Blawby's own site, by collection. */
@@ -132,7 +141,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
 
 /** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
 function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[], at: number | null,
-  post: Post | null, trees: Record<string, ReturnType<typeof readArticleCategories>>, collection: ArticleCollection, order: string[], env: MemberResources['env'], authors: Array<{ id: string; name: string }>): CatalogScreenDocument {
+  post: Post | null, trees: Record<string, ReturnType<typeof readArticleCategories>>, collection: ArticleCollection, order: string[], env: MemberResources['env'], authors: Array<{ id: string; name: string }>, youtube: boolean): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const platform = slug === 'platform'
@@ -165,6 +174,9 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       const text = block.type === 'markdown'
       const controls = blockFields(locale, block, prefix, upload, platform, { today: localDateAt(new Date(), organization.timezone), split: { list: 'content_blocks', index,
         rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => tail({ add: type, at: String(index) }, creating ? createdPath : here) } })
+        .map((field): CatalogField => field.video_url && youtube ? { ...field, video_fill: { path: `/api/organizations/${encodeURIComponent(organization.id)}/integrations/youtube/videos/{video_id}`,
+          label: t('fill_from_youtube'), failed_label: t('could_not_read_this_video_from_youtube'), missing_label: t('video_not_on_your_youtube_channel'),
+          targets: { title: `${prefix}.data.title`, published_at: `${prefix}.data.upload_date`, duration: `${prefix}.data.duration` } } } : field)
       // Any block but the text is its own part of the article under its name; a screen reader also hears where it is among the blocks.
       const kind = registry[block.type as keyof typeof registry]?.label ?? block.type
       if (!text) return controls.map((field, at) => at === 0 ? { ...field, section_heading: kind, section_accessible_label: t('value_1_value_2_of_value_3', { value_1: kind, value_2: index + 1, value_3: blocks.length }) } : field)

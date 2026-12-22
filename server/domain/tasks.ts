@@ -952,7 +952,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       detail = checkin && checkout ? `${calendarDay(checkin)} – ${calendarDay(checkout)}` : `${day(record.starts_at)}, ${time(record.starts_at)}`
       path = bookingPath(record.id)
       action = { type: 'open', label: 'Review', path }
-      sheet = { heading: nights ? ct('task_stay_request') : ct('task_booking_request'), title: request.guest_name ? firstName(request.guest_name) : request.participant ?? who(null), date: checkin ? calendarDay(checkin) : day(record.starts_at) }
+      sheet = { heading: ct(nights ? 'task_stay_request' : record.product_kind === 'service' ? 'task_consultation_request' : 'task_booking_request'), title: request.guest_name ? firstName(request.guest_name) : request.participant ?? who(null), date: checkin ? calendarDay(checkin) : day(record.starts_at) }
       face = 'compact'
       avatar = request.guest_name ?? request.participant ? { initial: initialOf(request.guest_name ?? request.participant!), tone: 'warm' } : null
       break
@@ -969,7 +969,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       const status = row.starts_at === null ? ct('task_change_requested')
         : row.starts_at > now.toISOString() ? ct('task_change_proposal_waiting') : ct('task_change_proposal_expired')
       status_line = status
-      detail = record ? `${day(record.starts_at)}, ${time(record.starts_at)}` : null
+      detail = record ? `${day(record.starts_at)}, ${time(record.starts_at)}` : `${calendarDay(stay!.check_in_date)} – ${calendarDay(stay!.check_out_date)}`
       path = booking_id ? bookingPath(booking_id) : null
       // A change closes when it is answered or proposed again.
       action = { type: 'open', label: 'Review', path: path! }

@@ -348,6 +348,9 @@ const catalogFieldSchema = z.object({
   all_label: z.optional(z.string()),
   slug_preview: z.optional(z.object({ prefix: z.string(), unchanged: z.string() })),
   video_url: z.optional(z.literal(true)),
+  /** Offered beside a video link once it names a video: reads it from the connected channel (`{video_id}` in `path`) and fills the fields it names that are still empty. `missing_label` is said of a video that is not the channel's. */
+  video_fill: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), label: z.string(), failed_label: z.string(), missing_label: z.string(),
+    targets: z.object({ title: z.string(), published_at: z.string(), duration: z.string() }) })),
   initial_group: z.optional(z.string().check(z.minLength(1))),
   choice_style: z.optional(z.enum(['person', 'chips'])),
   hide_label: z.optional(z.literal(true)),

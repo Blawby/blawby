@@ -2,6 +2,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
 import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskStatusLabelKey, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
+import { bookingColumns } from '~/server/utils/booking-detail-screen'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -11,7 +12,7 @@ import { platformText } from '~/shared/platform-locales'
 import { taskCollectionPath } from '~/shared/task-form'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
+import { formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit'] as const
@@ -19,6 +20,19 @@ type TaskLeaf = typeof LEAVES[number]
 
 const endpoint = (slug: string, query: Record<string, string>) => '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'tasks', ...query })
 const tasksPath = (slug: string) => `/dashboard/${encodeURIComponent(slug)}/tasks`
+type Task = Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>
+/** What stands where a task's picture would be. */
+const KIND_ICONS: Record<Task['kind'], string> = { turnover: 'i-lucide-brush-cleaning', message_delivery: 'i-lucide-message-circle', booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-clock',
+  maintenance: 'i-lucide-wrench', order_fulfillment: 'i-lucide-package', custom: 'i-lucide-list-checks' }
+
+/** The day the work or its booking is, said once, so two tasks with the same title and place are told apart: "Overdue since Wed, Dec 9 · 11:00 AM", "Fri, Jan 8 – Mon, Jan 11", "Ship by Wed, Dec 9". */
+function taskWhen(task: Task): string | null {
+  if (task.status !== 'open') return task.sheet.date
+  if (task.kind === 'booking_review' || task.kind === 'booking_change') return task.detail ?? task.sheet.date
+  if (task.kind === 'message_delivery') return task.status_line
+  if (task.kind === 'order_fulfillment') return task.overdue ?? task.when ?? task.sheet.date
+  return [task.overdue ?? task.sheet.date, task.when].filter(Boolean).join(' · ') || null
+}
 type TaskList = Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>
 
 function historyParams(list: TaskListQuery, after = list.after): Record<string, string> {
@@ -89,10 +103,10 @@ function taskList(event: H3Event, slug: string, list: TaskListQuery, { sections,
     label: section.id === 'history' ? '' : section.id === 'open' ? t('today') : section.id === 'done' ? t('done') : formatCalendarDate(section.id, locale, { weekday: 'long', month: 'short', day: 'numeric' }) }))
   const items: CatalogRow[] = sections.flatMap(section => section.tasks.map(task => {
     const summary = history
-      ? [t(taskStatusLabelKey(task)), formatTimestamp(task.outcome!.closed_at, locale, task.timezone, { dateStyle: 'medium', timeStyle: 'short' }), task.sheet.heading, task.place]
-      : [task.overdue, task.overdue && task.kind === 'order_fulfillment' ? null : task.when, task.place, task.status_line]
+      ? [t(taskStatusLabelKey(task)), formatTimestamp(task.outcome!.closed_at, locale, task.timezone, { dateStyle: 'medium', timeStyle: 'short' }), task.sheet.heading, task.place, taskWhen(task)]
+      : [task.place, taskWhen(task), task.status_line]
     return {
-      id: task.id, label: task.title, group: section.id, image: task.image_url, ...(task.overdue ? { badge: { label: t('overdue'), tone: 'error' as const } } : {}),
+      id: task.id, label: task.title, group: section.id, image: task.image_url, icon: KIND_ICONS[task.kind], ...(task.overdue ? { badge: { label: t('overdue'), tone: 'error' as const } } : {}),
       summary: [...new Set(summary.filter(Boolean))].join(' · '),
       to: `${base}/${encodeURIComponent(task.id)}${suffix}`, document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: 'task', task_id: task.id, ...context }) },
     }
@@ -108,12 +122,12 @@ function taskList(event: H3Event, slug: string, list: TaskListQuery, { sections,
     title: platformText(locale, 'cms_metadata.notifications.tasks'), presentation: dashboardPresentation, fields: [], rows: items, groups, back_to: `/dashboard/${encodeURIComponent(slug)}`,
     filters: [filter('today', t('today'), {}), filter('upcoming', t('upcoming'), { range: 'upcoming' }), filter('mine', t('assigned_to_me'), { assignee: 'me' }),
       filter('history', t('closed'), { range: 'history' })],
-    filter_label: t('view'), active_filter: history ? 'history' : list.assignee === 'me' ? 'mine' : list.range,
+    image_size: 56, filter_label: t('view'), active_filter: history ? 'history' : list.assignee === 'me' ? 'mine' : list.range,
     ...(items.length ? {} : { empty_title: t('no_tasks_here'), empty_illustration: '/images/empty-states/tasks.webp' }),
   }
 }
 
-async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], backTo: string, outcomeConversationId: string | null): Promise<CatalogScreenDocument> {
+async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], backTo: string, outcomeConversationId: string | null): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const api = `${taskCollectionPath(organization.id)}/${encodeURIComponent(task.id)}`
@@ -170,45 +184,55 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
         : task.confirmation?.state === 'confirmed' ? { label: t('confirmed'), tone: 'success' }
           : task.confirmation?.state === 'offered' ? { label: platformText(locale, 'cms_metadata.today.available_to_accept'), tone: 'neutral' }
             : task.confirmation ? { label: t('not_confirmed_yet'), tone: 'warning' } : { label: t('open'), tone: 'neutral' }
-  // Where the work is, or its subject's short name (the guest, home or order); never the screen's own title again.
-  const subject = task.place ?? (task.sheet.title && task.sheet.title !== task.title ? task.sheet.title : task.sheet.heading)
-  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: subject,
-    // The day once: "Overdue since Wed, Dec 9" names it, and an open order's "Ship by Wed, Dec 9" is its day; a clean's times follow its day.
-    summary: (task.kind === 'order_fulfillment' ? [task.overdue ?? task.when ?? task.sheet.date] : [task.overdue ?? task.sheet.date, task.when]).filter(Boolean).join(' · '),
-    ...(task.assignee ? { avatars: [{ label: task.assignee.name, image: null }] } : {}), badge }]
-  const info = (id: string, label: string, extra: Partial<CatalogRow> = {}) => items.push({ id, label, group: 'details', ...extra })
-  for (const side of [task.sheet.checkout, task.sheet.checkin]) if (side) info(side.label, [side.label === 'Checkout' ? t('checkout') : t('check_in'), side.time, side.guest].filter(Boolean).join(' · '))
-  const said = [...new Set([task.status_line, task.detail, task.notes, task.outcome?.note ?? task.note].filter((part): part is string => Boolean(part)))]
-  said.forEach((line, index) => info(`line-${index}`, line))
-  if (task.assignee) info('assignee', t('assigned_to_value_1', { value_1: task.assignee.name }))
-  if (task.confirmation) {
-    // The chip says whether it is confirmed; the row names who confirmed it.
-    if (task.confirmation.state === 'confirmed') info('confirmation', task.confirmation.label)
-    task.confirmation.declined.forEach((entry, index) => info(`declined-${index}`, t('value_1_declined', { value_1: entry.name }), entry.reason ? { summary: entry.reason } : {}))
+  // The record reads as a reservation does: the job, its day and its place, then checkout beside check-in, who has it and what they were told.
+  const when = taskWhen(task)
+  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: task.title, summary: [when, task.place].filter(Boolean).join('\n'), badge }]
+  const { checkout, checkin } = task.sheet
+  if (checkout) {
+    const sameDay = task.starts_at !== null && task.due_at !== null && localDateAt(new Date(task.starts_at), task.timezone) === localDateAt(new Date(task.due_at), task.timezone)
+    const side = (label: string, date: string | null, { time, guest }: typeof checkout) => ({ label, value: [[date, time].filter(Boolean).join(', '), guest].filter(Boolean).join('\n') })
+    // A next arrival on a later day already names that day.
+    items.push(bookingColumns({ id: 'when', group: 'summary', columns: [side(t('checkout'), task.sheet.date, checkout), ...checkin ? [side(t('check_in'), sameDay ? task.sheet.date : null, checkin)] : []] }))
   }
-  if (task.outcome?.closed_by) info('closed-by', t('closed_by_value_1', { value_1: task.outcome.closed_by }))
+  const info = (group: string, id: string, label: string, extra: Partial<CatalogRow> = {}) => items.push({ id, label, group, ...extra })
+  // A clean's sentence says what the title and the two times above it already do, and a task's own notes are its instructions.
+  const said = [task.status_line, checkout || task.detail === task.notes ? null : task.detail].filter((part): part is string => Boolean(part) && part !== when)
+  said.forEach((line, index) => info('details', `line-${index}`, line))
+  if (task.outcome?.closed_by) info('details', 'closed-by', t('closed_by_value_1', { value_1: task.outcome.closed_by }))
+  // The chip already says what an open clean waits on; the person's row says it when the chip says something else.
+  const confirmation = task.confirmation && task.confirmation.label !== badge.label ? task.confirmation.label : undefined
+  if (task.assignee) info('assigned', 'assignee', task.assignee.name, { avatar: true, image: null, ...(confirmation ? { summary: confirmation } : {}) })
+  else if (confirmation) info('assigned', 'assignee', confirmation)
+  else if (task.kind === 'custom' && task.status === 'open') info('assigned', 'assignee', t('unassigned'))
+  task.confirmation?.declined.forEach((entry, index) => info('assigned', `declined-${index}`, t('value_1_declined', { value_1: entry.name }), entry.reason ? { summary: entry.reason } : {}))
+  if (task.notes) info('instructions', 'instructions', task.notes, { paragraph: true, clamp: { lines: 8, more: t('read_more') } })
+  if (task.note) info('note', 'note', task.note, { paragraph: true, clamp: { lines: 8, more: t('read_more') } })
 
-  const link = (id: string, label: string, to: string) => items.push({ id, label, group: 'links', to })
-  // Each link says what it opens.
+  // The one thing to do next is the button; what the task is about opens from the pills under it, each named for what it opens.
+  const opensConversation = task.conversation_id !== null && task.path === guestConversationPath(slug, task.conversation_id)
   const opens = task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
-    : task.conversation_id && task.path === guestConversationPath(slug, task.conversation_id) ? t('open_conversation') : platformText(locale, 'cms_metadata.today.open_the_reservation')
-  if (task.path) link('record', opens, task.path)
-  if (conversation && conversation !== task.path) link('conversation', t('open_conversation'), conversation)
+    : opensConversation ? t('open_conversation') : platformText(locale, 'cms_metadata.today.open_the_reservation')
+  if (task.path) items.push({ id: 'record', label: opens, to: task.path, ...task.action?.type === 'open' ? { group: 'next', button: 'primary' as const }
+    : { group: 'links', pill_action: true as const, icon: task.kind === 'order_fulfillment' ? 'i-lucide-package' : opensConversation ? 'i-lucide-message-circle' : 'i-lucide-calendar' } })
+  if (conversation && conversation !== task.path) items.push({ id: 'conversation', label: t('open_conversation'), group: 'links', to: conversation, pill_action: true, icon: 'i-lucide-message-circle' })
 
   const act = (id: string, label: string, extra: Partial<CatalogRow>) => items.push({ id, label, group: 'actions', ...extra })
   const request = (label: string, method: 'POST' | 'PATCH', path: string, body: Record<string, unknown>) => ({ kind: 'request' as const, label, requests: [{ path, method, body }] })
-  const leafRow = (id: TaskLeaf, label: string) => act(id, label, { to: `${here}/${id}`, document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: id, task_id: task.id }) } })
-  if (task.can.accept) act('accept', t('accept'), { action: request(t('accept'), 'POST', `${api}/accept`, { version: task.version }) })
+  const next = { group: 'next', button: 'primary' as const }
+  const leafRow = (id: TaskLeaf, label: string, extra: Partial<CatalogRow> = {}) => act(id, label, { ...extra, to: `${here}/${id}`, document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: id, task_id: task.id }) } })
+  if (task.can.accept) act('accept', t('accept'), { ...next, action: request(t('accept'), 'POST', `${api}/accept`, { version: task.version }) })
   else if (task.claim) {
     const claim = platformText(locale, 'cms_metadata.today.claim')
-    act('claim', claim, { action: request(claim, 'PATCH', task.claim.path, { version: task.claim.version, claim: true }) })
+    act('claim', claim, { ...next, action: request(claim, 'PATCH', task.claim.path, { version: task.claim.version, claim: true }) })
   }
   if (task.can.complete) {
     // A turnover with a checklist is done from its conversation, where each item's answer and photo are taken.
     const label = platformText(locale, 'cms_metadata.today.mark_as_done')
-    if (!task.checklist) leafRow('complete', label)
-    else if (outcomeConversation) act('complete', label, { to: outcomeConversation })
-    else act('complete', label, { summary: `${t('conversation')} · ${t('pending')}` })
+    // Until a clean is accepted, accepting it is its button.
+    const place = task.can.accept ? {} : next
+    if (!task.checklist) leafRow('complete', label, place)
+    else if (outcomeConversation) act('complete', label, { ...place, to: outcomeConversation })
+    else act('complete', label, { ...place, disabled: true, summary: `${t('conversation')} · ${t('pending')}` })
   }
   if (task.can.edit || task.can.assign) leafRow('edit', t('edit_task'))
   if (task.can.decline) leafRow('decline', t('can_t_do_it'))
@@ -216,11 +240,12 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
   if (task.can.reopen) act('reopen', t('reopen'), { action: request(t('reopen'), 'POST', `${api}/reopen`, { version: task.version }) })
 
   return {
-    title: task.title, presentation: dashboardPresentation, fields: [], rows: items,
+    title: task.sheet.heading, presentation: dashboardPresentation, fields: [], rows: items,
     ...(task.outcome?.photos.length ? { gallery: { label: t('photos_5e3147'), urls: task.outcome.photos.map(photo => photo.url),
       ...(task.outcome.photos.some(photo => photo.preview_url) ? { preview_urls: task.outcome.photos.map(photo => photo.preview_url ?? null) } : {}),
       previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
-    groups: [{ id: 'summary', label: '' }, { id: 'details', label: t('details') }, { id: 'links', label: t('open') }, { id: 'actions', label: t('manage') }],
+    groups: [{ id: 'summary', label: '' }, { id: 'details', label: t('details') }, { id: 'assigned', label: t('assigned') }, { id: 'instructions', label: t('instructions') }, { id: 'note', label: t('note') },
+      { id: 'next', label: '' }, { id: 'links', label: '' }, { id: 'actions', label: t('manage') }],
     back_to: backTo,
   }
 }

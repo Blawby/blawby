@@ -7,8 +7,8 @@ import { channelVideo, videoSummary, youtubeAccess } from '~/server/utils/youtub
 
 /**
  * What "Fill from YouTube" fills a video block from: the video, when YouTube is
- * connected and the video is on the connected channel; otherwise `video: null`
- * and the editor offers nothing.
+ * connected and the video is on the connected channel; otherwise `video: null`,
+ * which the editor says in the reader's words.
  */
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')

@@ -13,9 +13,10 @@ import { paletteContrast, type SitePalette } from '../../../../shared/site-palet
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
 import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
+import { ReadFailure } from '../ReadFailure'
 import { Picture } from '../Picture'
 import { slugifyTitle } from '../../../../shared/slug'
-import { youTubeVideoId } from '../../../../shared/youtube-video'
+import { videoClock, youTubeVideoId } from '../../../../shared/youtube-video'
 import { isSiteLink, isInternalRoute } from '../../../../shared/site-link'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
@@ -217,6 +218,30 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
       {busy ? <ActivityIndicator color={ink.text} /> : null}
     </View>
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+  </View>
+}
+
+/** Fills a video's title, day and length from the connected YouTube channel. The video is read when the reader asks, never as the form opens. */
+function VideoFill({ fill, videoId, host, filled, disabled, ink }: { fill: NonNullable<CatalogField['video_fill']>; videoId: string; host: DashboardHost; filled(values: Record<string, string>): void; disabled: boolean; ink: CatalogInk }) {
+  const say = useMessage(undefined, host)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [missing, setMissing] = useState(false)
+  async function read() {
+    setBusy(true); setFailure(''); setMissing(false)
+    try {
+      const response = await host.request(fill.path.replace('{video_id}', encodeURIComponent(videoId)))
+      const video = isRecord(response) ? response.video : undefined
+      if (video === null) { setMissing(true); return }
+      if (!isRecord(video) || typeof video.title !== 'string' || typeof video.published_at !== 'string' || typeof video.duration !== 'string') throw new Error('Invalid YouTube video')
+      filled({ [fill.targets.title]: video.title, [fill.targets.published_at]: video.published_at.slice(0, 10), [fill.targets.duration]: videoClock(video.duration) })
+    } catch (cause) { setFailure(say(cause, 'read', fill.failed_label)) } finally { setBusy(false) }
+  }
+  if (failure) return <ReadFailure message={failure} retry={() => void read()} color={ink.accent} disabled={disabled} />
+  return <View style={{ gap: 8, alignItems: 'flex-start' }}>
+    <OutlineButton label={fill.label} onPress={() => void read()} disabled={disabled || busy} ink={ink} />
+    {busy ? <ActivityIndicator color={ink.text} /> : null}
+    {missing ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{fill.missing_label}</Text> : null}
   </View>
 }
 
@@ -912,6 +937,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         {field.section_heading ? <SectionHeading label={field.section_heading} accessibilityLabel={field.section_accessible_label} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
         <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
       </View>
+      const videoId = field.video_fill ? youTubeVideoId(draft[field.key]) : null
       const focus = { onFocus: () => trackFocus(field.key, true), onBlur: () => trackFocus(field.key, false) }
       return <View key={field.key} {...Platform.OS === 'web' && focus} style={{ gap: 4, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
       {doc.field_summary?.before === field.key && (doc.field_summary.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true) ? <View style={{ paddingBottom: 12, gap: 4 }}>
@@ -1055,6 +1081,14 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>
       </Pressable> : null}
       <FieldError problem={problem} ink={ink} />
+      {field.video_fill && videoId ? <VideoFill key={videoId} fill={field.video_fill} videoId={videoId} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
+        filled={values => setDraft(current => {
+          // The link may have changed while YouTube answered, and what the reader typed stays.
+          if (youTubeVideoId(current[field.key]) !== videoId) return current
+          const empty = Object.entries(values).filter(([key, value]) => value && !current[key]?.trim())
+          for (const [key] of empty) touched.current.add(key)
+          return { ...current, ...Object.fromEntries(empty) }
+        })} /> : null}
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View>
   }

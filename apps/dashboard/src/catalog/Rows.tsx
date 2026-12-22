@@ -52,9 +52,11 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   }
   if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} card={card} />
   // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces at the size the document sets.
+  // Its status stands on its own line above, so the title keeps the full width.
   const face = row.image_size ?? 36
-  if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
-    <View style={{ flex: 1 }}>
+  if (row.heading) return <View style={{ gap: 8, paddingVertical: 8 }}>
+    {row.badge ? <View style={{ flexDirection: 'row' }}><Badge badge={row.badge} ink={ink} /></View> : null}
+    <View>
       <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, fontWeight: '600' as const }}>{row.label}</Text>
       {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.summary}</Text> : null}
       {row.avatars?.length ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 16 }}>
@@ -66,7 +68,6 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
           <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' as const }}>{row.avatars_more.label}</Text></View> : null}
       </View> : null}
     </View>
-    {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
   </View>
   // A footnote is the card above's small print, its link underlined at the end, as Airbnb's Learn more.
   if (row.footnote) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginTop: card ? -8 : 0, marginBottom: 16 }}>

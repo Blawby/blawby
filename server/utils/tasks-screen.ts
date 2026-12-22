@@ -25,13 +25,13 @@ type Task = Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>
 const KIND_ICONS: Record<Task['kind'], string> = { turnover: 'i-lucide-brush-cleaning', message_delivery: 'i-lucide-message-circle', booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-clock',
   maintenance: 'i-lucide-wrench', order_fulfillment: 'i-lucide-package', custom: 'i-lucide-list-checks' }
 
-/** The day the work or its booking is, said once, so two tasks with the same title and place are told apart: "Overdue since Wed, Dec 9 · 11:00 AM", "Fri, Jan 8 – Mon, Jan 11", "Ship by Wed, Dec 9". */
-function taskWhen(task: Task): string | null {
+/** The day the work or its booking is, said once, so two tasks with the same title and place are told apart: "Overdue since Wed, Dec 9 · 11:00 AM", "Fri, Jan 8 – Mon, Jan 11", "Ship by Wed, Dec 9". `dated`: the row stands under its day already. */
+function taskWhen(task: Task, dated = false): string | null {
   if (task.status !== 'open') return task.sheet.date
   if (task.kind === 'booking_review' || task.kind === 'booking_change') return task.detail ?? task.sheet.date
   if (task.kind === 'message_delivery') return task.status_line
   if (task.kind === 'order_fulfillment') return task.overdue ?? task.when ?? task.sheet.date
-  return [task.overdue ?? task.sheet.date, task.when].filter(Boolean).join(' · ') || null
+  return [dated ? null : task.overdue ?? task.sheet.date, task.when].filter(Boolean).join(' · ') || null
 }
 type TaskList = Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>
 
@@ -104,7 +104,7 @@ function taskList(event: H3Event, slug: string, list: TaskListQuery, { sections,
   const items: CatalogRow[] = sections.flatMap(section => section.tasks.map(task => {
     const summary = history
       ? [t(taskStatusLabelKey(task)), formatTimestamp(task.outcome!.closed_at, locale, task.timezone, { dateStyle: 'medium', timeStyle: 'short' }), task.sheet.heading, task.place, taskWhen(task)]
-      : [task.place, taskWhen(task), task.status_line]
+      : [task.place, taskWhen(task, section.id !== 'open' && section.id !== 'done'), task.status_line]
     return {
       id: task.id, label: task.title, group: section.id, image: task.image_url, icon: KIND_ICONS[task.kind], ...(task.overdue ? { badge: { label: t('overdue'), tone: 'error' as const } } : {}),
       summary: [...new Set(summary.filter(Boolean))].join(' · '),

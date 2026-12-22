@@ -156,6 +156,16 @@ test('a member whose role reaches only their own work is refused the workspace-w
     assert.deepEqual(page.groups.find(group => group.id === 'to-collect'), { id: 'to-collect', label: 'Payments to collect' })
     assert.deepEqual(page.rows.filter(row => row.group === 'to-collect').map(row => [row.id, row.value, row.to]), [['to-collect-owed-stay', '$450.00', '/dashboard/org-a/bookings/owed-stay']])
     assert.equal((await read(catalog('view=earnings&leaf=index'), await bearer('cleaner@proof.example'))).status, 403)
+    // An article's video block offers Fill from YouTube once the channel is connected, and names the fields it fills.
+    const videoLink = async () => {
+      const article = await read(catalog('view=content&leaf=article&post_id=new&add=video'), owner)
+      assert.equal(article.status, 200)
+      return (article.body as { fields: Array<{ key: string; video_fill?: { path: string; label: string; targets: Record<string, string> } }> }).fields.find(field => field.key === 'content_blocks.1.data.url')!
+    }
+    assert.equal((await videoLink()).video_fill, undefined)
+    await run("INSERT INTO organization_integrations (id, organization_id, provider, account_id, target_id, target_name, revision) VALUES ('youtube', 'org-a', 'youtube', 'owner-credential', 'UCchannel', 'Channel', 'rev')")
+    assert.partialDeepStrictEqual((await videoLink()).video_fill, { path: '/api/organizations/org-a/integrations/youtube/videos/{video_id}', label: 'Fill from YouTube',
+      targets: { title: 'content_blocks.1.data.title', published_at: 'content_blocks.1.data.upload_date', duration: 'content_blocks.1.data.duration' } })
     // What the owner is answered is the page itself: its title and a line it shows, or its empty state.
     for (const [path, body] of Object.entries(shown)) {
       // A provider's rows for a workspace that has not connected it are none; the list itself is the answer.

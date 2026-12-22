@@ -2,7 +2,7 @@ import { currencyFractionDigits, type CurrencyCode } from './currencies.ts'
 import type { StayChannel } from './stay-channels.ts'
 import { platformText } from './platform-locales.ts'
 
-export { STAY_CHANNELS, STAY_CHANNEL_LABELS, STAY_CHANNEL_COLORS, type StayChannel } from './stay-channels.ts'
+export { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from './stay-channels.ts'
 
 /** Session Bookings support instant confirmation or staff review. */
 

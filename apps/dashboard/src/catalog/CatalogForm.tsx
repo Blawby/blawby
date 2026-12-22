@@ -1014,8 +1014,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         : field.kind === 'place' && field.place ? <PlaceControl field={field} value={draft[field.key] ?? ''} host={host} setValues={next => {
           const center = field.place!.targets.pin
           const pin = center && formFields.find(entry => entry.pin?.center_key === center)
-          // The place is a whole address: a joined line it does not fill, as the old address's third, empties with it.
-          const replaced = field.place!.targets.address ? formFields.filter(other => other.joined).map(other => [other.key, '']) : []
+          // A chosen place is a whole address: a joined line it does not fill, as the old address's third, empties with it. Typing in the search
+          // fills no address, so the one on the form stays until a place is chosen.
+          const street = field.place!.targets.address
+          const replaced = street && Object.hasOwn(next, street) ? formFields.filter(other => other.joined).map(other => [other.key, '']) : []
           const values: Record<string, string> = { ...Object.fromEntries(replaced), ...pin && center && next[center] && { [pin.key]: '' }, ...next }
           for (const key of Object.keys(values)) touched.current.add(key)
           setDraft(current => ({ ...current, ...values }))

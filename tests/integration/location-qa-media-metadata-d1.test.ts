@@ -8,6 +8,10 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import createOrganizationQaRoute from '../../server/api/editor/organizations/[organization_id]/qa.post.ts'
 import updateOrganizationQaRoute from '../../server/api/editor/organizations/[organization_id]/qa/[qa_id].patch.ts'
 import reorderOrganizationQaRoute from '../../server/api/editor/organizations/[organization_id]/qa/reorder.post.ts'
+import deleteLocationRoute from '../../server/api/organizations/[organization_id]/locations/[location_id].delete.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { locationsScreenEndpoint } from '../../shared/catalog-routes.ts'
+import type { CatalogScreenDocument } from '../../shared/catalog-screen.ts'
 import reorderLocationQaRoute from '../../server/api/editor/organizations/[organization_id]/locations/[location_id]/qa/reorder.post.ts'
 import { handleQaTools } from '../../server/utils/mcp-tools/qa.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
@@ -263,5 +267,94 @@ test('location edits record exact changed facts and do not manufacture an edit f
     const stale = await updateLocation(db, ORG, id, { phone: '+66812345679', updated_at: original.updated_at }, actor, env)
     assert.equal(stale.status, 409)
     assert.equal((await getLocation(db, ORG, id))!.phone, '+66812345678')
+  } finally { await runtime.dispose() }
+})
+
+test('a location with records that outlive it is not deleted, and the refusal says why in plain words', async () => {
+  const { runtime, db } = await boot()
+  try {
+    const password = 'LocalLocationDelete123!'
+    await db.batch([
+      db.prepare("INSERT INTO user (id, name, email, emailVerified) VALUES ('owner', 'Owner', 'owner@proof.example', 1)"),
+      db.prepare("INSERT INTO member (id, organizationId, userId, role) VALUES ('owner-member', ?, 'owner', 'owner')").bind(ORG),
+      db.prepare("INSERT INTO account (id, accountId, providerId, userId, password) VALUES ('owner-credential', 'owner', 'credential', 'owner', ?)").bind(await hashPassword(password)),
+      ...['tables', 'home', 'removed-home', 'shop', 'enquiries', 'checkout', 'free', 'other'].map(id =>
+        db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, updated_at) VALUES (?, ?, ?, ?, 'active', 'Asia/Bangkok', ?)").bind(id, ORG, id, id, NOW)),
+      ...[['table', 'table'], ['cabin', 'stay'], ['old-cabin', 'stay']].flatMap(([id, kind]) => [
+        db.prepare('INSERT INTO products (kind, id, organization_id, name, slug, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(kind, id, ORG, id, id, 'owner', 'owner'),
+        db.prepare("INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES (?, ?, ?, 'One', 'owner', 'owner')").bind(`${id}-one`, ORG, id),
+      ]),
+      db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, scheduling_mode, duration_minutes, default_capacity, created_by, updated_by) VALUES ('table', ?, 'slot', 'business', 120, 4, 'owner', 'owner')").bind(ORG),
+      ...['tables', 'free'].map(location => db.prepare("INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES (?, 'table', ?, 'owner', 'owner')").bind(ORG, location)),
+      ...[['cabin', 'home'], ['old-cabin', 'removed-home']].flatMap(([product, location]) => [
+        db.prepare("INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES (?, ?, ?, 'owner', 'owner')").bind(ORG, product, location),
+        db.prepare("INSERT INTO product_stay_configs (organization_id, product_id, location_id, created_by, updated_by) VALUES (?, ?, ?, 'owner', 'owner')").bind(ORG, product, location),
+      ]),
+      db.prepare("UPDATE products SET removed_at = ? WHERE id = 'old-cabin'").bind(NOW),
+    ])
+    await db.batch([
+      // The free location's sessions have no bookings, and one made from its hours was moved to another location.
+      db.prepare("INSERT INTO product_availability_rules (id, organization_id, product_id, location_id, timezone, weekday, start_time, created_by, updated_by) VALUES ('free-rule', ?, 'table', 'free', 'Asia/Bangkok', 1, '18:00', 'owner', 'owner')").bind(ORG),
+      ...[['tables-session', 'tables', null], ['free-session', 'free', 'free-rule'], ['moved-session', 'other', 'free-rule']].map(([id, location, rule]) =>
+        db.prepare(`INSERT INTO product_sessions (id, organization_id, product_id, location_id, availability_rule_id, timezone, starts_at, ends_at, capacity, created_by, updated_by)
+          VALUES (?, ?, 'table', ?, ?, 'Asia/Bangkok', '2027-01-04T11:00:00.000Z', '2027-01-04T13:00:00.000Z', 4, 'owner', 'owner')`).bind(id, ORG, location, rule)),
+      db.prepare(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, product_session_id, location_id, starts_at, ends_at, timezone, party_size, status, policy_json)
+        VALUES ('party', ?, 'table', 'table-one', 'tables-session', 'tables', '2027-01-04T11:00:00.000Z', '2027-01-04T13:00:00.000Z', 'Asia/Bangkok', 2, 'confirmed', '{}')`).bind(ORG),
+      db.prepare(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, status, policy_json, total_minor, currency)
+        VALUES ('old-stay', ?, 'old-cabin', 'old-cabin-one', 'removed-home', '2026-01-04', '2026-01-06', 'Asia/Bangkok', 2, 'confirmed', '{}', 1000, 'THB')`).bind(ORG),
+      db.prepare(`INSERT INTO orders (id, organization_id, number, location_id, status, delivery_method, currency, subtotal_amount, created_at, updated_at)
+        VALUES ('order', ?, 1001, 'shop', 'pending', 'pickup', 'THB', 1000, ?, ?)`).bind(ORG, NOW, NOW),
+      db.prepare("INSERT INTO conversations (id, organization_id, kind, location_id, payload_json, last_message_at) VALUES ('enquiry', ?, 'contact', 'enquiries', ?, ?)").bind(ORG, JSON.stringify({ guest: { name: 'Ana', email: 'ana@proof.example', phone: null } }), NOW),
+      db.prepare("INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, created_at, updated_at) VALUES ('paying', ?, 'acct_proof', 0, 'booking', 'THB', 1000, '{}', ?, ?)").bind(ORG, NOW, NOW),
+      db.prepare(`INSERT INTO payment_checkout_holds (id, organization_id, location_id, product_id, timezone, payment_id, quantity, amount, currency, starts_at, ends_at, expires_at, created_at)
+        VALUES ('hold', ?, 'checkout', 'cabin', 'Asia/Bangkok', 'paying', 1, 1000, 'THB', '2027-01-04', '2027-01-06', '2999-01-01T00:00:00.000Z', ?)`).bind(ORG, NOW),
+      db.prepare("INSERT INTO content_documents (id, organization_id, location_id, kind, row_role, locale, title, slug, visibility, status, published_at, updated_at) VALUES ('post', ?, 'free', 'social_post', 'root', 'en', 'Post', 'post', 'listed', 'published', ?, ?)").bind(ORG, NOW, NOW),
+      db.prepare(`INSERT INTO post_publications (id, organization_id, post_id, channel, provider_app_id, provider_subject_id, provider_target_id, provider_post_id, state, published_at, payload_hash)
+        VALUES ('receipt', ?, 'post', 'facebook', 'app', 'subject', 'page', 'page_post', 'published', ?, 'hash')`).bind(ORG, NOW),
+    ])
+    const env = {
+      ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'local-location-delete-secret-long-enough-for-auth',
+      BETTER_AUTH_URL: 'https://proof.example', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
+      STRIPE_SECRET_KEY: 'sk_test_local_location_delete_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
+    } as CloudflareEnv
+    const login = await createAuth(env).api.signInEmail({ body: { email: 'owner@proof.example', password }, asResponse: true })
+    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    const app = new H3()
+    app.delete('/api/organizations/:organization_id/locations/:location_id', deleteLocationRoute)
+    app.get('/api/dashboard/catalog', catalogRoute)
+    const request = (path: string, method = 'GET', language = 'en') => app.request(Object.assign(new Request(`https://proof.example${path}`, { method, headers: { cookie, origin: 'https://proof.example', 'accept-language': language } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const listed = async () => {
+      const response = await request(locationsScreenEndpoint(ORG, 'index'))
+      assert.equal(response.status, 200, response.status === 200 ? undefined : await response.text())
+      const document = await response.json() as CatalogScreenDocument
+      return [...document.rows, ...document.cards ?? []].map(row => row.label).sort()
+    }
+    const before = await listed()
+    const kept = 'To hide it from your website, set its status to Draft.'
+    const answers: Record<string, unknown> = {}
+    for (const id of ['tables', 'removed-home', 'home', 'shop', 'enquiries', 'checkout']) {
+      const response = await request(`/api/organizations/${ORG}/locations/${id}`, 'DELETE')
+      answers[id] = [response.status, await response.json()]
+    }
+    assert.deepEqual(answers, {
+      tables: [409, { error: `This location has bookings, which stay on record, so it can’t be deleted. ${kept}`, code: 'LOCATION_HAS_BOOKINGS' }],
+      'removed-home': [409, { error: `This location has bookings, which stay on record, so it can’t be deleted. ${kept}`, code: 'LOCATION_HAS_BOOKINGS' }],
+      home: [409, { error: 'This location has a place to stay. Remove the place to stay first.', code: 'LOCATION_HAS_HOME' }],
+      shop: [409, { error: `This location has orders, which stay on record, so it can’t be deleted. ${kept}`, code: 'LOCATION_HAS_ORDERS' }],
+      enquiries: [409, { error: `This location has conversations in Messages, so it can’t be deleted. ${kept}`, code: 'LOCATION_HAS_CONVERSATIONS' }],
+      checkout: [409, { error: 'Someone is paying for a booking at this location. Try again when they have finished.', code: 'LOCATION_HAS_CHECKOUT' }],
+    })
+    assert.deepEqual(await listed(), before)
+    const german = await request(`/api/organizations/${ORG}/locations/home`, 'DELETE', 'de')
+    assert.match((await german.json() as { error: string }).error, /^An diesem Standort gibt es eine Unterkunft/)
+    // Cancelling a booking keeps its record, so the location is still refused.
+    await db.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = 'party'").run()
+    assert.equal((await request(`/api/organizations/${ORG}/locations/tables`, 'DELETE')).status, 409)
+    // Hours, unbooked sessions and posts go with the location; the session moved elsewhere and the record of the Facebook post stay.
+    const deleted = await request(`/api/organizations/${ORG}/locations/free`, 'DELETE')
+    assert.equal(deleted.status, 200, deleted.status === 200 ? undefined : await deleted.text())
+    assert.deepEqual(await listed(), before.filter(label => label !== 'free'))
+    assert.deepEqual((await db.prepare("SELECT id, availability_rule_id FROM product_sessions WHERE id IN ('free-session', 'moved-session')").all()).results, [{ id: 'moved-session', availability_rule_id: null }])
+    assert.deepEqual(await db.prepare("SELECT post_id, state FROM post_publications WHERE id = 'receipt'").first(), { post_id: null, state: 'published' })
   } finally { await runtime.dispose() }
 })

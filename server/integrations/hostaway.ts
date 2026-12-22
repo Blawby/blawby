@@ -1,6 +1,6 @@
 import { parse } from 'csv-parse/browser/esm/sync'
 import { isValidCalendarDate } from '~/shared/calendar-date'
-import { MAX_STAY_NIGHTS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, type StayPaymentMethod } from '~/shared/bookings'
 import { HTTPError } from 'nitro'
 
 /**
@@ -156,7 +156,7 @@ const EXPORT_FIELDS = {
 export const HOSTAWAY_EXPORT_REQUIRED = ['id', 'listingMapId', 'guestName', 'arrivalDate', 'departureDate', 'channelName', 'status', 'totalPrice', 'currency', 'adults'] as const
 export const HOSTAWAY_EXPORT_MAX_BYTES = 1_000_000
 export type HostawayExportField = keyof typeof EXPORT_FIELDS
-export type ExportReservation = Omit<HostawayReservation, 'id' | 'listingMapId'> & { id: string; listingMapId: string; monthlyRate?: number; paidAmount?: number; paidDate?: string; paidPeriod?: string; rentDueDay?: number }
+export type ExportReservation = Omit<HostawayReservation, 'id' | 'listingMapId'> & { id: string; listingMapId: string; monthlyRate?: number; paidAmount?: number; paidDate?: string; paidMethod?: StayPaymentMethod; paidPeriod?: string; rentDueDay?: number }
 
 const normalizedHeader = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
 

@@ -1,5 +1,6 @@
-import { dashboardStayHome } from '~/server/utils/dashboard-stay-homes'
+import { dashboardStayHome } from '~/shared/bookings'
 import { defineHandler } from 'nitro'
+import { isRecord } from '~/server/utils/type-guards'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
@@ -13,5 +14,5 @@ export default defineHandler(async (event) => {
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const result = await updateStayHome(env, db, access, getRouterParam(event, 'product_id') ?? '', body, applicationLocale(event), undefined, true)
-  return jsonResponse({ ...result, home: dashboardStayHome(result.home) })
+  return jsonResponse({ ...result, home: dashboardStayHome(result.home, isRecord(body.calendar_rules) ? body.calendar_rules.weekend_price_minor : undefined) })
 })

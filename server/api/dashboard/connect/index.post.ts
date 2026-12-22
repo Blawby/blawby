@@ -6,6 +6,7 @@ import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse } from '~/server/utils/api-response'
 import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, organizationPaymentsLivemode, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
 
+import { dashboardAuthorizationUrl } from '~/server/utils/auth'
 import { queryFirst } from '~/server/db'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
@@ -31,17 +32,22 @@ export default defineHandler(async (event) => {
     throw new HTTPError({ statusCode: 422, statusMessage: 'return_to must be "app" when given', data: { code: 'VALIDATION_ERROR', field: 'return_to' } })
   }
   if (body?.fee_mode !== undefined && !isPaymentsFeeMode(body.fee_mode)) {
-    throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { field: 'fee_mode' } })
+    throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })
   }
   const existing = await getStripeConnectedAccount(db, organization.id)
+  // Released iPhone builds (contract/1.9.6-74) ask for no fee method or terms: they open the payout page that does, signed in, which continues to Stripe and ends back at the app.
+  if (!existing && body?.return_to === 'app' && body.fee_mode === undefined && body.accept_fee_terms === undefined) {
+    const setup = `/dashboard/${encodeURIComponent(organization.slug)}/payments/payout-method?${new URLSearchParams({ return_to: 'app', ...(typeof body.country === 'string' ? { country: body.country } : {}) })}`
+    return jsonResponse({ success: true, account: null, onboarding_url: await dashboardAuthorizationUrl(env, event.req.headers, setup) })
+  }
   if (!existing && !body?.fee_mode) {
-    throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { field: 'fee_mode' } })
+    throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })
   }
   if (!existing && (body?.accept_fee_terms !== true || body?.fee_terms_version !== PAYMENTS_FEE_TERMS_VERSION)) {
-    throw new HTTPError({ statusCode: 422, message: 'Accept the Blawby Payments terms to continue.', data: { field: 'accept_fee_terms' } })
+    throw new HTTPError({ statusCode: 422, message: 'Accept the Blawby Payments terms to continue.', data: { code: 'VALIDATION_ERROR', field: 'accept_fee_terms' } })
   }
   if (!existing && !await queryFirst(db, publishedPaymentTermsQuery.query, publishedPaymentTermsQuery.params)) {
-    throw new HTTPError({ statusCode: 409, message: 'Payments setup is unavailable until the updated terms are published.' })
+    throw new HTTPError({ statusCode: 409, message: 'Payments setup is unavailable until the updated terms are published.', data: { code: 'PAYMENT_TERMS_UNPUBLISHED' } })
   }
   const { account, url } = await startStripeConnectOnboarding(db, env, {
     organization,

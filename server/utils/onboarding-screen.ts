@@ -8,15 +8,15 @@ import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
-import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+import { TIMEZONE_OPTIONS, isValidTimezone, timezoneLabel } from '~/utils/timezone'
 import { listPhoneCountries } from '~/utils/phone'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { executeBatch } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { activateOnboardingDraftAndRoute } from '~/server/utils/onboarding-activation'
 import { saveOnboardingDraft } from '~/server/utils/onboarding-apply'
-import { onboardingAnswers, readOnboardingFlow, type OnboardingFlow } from '~/server/utils/onboarding-flow'
-import { parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
+import { onboardingAnswers, proposedOnboardingSubdomain, readOnboardingFlow, type OnboardingFlow } from '~/server/utils/onboarding-flow'
+import { isOnboardingSubdomain, parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
 import { deleteAbandonedDraftTenant } from '~/server/utils/tenant-deletion'
 
 type ActiveDraft = NonNullable<ReturnType<ReturnType<typeof prepareActiveOnboardingDraft>['read']>>
@@ -84,6 +84,47 @@ const key = (name: string) => `answers.${name}`
 const STEP_FIELDS: Record<OnboardingStepId, string[]> = {
   type: ['vertical'], business: ['name', 'place_query', 'subdomain'], location: ['country', 'street_address', 'address_line_2', 'city', 'region', 'postal_code'],
   timezone: ['timezone'], language: ['source_locale'], currency: ['currency'], booking: ['confirmation_mode'],
+}
+
+type StepField = 'name' | 'subdomain' | 'country' | 'streetAddress' | 'addressLine2' | 'city' | 'region' | 'postalCode' | 'timezone' | 'sourceLocale' | 'currency'
+const FIELD_LABELS: Record<StepField, string> = {
+  name: 'business_name', subdomain: 'website_address', country: 'country', streetAddress: 'street_address', addressLine2: 'unit_floor_or_neighborhood',
+  city: 'city_or_town', region: 'province_or_region', postalCode: 'postal_code', timezone: 'time_zone', sourceLocale: 'website_language', currency: 'pricing_currency',
+}
+
+/** The same flow in the native apps' own setup screens, which draw each step from its field names and choices. */
+export async function readNativeOnboardingFlow(env: CloudflareEnv, locale: string, answers: Answers, options: { validateSubdomain: boolean }) {
+  const t = (name: string) => platformText(locale, `cms.${name}`)
+  const flow = await readOnboardingFlow(env, answers, options)
+  const named = (example: Example) => ({ name: 'name' in example ? example.name : t(example.text), image: example.image })
+  const zone = answers.timezone || flow.proposedTimezone
+  const asksAddress = !answers.savedSubdomain && (answers.subdomain !== undefined || flow.subdomainError !== undefined || Boolean(answers.name.trim()) && !isOnboardingSubdomain(proposedOnboardingSubdomain(answers)))
+  const fields: Record<OnboardingStepId, StepField[]> = {
+    type: [], business: ['name', ...asksAddress ? ['subdomain' as const] : []],
+    location: ['country', 'streetAddress', 'addressLine2', 'city', 'region', 'postalCode', ...flow.proposedTimezone ? ['timezone' as const] : []],
+    timezone: ['timezone'], language: ['sourceLocale'], currency: ['currency'], booking: [],
+  }
+  return {
+    ...flow,
+    subdomainError: flow.subdomainError && t(flow.subdomainError === 'taken' ? 'that_website_address_is_taken_choose_another' : 'start_and_end_with_a_letter_or_number'),
+    steps: flow.steps.map(step => ({ ...step, title: t(STEP_TITLES[step.id]), ...(step.id === 'booking' ? { detail: t('you_can_change_this_anytime') } : {}),
+      nextLabel: t(step.action === 'commit' ? 'finish' : step.id === 'type' ? 'continue' : 'next'),
+      fields: fields[step.id].map(field => ({ key: field, label: t(FIELD_LABELS[field]), ...(field === 'subdomain' ? { description: t('use_letters_a_z_numbers_or_hyphens') } : {}) })) })),
+    exitLabel: t(answers.vertical ? 'save_and_exit' : 'exit'), backLabel: t('back'),
+    neutralWebsiteExample: named(NEUTRAL_EXAMPLE),
+    businessLookup: { importLabel: t('import_from_google_maps'), manualLabel: t('enter_details_manually'), searchPlaceholder: t('search_for_your_business') },
+    countries: listPhoneCountries(), currencies: currencyChoices(),
+    timezones: [...new Set([...isValidTimezone(zone) ? [zone] : [], ...TIMEZONE_OPTIONS])].map(value => ({ value, label: timezoneLabel(value) })),
+    bookingChoices: answers.vertical === 'lodging' ? lodgingBookingChoices(locale) : [],
+    languages: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label, icon: 'i-lucide-languages' })),
+    businessTypes: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), icon: BUSINESS_TYPES[value].icon, example: named(BUSINESS_TYPES[value].example),
+      ...(BUSINESS_TYPES[value].description ? { description: t(BUSINESS_TYPES[value].description!) } : {}) })),
+  }
+}
+
+/** The active draft's flow, or a new setup's, on its first native read. */
+export function readDraftOnboardingFlow(env: CloudflareEnv, locale: string, row: ActiveDraft | null, payload: StoredOnboardingDraftPayload | null) {
+  return readNativeOnboardingFlow(env, locale, row && payload ? draftAnswers(row, payload) : emptyAnswers(), { validateSubdomain: false })
 }
 
 function onboardingSteps(flow: OnboardingFlow, locale: string): NonNullable<CatalogScreenDocument['steps']> {

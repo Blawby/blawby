@@ -45,7 +45,7 @@ export function stayCancellationRows(slug: string, productId: string, locale: st
   ]
 }
 
-function numberField(key: string, label: string, value: number | null, min: number, max: number, locale: string, extra: Partial<CatalogField> = {}): CatalogField {
+function numberField(key: string, label: string, value: number | null, min: number, max: number | undefined, locale: string, extra: Partial<CatalogField> = {}): CatalogField {
   return { key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...(value === null ? { placeholder: platformText(locale, 'cms.not_set') } : {}), ...extra }
 }
 
@@ -243,7 +243,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
       base: { updated_at: product.updated_at, ...write }, return_to: to },
   })
-  const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField => numberField(key, label, value, min, max, locale, extra)
+  const number = (key: string, label: string, value: number | null, min: number, max: number | undefined, extra: Partial<CatalogField> = {}): CatalogField => numberField(key, label, value, min, max, locale, extra)
   const link = (id: string, label: string, summary: string, to: string, group?: keyof ReturnType<typeof stayAmenityGroups>): CatalogRow =>
     ({ id, label, summary, to: group ? `${to}?${new URLSearchParams({ amenity_group: group })}` : to,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1) + (group ? `/${group}` : '')) } })
@@ -373,7 +373,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'property-type': {
       const groups = Object.entries(stayPropertyTypeGroups(locale))
       // A floor not given yet is an empty stepper at 0.
-      const floor = (key: string, label: string, value: number | null) => number(key, label, value, 1, 999, { optional: true, placeholder: '0' })
+      const floor = (key: string, label: string, value: number | null, extra: Partial<CatalogField> = {}) => number(key, label, value, 1, undefined, { optional: true, whole_number: true, placeholder: '0', invalid_label: t('enter_a_whole_number_from_1'), ...extra })
       // Airbnb's sheet: the kind of place, the types that kind offers, what guests book, then the building. A home is saved with a kind and a type of it together, so another kind asks for its type again.
       return form(t('property_type'), base, [
         { key: 'stay.property_type_group', label: t('which_is_most_like_your_place'), kind: 'select', boxed: 'alone', value: stay.property_type_group ?? '', optional: true, empty_as_null: true, clears: ['stay.property_type'],
@@ -385,10 +385,12 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         { key: 'stay.listing_type', label: t('listing_type'), kind: 'select', boxed: 'alone', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
           choices: Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description })) },
         floor('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors),
-        floor('stay.listing_floor', t('which_floor_is_the_listing_on'), stay.listing_floor),
-        number('stay.year_built', t('year_built'), stay.year_built, 1, 9999, { optional: true, boxed: 'alone' }),
-        number('stay.property_size', t('property_size'), stay.property_size, 0, 1_000_000, { optional: true, boxed: 'start', hint: t('the_amount_of_indoor_space_that_s_available_to_guests') }),
-        { key: 'stay.property_size_unit', label: t('size_unit'), kind: 'select', boxed: 'end', value: stay.property_size_unit ?? '', optional: true, empty_as_null: true,
+        floor('stay.listing_floor', t('which_floor_is_the_listing_on'), stay.listing_floor, { at_most: { field: 'stay.total_floors', label: t('listing_floor_above_the_building') } }),
+        number('stay.year_built', t('year_built'), stay.year_built, 1, undefined, { optional: true, whole_number: true, boxed: 'alone', invalid_label: t('enter_a_whole_year') }),
+        number('stay.property_size', t('property_size'), stay.property_size, 0, undefined, { optional: true, boxed: 'start', excluded_numbers: { values: [0], label: t('enter_a_size_above_0') }, invalid_label: t('enter_a_size_above_0'),
+          required_with: { field: 'stay.property_size_unit', label: t('enter_a_size_or_clear_the_unit') }, hint: t('the_amount_of_indoor_space_that_s_available_to_guests') }),
+        { key: 'stay.property_size_unit', label: t('unit'), kind: 'select', boxed: 'end', value: stay.property_size_unit ?? '', optional: true, empty_as_null: true,
+          required_with: { field: 'stay.property_size', label: t('choose_a_unit_for_this_size') },
           choices: [{ value: '', label: t('not_set') }, ...Object.entries(stayPropertySizeUnits(locale)).map(([value, entry]) => ({ value, label: entry.label }))] }],
       {}, { error_messages: { INVALID_STAY_FIELD: t('check_this_field_value') } })
     }
@@ -518,7 +520,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       ...fields.map(field => preview(field.key, field.name, product.details[field.key]))] }
   }
   if (section === 'listing-description' && screen.startsWith('description/')) {
-    return form(t('listing_description'), `${base}/description`, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: {}, placeholder: t('listing_description_placeholder') }], {}, { allow_unchanged: false })
+    return form(t('listing_description'), `${base}/description`, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: { counted: true }, placeholder: t('listing_description_placeholder') }], {}, { allow_unchanged: false })
   }
   if (section === 'tagline' && screen.startsWith('description/')) return form(t('short_introduction'), `${base}/description`, [{ key: 'details.tagline', label: t('short_introduction'), kind: 'text', value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, empty_as_null: true, text_editor: {} }], { details_mode: 'merge' })
   const field = fields.find(entry => entry.key === section)

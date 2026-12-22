@@ -319,6 +319,10 @@ const catalogFieldSchema = z.object({
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   whole_number: z.optional(z.literal(true)),
   excluded_numbers: z.optional(z.object({ values: z.array(z.number()), label: z.string() })),
+  /** Needed once the other field has a value, as a size its unit; the label says so under this one. */
+  required_with: z.optional(z.object({ field: z.string(), label: z.string() })),
+  /** A number no higher than the other field's, as a home's floor in its building. */
+  at_most: z.optional(z.object({ field: z.string(), label: z.string() })),
   /** Sent only once changed; until then the request keeps the stored value its base carries, as a timestamp its picker shows as a day. */
   keep_stored: z.optional(z.literal(true)),
   /** A choice whose value is a number, as a heading's size, is sent as one. */
@@ -336,8 +340,11 @@ const catalogFieldSchema = z.object({
   /** A phone field's country picker, as Vue's PhoneInput: its label, its search box's and its empty choice's names, and the country it starts on where the number names none. */
   phone: z.optional(z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.optional(z.string().check(z.length(2))) })),
   figure: z.optional(figureSchema),
-  /** Edit the value directly. The optional localized counter names `{remaining}` and `{limit}`. */
-  text_editor: z.optional(z.object({ counter_limit: z.optional(z.int().check(z.positive())), counter: z.optional(z.string()) })),
+  /**
+   * Edit the value directly. `counted` text shows its count above it from the start, as Airbnb's title and description; other text only near its limit,
+   * by Save. The localized `counter` names `{remaining}` and `{limit}`; `over_limit` names `{over}` and `{limit}`.
+   */
+  text_editor: z.optional(z.object({ counted: z.optional(z.literal(true)), counter_limit: z.optional(z.int().check(z.positive())), counter: z.optional(z.string()), over_limit: z.optional(z.string()) })),
   /** Part of a writing canvas, drawn without a frame or label: the heading, the lead paragraph under it, or the body. */
   canvas: z.optional(z.enum(['heading', 'lead', 'body'])),
   section_heading: z.optional(z.string()),

@@ -208,9 +208,13 @@ export function finishCatalogDocument<T extends CatalogScreenDocument | Agreemen
   for (const field of document.fields) {
     if (field.figure?.money) field.invalid_label ??= invalid.money
     else if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
+    if (field.text_editor && field.max_length) {
+      field.invalid_label ??= platformText(locale, 'cms.text_is_too_long')
+      field.text_editor.counter = platformText(locale, 'cms.value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' })
+      field.text_editor.over_limit = platformText(locale, 'cms.value_1_over_the_limit_of_value_2', { value_1: '{over}', value_2: '{limit}' })
+    }
     if (field.max_length || field.max_items || field.accepted_value !== undefined) field.invalid_label ??= platformText(locale, 'cms.check_this_field_value')
     if (field.suffix) field.accessible_label ??= platformText(locale, 'cms.label_with_unit_value_1_value_2', { value_1: field.label, value_2: field.suffix })
-    if (field.text_editor && field.max_length) field.text_editor.counter = platformText(locale, 'cms.value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' })
   }
   // A field that could stop Save without saying why is a screen built wrong: the request fails naming it, rather than sending a Save left off in silence.
   const unexplained = document.fields.find(field => !field.disabled && (!field.optional && !document.required_label || isCheckedKind(field.kind) && !field.invalid_label))

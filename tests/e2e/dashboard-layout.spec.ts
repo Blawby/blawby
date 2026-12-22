@@ -240,12 +240,42 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     await expect(place).toContainText('House')
     await expect(type).toContainText('Home')
     await page.screenshot({ path: testInfo.outputPath('calendar-walk40-house-types-375.png') })
+    // The building's facts are saved only as the server takes them, and each says what is wrong under its field.
+    const save = page.getByTestId('catalog-save')
+    const floors = page.getByRole('spinbutton', { name: 'How many floors in the building?', exact: true })
+    const floor = page.getByRole('spinbutton', { name: 'Which floor is the listing on?', exact: true })
+    const year = page.getByRole('textbox', { name: 'Year built', exact: true })
+    const size = page.getByRole('textbox', { name: 'Property size', exact: true })
+    const unit = page.getByRole('combobox', { name: 'Unit', exact: true })
+    const refused = async (words: string) => {
+      await expect(page.getByText(words, { exact: true })).toBeVisible()
+      await expect(save).toBeDisabled()
+    }
+    await floors.fill('2')
+    await floor.fill('3')
+    await refused("The listing can't be on a higher floor than the building has.")
+    await floor.fill('1')
+    await year.fill('1990.5')
+    await refused('Enter a whole year, such as 1990.')
+    await year.fill('1990')
+    await size.fill('0')
+    await refused('Enter a size above 0.')
+    await size.fill('120')
+    await refused('Choose a unit for this size.')
+    await choose(unit, 'Square meters')
+    await size.fill('')
+    await refused('Enter a size, or set the unit to Not set.')
+    await size.fill('120')
+    const building = { total_floors: 2, listing_floor: 1, year_built: 1990, property_size: 120, property_size_unit: 'square_meters' }
+    expect(await saveType()).toMatchObject({ property_type_group: 'houses', property_type: 'house', ...building })
+    await open(page, `${listing}/property-type`)
     // Another kind of place asks for its type again, and is not saved without one.
     await choose(place, 'Apartment')
     await expect(type).not.toContainText('Home')
     await expect(page.getByTestId('catalog-save')).toBeDisabled()
     await choose(type, 'Loft')
-    expect(await saveType()).toMatchObject({ property_type_group: 'apartments', property_type: 'loft' })
+    // Another kind keeps what was said of the building.
+    expect(await saveType()).toMatchObject({ property_type_group: 'apartments', property_type: 'loft', ...building })
     await open(page, `${listing}/property-type`)
     await page.reload()
     await expect(place).toContainText('Apartment')
@@ -317,7 +347,8 @@ test('listing choices, custom link, booking mode and amenities save and reload o
         expect(restoredOther.status()).toBe(200)
       }
       if (original) {
-        const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, confirmation_mode: original.stay!.confirmation_mode, amenities: original.stay!.amenities, amenity_answers: original.stay!.amenity_answers } } })
+        const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, total_floors: original.stay!.total_floors, listing_floor: original.stay!.listing_floor,
+          year_built: original.stay!.year_built, property_size: original.stay!.property_size, property_size_unit: original.stay!.property_size_unit, confirmation_mode: original.stay!.confirmation_mode, amenities: original.stay!.amenities, amenity_answers: original.stay!.amenity_answers } } })
         expect(restored.status()).toBe(200)
         const restoredRead = await page.request.get(endpoint)
         expect(restoredRead.status()).toBe(200)

@@ -20,7 +20,7 @@ import { isSiteLink, isInternalRoute } from '../../../../shared/site-link'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import type { ValuesWaiting } from './RowsFrom'
-import { TextLeafEditor } from './TextLeafEditor'
+import { TextLeafEditor, textCount } from './TextLeafEditor'
 import { enteredFigureAmount, HeroValueEditor } from './HeroValueEditor'
 import { localizeMajorAmount, minorAmount, minorAmountToMajor } from '../../../../shared/prices'
 import { isCurrencyCode } from '../../../../shared/currencies'
@@ -455,7 +455,16 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const fields = formFields.filter(field => (field.kind !== 'toggle' || step?.controls || field.inline_toggle) && here(field))
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
   const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
+  // What another field's value asks of this one: a size its unit, a floor no higher than its building.
+  const unmet = (field: CatalogField, values = draft) => {
+    const own = (values[field.key] ?? '').trim()
+    const other = (key: string) => (values[key] ?? '').trim()
+    if (field.required_with && !own && other(field.required_with.field)) return field.required_with.label
+    if (field.at_most && own && other(field.at_most.field) && Number(own) > Number(other(field.at_most.field))) return field.at_most.label
+    return undefined
+  }
   const fieldValid = (field: CatalogField, draftValues = draft, listValues = lists) => {
+    if (!field.disabled && unmet(field, draftValues)) return false
     const text = field.slug_preview ? slugifyTitle(draftValues[field.key] ?? '') : draftValues[field.key] ?? ''
     if (field.accepted_value !== undefined) return field.disabled || text === field.accepted_value
     if (field.kind === 'tags' || field.kind === 'photos') {
@@ -545,6 +554,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     const refusal = refused[field.key]
     if (refusal && refusal.sent === submission()) return refusal.message
     if (fieldValid(field)) return undefined
+    const rule = unmet(field)
+    if (rule) return rule
     const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
     if (!checked.has(field.key) && (empty || field.accepted_value !== undefined || doc.creates_record || step?.controls)) return undefined
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
@@ -1024,7 +1035,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} clearable={Boolean(field.suggested_end) || field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)}
             times={field.kind === 'time' ? field.choices?.map(choice => choice.value) : undefined} ink={ink} />
           : field.boxed ? <BoxedTextField label={field.label} boxed={field.boxed} value={draft[field.key] ?? ''} onChangeText={next => change(field, next)} editable={!busy && !field.disabled}
-            inputMode={field.kind === 'number' ? 'decimal' : 'text'} maxLength={field.max_length} problem={problem} ink={ink} />
+            inputMode={field.kind === 'number' ? 'decimal' : 'text'} problem={problem} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               {field.icon ? <Picture name={field.icon} size={24} color={ink.text} /> : null}
@@ -1126,7 +1137,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} note={doc.sharing_note} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
+  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
     save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={!introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>

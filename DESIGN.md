@@ -392,8 +392,8 @@ a long searchable list, and that is still one decision.
 
 | Screen | The whole detail pane |
 | --- | --- |
-| Title | one input and a `44/50` counter |
-| Listing description | one textarea and a `482/500` counter |
+| Title | one unframed input and a `44/50 available` counter |
+| Listing description | one unframed textarea and a `9982/10000 available` counter |
 | Amenities | a searchable selection list with filters |
 | Pricing | one value row, one toggle, one link |
 | Hours by day | an index of weekdays; the day leaf is one switch and two time pickers |
@@ -423,7 +423,12 @@ with 24px padding. A bordered card is a choice or a value that opens a leaf,
 never a container for a control.
 
 **Explain once.** A leaf takes one `lead`. Definitions sit beside
-the choice they clarify. A counter sits above the field in `text-sm`. `hint` is
+the choice they clarify. Text Airbnb counts (titles,
+descriptions and photo descriptions) shows its counter above the field in
+`text-sm` from the start. Other text is counted only in the last tenth of its
+limit, above Save beside the sharing note, so the count never moves the text.
+Text past the limit is kept, its count says by how much, and Save waits until
+it fits. `hint` is
 only for `Optional`.
 
 **The index shows saved facts; the leaf owns the draft.** Saved-summary rows

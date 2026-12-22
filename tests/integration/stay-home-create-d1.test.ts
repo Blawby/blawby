@@ -429,7 +429,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const titleBody = await titleResponse.json()
     assert.equal(titleResponse.status, 200, JSON.stringify(titleBody))
     assert.deepEqual(catalogScreenDocumentSchema.parse(titleBody).fields[0]?.text_editor, {
-      counter_limit: 50, counter: '{remaining}/{limit} available',
+      counted: true, counter_limit: 50, counter: '{remaining}/{limit} available', over_limit: '{over} over the limit of {limit}',
     })
     // The authenticated unit documents keep a removed member only while its guest is upcoming, never as a picker action.
     const otherId = (second.body.home as { product_id: string }).product_id

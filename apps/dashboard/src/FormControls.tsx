@@ -63,7 +63,7 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   const plain = variant === 'plain' && {
     borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
-    ...(web && { boxShadow: undefined, outlineColor: 'transparent' }),
+    ...(web && { boxShadow: 'none', outlineStyle: 'solid' as const, outlineWidth: 0 }),
   }
   const minimum = rows * 20 + 24
   // A box of several lines is as tall as its text, so all of it is read without an inner scroll, and shrinks again as text is deleted.
@@ -227,12 +227,12 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: frame ? 36 : pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)),
-        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && boxFrame(boxed), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
+        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : chosen?.icon ? <Picture name={chosen.icon} required size={20} color={ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
       {boxed ? <View style={{ flex: 1, gap: 1 }}>
-        {chosen ? <Text numberOfLines={1} style={{ ...boxName, color: disabled ? ink.disabled : ink.secondary }}>{label}</Text> : null}
-        <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 20, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? label}{chosen || !required ? null : <Text style={{ color: ink.accent }}>&#8201;*</Text>}</Text>
+        {chosen ? <Text style={{ ...boxName, color: disabled ? ink.disabled : ink.secondary }}>{label}</Text> : null}
+        <Text style={{ fontSize: 16, lineHeight: 20, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? label}{chosen || !required ? null : <Text style={{ color: ink.accent }}>&#8201;*</Text>}</Text>
       </View>
         : <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>}
       <Picture name="i-lucide-chevron-down" required size={20} color={ink.text} />

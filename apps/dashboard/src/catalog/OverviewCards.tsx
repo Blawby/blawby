@@ -59,10 +59,10 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
     </View>
     : row.photos ? <>{row.photo_summary ? <Text style={{ ...body, marginTop: 4 }}>{row.photo_summary}</Text> : null}<Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} /></>
       : row.columns?.length ? <View style={{ flexDirection: 'row' }}>
-        {/* The last column is set against the card's end, as Airbnb's Checkout beside its Check-in. */}
-        {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16 } : { alignItems: 'flex-end', paddingLeft: 16 }) }}>
+        {/* The second of two is set against the card's end, as Airbnb's Checkout beside its Check-in. */}
+        {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index > 0 && { paddingLeft: 16 }), ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16 } : row.columns!.length === 2 && { alignItems: 'flex-end' }) }}>
           <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{column.label}</Text>
-          <Text style={{ ...body, marginTop: 4, textAlign: index < row.columns!.length - 1 ? 'left' : 'right' }}>{column.value}</Text>
+          <Text style={{ ...body, marginTop: 4, textAlign: row.columns!.length === 2 && index === 1 ? 'right' : 'left' }}>{column.value}</Text>
         </View>)}
       </View>
       : row.features?.length ? <View style={{ marginTop: previews ? 16 : 12, gap: previews ? 12 : 0 }}>

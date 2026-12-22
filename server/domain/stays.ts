@@ -228,6 +228,8 @@ export interface StayDetail extends Stay {
   /** A stay paid monthly: each month, what it is due, what was paid toward it, and where it stands. Null for a stay paid at once. */
   installments: StayLedgerPeriod[] | null
   paid_minor: number
+  refunded_minor: number
+  balance_minor: number
   payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null
 }
 

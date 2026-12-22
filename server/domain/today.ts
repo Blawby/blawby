@@ -14,7 +14,7 @@ import { bookingConversationOrRecordPath, guestConversationPath } from '~/shared
 import { guestGroup, UPCOMING_RESERVATION_DAYS, todayIcon, type BusinessToday, type TodayItem } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
-import { bookingDues, PAYMENT_TASK_KIND, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
+import { bookingDues, PAYMENT_TASK_KIND, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -161,7 +161,8 @@ async function presentToday(
     const image = record.product_kind === 'table' ? picture('business_location', record.location_id) : picture('product', record.product_id)
     // A visit with no location is held online, as its booking reads it.
     const place = record.unit === 'nights' ? record.product_name : [record.product_kind === 'table' ? null : record.product_name, record.location_id === null ? platformText(locale, 'cms.online') : record.location_title].filter(Boolean).join(' · ') || null
-    const line = [place, administration ? money(record, locale) : null].filter(Boolean).join(' · ') || null
+    const payment = administration ? money(record, locale, now) : null
+    const line = [place, payment].filter(Boolean).join(' · ') || null
     const to = recordPath(record.id, record.conversation_id, record.viewer_seated)
     const welcome = record.conversation_id ? welcomes.get(record.conversation_id) : undefined
     const opens = record.conversation_id && record.viewer_seated
@@ -181,7 +182,7 @@ async function presentToday(
       const timed = (value: string) => value.length > 10 ? time(value, zone) : nights(record)
       // Ready, Ready with a shortage, or Not cleaned yet: the turnover before this arrival as it is stored. From two hours out it is the card's action.
       const readiness = turnoverReadiness(turnovers.get(record.id) ?? null, record.starts_at, now, locale)
-      const arriving = readiness ? { ...base, line: [place, readiness.label, administration ? money(record, locale) : null].filter(Boolean).join(' · ') } : base
+      const arriving = readiness ? { ...base, line: [place, readiness.label, payment].filter(Boolean).join(' · ') } : base
       const ready = readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: record.starts_at.length > 10 ? platformText(locale, 'cms_metadata.today.guests_arrive_at_time', { time: time(record.starts_at, zone) }) : platformText(locale, 'cms_metadata.today.guests_arrive_today') } : action
       // A stay unnamed by its channel is "a group of 2 from Airbnb"; one added by hand without a name, "a group of 2 you added".
       const who = guest ? group : record.owner === 'channel' ? platformText(locale, 'cms_metadata.today.group_from_channel', { group, channel: STAY_CHANNEL_LABELS[record.channel] }) : platformText(locale, 'cms_metadata.today.group_you_added', { group })
@@ -499,7 +500,7 @@ function heading(cards: Card[], range: Range, locale: string): string {
 }
 
 /** What an owner or admin reads of a booking's money, only when there is some: "$1,240 paid", "$200 of $380 paid", "free", a request's price. */
-function money(record: Pick<BookedRecordInRange, 'status' | 'unit' | 'owner' | 'channel' | 'total_minor' | 'currency' | 'paid_minor' | 'id'>, locale: string): string | null {
+function money(record: BookedRecordInRange, locale: string, now: Date): string | null {
   if (record.unit === 'nights' && isChannelManagedStay(record)) return record.channel === 'direct' ? null : platformText(locale, 'cms_metadata.today.paid_through_channel', { channel: STAY_CHANNEL_LABELS[record.channel] })
   if (record.total_minor === 0) return platformText(locale, 'cms_metadata.today.free')
   const format = (amount: number) => {
@@ -508,7 +509,16 @@ function money(record: Pick<BookedRecordInRange, 'status' | 'unit' | 'owner' | '
     return formatMinorAmount(amount, record.currency, locale, whole ? 0 : undefined)
   }
   if (record.status === 'pending') return record.total_minor === null ? null : format(record.total_minor)
-  if (record.paid_minor > 0) return record.total_minor !== null && record.paid_minor < record.total_minor ? platformText(locale, 'cms_metadata.today.paid_of_total_paid', { paid: format(record.paid_minor), total: format(record.total_minor) }) : platformText(locale, 'cms_metadata.today.amount_paid', { amount: format(record.paid_minor) })
+  let owes = record.total_minor !== null && record.paid_minor < record.total_minor
+  if (record.unit === 'nights' && record.total_minor !== null && record.offline_payments_json && record.online_payments_json) {
+    const balance = stayMoney({ ...record, total_minor: record.total_minor,
+      check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: bookingDay(record.ends_at, record.timezone) }, {
+      offline_payments_json: record.offline_payments_json, online_payments_json: record.online_payments_json,
+      installments_json: record.installments_json ?? null,
+    }, now)
+    owes = balance.balance_minor > 0
+  }
+  if (record.paid_minor > 0) return record.total_minor !== null && owes ? platformText(locale, 'cms_metadata.today.paid_of_total_paid', { paid: format(record.paid_minor), total: format(record.total_minor) }) : platformText(locale, 'cms_metadata.today.amount_paid', { amount: format(record.paid_minor) })
   return null
 }
 

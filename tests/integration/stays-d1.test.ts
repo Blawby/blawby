@@ -502,13 +502,24 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     const paid = await recordStayPayment(db, env, manager, stay.id, { amount_minor: 25_000, method: 'bank_transfer', paid_on: '2026-11-02', idempotency_key: 'pay-5' })
     assert.deepEqual([paid.stay.paid_minor, paid.stay.payment_status], [45_000, 'paid'])
     assert.deepEqual([await balanceTask(), await owes()], ['done', []])
-    const refunded = await recordStayPayment(db, env, manager, stay.id, { amount_minor: -5_000, method: 'cash', paid_on: '2026-11-03', note: 'Early checkout', idempotency_key: 'pay-6' })
-    assert.equal(refunded.stay.payment_status, 'partial')
-    assert.deepEqual([await balanceTask(), await owes()], ['open', [['balance', 5_000]]])
+    const refunded = await recordStayPayment(db, env, manager, stay.id, { amount_minor: -5_000, method: 'cash', paid_on: '2026-11-03', note: 'Goodwill', idempotency_key: 'pay-6' })
+    assert.deepEqual([refunded.stay.payment_status, refunded.stay.paid_minor, refunded.stay.refunded_minor, refunded.stay.balance_minor], ['paid', 40_000, 5_000, 0])
+    assert.deepEqual([await balanceTask(), await owes()], ['done', []])
+    const calendar = await readHomeCalendar(db, manager, { productId: cabin.id, from: '2026-11-01', to: '2026-11-04' })
+    const bar = calendar.stays.find(record => record.booking_id === stay.id)
+    assert.deepEqual([bar?.paid_minor, bar?.owed_minor, bar?.dues], [40_000, 0, undefined])
     const removed = await deleteStayPayment(db, env, manager, stay.id, refunded.payment.id)
     assert.deepEqual([removed.paid_minor, removed.payment_status], [45_000, 'paid'])
     assert.deepEqual([await balanceTask(), await owes()], ['done', []])
     await assert.rejects(deleteStayPayment(db, env, manager, stay.id, 'missing'), code('PAYMENT_NOT_FOUND'))
+    const excess = await recordStayPayment(db, env, manager, stay.id, { amount_minor: 10_000, method: 'cash', paid_on: '2026-11-03', idempotency_key: 'excess' })
+    assert.equal(excess.stay.payment_status, 'overpaid')
+    const repayment = await recordStayPayment(db, env, manager, stay.id, { amount_minor: -15_000, method: 'cash', paid_on: '2026-11-03', idempotency_key: 'return-excess' })
+    const readBackStay = await getStay(db, manager, stay.id)
+    assert.deepEqual([readBackStay.payment_status, readBackStay.paid_minor, readBackStay.refunded_minor, readBackStay.balance_minor], ['paid', 40_000, 15_000, 0])
+    assert.deepEqual([await balanceTask(), await owes()], ['done', []])
+    await deleteStayPayment(db, env, manager, stay.id, repayment.payment.id)
+    await deleteStayPayment(db, env, manager, stay.id, excess.payment.id)
 
     // The deposit is a liability: it never counts as paid, and only what is held can go back or be kept.
     const depositor = { organizationId: ORG, actorId: OWNER }
@@ -554,6 +565,15 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     await assert.rejects(createStay(db, env, manager, { ...withPayment, idempotency_key: 'bad-payment', check_in_date: '2026-12-20', check_out_date: '2026-12-22', payment: { amount_minor: -100, method: 'cash', paid_on: '2026-12-01' } }), { status: 422, data: { code: 'INVALID_AMOUNT', field: 'payment.amount_minor' } })
     await assert.rejects(createStay(db, env, manager, { ...withPayment, idempotency_key: 'bad-method', check_in_date: '2026-12-20', check_out_date: '2026-12-22', payment: { amount_minor: 100, method: 'crypto', paid_on: '2026-12-01' } }), { status: 422, data: { code: 'INVALID_STAY_FIELD', field: 'payment.method' } })
     assert.equal(await db.prepare("SELECT count(*) FROM bookings WHERE idempotency_key IN ('bad-payment', 'bad-method')").first('count(*)'), 0)
+
+    const monthly = await createStay(db, env, manager, { product_id: cabin.id, ...guest, idempotency_key: 'monthly-refunds',
+      check_in_date: '2026-09-01', check_out_date: '2026-11-01', total_minor: undefined, monthly_rate_minor: 100_000 })
+    const september = '2026-09-01'
+    await recordStayPayment(db, env, manager, monthly.id, { amount_minor: 150_000, period_start: september, method: 'cash', paid_on: september, idempotency_key: 'monthly-paid' })
+    await recordStayPayment(db, env, manager, monthly.id, { amount_minor: -50_000, method: 'cash', paid_on: september, idempotency_key: 'monthly-refund' })
+    const balance = (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.find(row => row.booking_id === monthly.id)
+    assert.deepEqual(balance?.items.map(item => [item.period_start, item.owed_minor]), [['2026-10-01', 100_000]])
+    assert.equal((await getStay(db, manager, monthly.id)).installments?.[0]?.status, 'paid')
   } finally {
     await runtime.dispose()
   }

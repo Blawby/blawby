@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:c792401e2a3a0be4a689fbef7d0b1894d233e392c9b5c3191f7b4f3376cabaf5",
-  "documentationFingerprint": "sha256:4f7791073f957abf376e4d8092e4c6b7273446ef1dadd808a136975529e92290",
+  "fingerprint": "sha256:e97a61e7de02ecc7af374e10c9d0e6535151d9cedd3f2263ed4ac3ac49d87784",
+  "documentationFingerprint": "sha256:d22c4a1adfc71a89c2b0f1ead90d4964d6e3598e05d236df0d1faebbe93f537e",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -63038,6 +63038,9 @@
                         },
                         "type": "array"
                       },
+                      "balance_minor": {
+                        "type": "integer"
+                      },
                       "cancellation_policy": {
                         "description": "The home cancellation policy the guest booked under on the site; it decides what their own cancellation refunds. Null for a stay not paid on the site.",
                         "enum": [
@@ -63434,6 +63437,9 @@
                         ],
                         "description": "Whether the home is ready for this stay, from the turnover before it: done, with or without a flagged shortage, or still open. Null with no turnover before it."
                       },
+                      "refunded_minor": {
+                        "type": "integer"
+                      },
                       "starts_at": {
                         "description": "Check-in: an ISO instant at the home's check-in time (or the arrival the host recorded), or the day alone when the home has no check-in time.",
                         "minLength": 1,
@@ -63511,6 +63517,8 @@
                       "online_payments",
                       "installments",
                       "paid_minor",
+                      "refunded_minor",
+                      "balance_minor",
                       "payment_status"
                     ],
                     "type": "object"
@@ -148856,7 +148864,7 @@
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
         "confirm_product_booking": "sha256:4118dab8bbbbab4f28b8fe280cb5bd845a83fbc2fac367597fb9aa6e73ceef3d",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_product_booking": "sha256:cc3d0f1fe6ec3e0070a7fa52f3d51b924d8830224757bc32064ab9ff88eb0b7f",
+        "get_product_booking": "sha256:ec8ec54b559b9ba6be75d725400cbb75305a544f0dfcefec2eeab2a6f85a2a19",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

@@ -1332,7 +1332,7 @@ test('a card is authorized, booked, then captured, and an expired payment window
  } finally { await runtime.dispose() }
 })
 
-test('a month Stripe collects closes its Today task and a refund of it reopens it, through the payment webhooks (#2079), and a session\'s balance after its deposit closes when the host records it and follows its party size (#2179)', { timeout: 120_000 }, async t => {
+test('a month Stripe collects closes its Today task and a refund of it leaves it closed, through the payment webhooks (#2079), and a session\'s balance after its deposit closes when the host records it and follows its party size (#2179)', { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv } = await boot()
  try {
   const env = stripeEnv(bootEnv)
@@ -1371,10 +1371,10 @@ test('a month Stripe collects closes its Today task and a refund of it reopens i
   assert.equal(await db.prepare("SELECT count(*) n FROM payments WHERE subject_id = 'lease'").first('n'), 2)
   assert.deepEqual([await february(), await owes()], ['done', []])
 
-  // February's money given back is owed again.
+  // Returning February’s payment leaves its installment paid.
   await deliver('evt_re_february', 'refund.updated', { id: 're_february', metadata: {} })
   assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE stripe_payment_intent_id = 'pi_february'").first('refunded_amount'), 100000)
-  assert.deepEqual([await february(), await owes()], ['open', [['lease', 'Rent for Feb 1 – Mar 1', 100000]]])
+  assert.deepEqual([await february(), await owes()], ['done', []])
 
   // A table for two at $100 a guest, booked with a $50 deposit (#2179): the rest is one balance due on its day.
   await diningTables(db)

@@ -1,4 +1,3 @@
-import type { CurrencyCode } from '~/shared/currencies'
 import { dashboardStayHome } from '~/shared/bookings'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'

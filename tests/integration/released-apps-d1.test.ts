@@ -7,6 +7,7 @@ import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import connectRoute from '../../server/api/dashboard/connect/index.get.ts'
 import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
+import membershipRoute from '../../server/api/dashboard/memberships/[subscription_id]/index.get.ts'
 import membersRoute from '../../server/api/dashboard/members.get.ts'
 import templateRoute from '../../server/api/dashboard/message-templates/[template_id].get.ts'
 import templateSaveRoute from '../../server/api/dashboard/message-templates/[template_id].put.ts'
@@ -25,6 +26,10 @@ import migrationPreviewRoute from '../../server/api/dashboard/stays/migration/pr
 import migrationVerifyRoute from '../../server/api/dashboard/stays/migration/verify.post.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
 import productRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].get.ts'
+import discordRoute from '../../server/api/organizations/[organization_id]/integrations/discord/channels.get.ts'
+import facebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/pages.get.ts'
+import googleAdsRoute from '../../server/api/organizations/[organization_id]/integrations/google-ads/accounts.get.ts'
+import metaAdsRoute from '../../server/api/organizations/[organization_id]/integrations/meta-ads/accounts.get.ts'
 import analyticsRoute from '../../server/api/organizations/[organization_id]/integrations/google-analytics/properties.get.ts'
 import sitesRoute from '../../server/api/organizations/[organization_id]/integrations/google-search-console/sites.get.ts'
 import youtubeRoute from '../../server/api/organizations/[organization_id]/integrations/youtube/channels.get.ts'
@@ -49,6 +54,15 @@ const providers: Record<string, unknown> = {
   'analyticsadmin.googleapis.com/v1beta/accountSummaries': { accountSummaries: [{ account: 'accounts/1', displayName: 'Inn', propertySummaries: [{ property: 'properties/77', displayName: 'Inn website' }] }] },
   'www.googleapis.com/webmasters/v3/sites': { siteEntry: [{ siteUrl: 'sc-domain:other.example', permissionLevel: 'siteOwner' }] },
   'youtube.googleapis.com/youtube/v3/channels': { items: [{ id: 'UC1', snippet: { title: 'Inn channel', customUrl: '@inn', thumbnails: { default: { url: 'https://yt.example/inn.jpg' } } } }] },
+  'googleads.googleapis.com/v25/customers:listAccessibleCustomers': { resourceNames: ['customers/1234567890'] },
+  'googleads.googleapis.com/v25/customers/1234567890/googleAds:search': { results: [{ customer: { id: '1234567890', descriptiveName: 'Inn ads', currencyCode: 'USD', timeZone: 'America/Denver', manager: false } }] },
+  'graph.facebook.com/v25.0/debug_token': { data: { is_valid: true, scopes: ['ads_read'], granular_scopes: [{ scope: 'ads_read', target_ids: ['55'] }] } },
+  'graph.facebook.com/v25.0/': { act_55: { id: 'act_55', account_id: '55', name: 'Inn social ads', currency: 'USD', timezone_name: 'America/Denver', account_status: 1 } },
+  'graph.facebook.com/v25.0/me/assigned_pages': { data: [{ id: 'page-1', name: 'Inn page', access_token: 'page-token', picture: { data: { url: 'https://fb.example/inn.jpg' } } }] },
+  'discord.com/api/v10/users/@me/guilds': [{ id: '900', name: 'Inn server', icon: null, owner: true }],
+  'discord.com/api/v10/guilds/900/channels': [{ id: '901', guild_id: '900', name: 'news', type: 0 }],
+  'api.stripe.com/v1/subscriptions/sub_member': { id: 'sub_member', object: 'subscription', status: 'active', cancel_at_period_end: false, cancel_at: null, start_date: 1_793_000_000, ended_at: null, metadata: { blawby_guest_name: 'Sam Guest', blawby_guest_email: 'sam@proof.example' },
+    items: { data: [{ current_period_end: 1_795_600_000, price: { currency: 'usd', unit_amount: 4_000, recurring: { interval: 'month', interval_count: 1 } } }] } },
   'api.stripe.com/v1/accounts/acct_inn': { id: 'acct_inn', object: 'account', default_currency: 'usd', settings: { payouts: { schedule: { interval: 'daily', delay_days: 2 } } } },
   'api.stripe.com/v1/accounts/acct_inn/external_accounts': { object: 'list', has_more: false, data: [{ id: 'ba_1', object: 'bank_account', bank_name: 'Proof Bank', last4: '6789', currency: 'usd', default_for_currency: true }] },
   'api.stripe.com/v1/balance': { object: 'balance', livemode: false, available: [], pending: [] },
@@ -66,14 +80,16 @@ async function boot(t: TestContext) {
   const db = await runtime.getD1Database('DB')
   const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_released_apps', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help',
-    PREVIEW_SECRET: 'released-apps-preview-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
+    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
   await applySchema(db)
   const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
   await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)", OWNER)
   await run("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('owner-account', ?, 'credential', ?, ?, 0, 0)", OWNER, OWNER, await hashPassword(PASSWORD))
-  const scopes = [INTEGRATION_SCOPES['google-analytics'], INTEGRATION_SCOPES['google-search-console'], INTEGRATION_SCOPES.youtube].flat()
+  const scopes = [INTEGRATION_SCOPES['google-analytics'], INTEGRATION_SCOPES['google-search-console'], INTEGRATION_SCOPES.youtube, INTEGRATION_SCOPES['google-ads']].flat()
   await run("INSERT INTO account (id, accountId, providerId, userId, accessToken, accessTokenExpiresAt, scope, createdAt, updatedAt) VALUES ('google-account', 'google-subject', 'google', ?, 'google-token', ?, ?, 0, 0)",
     OWNER, Math.floor(Date.now() / 1000) + 3600, scopes.join(','))
+  for (const [provider, scope] of [['facebook', ''], ['discord', 'guilds']]) await run("INSERT INTO account (id, accountId, providerId, userId, accessToken, accessTokenExpiresAt, scope, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)",
+    `${provider}-account`, `${provider}-subject`, provider, OWNER, `${provider}-token`, Math.floor(Date.now() / 1000) + 3600, scope)
   await run(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
     VALUES (?, 'Inn', ?, ?, '{}', 'tenant-theme-v1', 'USD', 'active', 'active', 'flat', 'lodging', ?, 'America/Denver')`, ORG, ORG, ORG, NOW)
   await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('inn-en', ?, 'en', 1, 'published')", ORG)
@@ -88,7 +104,7 @@ async function boot(t: TestContext) {
     const url = new URL(input instanceof Request ? input.url : String(input))
     const key = url.host + url.pathname
     if (key in providers) return json(providers[key])
-    if (/googleapis\.com$|stripe\.com$/.test(url.host)) throw new Error(`Unexpected provider request ${url.href}`)
+    if (/googleapis\.com$|stripe\.com$|facebook\.com$|discord\.com$/.test(url.host)) throw new Error(`Unexpected provider request ${url.href}`)
     return original(input, init)
   })
   const app = new H3()
@@ -98,6 +114,7 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/connect', connectRoute)
   app.post('/api/dashboard/connect', connectStartRoute)
   app.get('/api/dashboard/members', membersRoute)
+  app.get('/api/dashboard/memberships/:subscription_id', membershipRoute)
   app.get('/api/dashboard/message-templates', templatesRoute)
   app.post('/api/dashboard/message-templates', templateCreateRoute)
   app.get('/api/dashboard/message-templates/offerings', templateOfferingsRoute)
@@ -115,6 +132,10 @@ async function boot(t: TestContext) {
   app.post('/api/dashboard/stays/migration/verify', migrationVerifyRoute)
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/editor/organizations/:organization_id/products/:product_id', productRoute)
+  app.get('/api/organizations/:organization_id/integrations/discord/channels', discordRoute)
+  app.get('/api/organizations/:organization_id/integrations/facebook/pages', facebookRoute)
+  app.get('/api/organizations/:organization_id/integrations/google-ads/accounts', googleAdsRoute)
+  app.get('/api/organizations/:organization_id/integrations/meta-ads/accounts', metaAdsRoute)
   app.get('/api/organizations/:organization_id/integrations/google-analytics/properties', analyticsRoute)
   app.get('/api/organizations/:organization_id/integrations/google-search-console/sites', sitesRoute)
   app.get('/api/organizations/:organization_id/integrations/youtube/channels', youtubeRoute)
@@ -144,6 +165,26 @@ test('Swift ChoicesRead: a linked Google account’s properties, sites and chann
   assert.deepEqual(sites.properties, [{ site_url: 'sc-domain:other.example', permission_level: 'siteOwner' }])
   const youtube = await call('GET', `${integrations}/youtube/channels?account_id=google-account`)
   assert.deepEqual(youtube.choices, [{ id: 'UC1', name: 'Inn channel', handle: '@inn', image: 'https://yt.example/inn.jpg' }])
+  const ads = await call('GET', `${integrations}/google-ads/accounts?account_id=google-account`)
+  assert.partialDeepStrictEqual(ads.accounts, [{ customerId: '1234567890', formatted_customer_id: '123-456-7890', descriptiveName: 'Inn ads', is_manager: false }])
+  const social = await call('GET', `${integrations}/meta-ads/accounts?account_id=facebook-account`)
+  assert.partialDeepStrictEqual(social.accounts, [{ id: 'act_55', account_id: '55', name: 'Inn social ads', currency: 'USD' }])
+  const pages = await call('GET', `${integrations}/facebook/pages?account_id=facebook-account`)
+  assert.deepEqual(pages.choices, [{ id: 'page-1', name: 'Inn page', image: 'https://fb.example/inn.jpg' }])
+  assert.doesNotMatch(JSON.stringify(pages), /page-token/)
+  const discord = await call('GET', `${integrations}/discord/channels?account_id=discord-account`)
+  assert.deepEqual(discord.choices, [{ id: '901', name: 'news', server: 'Inn server', image: null }])
+})
+
+test('Kotlin PurchasedMembership: one member’s terms, state and recorded payments', { timeout: 120_000 }, async (t) => {
+  const { call, run } = await boot(t)
+  await run(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, price_snapshot_json, created_at, updated_at)
+    VALUES ('member-payment', ?, 'acct_inn', 0, 'membership', 'sub_member', 'USD', 4000, 4000, ?, ?, ?)`, ORG,
+    JSON.stringify({ title: 'Swim club', quantity: 1, price: { currency: 'USD', unit_amount: 4_000 }, membership: { member_name: 'Sam Guest', period_start: NOW, period_end: '2026-12-05T12:00:00.000Z' } }), NOW, NOW)
+  const { membership } = await call('GET', `/api/dashboard/memberships/sub_member?org=${ORG}`)
+  assert.partialDeepStrictEqual(membership, { id: 'sub_member', organization_id: ORG, title: 'Swim club', state: 'active', currency: 'USD', ended_at: null, payments: [{ id: 'member-payment', amount: 4_000, created_at: NOW }] })
+  assert.ok(membership.terms && membership.current_period_end)
+  await call('GET', `/api/dashboard/memberships/sub_other?org=${ORG}`, undefined, 404)
 })
 
 test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next questions', { timeout: 120_000 }, async (t) => {
@@ -217,7 +258,7 @@ test('Swift AutomaticMessageOptions and MessageTemplate: the offerings a message
   assert.equal(read.template.schedule.delay_minutes, 1)
   const saved = await call('PUT', `/api/dashboard/message-templates/${created.template.id}?org=${ORG}`, { title: 'Welcome', body: 'Hello again', version: read.template.version, schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } })
   assert.deepEqual([saved.template.body, saved.template.schedule.delay_minutes], ['Hello again', 1])
-  const list = await call('GET', `/api/dashboard/message-templates?org=${ORG}`)
+  const list = await call('GET', `/api/dashboard/message-templates?org=${ORG}&limit=50`)
   assert.equal(list.can_manage, true)
   assert.deepEqual(Object.keys(list.pagination).sort(), ['has_more', 'limit', 'next_offset', 'offset'])
   assert.ok(list.templates[0].schedule_label)

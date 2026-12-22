@@ -13,9 +13,10 @@ export function TextLeafEditor({ field, value, change, disabled, problem, ink, p
   // and Return ends the edit instead of breaking the line. A name is an outlined field, seen before it is tapped even when empty; prose, and a
   // heading typed on its canvas, are unframed and grow with their words.
   const plain = multiline || field.canvas === 'heading'
-  const type = field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, fontWeight: '600' as const } : { fontSize: multiline ? 20 : 26, lineHeight: multiline ? 30 : 36, fontWeight: multiline ? '400' as const : '500' as const }
+  const type = field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, fontWeight: '600' as const } : { fontSize: multiline ? 16 : 26, lineHeight: multiline ? 24 : 36, fontWeight: multiline ? '400' as const : '500' as const }
   const counterLimit = field.text_editor?.counter_limit ?? field.max_length
-  const counter = counterLimit === undefined ? undefined : field.text_editor?.counter
+  // Airbnb counts down its 50-character title and 500-character description from the start and never its longer guide text: the count shows in the last 500 characters.
+  const counter = counterLimit === undefined || counterLimit - value.length > 500 ? undefined : field.text_editor?.counter
     ?.replace('{remaining}', String(counterLimit - value.length)).replace('{limit}', String(counterLimit))
   const label = field.accessible_label ?? field.label
   return <View style={{ gap: 8 }}>

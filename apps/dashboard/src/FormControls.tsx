@@ -140,7 +140,7 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
     {button(-1, !known || atMinimum && !optional)}
     <TextField ink={ink} frame="plain" accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} onChangeText={setValue}
       onBlur={onBlur} problem={problem} display={display} aria-valuetext={display?.value} accessibilityValue={display?.value ? { text: display.value } : undefined}
-      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minWidth: figure ? 0 : undefined, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
+      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder && placeholder.length > 3 ? 128 : 64, flexShrink: figure ? 1 : 0, minWidth: figure ? 0 : undefined, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
         textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8 }, figure, figure && !value && placeholder ? { fontSize: 18 } : null]} />
     {unit}
     {button(1, known && max !== undefined && number >= max)}
@@ -184,12 +184,31 @@ export function Popover({ anchor, open, close, width, ink, children }: {
   </Modal>
 }
 
+/** A field whose name is inside its frame, as Airbnb's: 60 high, the name at the value's size while the field is empty and small above the value once it has one. The two halves of a pair share the edge between them. */
+export type Boxed = 'alone' | 'start' | 'end'
+const boxFrame = (boxed: Boxed) => ({ minHeight: 60, paddingHorizontal: 16, borderRadius: 12,
+  ...boxed === 'start' && { borderTopRightRadius: 0, borderBottomRightRadius: 0 }, ...boxed === 'end' && { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 } })
+const boxName = { fontSize: 12, lineHeight: 16 }
+
+/** A text box of that kind. */
+export function BoxedTextField({ label, boxed, ...props }: Omit<React.ComponentProps<typeof TextField>, 'style' | 'suffix' | 'display' | 'frame'> & { label: string; boxed: Boxed }) {
+  const [focused, setFocused] = useState(false)
+  const raised = focused || Boolean(props.value)
+  return <View>
+    <TextField {...props} accessibilityLabel={label} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      style={{ ...boxFrame(boxed), paddingTop: raised ? 27 : 19, paddingBottom: raised ? 11 : 19 }} />
+    <Text aria-hidden numberOfLines={1} pointerEvents="none" style={{ position: 'absolute', left: 17, right: 17, top: raised ? 11 : 20, color: props.editable === false ? props.ink.disabled : props.ink.secondary, ...raised ? boxName : { fontSize: 16, lineHeight: 20 } }}>{label}</Text>
+  </View>
+}
+
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
-export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, listWidth, ink, frame }: {
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, listWidth, ink, frame, boxed, required }: {
   label: string; value: string; choices: Array<{ value: string; label: string; description?: string; icon?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean; problem?: Problem
   /** The list's width where the field is narrower than its choices read: a country's name beside its calling code. */
   listWidth?: number
   frame?: 'plain'
+  /** A boxed field that must be chosen is marked while it is empty, as `FieldLabel` marks one. */
+  boxed?: Boxed; required?: boolean
   /** A long list opens with a search box of this name above it, as Vue's `USelectMenu` does; the list keeps the choices whose label holds the words. */
   searchLabel?: string
   /** A picture before the value: a pin for a place. */
@@ -200,7 +219,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const anchor = useRef<React.ComponentRef<typeof View>>(null)
-  const chosen = choices.find(choice => choice.value === value)
+  const chosen = choices.find(choice => choice.value === value && (choice.value || !boxed))
   const words = query.trim().toLowerCase()
   const shown = words ? choices.filter(choice => choice.label.toLowerCase().includes(words)) : choices
   const close = () => { setOpen(false); setQuery('') }
@@ -208,10 +227,14 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: frame ? 36 : pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)),
-        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
+        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && boxFrame(boxed), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : chosen?.icon ? <Picture name={chosen.icon} required size={20} color={ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
-      <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
+      {boxed ? <View style={{ flex: 1, gap: 1 }}>
+        {chosen ? <Text numberOfLines={1} style={{ ...boxName, color: disabled ? ink.disabled : ink.secondary }}>{label}</Text> : null}
+        <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 20, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? label}{chosen || !required ? null : <Text style={{ color: ink.accent }}>&#8201;*</Text>}</Text>
+      </View>
+        : <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>}
       <Picture name="i-lucide-chevron-down" required size={20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>

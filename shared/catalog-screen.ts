@@ -299,6 +299,8 @@ const catalogFieldSchema = z.object({
   selected_features_only: z.optional(z.literal(true)),
   choice_layout: z.optional(z.enum(['cards', 'tiles', 'compact', 'switch'])),
   joined: z.optional(z.literal(true)),
+  /** The field's name inside its own frame, as Airbnb's property sheet; `start` and `end` are the two halves of one frame, a size beside its unit. */
+  boxed: z.optional(z.enum(['alone', 'start', 'end'])),
   separated: z.optional(z.literal(true)),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
     /** How the choice reads inside the field summary's sentence, where its label's casing would be wrong ("check-in" for "Check-in"). */
@@ -706,6 +708,8 @@ const catalogScreenSchema = z.object({
   back_step_label: z.optional(z.string()),
   /** A screen with nothing to show opens this dashboard path in its place. */
   redirect_to: z.optional(z.string().check(z.startsWith('/dashboard/'))),
+  /** When guests are given what the form holds, said just above its Save. */
+  sharing_note: z.optional(z.string()),
   lead: z.optional(z.string()), back_to: z.optional(z.string()), back_label: z.optional(z.string()),
   /** Back is drawn as a labelled button among the screen's controls, and the header keeps the large title. */
   back_style: z.optional(z.literal('button')), desktop_cancel: z.optional(z.literal(true)),

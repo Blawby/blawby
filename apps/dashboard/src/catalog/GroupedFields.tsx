@@ -13,6 +13,7 @@ export function GroupedFields({ fields, ink, render }: {
     const previous = groups.at(-1)
     if (field.selection_group && previous?.[0]?.selection_group?.id === field.selection_group.id) previous.push(field)
     else if (field.joined && previous?.[0]?.joined) previous.push(field)
+    else if (field.boxed === 'end' && previous?.at(-1)?.boxed === 'start') previous.push(field)
     else groups.push([field])
   }
   return <>{groups.map(group => group[0]!.selection_group
@@ -26,6 +27,11 @@ export function GroupedFields({ fields, ink, render }: {
         </Text>
         {render(field)}
       </View>)}
+    </View>
+    : group.length > 1
+    ? <View key={group[0]!.key} style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row' }}>{group.map((field, index) => <View key={field.key} style={{ flex: index ? 1.25 : 1, minWidth: 0, marginLeft: index ? -1 : 0 }}>{render(field)}</View>)}</View>
+      {group.map(field => field.hint ? <Text key={field.key} style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.hint}</Text> : null)}
     </View>
     : render(group[0]!))}</>
 }

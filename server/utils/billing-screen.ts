@@ -34,16 +34,16 @@ const NEXT: Record<string, [string, string]> = {
 /** Plan and billing: the subscription Better Auth Stripe keeps and the agreements Blawby stores, in one document per screen. Cards, invoices and the schedule are Stripe's portal. */
 export function billingScreenPane(event: H3Event, slug: string, leaf: BillingLeaf): MemberPane<CatalogScreenDocument> {
   const plan = prepareBillingDocument()
-  return { slug, statements: plan.queries, read: async resources => billingScreen(event, slug, leaf, await plan.read(resources)),
+  return { slug, statements: plan.queries, read: async resources => billingScreen(event, slug, leaf, await plan.read(resources), resources.organization.timezone),
     // The plan screen opens a change, an upgrade or Managed Ads beside it, chosen by its rows: every leaf reads the same rows.
     ...leaf === 'index' ? { opens: () => ({ slug, statements: plan.queries, read: async (resources, at) => {
       const opened = BILLING_LEAVES.find(entry => entry === new URL(at!, 'https://dashboard.local').searchParams.get('leaf'))
       if (!opened) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-      return billingScreen(event, slug, opened, await plan.read(resources))
+      return billingScreen(event, slug, opened, await plan.read(resources), resources.organization.timezone)
     } }) } : {} }
 }
 
-function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document: Awaited<ReturnType<ReturnType<typeof prepareBillingDocument>['read']>>): CatalogScreenDocument {
+function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document: Awaited<ReturnType<ReturnType<typeof prepareBillingDocument>['read']>>, timezone: string): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const { status: billing, homes, agreements, owner_name: owner, can_update: canUpdate, google_ads, features } = document
@@ -58,7 +58,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     return { to, document: { kind: 'catalog_screen' as const, endpoint: billingScreenEndpoint(slug, (path || 'index') as BillingLeaf, params) } }
   }
   const nameOf = (id: string) => { const key = PLAN_NAMES[id]; if (!key) throw new Error(`Plan ${id} has no name`); return t(key) }
-  const date = (value: string) => formatTimestamp(value, locale, 'UTC', { dateStyle: 'medium' })
+  const date = (value: string) => formatTimestamp(value, locale, timezone, { dateStyle: 'medium' })
   const monthly = (cents: number) => formatPlanRecurring(cents, 'USD')
   const portal = (label: string) => ({ kind: 'open_stripe_billing_portal' as const, label })
   const checkout = (plan: string, label: string, service?: 'managed-ads' | 'strategy'): CatalogScreenAction => ({ kind: 'start_checkout', label, plan, ...(service ? { service } : {}) })

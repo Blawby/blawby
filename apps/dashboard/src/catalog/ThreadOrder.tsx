@@ -6,14 +6,14 @@ import { TextField } from '../FormControls'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '../../../../shared/goods'
 import { formatMinorAmount } from '../../../../shared/prices'
-import { formatCalendarDate } from '../../../../utils/timezone'
+import { formatCalendarDate, localDateAt } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 interface Order extends OrderFulfillment {
-  id: string; number: number; location_title: string; location_address: string | null
+  id: string; number: number; location_title: string; timezone: string; location_address: string | null
   shipping_details: { name: string; phone: string | null; address: { line1: string; line2: string | null; city: string | null; state: string | null; postal_code: string | null; country: string } } | null
   shipping_rate_name: string | null; shipping_amount: number; currency: string; subtotal_amount: number; ship_by: string | null
   carrier: string | null; tracking_number: string | null; tracking_url: string | null
@@ -89,7 +89,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     {failure}
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ padding: 16, flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
       <View style={{ flex: 1 }}><Text style={{ ...text, fontSize: 16, fontWeight: '600' }}>{L('cms.order_value_1', { value_1: order.number })}</Text>
-        <Text numberOfLines={1} style={{ color: ink.secondary }}>{order.fulfilled_at ? `${status} ${day(order.fulfilled_at.slice(0, 10))}` : status}</Text></View>
+        <Text numberOfLines={1} style={{ color: ink.secondary }}>{order.fulfilled_at ? `${status} ${day(localDateAt(new Date(order.fulfilled_at), order.timezone))}` : status}</Text></View>
       <Text style={{ ...text, fontSize: 16, fontWeight: '600' }}>{money(total)}</Text>
     </Pressable>
     {open ? <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>

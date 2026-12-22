@@ -41,7 +41,8 @@ export async function publishPaymentNotification(env: CloudflareEnv, payment: Pi
 }
 
 export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, env: CloudflareEnv, payment: Payment, input: PaymentFinancialEvent) {
-  const organization = await queryFirst<{ name: string; slug: string; contact_email: string | null }>(db, 'SELECT name,slug,contact_email FROM organization WHERE id=?', [payment.organization_id])
+  const organization = await queryFirst<{ name: string; slug: string; contact_email: string | null; timezone: string }>(db, `SELECT name,slug,contact_email,COALESCE((SELECT l.timezone FROM payments p
+    JOIN business_locations l ON l.organization_id=p.organization_id AND l.id=p.location_id WHERE p.id=?),timezone) AS timezone FROM organization WHERE id=?`, [payment.id, payment.organization_id])
   if (!organization && !await queryFirst(db, 'SELECT organization_id FROM payment_servicing_tenants WHERE organization_id=? AND stripe_account_id=? AND livemode=?', [payment.organization_id, payment.stripe_account_id, payment.livemode])) throw new Error('Payments notification has no tenant or retained servicing identity')
   // A booking or stay paid on the site is alerted to its owner and
   // confirmed to its guest by the visit notification, which states what was
@@ -108,11 +109,11 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
     if (typeof rawCharge.invoice === 'string') invoiceNumber = rawCharge.invoice
     paymentMethod = chargePaymentMethod(charge)
     if (charge.created) {
-      paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(charge.created * 1000))
+      paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: organization?.timezone }).format(new Date(charge.created * 1000))
     }
   }
   if (!failedInvoice && !paidAt && payment.created_at) {
-    paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(payment.created_at))
+    paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: organization?.timezone }).format(new Date(payment.created_at))
   }
   const eventKey = `payments:${payment.stripe_account_id}:${payment.livemode}:${input.nativeId}:${input.status}:${input.kind}`
   // Session and approved stay checkouts already have a guest conversation.
@@ -309,14 +310,14 @@ async function notifySubscriptionPlan(env: CloudflareEnv, db: DbClient, input: {
   /** When a new plan's free trial ends, or when a plan that will not renew ends. */
   date?: Date | null
 }) {
-  const organization = await queryFirst<{ name: string; slug: string }>(db, 'SELECT name,slug FROM organization WHERE id=?', [input.organizationId])
+  const organization = await queryFirst<{ name: string; slug: string; timezone: string }>(db, 'SELECT name,slug,timezone FROM organization WHERE id=?', [input.organizationId])
   if (!organization) throw new Error(`Subscription notification has no organization ${input.organizationId}`)
   const name = (plan: string) => plan.charAt(0).toUpperCase() + plan.slice(1)
   const action = { url: `${dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null })}/billing`, label: 'Open Plan and billing' }
   const message = subscriptionPlanMessage({
     kind: input.kind, organizationName: organization.name, plan: name(input.plan), action,
     ...(input.previousPlan ? { previousPlan: name(input.previousPlan) } : {}),
-    date: input.date ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' }).format(input.date) : null,
+    date: input.date ? new Intl.DateTimeFormat('en-US', { timeZone: organization.timezone, dateStyle: 'medium' }).format(input.date) : null,
   })
   const eventKey = `subscription:${input.eventId}:${input.kind}`
   await notifyOwner(env, db, {

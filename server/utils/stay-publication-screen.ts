@@ -77,7 +77,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         const date = priced.billing.trial_end ?? priced.billing.period_end
         if (!date) throw new Error(t('a_billed_home_has_no_billing_period'))
         return t(priced.billing.trial_end ? 'value_1_once_your_free_trial_ends_on_value_2_it_is' : 'value_1_billed_on_your_next_invoice_on_value_2', {
-          value_1: change, value_2: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date)),
+          value_1: change, value_2: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: organization.timezone }).format(new Date(date)),
         })
       }
       const disclosure = await billing()

@@ -4315,7 +4315,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(name)
       await next.dblclick()
       await expect(introduction).toBeVisible()
-      await expect(kind.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+      await expect(kind.getByTestId('dashboard-navbar-close')).toBeVisible()
       await expect(createPracticeArea).toBeEnabled()
       const untouched = await page.request.get(`/api/dashboard/catalog?${new URLSearchParams({ org: legal.slug, document: 'true', pagination: 'grid', kind: 'service', q: name })}`)
       expect(untouched.status()).toBe(200)

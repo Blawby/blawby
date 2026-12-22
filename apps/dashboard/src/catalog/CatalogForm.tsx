@@ -469,8 +469,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     if (hidden.length) setDraft(current => ({ ...current, ...Object.fromEntries(hidden.map(field => [field.key, ''])) }))
   }, [draft])
   // A form in steps shows only the fields of the step the reader is on.
-  // The field being typed in stays while it is, even emptied: it goes once the reader leaves it.
-  const here = (field: CatalogField) => (shown(field) || focused === field.key) && (!step || step.fields.includes(field.key))
+  // A line shown because it is filled stays while it is being typed in, even emptied: it goes once the reader leaves it.
+  const here = (field: CatalogField) => (shown(field) || focused === field.key && field.visible_when?.every(rule => 'filled' in rule)) && (!step || step.fields.includes(field.key))
   const toggles = step?.controls ? [] : formFields.filter(field => field.kind === 'toggle' && !field.inline_toggle && here(field))
   const fields = formFields.filter(field => (field.kind !== 'toggle' || step?.controls || field.inline_toggle) && here(field))
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.

@@ -7,7 +7,6 @@ import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from '~/shared/reservation-hours'
 import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from "~/server/utils/organization-events";
 import { HTTPError } from 'nitro'
-import { platformText } from '~/shared/platform-locales'
 import { executeBatch, queryAll, queryFirst, type BatchQuery } from "~/server/db";
 import { isValidTimezone, normalizeTimezone } from "~/utils/timezone";
 import { toE164 } from "~/utils/phone";
@@ -732,34 +731,18 @@ export async function deleteLocation(
   db: D1Database,
   organizationId: string,
   locationIdOrSlug: string,
-  locale = 'en',
 ) {
   const existing = await loadLocation(db, organizationId, locationIdOrSlug);
   if (!existing) {
     return { status: 404, data: { error: "Location not found." } };
   }
   const locationId = existing.id;
-  const refusal = (reason: 'checkout' | 'home' | 'bookings' | 'orders' | 'conversations') =>
-    ({ status: 409, data: { error: platformText(locale, `cms.location_has_${reason}`), code: `LOCATION_HAS_${reason.toUpperCase()}` } });
-  // What the location cannot be deleted from under: records that name it and are kept, cancelled bookings and the stays of a removed home included.
-  const held = await queryFirst<{ reason: Parameters<typeof refusal>[0] | null }>(db, `SELECT CASE
-      WHEN EXISTS (SELECT 1 FROM payment_checkout_holds WHERE organization_id = ?1 AND location_id = ?2 AND status = 'active' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')) THEN 'checkout'
-      WHEN EXISTS (SELECT 1 FROM product_stay_configs home JOIN products p ON p.id = home.product_id WHERE home.organization_id = ?1 AND home.location_id = ?2 AND p.removed_at IS NULL) THEN 'home'
-      WHEN EXISTS (SELECT 1 FROM product_sessions s JOIN bookings b ON b.organization_id = s.organization_id AND b.product_id = s.product_id AND b.product_session_id = s.id WHERE s.organization_id = ?1 AND s.location_id = ?2)
-        OR EXISTS (SELECT 1 FROM product_stay_configs home JOIN bookings b ON b.organization_id = home.organization_id AND b.product_id = home.product_id WHERE home.organization_id = ?1 AND home.location_id = ?2) THEN 'bookings'
-      WHEN EXISTS (SELECT 1 FROM orders WHERE organization_id = ?1 AND location_id = ?2) THEN 'orders'
-      WHEN EXISTS (SELECT 1 FROM conversations WHERE organization_id = ?1 AND location_id = ?2 AND kind <> 'booking')
-        OR EXISTS (SELECT 1 FROM product_sessions s JOIN conversations c ON c.organization_id = s.organization_id AND c.product_session_id = s.id WHERE s.organization_id = ?1 AND s.location_id = ?2)
-        OR EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = ?1 AND location_id = ?2) THEN 'conversations'
-      END AS reason`, [organizationId, locationId]);
-  if (held?.reason) return refusal(held.reason);
+  const checkoutConflict = { status: 409, data: { error: "This location has an active checkout. Leave it in place until checkout finishes." } };
+  if (await queryFirst(db, "SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1", [organizationId, locationId])) return checkoutConflict;
   const now = new Date().toISOString();
   const statements = [
     { query: `UPDATE business_locations SET updated_at=NULL WHERE id=? AND organization_id=?
       AND EXISTS (SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, params: [locationId, organizationId, organizationId, locationId] },
-    // A deleted post's publications are kept without it, and a session moved to another location outlives the hours it was made from.
-    { query: 'UPDATE post_publications SET post_id = NULL, updated_at = ? WHERE organization_id = ? AND post_id IN (SELECT id FROM content_documents WHERE organization_id = ? AND location_id = ?)', params: [now, organizationId, organizationId, locationId] },
-    { query: 'UPDATE product_sessions SET availability_rule_id = NULL, updated_at = ? WHERE organization_id = ? AND availability_rule_id IN (SELECT id FROM product_availability_rules WHERE organization_id = ? AND location_id = ?)', params: [now, organizationId, organizationId, locationId] },
     ...(await loadContentDocuments()).prepareContentDocumentDeletion({ locationId, organizationId}),
     ...(await loadLocalization()).resourceLocalizationDeletionQueries('business_location', { query: 'SELECT id FROM business_locations WHERE id = ? AND organization_id = ?', params: [locationId, organizationId] }),
     // Deleting a location does NOT delete the products it offered: the
@@ -804,7 +787,7 @@ export async function deleteLocation(
   let batchResults;
   try { batchResults = await executeBatch(db, statements); }
   catch (error) {
-    if (/NOT NULL constraint failed: business_locations\.updated_at/.test(error instanceof Error ? error.message : String(error))) return refusal('checkout');
+    if (/NOT NULL constraint failed: business_locations\.updated_at/.test(error instanceof Error ? error.message : String(error))) return checkoutConflict;
     throw error;
   }
   const deleteResult = batchResults.at(-1);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { allHomesColumns, allHomesDateLabels, barAnatomy, barStretches, stayLanes, staysInView } from '../../shared/all-homes-layout.ts'
+import { allHomesColumns, allHomesDateLabels, barAnatomy, barStretches, stayLanes, stayPaymentWords, staysInView } from '../../shared/all-homes-layout.ts'
 import type { CalendarStay } from '../../shared/home-calendar-viewport.ts'
 
 const stay = (booking_id: string, check_in_date: string, check_out_date: string, more: Partial<CalendarStay> = {}): CalendarStay => ({
@@ -23,6 +23,10 @@ test('a bar gives up its guest count, amount, channel mark and name in that orde
     [86, ['initial', 'status']], [58, ['initial', 'status']],
     [57, ['status', 'alone']],
   ])
+  // A long bar shows no more than fits beside each other on screen.
+  const long = view([stay('Marcus', '2026-11-02', '2026-11-12', { channel: 'direct', adults: 6, dues: [{ from: '2026-11-02', to: '2026-11-12', owed: true, label: '$2,480 due' }] })]).bars[0]!
+  const { anatomy, room } = barStretches(long, 1, 200)[0]![0]!
+  assert.deepEqual([anatomy.guests, anatomy.amount, Math.ceil(room.amount), Math.ceil(room.status)], [false, true, 183, 109])
   // Larger text needs a wider bar for the same words.
   assert.deepEqual(shown(214, 1.5), ['mark', 'name', 'status'])
   // An overbooked bar leads with its mark at the width where it has room for the initial beside it.
@@ -57,6 +61,10 @@ test('an ongoing lease is green on its billed months and navy on the nights afte
   assert.deepEqual(stretches(), [[0, 'paid'], [january, 'upcoming'], [february, 'unknown']])
   assert.deepEqual(stretches({ dues: undefined }), [[0, 'paid'], [february, 'unknown']])
   assert.deepEqual(stretches({ dues: undefined, billed_nights: undefined }), [[0, 'unknown']])
+  // In words it is one true thing.
+  const words = (more: Partial<CalendarStay>) => stayPaymentWords({ ...lease, dues: undefined, ...more }, { unknown: 'unknown', paid: 'paid', paid_through: 'paid through {value_1}', upcoming: 'upcoming', overdue: 'overdue' }, date => date)
+  assert.deepEqual([words({}), words({ check_out_date: '2027-02-01' }), words({ billed_nights: undefined }), words({ dues: lease.dues })],
+    [['paid through 2027-01-31'], ['paid'], ['unknown'], ['upcoming']])
 })
 
 test('overlapping stays keep a lane each for their whole length, with the other one scrolled away', () => {

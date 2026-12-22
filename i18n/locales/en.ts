@@ -4368,6 +4368,7 @@ export default {
     "payment_overdue": "Payment overdue",
     "payment_status_unavailable": "Payment status unavailable",
     "paid_in_full": "Paid in full",
+    "paid_through": "Paid through {value_1}",
     "payment_upcoming": "Payment upcoming",
     "value_1_checks_out_value_2": "{value_1} · checks out {value_2}",
     "no_price": "No price",

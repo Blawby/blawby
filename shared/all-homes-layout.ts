@@ -171,20 +171,25 @@ function paidNights(stay: PaidStay): Dates | null {
 }
 type PaidStay = Pick<CalendarStay, 'payment_status' | 'total_minor' | 'paid_minor' | 'billed_nights' | 'check_in_date' | 'check_out_date'>
 
-/** What a stay's money says in words: its unpaid parts, or, with none, whether its nights are paid. */
-export function stayPaymentStates(stay: PaidStay & Pick<CalendarStay, 'dues'>): BarState[] {
+/**
+ * What a stay's money says in words: its unpaid parts, or, with none, whether it is paid: whole, or through the last night billed. A bar whose first
+ * nights were never billed has no one true date to say.
+ */
+export function stayPaymentWords(stay: PaidStay & Pick<CalendarStay, 'dues'>, labels: HomeCalendarViewport['labels']['payment_states'], day: (date: string) => string): string[] {
   const dues = stay.dues ?? []
-  if (dues.length) return [...dues.some(due => due.owed) ? ['overdue' as const] : [], ...dues.some(due => !due.owed) ? ['upcoming' as const] : []]
+  if (dues.length) return [...dues.some(due => due.owed) ? [labels.overdue] : [], ...dues.some(due => !due.owed) ? [labels.upcoming] : []]
   const paid = paidNights(stay)
-  if (!paid || paid.from >= stay.check_out_date || paid.to <= stay.check_in_date) return ['unknown']
-  return paid.from <= stay.check_in_date && paid.to >= stay.check_out_date ? ['paid'] : ['paid', 'unknown']
+  if (!paid || paid.from > stay.check_in_date || paid.to <= stay.check_in_date) return [labels.unknown]
+  return [paid.to >= stay.check_out_date ? labels.paid : labels.paid_through.replace('{value_1}', day(addLocalDays(paid.to, -1)))]
 }
 
 /** What a stretch of a bar shows. `alone` is the one item, centred, of a stretch with no room for two. */
 export type BarAnatomy = { alert: boolean; mark: boolean; name?: 'name' | 'initial'; guests: boolean; status: boolean; amount: boolean; alone: boolean }
 export type BarStretch = { left: number; right: number; state: BarState; amount?: string; anatomy: BarAnatomy
-  /** How far its payment moves to stay in view while its end is past the last date on screen. */
-  travel: number }
+  /** The width on screen that its status icon, its amount and its guest count each need, beside all that outlasts them. */
+  room: { status: number; amount: number; guests: number }
+  /** How far its status icon moves to take the place of an amount with no room. */
+  amountWidth: number }
 
 /** A character's width in Poppins Medium in hundredths of its size, from the space to the tilde. */
 const POPPINS = '2633338865807718505051722359255265355860656465566464253162785954997063787153527871275764458973796079646157697099666156497249668026686860686234686527275627996564686839543865588350594852335256'
@@ -203,31 +208,39 @@ export function barTextWidth(text: string, fontSize: number) {
 /** A longer name than this gives up its end before the bar gives up anything else. */
 const NAME_ROOM = 64
 
-/**
- * What fits in a stretch of a bar. As it narrows the guest count goes first, then the amount, then the channel's mark, and then the name becomes its
- * initial. The status icon and the overbooked mark stay to the end; a stretch with no room
- * for two items keeps one, centred.
- */
-export function barAnatomy(width: number, content: { overbooked?: boolean; channel?: boolean; name?: string; guests?: number; amount?: string }, scale = 1): BarAnatomy {
-  const { padding, gap, mark, icon, initial, name: nameStyle, figure } = allHomesVisual.reservation
+type BarContent = { overbooked?: boolean; channel?: boolean; name?: string; guests?: number; amount?: string }
+function barItems(content: BarContent, scale: number) {
+  const { gap, mark, icon, initial, name: nameStyle, figure } = allHomesVisual.reservation
   const words = (text: string, size: number) => barTextWidth(text, size) * scale
   const status = content.amount !== undefined
-  const sizes = {
+  return {
     alert: content.overbooked ? icon : 0, mark: content.channel ? mark : 0,
     name: content.name === undefined ? 0 : Math.min(words(content.name, nameStyle.fontSize), NAME_ROOM * scale), initial: content.name === undefined ? 0 : initial,
     guests: content.guests ? icon + gap + words(String(content.guests), figure.fontSize) : 0,
     status: status ? icon : 0, amount: status ? words(content.amount!, figure.fontSize) : 0,
   }
-  const steps: Array<Array<keyof typeof sizes>> = [
+}
+type BarItem = keyof ReturnType<typeof barItems>
+function lineWidth(sizes: Record<BarItem, number>, items: BarItem[]) {
+  const { padding, gap } = allHomesVisual.reservation
+  const shown = items.map(item => sizes[item]).filter(Boolean)
+  return 2 * padding + shown.reduce((sum, size) => sum + size, 0) + gap * Math.max(0, shown.length - 1)
+}
+
+/**
+ * What fits in a stretch of a bar. As it narrows the guest count goes first, then the amount, then the channel's mark, and then the name becomes its
+ * initial. The status icon and the overbooked mark stay to the end; a stretch with no room for two items keeps one, centred.
+ */
+export function barAnatomy(width: number, content: BarContent, scale = 1): BarAnatomy {
+  const sizes = barItems(content, scale)
+  const status = content.amount !== undefined
+  const steps: BarItem[][] = [
     ['alert', 'mark', 'name', 'guests', 'status', 'amount'], ['alert', 'mark', 'name', 'status', 'amount'],
     ['alert', 'mark', 'name', 'status'], ['alert', 'name', 'status'], ['alert', 'initial', 'status'],
     ...content.overbooked && status ? [['alert' as const, 'status' as const]] : [],
   ]
-  const step = steps.find(items => {
-    const shown = items.map(item => sizes[item]).filter(Boolean)
-    return 2 * padding + shown.reduce((sum, size) => sum + size, 0) + gap * Math.max(0, shown.length - 1) <= width
-  })
-  const shows = (item: keyof typeof sizes) => Boolean(step?.includes(item) && sizes[item])
+  const step = steps.find(items => lineWidth(sizes, items) <= width)
+  const shows = (item: BarItem) => Boolean(step?.includes(item) && sizes[item])
   if (step) return { alert: shows('alert'), mark: shows('mark'), name: shows('name') ? 'name' : shows('initial') ? 'initial' : undefined, guests: shows('guests'), status, amount: shows('amount'), alone: false }
   const alert = !status && Boolean(content.overbooked)
   return { alert, mark: false, name: status || alert || content.name === undefined ? undefined : 'initial', guests: false, status, amount: false, alone: true }
@@ -236,8 +249,9 @@ export function barAnatomy(width: number, content: { overbooked?: boolean; chann
 /**
  * Each part of a bar as its stretches, cut where an unpaid or a paid part of the stay begins or ends. A stretch takes its most urgent amount, owed before upcoming,
  * and counts the others on the same nights. The guest is named once, on the first stretch with room for the name, or else on the widest.
+ * No stretch shows more than fits in `inView`, the width of the dates on screen.
  */
-export function barStretches(bar: VisibleStay, scale = 1): BarStretch[][] {
+export function barStretches(bar: VisibleStay, scale = 1, inView = Infinity): BarStretch[][] {
   const { stay } = bar
   const parts = bar.parts.map(part => {
     const edges = [...new Set([part.left, part.right, ...[...bar.dues, ...bar.paid ? [bar.paid] : []].flatMap(({ left, right }) => [left, right])])].filter(edge => edge >= part.left && edge <= part.right).sort((a, b) => a - b)
@@ -251,14 +265,16 @@ export function barStretches(bar: VisibleStay, scale = 1): BarStretch[][] {
   })
   const caption = { overbooked: stay.overbooked, channel: Boolean(stay.channel), name: stay.label, guests: stay.adults + stay.children }
   const all = parts.flat()
-  const named = all.find(({ left, right, amount }) => barAnatomy(right - left, { ...caption, amount }, scale).name === 'name')
+  const named = all.find(({ left, right, amount }) => barAnatomy(Math.min(right - left, inView), { ...caption, amount }, scale).name === 'name')
     ?? all.reduce<typeof all[number] | undefined>((widest, stretch) => widest && widest.right - widest.left >= stretch.right - stretch.left ? widest : stretch, undefined)
-  const { padding, gap, icon, figure } = allHomesVisual.reservation
   return parts.map(stretches => stretches.map(stretch => {
-    const width = stretch.right - stretch.left
-    const anatomy = barAnatomy(width, { ...(stretch === named ? caption : {}), amount: stretch.amount }, scale)
-    const payment = 2 * padding + icon + (anatomy.amount ? gap + barTextWidth(stretch.amount!, figure.fontSize) * scale : 0)
-    return { ...stretch, anatomy, travel: anatomy.status && !anatomy.alone ? Math.max(0, width - payment) : 0 }
+    const content = { ...(stretch === named ? caption : {}), amount: stretch.amount }
+    const anatomy = barAnatomy(Math.min(stretch.right - stretch.left, inView), content, scale)
+    const sizes = barItems(content, scale)
+    const kept: BarItem[] = [...(['alert', 'mark', 'status'] as const).filter(item => anatomy[item]), ...anatomy.name ? [anatomy.name] : []]
+    const priced: BarItem[] = anatomy.amount ? [...kept, 'amount'] : kept
+    return { ...stretch, anatomy, amountWidth: anatomy.amount ? allHomesVisual.reservation.gap + sizes.amount : 0,
+      room: { status: lineWidth(sizes, kept), amount: lineWidth(sizes, priced), guests: lineWidth(sizes, anatomy.guests ? [...priced, 'guests'] : priced) } }
   }))
 }
 

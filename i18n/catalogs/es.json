@@ -2655,6 +2655,7 @@
   "cms.payment_overdue": "Pago vencido",
   "cms.payment_status_unavailable": "Estado del pago no disponible",
   "cms.paid_in_full": "Pagado en su totalidad",
+  "cms.paid_through": "Pagado hasta el {value_1} inclusive",
   "cms.payment_upcoming": "Pago próximo",
   "cms.payment_was_canceled_your_plan_was_not_changed": "El pago se canceló. Tu plan no cambió.",
   "cms.payments": "Pagos",

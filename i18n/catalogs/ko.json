@@ -2655,6 +2655,7 @@
   "cms.payment_overdue": "결제 기한 경과",
   "cms.payment_status_unavailable": "결제 상태를 확인할 수 없음",
   "cms.paid_in_full": "전액 결제됨",
+  "cms.paid_through": "{value_1}까지 결제됨",
   "cms.payment_upcoming": "결제 예정",
   "cms.payment_was_canceled_your_plan_was_not_changed": "결제가 취소되었습니다. 요금제는 변경되지 않았습니다.",
   "cms.payments": "결제",

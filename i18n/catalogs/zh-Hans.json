@@ -2655,6 +2655,7 @@
   "cms.payment_overdue": "付款逾期",
   "cms.payment_status_unavailable": "付款状态不可用",
   "cms.paid_in_full": "已全额付款",
+  "cms.paid_through": "已付款至{value_1}",
   "cms.payment_upcoming": "即将付款",
   "cms.payment_was_canceled_your_plan_was_not_changed": "付款已取消。套餐未更改。",
   "cms.payments": "付款",

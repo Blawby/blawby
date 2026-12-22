@@ -149,7 +149,7 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
 type RowProps = {
   row: CalendarRow; columns: Column[]; stays: StayParts; bars?: HomeStays
   left: number; homeWidth: number; bodyWidth: number; scale: number; cellWidth: number; rowHeight: number; trackWidth: number
-  today: string; compact: boolean; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
+  today: string; compact: boolean; dayLabel: (date: string) => string; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   press: (home: string, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', home: string, day: string) => void
   keyDown: (event: GridKeyEvent, home: string, day: string, stay?: CalendarStay) => void
@@ -219,7 +219,7 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   </Pressable>
 })
 
-const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
   const compactStatus = compact && Boolean(row.status_label)
@@ -237,14 +237,14 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
     <View style={[styles.cells, { left }]}>{cells}{bars?.bars.map(bar => bar.parts.length ? <ReservationBar key={bar.key}
       bar={bar} viewport={viewport} start={left - homeWidth + bar.left} scale={scale}
-      home={home.internal_name} labels={labels} colors={colors}
+      home={home.internal_name} labels={labels} dayLabel={dayLabel} colors={colors}
       open={() => press(home.product_id, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, home.product_id, bar.day.date, bar.stay)}
       onBlur={() => blurStay(bar.stay.booking_id)} /> : null)}{bars?.crowds.map((crowd) => {
       // More stays than the row can show on these nights: the count opens the home on that held date, as the night under it does.
       const column = columns[Math.min(columns.length - 1, Math.floor(crowd.at / cellWidth))]!
       return <Pressable key={crowd.left} testID={`stays-more-${home.product_id}-${column.date}`} accessibilityRole="button"
         accessibilityLabel={[home.internal_name, column.label, `+${crowd.count}`].join(', ')} onPress={() => press(home.product_id, column.date)}
-        style={{ position: 'absolute', left: crowd.left, width: crowd.right - crowd.left, top: crowd.top, height: crowd.height, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.secondary }}>
+        style={{ position: 'absolute', left: crowd.left, width: crowd.right - crowd.left, top: crowd.top, height: crowd.height, alignItems: 'center', justifyContent: 'center', borderRadius: 5, backgroundColor: colors.secondary }}>
         <Text style={{ color: colors.background, fontSize: 12, fontWeight: '600' }}>+{crowd.count}</Text>
       </Pressable>
     })}</View>
@@ -751,12 +751,13 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     resizeRows('content', height)
     focusCell()
   }, [resizeRows, focusCell])
+  const dayLabel = useCallback((date: string) => format.bookingDay.format(Date.parse(date)), [format])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} bodyWidth={bodyWidth} scale={Math.max(1, fontScale)} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-      today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
+      today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} dayLabel={dayLabel} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
+  ), [columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [

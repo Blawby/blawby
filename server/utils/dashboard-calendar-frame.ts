@@ -44,7 +44,7 @@ function barStretch({ left, right, state, amount, anatomy }: BarStretch, partLef
   const name = anatomy.name === 'name' ? text(stay.label, 'cf-guest') : anatomy.name ? `<span class="cf-avatar">${text(Array.from(stay.label)[0]?.toLocaleUpperCase() ?? '', 'cf-initial')}</span>` : ''
   const caption = `${anatomy.alert ? icon('triangle-alert', size) : ''}${anatomy.mark ? channelMark(stay.channel!) : ''}${name}${
     anatomy.guests ? `<span class="cf-pair">${icon('users', size)}${text(String(stay.adults + stay.children), 'cf-figure')}</span>` : ''}`
-  const payment = anatomy.status ? `<span class="cf-pair cf-payment">${icon(state === 'overdue' ? 'circle-alert' : 'clock', size)}${anatomy.amount ? text(amount!, 'cf-figure') : ''}</span>` : ''
+  const payment = anatomy.status ? `<span class="cf-end"><span class="cf-pair cf-payment">${icon(state === 'overdue' ? 'circle-alert' : 'clock', size)}${anatomy.amount ? text(amount!, 'cf-figure') : ''}</span></span>` : ''
   return `<span class="cf-stretch cf-${state}${anatomy.alone ? ' cf-alone' : ''}" style="left:${px(left - partLeft)};width:${px(right - left)}">${caption ? `<span class="cf-caption">${caption}</span>` : ''}${payment}</span>`
 }
 
@@ -193,8 +193,10 @@ ${root} .cf-caption>.cf-guest{${css(bar.name)};min-width:0;flex-shrink:1;overflo
 ${root} .cf-figure{${css(bar.figure)}}
 ${root} .cf-caption b{width:${bar.mark}px;text-align:center;font-size:13px;font-weight:700}
 ${root} .cf-caption img{width:${bar.mark}px;height:${bar.mark}px;border-radius:${bar.mark / 2}px;object-fit:contain}
-/* The payment stays in view while its end is past the last date on screen, and has its bar's ground over the caption. */
-${root} .cf-payment{position:sticky;right:0;align-self:stretch;margin-left:auto;padding-left:${bar.gap}px;padding-right:${bar.padding}px;background:var(--cf-fill)}
+/* The payment stays in view, beside the caption, while its end is past the last date on screen. */
+${root} .cf-end{display:flex;flex:1 0 auto;align-self:stretch}
+${root} .cf-payment{position:sticky;right:0;margin-left:auto;padding-left:${bar.gap}px;padding-right:${bar.padding}px;background:var(--cf-fill)}
+${root} .cf-alone .cf-end{flex:none}
 ${root} .cf-alone .cf-payment{position:static;margin:0;padding:0}
 ${root} .cf-avatar{width:${bar.initial}px;height:${bar.initial}px;border-radius:${bar.initial / 2}px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:currentColor}
 ${root} .cf-initial{color:var(--cf-fill)}

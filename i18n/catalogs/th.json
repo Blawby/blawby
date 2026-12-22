@@ -2690,6 +2690,7 @@
   "cms.payment_overdue": "ชำระเงินเกินกำหนด",
   "cms.payment_status_unavailable": "ไม่มีข้อมูลสถานะการชำระเงิน",
   "cms.paid_in_full": "ชำระครบแล้ว",
+  "cms.paid_through": "ชำระแล้วถึง {value_1}",
   "cms.payment_upcoming": "มีกำหนดชำระเงินที่จะถึง",
   "cms.payment_was_canceled_your_plan_was_not_changed": "ยกเลิกการชำระเงินแล้ว แพ็กเกจของคุณไม่ได้เปลี่ยนแปลง",
   "cms.payments": "การชำระเงิน",

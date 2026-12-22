@@ -1969,7 +1969,7 @@ export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, no
   const readiness = turnover == null ? null : turnoverReadiness(JSON.parse(turnover) as StoredTurnover, stay.starts_at, now, locale)
   if (!access.manage) return { ...stayTurnover(stay), readiness } as StayDetailView<A>
   if (offline === undefined || online === undefined) throw new Error('The stay detail query did not return its payment data')
-  const money = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, rent_due_day, rent_schedule_json })
+  const { billed_nights: _billedNights, ...money } = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, rent_due_day, rent_schedule_json })
   return { ...stay, guest_image_url, ...money, online_payment: money.online_payments[0] ?? null, readiness } as StayDetailView<A>
 }
 
@@ -2038,7 +2038,7 @@ export interface StayCalendarStay {
   paid_minor?: number
   /** Where the whole stay stands, from the same ledger as its detail; null where its channel collects. */
   payment_status?: StayMoney['payment_status']
-  /** On a stay with a rent schedule, the nights its billed months cover: nothing after them, or before them, has been billed. Left out once a refund leaves less than those months were paid. */
+  /** On a stay with a rent schedule, the nights its billed months cover: nothing after them, or before them, has been billed. Left out once a refund has cut into the rent of one. */
   billed_nights?: { from: string; to: string }
   owed_minor?: number
   /** Each unpaid part of it and the nights it pays for, oldest first: a month's own nights, or the whole stay for a balance or a deposit. `owed` once it has fallen due. */
@@ -2224,10 +2224,7 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
   }
   const totals = stayMoney(ledgerStay(record), money, now)
   const owed = bookingDues({ ...record, created_at: record.created_at, deposit_minor: record.deposit_minor ?? null, deposit_received_minor }, totals, now)
-  const months = money.rent_schedule_json && !money.installments_json ? totals.installments : null
-  const billed = months?.length && months.reduce((sum, month) => sum + month.paid_minor, 0) <= totals.paid_minor
-    ? { billed_nights: { from: months[0]!.period_start, to: months.at(-1)!.period_end } } : {}
-  return { total_minor: record.total_minor, paid_minor: totals.paid_minor, payment_status: totals.payment_status, ...billed, ...duesOnCalendar(record, owed) }
+  return { total_minor: record.total_minor, paid_minor: totals.paid_minor, payment_status: totals.payment_status, ...(totals.billed_nights ? { billed_nights: totals.billed_nights } : {}), ...duesOnCalendar(record, owed) }
 }
 
 function homesWithPhotosFrom<T extends StayHomeSelection>(

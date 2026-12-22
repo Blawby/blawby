@@ -2655,6 +2655,7 @@
   "cms.payment_overdue": "Paiement en retard",
   "cms.payment_status_unavailable": "Statut du paiement indisponible",
   "cms.paid_in_full": "Payé en totalité",
+  "cms.paid_through": "Payé jusqu’au {value_1} inclus",
   "cms.payment_upcoming": "Paiement à venir",
   "cms.payment_was_canceled_your_plan_was_not_changed": "Le paiement a été annulé. Votre offre n’a pas changé.",
   "cms.payments": "Paiements",

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:2e5e89905518f129137ceb66ebd5d8c44e65bbea44c1fb06fcd48b5032af5a2e",
-  "documentationFingerprint": "sha256:f5af20726ceccca90b78ae8e631bece29249418f3c2ff9ec3109b3b083dd5013",
+  "fingerprint": "sha256:bd8717470e37d066c7f84b8aa36dc8f902a313391233bb8e18ea707de341cd92",
+  "documentationFingerprint": "sha256:c09959527dd42f98c2450a1831b4b779445f2937b199be950c07c02d7658e903",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -10738,7 +10738,7 @@
                       ]
                     },
                     "property_type_group": {
-                      "description": "apartments: apartment, condominium, serviced_apartment, loft; houses: house, townhouse, bungalow, cabin, chalet, earthhouse, hut, lighthouse, villa, dome, cottage, farmstay, houseboat, tiny_house; secondary_units: guesthouse, private_suite, farmstay; unique_homes: boat, castle, cave, earthhouse, hut, igloo, island, lighthouse, plane, rv, tent, tipi, train, treehouse, yurt, other, dome, barn, campsite, farmstay, houseboat, tiny_house, windmill, bus, holiday_park, ranch, religious_building, riad, shipping_container, tower; bnb: bnb, nature_eco_lodge, farmstay; boutique_hotels_and_more: boutique_hotel, nature_eco_lodge, hostel, serviced_apartment, aparthotel, hotel, resort. Set both or neither.",
+                      "description": "apartments: apartment, condominium, serviced_apartment, loft; houses: house, townhouse, bungalow, cabin, chalet, earthhouse, hut, lighthouse, villa, dome, cottage, farmstay, houseboat, tiny_house; secondary_units: guesthouse, private_suite, farmstay; unique_homes: boat, castle, cave, earthhouse, hut, igloo, island, lighthouse, plane, rv, tent, tipi, train, treehouse, yurt, other, dome, barn, campsite, farmstay, houseboat, tiny_house, windmill, bus, holiday_park, ranch, religious_building, riad, shipping_container, tower; bnb: bnb, nature_eco_lodge, farmstay; boutique_hotels_and_more: boutique_hotel, nature_eco_lodge, hostel, serviced_apartment, aparthotel, hotel, resort. Needed only for a type in several groups.",
                       "enum": [
                         "apartments",
                         "houses",
@@ -30440,7 +30440,7 @@
                 ]
               },
               "property_type_group": {
-                "description": "apartments: apartment, condominium, serviced_apartment, loft; houses: house, townhouse, bungalow, cabin, chalet, earthhouse, hut, lighthouse, villa, dome, cottage, farmstay, houseboat, tiny_house; secondary_units: guesthouse, private_suite, farmstay; unique_homes: boat, castle, cave, earthhouse, hut, igloo, island, lighthouse, plane, rv, tent, tipi, train, treehouse, yurt, other, dome, barn, campsite, farmstay, houseboat, tiny_house, windmill, bus, holiday_park, ranch, religious_building, riad, shipping_container, tower; bnb: bnb, nature_eco_lodge, farmstay; boutique_hotels_and_more: boutique_hotel, nature_eco_lodge, hostel, serviced_apartment, aparthotel, hotel, resort. Set both or neither.",
+                "description": "apartments: apartment, condominium, serviced_apartment, loft; houses: house, townhouse, bungalow, cabin, chalet, earthhouse, hut, lighthouse, villa, dome, cottage, farmstay, houseboat, tiny_house; secondary_units: guesthouse, private_suite, farmstay; unique_homes: boat, castle, cave, earthhouse, hut, igloo, island, lighthouse, plane, rv, tent, tipi, train, treehouse, yurt, other, dome, barn, campsite, farmstay, houseboat, tiny_house, windmill, bus, holiday_park, ranch, religious_building, riad, shipping_container, tower; bnb: bnb, nature_eco_lodge, farmstay; boutique_hotels_and_more: boutique_hotel, nature_eco_lodge, hostel, serviced_apartment, aparthotel, hotel, resort. Needed only for a type in several groups.",
                 "enum": [
                   "apartments",
                   "houses",
@@ -132376,7 +132376,7 @@
                 ]
               },
               "property_type_group": {
-                "description": "apartments: apartment, condominium, serviced_apartment, loft; houses: house, townhouse, bungalow, cabin, chalet, earthhouse, hut, lighthouse, villa, dome, cottage, farmstay, houseboat, tiny_house; secondary_units: guesthouse, private_suite, farmstay; unique_homes: boat, castle, cave, earthhouse, hut, igloo, island, lighthouse, plane, rv, tent, tipi, train, treehouse, yurt, other, dome, barn, campsite, farmstay, houseboat, tiny_house, windmill, bus, holiday_park, ranch, religious_building, riad, shipping_container, tower; bnb: bnb, nature_eco_lodge, farmstay; boutique_hotels_and_more: boutique_hotel, nature_eco_lodge, hostel, serviced_apartment, aparthotel, hotel, resort. Set both or neither.",
+                "description": "apartments: apartment, condominium, serviced_apartment, loft; houses: house, townhouse, bungalow, cabin, chalet, earthhouse, hut, lighthouse, villa, dome, cottage, farmstay, houseboat, tiny_house; secondary_units: guesthouse, private_suite, farmstay; unique_homes: boat, castle, cave, earthhouse, hut, igloo, island, lighthouse, plane, rv, tent, tipi, train, treehouse, yurt, other, dome, barn, campsite, farmstay, houseboat, tiny_house, windmill, bus, holiday_park, ranch, religious_building, riad, shipping_container, tower; bnb: bnb, nature_eco_lodge, farmstay; boutique_hotels_and_more: boutique_hotel, nature_eco_lodge, hostel, serviced_apartment, aparthotel, hotel, resort. Needed only for a type in several groups.",
                 "enum": [
                   "apartments",
                   "houses",
@@ -145715,7 +145715,7 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:b96556a34f73afc35bf145bfca126f7402abc657e134b49e53f766787da80497",
+        "create_product": "sha256:8e68a70b821e3ceb20d2a39a5d9b246fadde7c5166073484b889ad5c1c4baa41",
         "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
@@ -145725,7 +145725,7 @@
         "reorder_collections": "sha256:baca48ffb3451b425fffbbf5aa57183d5c4c94b2bca2d4327c402ce1642cf7ee",
         "set_collection_products": "sha256:82212aa8f41ffe80af08867d881ee24e04997fab87dca680edd82eb20f27dd24",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_product": "sha256:d0f4f22d9303fa2d26bc52920cd76d28084b201b6a892e209a7ec7c4a29fa608"
+        "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c"
       }
     },
     {
@@ -145769,7 +145769,7 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
-        "create_product": "sha256:b96556a34f73afc35bf145bfca126f7402abc657e134b49e53f766787da80497",
+        "create_product": "sha256:8e68a70b821e3ceb20d2a39a5d9b246fadde7c5166073484b889ad5c1c4baa41",
         "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
@@ -145852,7 +145852,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:b96556a34f73afc35bf145bfca126f7402abc657e134b49e53f766787da80497",
+        "create_product": "sha256:8e68a70b821e3ceb20d2a39a5d9b246fadde7c5166073484b889ad5c1c4baa41",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
         "get_site_page": "sha256:153759d8986626fa9eadcd8310b33883a06fb2743885cb75d0086c23f3697637",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
@@ -145885,7 +145885,7 @@
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "replace_product_weekly_schedule": "sha256:cf18280909c4b4237236c8dc06b721974dafcce3b742f199fad0469499d06de7",
         "set_product_booking_config": "sha256:5de08d133701c8675fe342ff6b982c2877f9ffefefea6377f18b899c5eba50d3",
-        "update_product": "sha256:d0f4f22d9303fa2d26bc52920cd76d28084b201b6a892e209a7ec7c4a29fa608"
+        "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c"
       }
     },
     {
@@ -145904,7 +145904,7 @@
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
         "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74",
-        "update_product": "sha256:d0f4f22d9303fa2d26bc52920cd76d28084b201b6a892e209a7ec7c4a29fa608",
+        "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c",
         "update_site_page": "sha256:1515bc40faee706b8951b5208afacc2d92a6440e872d3257d6f40d14e2db790d"
       }
     },
@@ -145927,7 +145927,7 @@
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "update_product": "sha256:d0f4f22d9303fa2d26bc52920cd76d28084b201b6a892e209a7ec7c4a29fa608"
+        "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c"
       }
     }
   ]

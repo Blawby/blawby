@@ -1,5 +1,5 @@
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
-import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
+import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, stayPropertyTypeGroupsOf, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { assertResponsibleMember, ASSIGNED_SERVICE_SQL, assignedOfferingCondition, memberAccessPrincipal, resolveMembership, type OfferingReadScope } from '~/server/utils/member-access'
 import { assertPublishedHost } from '~/server/utils/public-provider'
@@ -1107,11 +1107,19 @@ function stayCount(stay: Record<string, unknown>, field: string, min: number, ma
   return value as number | null
 }
 
-/** Airbnb's property group and a type it offers, both or neither. */
+// A new type sent alone keeps the saved group when that group offers it; otherwise its group comes from the type.
+function retypedGroup(current: Pick<ProductStayConfig, 'property_type_group'>, patch: Record<string, unknown> | undefined) {
+  if (!patch || !Object.hasOwn(patch, 'property_type') || Object.hasOwn(patch, 'property_type_group')) return {}
+  return { property_type_group: isStayPropertyType(current.property_type_group, patch.property_type) ? current.property_type_group : null }
+}
+
+/** Airbnb's property group and a type it offers, both or neither; a type offered in one group needs no group. */
 function stayPropertyType(stay: Record<string, unknown>): Pick<ProductStayConfig, 'property_type_group' | 'property_type'> {
-  const group = stay.property_type_group ?? null
   const type = stay.property_type ?? null
+  const groups = stayPropertyTypeGroupsOf(type)
+  const group = stay.property_type_group ?? (groups.length === 1 ? groups[0]! : null)
   if (group === null && type === null) return { property_type_group: null, property_type: null }
+  if (group === null && groups.length > 1) invalidStayField('property_type_group', `stay.property_type ${type} needs stay.property_type_group: ${groups.join(', ')}`)
   if (!isStayPropertyType(group, type)) invalidStayField('property_type', 'stay.property_type must be a type Airbnb offers in stay.property_type_group, or both null')
   return { property_type_group: group, property_type: type as StayPropertyType }
 }
@@ -2025,7 +2033,7 @@ async function planProductUpdate(db: DbClient, input: {
     variants,
     details,
     // The location a home is at is fixed: a patch naming another one is refused, never merged.
-    stay: current.stay ? { ...current.stay, ...patch.stay, amenity_answers: answers, amenities: answers!.filter(answer => answer.available).map(answer => answer.code), location_id: current.stay.location_id } : patch.stay as CreateProductInput['stay'],
+    stay: current.stay ? { ...current.stay, ...patch.stay, ...retypedGroup(current.stay, patch.stay), amenity_answers: answers, amenities: answers!.filter(answer => answer.available).map(answer => answer.code), location_id: current.stay.location_id } : patch.stay as CreateProductInput['stay'],
   }
   const patchedLocation = (patch.stay as { location_id?: unknown } | undefined)?.location_id
   if (current.stay && patchedLocation !== undefined && patchedLocation !== current.stay.location_id) conflict('A place to stay keeps its location; create a new place to stay instead')

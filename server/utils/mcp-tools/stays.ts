@@ -99,7 +99,7 @@ export const STAY_LISTING_SCHEMA = {
   long_term_cancellation_policy: nullableCode(stayLongTermCancellationPolicies(), 'Stays of 28 nights or more. New homes: firm.'),
 }
 export const STAY_LISTING_WRITE_SCHEMA = { ...STAY_LISTING_SCHEMA,
-  property_type_group: { ...STAY_LISTING_SCHEMA.property_type_group, description: `${STAY_LISTING_SCHEMA.property_type_group.description} Set both or neither.` },
+  property_type_group: { ...STAY_LISTING_SCHEMA.property_type_group, description: `${STAY_LISTING_SCHEMA.property_type_group.description} Needed only for a type in several groups.` },
   amenities: { ...STAY_LISTING_SCHEMA.amenities, description: 'Replaces the whole list.' }, amenity_answers: { ...STAY_LISTING_SCHEMA.amenity_answers,
   items: { ...STAY_LISTING_SCHEMA.amenity_answers.items, properties: { ...STAY_LISTING_SCHEMA.amenity_answers.items.properties, available: { type: ['boolean', 'null'] } } },
   description: 'Changes only these: true offered, false not offered, null unknown.',

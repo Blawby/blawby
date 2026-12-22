@@ -1061,7 +1061,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       title = shipping ? tx('ship_order_number_to_buyer', { number: order.number, buyer }) : tx('order_number_for_pickup_by_buyer', { number: order.number, buyer })
       status_line = shipping ? order.country ? ct('task_ship_to_country', { country: order.country }) : ct('ship_to') : ct('pickup')
       detail = order.items
-      when = row.due_at ? tx('ship_by_date', { date: day(row.due_at) }) : null
+      when = shipping && row.due_at ? tx('ship_by_date', { date: day(row.due_at) }) : null
       conversation_id = order.conversation_id
       path = conversation(conversation_id)
       action = path ? { type: 'open', label: shipping ? 'Ship' : 'Collected', path } : null

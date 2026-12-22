@@ -1939,7 +1939,6 @@
   "cms.up_to_value_1_value_2_per_value_3": "Bis zu {value_1} {value_2} pro {value_3}",
   "cms.any_party_the_times_have_room_for": "Jede Gruppe, für die die Zeiten Platz haben",
   "cms.continue_your_listing": "Inserat fortsetzen",
-  "cms.invitation_sent_value_1": "Einladung gesendet am {value_1}",
   "cms.invitation_not_sent": "Die Einladungs-E-Mail wurde nicht gesendet. Sende sie erneut.",
   "cms.listing_being_created_cannot_remove": "Dieses Inserat wird gerade erstellt und kann jetzt nicht entfernt werden.",
   "cms.no_unfinished_listing_to_remove": "Es gibt kein unfertiges Inserat zum Entfernen.",

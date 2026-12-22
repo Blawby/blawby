@@ -3239,7 +3239,6 @@ export default {
     "up_to_value_1_value_2_per_value_3": "Up to {value_1} {value_2} per {value_3}",
     "any_party_the_times_have_room_for": "Any party the times have room for",
     "continue_your_listing": "Continue your listing",
-    "invitation_sent_value_1": "Invitation sent {value_1}",
     "invitation_not_sent": "The invitation email wasn’t sent. Resend it to try again.",
     "listing_being_created_cannot_remove": "This listing is being created, so it can’t be removed now.",
     "no_unfinished_listing_to_remove": "There’s no unfinished listing to remove.",

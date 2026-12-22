@@ -1974,7 +1974,6 @@
   "cms.up_to_value_1_value_2_per_value_3": "{value_3}ごとに{value_2}最大{value_1}人",
   "cms.any_party_the_times_have_room_for": "時間枠に空きがあればどの人数でも",
   "cms.continue_your_listing": "リスティングの作成を続ける",
-  "cms.invitation_sent_value_1": "{value_1}に招待を送信しました",
   "cms.invitation_not_sent": "招待メールを送信できませんでした。もう一度送信してください。",
   "cms.listing_being_created_cannot_remove": "このリスティングは作成中のため、今は削除できません。",
   "cms.no_unfinished_listing_to_remove": "削除できる未完成のリスティングはありません。",

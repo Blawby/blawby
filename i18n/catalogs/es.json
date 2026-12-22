@@ -1939,7 +1939,6 @@
   "cms.up_to_value_1_value_2_per_value_3": "Hasta {value_1} {value_2} por {value_3}",
   "cms.any_party_the_times_have_room_for": "Cualquier grupo que quepa en los horarios",
   "cms.continue_your_listing": "Continuar tu anuncio",
-  "cms.invitation_sent_value_1": "Invitación enviada el {value_1}",
   "cms.invitation_not_sent": "No se envió el correo de invitación. Vuelve a enviarlo.",
   "cms.listing_being_created_cannot_remove": "Este anuncio se está creando, así que no se puede eliminar ahora.",
   "cms.no_unfinished_listing_to_remove": "No hay ningún anuncio sin terminar que eliminar.",

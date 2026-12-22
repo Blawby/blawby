@@ -1939,7 +1939,6 @@
   "cms.up_to_value_1_value_2_per_value_3": "Jusqu’à {value_1} {value_2} par {value_3}",
   "cms.any_party_the_times_have_room_for": "Tout groupe pour lequel les créneaux ont de la place",
   "cms.continue_your_listing": "Reprendre votre annonce",
-  "cms.invitation_sent_value_1": "Invitation envoyée le {value_1}",
   "cms.invitation_not_sent": "L’e-mail d’invitation n’a pas été envoyé. Renvoyez-le pour réessayer.",
   "cms.listing_being_created_cannot_remove": "Cette annonce est en cours de création et ne peut pas être supprimée maintenant.",
   "cms.no_unfinished_listing_to_remove": "Il n’y a aucune annonce inachevée à supprimer.",

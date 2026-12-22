@@ -1974,7 +1974,6 @@
   "cms.up_to_value_1_value_2_per_value_3": "Tối đa {value_1} {value_2} mỗi {value_3}",
   "cms.any_party_the_times_have_room_for": "Mọi nhóm mà khung giờ còn chỗ",
   "cms.continue_your_listing": "Tiếp tục mục cho thuê của bạn",
-  "cms.invitation_sent_value_1": "Đã gửi lời mời {value_1}",
   "cms.invitation_not_sent": "Email lời mời chưa được gửi. Hãy gửi lại.",
   "cms.listing_being_created_cannot_remove": "Mục cho thuê này đang được tạo nên chưa thể xóa lúc này.",
   "cms.no_unfinished_listing_to_remove": "Không có mục cho thuê chưa hoàn tất nào để xóa.",

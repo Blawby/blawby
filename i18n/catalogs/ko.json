@@ -1939,7 +1939,6 @@
   "cms.up_to_value_1_value_2_per_value_3": "{value_3}당 {value_2} 최대 {value_1}명",
   "cms.any_party_the_times_have_room_for": "시간대에 자리가 있는 모든 인원",
   "cms.continue_your_listing": "숙소 등록 계속하기",
-  "cms.invitation_sent_value_1": "{value_1}에 초대를 보냈습니다",
   "cms.invitation_not_sent": "초대 이메일을 보내지 못했습니다. 다시 보내 주세요.",
   "cms.listing_being_created_cannot_remove": "이 숙소는 생성 중이라 지금은 삭제할 수 없습니다.",
   "cms.no_unfinished_listing_to_remove": "삭제할 미완성 숙소가 없습니다.",

@@ -1939,7 +1939,6 @@
   "cms.up_to_value_1_value_2_per_value_3": "Fino a {value_1} {value_2} per {value_3}",
   "cms.any_party_the_times_have_room_for": "Qualsiasi gruppo per cui gli orari hanno posto",
   "cms.continue_your_listing": "Continua il tuo annuncio",
-  "cms.invitation_sent_value_1": "Invito inviato il {value_1}",
   "cms.invitation_not_sent": "L’email di invito non è stata inviata. Inviala di nuovo.",
   "cms.listing_being_created_cannot_remove": "Questo annuncio è in fase di creazione e non può essere rimosso ora.",
   "cms.no_unfinished_listing_to_remove": "Non c’è nessun annuncio incompleto da rimuovere.",

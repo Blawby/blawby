@@ -1939,7 +1939,6 @@
   "cms.up_to_value_1_value_2_per_value_3": "每{value_3}最多 {value_1} 位{value_2}",
   "cms.any_party_the_times_have_room_for": "时段有空位即可接受任何人数",
   "cms.continue_your_listing": "继续创建房源",
-  "cms.invitation_sent_value_1": "已于 {value_1} 发送邀请",
   "cms.invitation_not_sent": "邀请邮件未发送。请重新发送。",
   "cms.listing_being_created_cannot_remove": "此房源正在创建中，现在无法删除。",
   "cms.no_unfinished_listing_to_remove": "没有可删除的未完成房源。",

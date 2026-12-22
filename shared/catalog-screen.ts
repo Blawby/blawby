@@ -309,7 +309,7 @@ const catalogFieldSchema = z.object({
     price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.optional(z.record(z.string(), z.string())) }))),
-  /** Each rule another field must meet for this one to show: one of `values` chosen there, anything written there (`filled`), or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
+  /** Each rule another field must meet for this one to show: one of `values` chosen there, anything written there or in this field itself (`filled`), so what someone wrote stays when they clear the other, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
   visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) }), z.object({ field: z.string(), filled: z.literal(true) })]))),
   /** The body key the value is sent under, where it is not the field's own key; `local_end_of_day` sends a date as the end of that day on the reader's device. */
   submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day', 'integer_list']), copy: z.optional(z.record(z.string(), z.string())) })),

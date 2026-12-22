@@ -504,13 +504,19 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location/address/${place.slug}`)
     await street.fill(`${streetAddress} East`)
     await expect(pinNote).toBeVisible()
+    // A line written under the unit stays, and is saved, once the unit is cleared.
+    const building = page.getByRole('textbox', { name: 'Address line 3', exact: true })
+    const buildingLine = 'East building'
+    await building.fill(buildingLine)
+    await unit.fill('')
+    await expect(building).toHaveValue(buildingLine)
     const addressSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
     await page.getByTestId('catalog-save').click()
     expect((await addressSaved).status()).toBe(200)
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location`)
     const savedLocation = await page.request.get(locationApi, { params })
     expect(savedLocation.status()).toBe(200)
-    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null })
+    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null, address: { addressLines: [`${streetAddress} East`, buildingLine] } })
     // The same editor opened while creating a home returns to the creation screen.
     await open(page, `${dashboard}/products/new/address/${place.slug}?kind=stay`)
     await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveValue(`${streetAddress} East`)
@@ -519,8 +525,8 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await expect(page).toHaveURL(url => url.pathname === `${dashboard}/products/new` && url.searchParams.get('kind') === 'stay')
     const moved = await page.request.get(homeApi, { params })
     expect(moved.status()).toBe(200)
-    // A home's address is its location's postal lines joined, the unit saved above included.
-    expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East, ${unitLine}` }, latitude: null, longitude: null })
+    // A home's address is its location's postal lines joined, the building line saved above included.
+    expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East, ${buildingLine}` }, latitude: null, longitude: null })
 
     originalBeds = previous.beds
     expect(previous.beds).toBeNull()

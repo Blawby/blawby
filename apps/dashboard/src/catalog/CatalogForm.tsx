@@ -449,7 +449,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   useEffect(() => { if (!touched.current.size) resetDateFields(doc) }, [doc])
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
   const shown = (field: CatalogField, values = draft, choices = lists) => field.visible_when?.every(rule => 'min_count' in rule ? (choices[rule.field] ?? []).length >= rule.min_count
-    : 'filled' in rule ? Boolean(values[rule.field]?.trim())
+    : 'filled' in rule ? [rule.field, field.key].some(key => values[key]?.trim())
       : (choices[rule.field] ?? [values[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))

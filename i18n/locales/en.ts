@@ -4437,6 +4437,7 @@ export default {
     "no_price_set": "No price set",
     "no_offices_set": "No offices set",
     "no_length_set": "No length set",
+    "practice_area_name_detail": "Give your practice area a name clients will recognize. You can change it later.",
     "no_photo": "· No photo",
     "add_dishes": "Add dishes",
     "add_items": "Add items",

@@ -2470,6 +2470,7 @@
   "cms.no_price_set": "価格未設定",
   "cms.no_offices_set": "法律事務所が未設定",
   "cms.no_length_set": "所要時間未設定",
+  "cms.practice_area_name_detail": "依頼者にわかりやすい取扱分野名を付けてください。後で変更できます。",
   "cms.no_private_attached_bathroom": "寝室に隣接する専用バスルームなし",
   "cms.no_q_a_yet": "質問と回答はまだありません",
   "cms.no_questions_yet": "質問はまだありません",

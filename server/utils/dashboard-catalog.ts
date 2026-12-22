@@ -482,7 +482,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     const others = can_create && (kind !== 'stay' || !listing_context?.manage) && (kind !== 'all' || offered.length)
     document.header_actions = [
       ...(homes && others ? [{ id: 'add', label: t('add'), icon: 'i-lucide-plus', menu: [
-        { id: 'home', label: t('add_home'), icon: 'i-lucide-house-plus', to: addHome.to }, { id: 'offering', label: t('add_offering'), icon: 'i-lucide-plus', to: add.to }] }] : homes ? [addHome] : others ? [add] : []),
+        { id: 'home', label: t('add_home'), icon: 'i-lucide-house-plus', to: addHome.to }, { id: 'offering', label: t('add_offering'), icon: 'i-lucide-plus', to: add.to }] }] : homes ? [{ ...addHome, icon: 'i-lucide-plus' }] : others ? [add] : []),
       ...(settings ? [{ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' }] : []),
     ]
   }

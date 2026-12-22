@@ -2470,6 +2470,7 @@
   "cms.no_price_set": "ยังไม่ได้ตั้งราคา",
   "cms.no_offices_set": "ยังไม่ได้ตั้งสำนักงาน",
   "cms.no_length_set": "ยังไม่ได้ตั้งระยะเวลา",
+  "cms.practice_area_name_detail": "ตั้งชื่อสาขากฎหมายที่ลูกความเข้าใจได้ง่าย คุณเปลี่ยนชื่อภายหลังได้",
   "cms.no_private_attached_bathroom": "ไม่มีห้องน้ำส่วนตัวในตัว",
   "cms.no_q_a_yet": "ยังไม่มีคำถามและคำตอบ",
   "cms.no_questions_yet": "ยังไม่มีคำถาม",

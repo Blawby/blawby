@@ -104,7 +104,7 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
   ]
   // A practice area is named on a step of its own, as Airbnb's title; its photo, description and price follow, and Create saves them together.
   const steps: CatalogScreenDocument['steps'] = fixed === 'service' ? [
-    { id: 'name', title, progress: '', next_label: t('next'), fields: ['name'] },
+    { id: 'name', title, progress: '', detail: t('practice_area_name_detail'), next_label: t('next'), fields: ['name'] },
     { id: 'details', title: t('details'), progress: '', fields: fields.flatMap(field => field.key === 'name' ? [] : [field.key]) },
   ] : undefined
   return { title, presentation: dashboardPresentation, rows: [], fields, ...(steps ? { steps, back_step_label: t('back') } : {}), save_label, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,

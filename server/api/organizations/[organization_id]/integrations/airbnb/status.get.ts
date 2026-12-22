@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { defineHandler } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
@@ -15,7 +16,7 @@ export default defineHandler(async (event) => {
   const screen = getQuery(event).view === 'workspace'
   const plan = prepareChannexStatus({ sql: BATCH_VIEWER.organization })
   const jobs = prepareAirbnbSync({ sql: BATCH_VIEWER.organization })
-  const homes = prepareDashboardStayHomes()
+  const homes = prepareDashboardStayHomes({ locale: applicationLocale(event) })
   const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
   const { env, session, organization, rows } = await readDashboardMemberResources(event, organizationId,
     [...plan.queries, ...screen ? [jobs.query, ...homes.queries, ...members.queries] : []])

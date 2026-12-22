@@ -110,7 +110,7 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
   if (!homes.length) fail('add_your_airbnb_homes_first', 409)
   const timezone = homes[0]!.timezone
   const today = localDateAt(new Date(), timezone)
-  const listingIds = [...new Set(reservations.filter(row => row.departureDate > today).map(row => row.listingMapId))]
+  const listingIds = [...new Set(reservations.filter(row => row.departureDate >= today).map(row => row.listingMapId))]
   const homeChoices = homes.map(home => ({ value: home.product_id, label: home.internal_name }))
   const matched = isRecord(input.homes) ? input.homes : {}
   const stepHomes: CatalogField[] = listingIds.map((id, index) => ({
@@ -158,7 +158,7 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
     by('verify').base = { fingerprint }
   }
   if (input.step === 'homes') {
-    present(await previewStayMigration(db, access, input, draft))
+    present(await previewStayMigration(db, env, access, input, draft))
     return next('review')
   }
   if (input.fingerprint !== fingerprint) fail('hostaway_review', 409)

@@ -486,6 +486,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const heard = async (userId: string, q: string) => (await listConversations(db, ORG, { userId, q })).some(row => row.id === repairThread!.id)
     assert.deepEqual([await heard('fixer', 'burst pipe'), await heard('fixer', 'dripping washers'), await heard('owner', 'dripping washers')], [false, true, true])
     await closeTask(db, ownerViewer, taken.id, { status: 'skipped', env })
+    // Two open repairs: the row is the newer one's, and the reminder under it names the older one it is about.
+    const { task: step } = await createTask(db, ownerViewer, { kind: 'maintenance', title: 'Loose step', location_id: 'cabin-site', assigned_member_id: 'm-fixer', due_at: repair.due_at, idempotency_key: 'step' })
+    await queue.drain(env, 'jobs.changed')
+    const { task: door } = await createTask(db, ownerViewer, { kind: 'maintenance', title: 'Stuck door', location_id: 'cabin-site', assigned_member_id: 'm-fixer', idempotency_key: 'door' })
+    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:18'))
+    assert.ok((await automatic(repairThread!.id)).at(-1)!.key.startsWith(`reminder:${step.id}:`))
+    assert.deepEqual((await jobRow(repairThread!.id, 'fixer')).slice(0, 4), ['Stuck door', 'Pine Cabin', 'Today: maintenance at Pine Cabin: Loose step.', true])
+    for (const { id } of [step, door]) await closeTask(db, ownerViewer, id, { status: 'skipped', env })
 
     // When Fran leaves, her open repair goes to the owner, found by role even when the owner holds two.
     await db.prepare("UPDATE member SET role = 'owner,maintenance' WHERE id = 'm-owner'").run()

@@ -122,14 +122,14 @@ const toldJobSql = (thread: string, id = 'id') => `(SELECT told.id FROM messages
       AND json_type(told.payload_json, '$.job') = 'object' ORDER BY told.sequence DESC LIMIT 1)`
 /**
  * The job a team conversation's row is titled by: of the jobs posted there that the viewer may see, the newest one still open and posted
- * there now (tasks.ts `jobPostMatchSql`), the one the last message is about before the others, so a reminder is under its own job's title.
- * With none open, the last job. With none they may see, the row is the job as they were last told of it (`told_job`). A post's key is
+ * there now (tasks.ts `jobPostMatchSql`), whatever the last message is about. With none open, the one the last message is about, else the last
+ * posted. With none they may see, the row is the job as they were last told of it (`told_job`). A post's key is
  * `job:<task>:<product>`.
  */
 const jobTaskSql = () => `
     LEFT JOIN tasks job_task ON gt.kind = 'team' AND job_task.organization_id = gt.organization_id AND job_task.id = (
       SELECT id FROM (SELECT t.id, job.sequence, COALESCE(instr(latest.dedupe_key, t.id), 0) > 0 AS told_last, t.status = 'open' AND ${jobPostMatchSql('t', 'job')} AS held
-        FROM ${postedJobsSql('gt')} AND ${jobVisibleSql('t', 'page.viewer_user_id')}) ORDER BY held DESC, told_last DESC, sequence DESC LIMIT 1)
+        FROM ${postedJobsSql('gt')} AND ${jobVisibleSql('t', 'page.viewer_user_id')}) ORDER BY held DESC, NOT held AND told_last DESC, sequence DESC LIMIT 1)
     LEFT JOIN messages told_job ON told_job.id = CASE WHEN gt.kind = 'team' AND job_task.id IS NULL AND ${jobConversationSql('gt')} THEN ${toldJobSql('gt')} END`
 
 /** The guest whose checkout a clean follows, from the stay's own conversation. */
@@ -515,7 +515,8 @@ function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitl
   if (told) return words
   // The person's own closing words say how it ended.
   if (row.job_status !== 'open') return own && closing ? words : say(platformText(locale, `cms.${taskStatusLabelKey({ kind: row.job_kind!, status: row.job_status! })}`))
-  if (own && (event === 'warning' || event && untitled)) return words
+  // A warning says what is late, and a reminder of another job names it.
+  if (event === 'warning' || event === 'reminder' && !own || own && event && untitled) return words
   const at = (instant: string) => `${calendarDate(localDateKey(instant, row.time_zone), locale)}, ${clockTime(instant, row.time_zone, locale)}`
   const post = own && event === 'job' ? text.split('\n').slice(1) : null
   return say((clean ? [row.job_starts_at && platformText(locale, 'cms.checkout_value_1', { value_1: at(row.job_starts_at) }), ...post ?? []]

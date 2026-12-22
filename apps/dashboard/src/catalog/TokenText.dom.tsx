@@ -210,7 +210,11 @@ export default function TokenText({ label, invalid, required, describedBy, value
     }
   }, [editor, label, invalid, required, describedBy])
 
-  const insert = (variable: Variable) => editor?.chain().focus().insertContent({ type: 'variable', attrs: { value: variable.value, label: variable.label } }).run()
+  const insert = (variable: Variable) => {
+    // The browser announces a moved caret some time after moving it; the editor reads it here, so the variable goes where the caret is.
+    document.dispatchEvent(new Event('selectionchange'))
+    editor?.chain().focus().insertContent({ type: 'variable', attrs: { value: variable.value, label: variable.label } }).run()
+  }
   const length = editor ? textOf(editor.state.doc.content).length : value.length
 
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 8, color: ink.text, fontFamily: dashboardFontFamily }}>

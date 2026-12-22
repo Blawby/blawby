@@ -1168,6 +1168,11 @@ test('Airbnb takes requests inside the advance notice only where the direct site
     await save({ confirmation_mode: 'review' })
     channex.listingSettings.set(path, { ...channex.listingSettings.get(path)!, [field]: true })
     assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [[48, false]], stored: 0, read: false })
+    // With no notice stored, Airbnb keeps its own notice and its own switch, whichever way the home's is set; the maximum still goes.
+    for (const [value, airbnb, max] of [[true, true, 60], [true, false, 61], [undefined, true, 62], [false, true, 63]] as const) {
+      channex.listingSettings.set(path, { ...channex.listingSettings.get(path)!, booking_lead_time: 72, [field]: airbnb })
+      assert.deepEqual(await save({ calendar_rules: { default_max_nights: max, ...value === undefined ? {} : { [field]: value } } }), { sent: [[72, airbnb]], stored: value === undefined ? null : Number(value), read: value })
+    }
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

@@ -769,11 +769,13 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     if (!Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
+  // Requests inside the advance notice go with the notice they are inside; Airbnb keeps its own switch with its own notice.
+  if (settings.booking_lead_time === undefined) delete settings.allow_rtb_below_booking_lead_time
   if (Object.keys(settings).length || price.confirmation_mode === 'instant') {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
     // An Instant Book home that has not turned these requests on refuses the stays, so Airbnb is not left taking them.
     if (price.confirmation_mode === 'instant') {
-      for (const field of ['allow_rtb_below_booking_lead_time', 'allow_rtb_beyond_max_days_notice'] as const) if (settings[field] === undefined && availability[field] === true) settings[field] = false
+      for (const field of [...settings.booking_lead_time === undefined ? [] : ['allow_rtb_below_booking_lead_time'], 'allow_rtb_beyond_max_days_notice']) if (settings[field] === undefined && availability[field] === true) settings[field] = false
     }
     const maximum = settings.default_max_nights ?? availability.default_max_nights
     if (typeof maximum === 'number' && maximum < LONG_TERM_STAY_NIGHTS && (Object.hasOwn(settings, 'allow_rtb_above_max_nights') || Object.hasOwn(availability, 'allow_rtb_above_max_nights'))) settings.allow_rtb_above_max_nights = false

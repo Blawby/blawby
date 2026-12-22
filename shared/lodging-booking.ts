@@ -36,14 +36,14 @@ export function stayRequestExceptionOffered(home: { confirmation_mode: LodgingCo
 
 /**
  * A home's rules with each request exception as it applies, for the direct site, the editor, MCP and Airbnb alike. One that cannot turn a refused
- * stay into a request reads false: requests inside the advance notice need a notice, a same-day cutoff or days, to be inside.
+ * stay into a request reads false, as requests inside an advance notice of zero do. A home with no advance notice of its own keeps its switch: Airbnb's notice still stands there.
  */
 export function stayRequestRules(confirmationMode: LodgingConfirmationMode, rules: StayCalendarRules | null): StayCalendarRules | null {
   if (!rules) return null
   const applied = { ...rules }
   for (const field of Object.values(requestExceptions)) {
     if (rules[field] && (!stayRequestExceptionOffered({ confirmation_mode: confirmationMode }, field)
-      || (field === 'allow_rtb_below_booking_lead_time' && !rules.booking_lead_time))) applied[field] = false
+      || (field === 'allow_rtb_below_booking_lead_time' && rules.booking_lead_time === 0))) applied[field] = false
   }
   return applied
 }

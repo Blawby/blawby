@@ -472,9 +472,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
-  const totalHomes = window.page && !window.page.after ? stayCalendarHomeIds({ ...window, productId: window.productId ?? null, page: undefined }) : null
-  const pagination = totalHomes ? { query: `SELECT count(*) AS total FROM (${totalHomes.query})`, params: totalHomes.params } : null
-  const queries = [...plan.queries, ...(pagination ? [pagination] : []), ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
+  const queries = [...plan.queries, ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
   // `shown` narrows what was read to the dates the document carries, for a read whose dates were chosen before the business's timezone was known.
   return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>, shown: { from: string; to: string; anchor?: string } = window) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
@@ -538,11 +536,10 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
     }
     if (window.unit === 'nights') {
-      const pageInfo = pagination ? rows[plan.queries.length]!.results[0] as { total: number } : undefined
       const last = homes.at(-1)?.home
       const viewport = { ...inventory, bookings: stays, ...(segments.length ? { segments } : {}), ...(window.page ? { pagination: {
         next_cursor: calendar.hasNextHome && last ? JSON.stringify([last.internal_name, last.product_id]) : null,
-        ...pageInfo,
+        ...(window.page.after ? {} : { total: calendar.homeCount }),
       } } : {}) }
       if (!window.coverPhotoOnly) return viewport
       return { ...viewport, price_labels: calendarPriceLabels(homes, locale) } satisfies HomeCalendarWindow
@@ -586,9 +583,8 @@ export async function dashboardBookingCalendar(event: H3Event, query: BookingLis
   orgSlug, query.include_homes === 'true')
 }
 
-/** The All Homes Airbnb setup link reads the stored connection state; Airbnb Integrations verifies the channel. */
-export function calendarAirbnbSetupQuery(): BatchQuery {
-  const activeHomes = stayCalendarHomeIds({ productId: null })
+/** The setup link of an All Homes calendar with no homes reads the stored connection state; Airbnb Integrations verifies the channel. */
+function calendarAirbnbSetupQuery(): BatchQuery {
   return {
     query: `SELECT EXISTS (
       SELECT 1 FROM channex_connections WHERE organization_id = workspace.id AND status <> 'not_connected'
@@ -596,9 +592,7 @@ export function calendarAirbnbSetupQuery(): BatchQuery {
     FROM organization workspace
     WHERE workspace.id = ${BATCH_VIEWER.organization} AND workspace.vertical = 'lodging'
       AND ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)}
-      AND ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ integrations: ['update'] }))}
-      AND NOT EXISTS (${activeHomes.query})`,
-    params: activeHomes.params,
+      AND ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ integrations: ['update'] }))}`,
   }
 }
 
@@ -668,7 +662,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     const settings = new URLSearchParams({ ...filters, ...(from ? { from } : {}) })
     const locale = applicationLocale(event)
     const text = (key: string) => platformText(locale, `cms.${key}`)
-    const airbnbSetup = setup ? rows.at(-1)!.results[0] as { started: 0 | 1 } | undefined : undefined
+    const airbnbSetup = setup && !zones.length ? rows.at(-1)!.results[0] as { started: 0 | 1 } | undefined : undefined
     const today = localDateAt(now, timezone)
     const all_homes = {
       organization_id: organization.id,
@@ -694,7 +688,8 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       labels: {
         night_sheet: nightSheetWords(text),
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
-        available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
+        available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'),
+        payment_states: { unknown: text('payment_status_unavailable'), paid: text('paid_in_full'), paid_through: text('paid_through'), upcoming: text('payment_upcoming'), overdue: text('payment_overdue') }, edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
         empty: text('no_homes_yet'), no_price: text('no_price'), select_nights: text('select_nights'),
         search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),

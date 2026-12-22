@@ -92,11 +92,14 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   }, [endpoint])
   const [typed, setQuery] = useState('')
   // The header's Search opens the box at `?search`. It stays open, with what was typed, while a result is open over the list, on the way back and under
-  // another filter, none of which name it; it shuts when the address drops it and nothing else, as the browser's Back does. A shut box narrows nothing.
+  // another filter, none of which name it; it shuts, and forgets what was typed, when the address drops it and
+  // nothing else, as the browser's Back does. A shut box narrows nothing.
   const [box, setBox] = useState({ route, open: searchOf(route).asked })
   if (box.route !== route) {
     const before = searchOf(box.route), now = searchOf(route)
-    setBox({ route, open: now.asked || box.open && !(before.asked && before.address === now.address) })
+    const open = now.asked || box.open && !(before.asked && before.address === now.address)
+    setBox({ route, open })
+    if (box.open && !open) setQuery('')
   }
   const searching = !raw?.search?.close_label || box.open
   const query = searching ? typed : ''

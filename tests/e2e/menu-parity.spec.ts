@@ -511,6 +511,16 @@ test('Catalog searches beyond the first page and opens the matching listing', as
   await page.getByRole('button', { name: 'Close search', exact: true }).click()
   await expect(page.getByRole('searchbox')).toHaveCount(0)
   await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toBeVisible()
+  // The browser's Back out of the search forgets what was typed: opened again, the box is empty over the full list.
+  await page.getByRole('link', { name: 'Search listings', exact: true }).click()
+  await page.getByRole('searchbox', { name: 'Search listings', exact: true }).fill('Cabin 64')
+  await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
+  await page.goBack()
+  await expect(page).toHaveURL(root)
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Search listings', exact: true }).click()
+  await expect(page.getByRole('searchbox', { name: 'Search listings', exact: true })).toHaveValue('')
+  await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toBeVisible()
 })
 
 test('the listing scroll clears View and other Catalog filters expose their tools', async ({ page, baseURL }, info) => {

@@ -98,9 +98,10 @@ export function guestThreadListPage(inbox: { threads: InboxRow[]; has_unread: bo
 }
 
 /** The list response the dashboard and the app read. */
-export async function memberInbox(db: DbClient, organizationId: string, userId: string, query: DashboardGuestThreadListQuery, locale = 'en'): Promise<InboxListPage> {
+export async function memberInbox(db: DbClient, organizationId: string, userId: string, query: DashboardGuestThreadListQuery, locale = 'en', releasedApp = false): Promise<InboxListPage> {
   const options = {
     locale,
+    releasedApp,
     conversationIds: query.conversationIds,
     includeSortKey: query.includeSortKey,
     limit: (query.limit ?? 100) + 1,
@@ -119,7 +120,7 @@ export async function memberInbox(db: DbClient, organizationId: string, userId: 
 /** Every conversation the member sees through their current workspace membership and conversation seats. */
 export async function loadOrganizationConversations(event: H3Event, organizationId: string, query: DashboardGuestThreadListQuery) {
   const { db, session } = await organizationSession(event)
-  return memberInbox(db, organizationId, session.user.id, query, applicationLocale(event))
+  return memberInbox(db, organizationId, session.user.id, query, applicationLocale(event), event.context.iosAppVersion !== undefined)
 }
 
 

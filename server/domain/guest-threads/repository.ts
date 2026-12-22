@@ -17,7 +17,10 @@ import { calendarDate, clockTime, conversationEventActor, conversationEventText,
 import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
-import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
+import { indexedFieldSql, searchFieldsMatchSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
+import { jobPostMatchSql, taskScopeSql, taskStatusLabelKey, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
+import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { foldSearchText, searchWords } from '~/shared/search'
 
 const REPLY_CHANNEL_SQL = "COALESCE((SELECT CASE ct.provider WHEN 'channex' THEN 'airbnb' ELSE ct.provider END FROM channel_threads ct WHERE ct.conversation_id = gt.id AND ct.organization_id = gt.organization_id), CASE WHEN EXISTS (SELECT 1 FROM bookings st WHERE st.id = gt.booking_id AND st.organization_id = gt.organization_id AND st.owner = 'channel') THEN 'airbnb' ELSE 'email' END)"
 
@@ -109,10 +112,51 @@ function threadTypeWhere(type: GuestThreadSubmissionType): string {
 /** A job's conversation is the team conversation Blawby posted the job in: a clean, or a repair (cleaner-jobs.ts `postJobs`, keyed by tasks.ts `jobKey`): one seek per team conversation in the unique index of `messages.dedupe_key`, written by team-messages.ts `teamMessageKey`. */
 const JOB_POST_SQL = `job.dedupe_key > 'team:' || gt.id || ':job:' AND job.dedupe_key < 'team:' || gt.id || ':job;'`
 const JOB_CONVERSATION_SQL = `EXISTS (SELECT 1 FROM messages job WHERE ${JOB_POST_SQL})`
-/** The job posted last in a team conversation, named by its post's key `job:<task>:<product>`: a stay's clean, or the newest repair at its place. */
-const jobTaskSql = `
+/**
+ * The job a team conversation's row is titled by: of the jobs posted there, the newest one still open, posted there now (tasks.ts
+ * `jobPostMatchSql`) and the viewer's to see; the one the last message is about before the others, so a reminder is under its own job's
+ * title. With none open, the last job. A post's key is `job:<task>:<product>`.
+ */
+const jobTaskSql = () => `
     LEFT JOIN tasks job_task ON gt.kind = 'team' AND job_task.organization_id = gt.organization_id AND job_task.id = (
-      SELECT substr(post.key, 1, instr(post.key, ':') - 1) FROM (SELECT substr(job.dedupe_key, length('team:' || gt.id || ':job:') + 1) AS key FROM messages job WHERE ${JOB_POST_SQL} ORDER BY job.sequence DESC LIMIT 1) post)`
+      SELECT t.id FROM messages job CROSS JOIN tasks t ON t.organization_id = gt.organization_id AND t.id = substr(job.dedupe_key, length('team:' || gt.id || ':job:') + 1,
+        instr(substr(job.dedupe_key, length('team:' || gt.id || ':job:') + 1), ':') - 1)
+      WHERE ${JOB_POST_SQL}
+      ORDER BY (t.status = 'open' AND ${taskScopeSql('t', () => ({ organization: 'gt.organization_id', user: 'page.viewer_user_id', member: 'm.id', organizationWide: roleMatchesSql('m.role', rolesAllowing({ task: ['assign'] })) }))}
+          AND ${jobPostMatchSql('t', 'job')}) DESC, COALESCE(instr(latest.dedupe_key, t.id), 0) > 0 DESC, job.sequence DESC LIMIT 1)`
+
+/** The guest whose checkout a clean follows, from the stay's own conversation. */
+const cleanGuestSql = (thread: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay WHERE stay.organization_id = ${thread}.organization_id
+        AND stay.booking_id = ${thread}.booking_id AND stay.kind = 'booking')`
+
+/**
+ * The jobs a search finds by the title and home their row shows, where the search index does not hold the title: a clean's, which is made in the
+ * reader's language when it is read, and a repair's renamed after it was posted.
+ */
+function jobTitleMatchSql(query: string, locale: string, access: string): { sql: string; params: string[] } | null {
+  // The title in the search's own folded letters: the reader's words folded here, the guest and the home as the index folded them.
+  const cleanUp = (group: string) => `'${foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })).replaceAll("'", "''")}'`
+  const party = '(guest.adults + guest.children)'
+  const title = `CASE WHEN guest.first = '' THEN CASE ${party} WHEN 1 THEN ${cleanUp(platformText(locale, 'cms_metadata.today.a_guest'))}
+      ELSE replace(${cleanUp(platformText(locale, 'cms_metadata.today.a_group_of_count', { count: '{count}' }))}, '{count}', ${party}) END
+    WHEN ${party} = 1 THEN replace(${cleanUp('{name}')}, '{name}', guest.first)
+    ELSE replace(replace(${cleanUp(platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: '{name}', count: '{count}' }))}, '{count}', ${party}), '{name}', guest.first) END`
+  const repairs = searchFieldsMatchSql(query, ['t.title', '(SELECT config.internal_name FROM product_stay_configs config WHERE config.organization_id = t.organization_id AND config.product_id = t.product_id)'])
+  if (!repairs) return null
+  const posted = `post.dedupe_key > 'team:' || thread.id || ':job:' || t.id || ':' AND post.dedupe_key < 'team:' || thread.id || ':job:' || t.id || ';'`
+  return { sql: `SELECT thread.rowid AS id FROM tasks t CROSS JOIN conversations thread ON thread.organization_id = t.organization_id AND thread.location_id = t.location_id AND thread.booking_id IS NULL
+      JOIN messages post ON ${posted}
+      WHERE ${access} AND t.kind = 'maintenance' AND thread.kind = 'team' AND instr(post.body, t.title) = 0 AND ${repairs.sql}
+    UNION SELECT id FROM (SELECT thread.rowid AS id, stay.adults, stay.children, t.organization_id, t.product_id,
+        (SELECT substr(name, 1, instr(name || ' ', ' ') - 1) FROM (SELECT trim(COALESCE((SELECT ${indexedFieldSql('conversations', 'booker', "json_extract(payload_json, '$.guest.name')")}
+          FROM conversations booker WHERE booker.organization_id = stay.organization_id AND booker.booking_id = stay.id AND booker.kind = 'booking'), '')) AS name)) AS first
+      FROM tasks t CROSS JOIN conversations thread ON thread.organization_id = t.organization_id AND thread.booking_id = t.subject_id
+      JOIN bookings stay ON stay.organization_id = thread.organization_id AND stay.id = thread.booking_id
+      WHERE ${access} AND t.kind = 'turnover' AND t.subject_type = 'booking' AND thread.kind = 'team' AND thread.name IS NULL AND EXISTS (SELECT 1 FROM messages post WHERE ${posted})) guest
+      WHERE NOT EXISTS (SELECT 1 FROM json_each(?) word WHERE instr(${title}
+        || char(10) || COALESCE((SELECT ${indexedFieldSql('product_stay_configs', 'config', 'internal_name')} FROM product_stay_configs config WHERE config.organization_id = guest.organization_id AND config.product_id = guest.product_id), ''), word.value) = 0)`,
+    params: [...repairs.params, JSON.stringify(searchWords(query))] }
+}
 
 /** The list kinds: a guest's conversation, an Airbnb Support case, a job's, or the team's own about anything else. */
 function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {
@@ -167,12 +211,14 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
     )
     return found.join(' UNION ALL ')
   }, { sources: opts.buyerAudience ? ['conversations', 'messages', 'business_locations'] : ['conversations', 'messages', 'business_locations', 'product_stay_configs'], organization: organizationId }) : null
-  if (search) { where += ' AND gt.rowid = found.id'; params.unshift(...search.params) }
+  const organization = organizationId === null || typeof organizationId !== 'string' ? organizationId?.sql : `'${organizationId.replaceAll("'", "''")}'`
+  const jobs = search && !opts.buyerAudience ? jobTitleMatchSql(opts.q!, opts.locale ?? 'en', `t.organization_id = ${organization} AND ${participantGuard('thread', { sql: searchUser }, 'member').sql}`) : null
+  if (search) { where += ' AND gt.rowid = found.id'; params.unshift(...search.params, ...jobs?.params ?? []) }
   where += ` AND (${HAS_CONVERSATION_SQL}${opts.buyerAudience ? ' OR gt.user_id IS NOT me.user_id' : ''}) AND ${SESSION_WRITTEN_SQL}`
   const mailbox = mailboxWhere(search ? null : opts.mailbox ?? null, now, opts.buyerAudience)
   where += mailbox.sql
   params.push(...mailbox.params)
-  const from = `${search ? `(${search.sql}) found CROSS JOIN ` : ''}conversations gt${operationalRecordSql()}
+  const from = `${search ? `(SELECT id FROM (${search.sql})${jobs ? ` UNION ${jobs.sql}` : ''}) found CROSS JOIN ` : ''}conversations gt${operationalRecordSql()}
     LEFT JOIN conversation_participants me ON me.conversation_id = gt.id AND me.user_id = ${user}`
   return { from, where, params }
 }
@@ -209,19 +255,22 @@ type ListRow = {
   latest_event_name: string | null
   latest_body: string | null
   latest_payload_json: string
+  latest_dedupe_key: string | null
   latest_provider_inserted_at: string | null
   latest_occurred_at: string | null
   latest_photos: number
   /** A team conversation's members, in seat order, as JSON. */
   team_people: string | null
-  /** The job a team conversation was last posted, whose guest checks out before a clean. */
+  /** The job a team conversation is titled by, and the guest and party who check out before a clean. */
   job_id: string | null
-  job_kind: string | null
+  job_kind: TaskKind | null
+  job_status: TaskStatus | null
   job_title: string | null
   job_starts_at: string | null
   job_due_at: string | null
   job_notes: string | null
   job_guest_name: string | null
+  job_party: number | null
 }
 
 /**
@@ -259,7 +308,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
   return { query: `
     WITH page AS MATERIALIZED (
-      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
+      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, me.user_id AS viewer_user_id${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
       FROM ${scope.from}
       JOIN organization o ON o.id = gt.organization_id
       WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
@@ -267,7 +316,9 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       LIMIT ? OFFSET ?
     ), listed AS (
     SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
-      o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title, COALESCE(bl.timezone, o.timezone) AS time_zone,
+      o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title, 
+      -- A job's times are its home's: a clean's conversation names no location.
+      COALESCE(job_task.timezone, bl.timezone, o.timezone) AS time_zone,
       ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,
       COALESCE(op.timezone, ps.timezone) AS record_timezone,
       (SELECT COALESCE(sc.internal_name, p.name) FROM products p LEFT JOIN product_stay_configs sc ON sc.organization_id = p.organization_id AND sc.product_id = p.id
@@ -275,17 +326,17 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       -- A buyer's order conversation is about its order, not the branch it ships from.
       (SELECT ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_number,
       booked_product.kind AS product_kind, o.vertical,
-      job_task.id AS job_id, job_task.kind AS job_kind, job_task.title AS job_title, job_task.starts_at AS job_starts_at, job_task.due_at AS job_due_at, job_task.notes AS job_notes,
-      (SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay WHERE job_task.kind = 'turnover' AND stay.organization_id = gt.organization_id
-        AND stay.booking_id = gt.booking_id AND stay.kind = 'booking') AS job_guest_name,
+      job_task.id AS job_id, job_task.kind AS job_kind, job_task.status AS job_status, job_task.title AS job_title, job_task.starts_at AS job_starts_at, job_task.due_at AS job_due_at, job_task.notes AS job_notes,
+      CASE WHEN job_task.kind = 'turnover' THEN ${cleanGuestSql('gt')} END AS job_guest_name, op.adults + op.children AS job_party,
       -- The listing's cover, as Airbnb's inbox shows it beside each conversation.
       (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id
         WHERE mp.id = ${productCoverPlacementIdSql('gt.organization_id', `COALESCE(op.product_id, ps.product_id, job_task.product_id,
           (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))`)}) AS record_image_url,
-      (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1) AS latest_message_id,
+      latest.id AS latest_message_id,
       ${unread.sql} AS unread
-    FROM page CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}${jobTaskSql}
+    FROM page CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}
+    LEFT JOIN messages latest ON latest.id = (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1)${jobTaskSql()}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
     LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(op.product_id, ps.product_id, job_task.product_id)
@@ -296,7 +347,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       COALESCE(CASE WHEN listed.kind = 'session' AND e.author_kind = 'guest' THEN (${SESSION_AUTHOR_NAME_SQL('listed', 'e')}) END,
         u.name, CASE WHEN e.event_name = '${MIRRORED_EVENT}' AND json_type(e.payload_json, '$.meta.name') = 'text'
         THEN NULLIF(trim(json_extract(e.payload_json, '$.meta.name')), '') END) AS latest_actor_name,
-      e.event_name AS latest_event_name, e.body AS latest_body, e.payload_json AS latest_payload_json,
+      e.event_name AS latest_event_name, e.body AS latest_body, e.payload_json AS latest_payload_json, e.dedupe_key AS latest_dedupe_key,
       json_extract(e.payload_json, '$.provider_inserted_at') AS latest_provider_inserted_at, e.occurred_at AS latest_occurred_at,
       (SELECT COUNT(*) FROM media_placements mp WHERE mp.owner_type = 'message' AND mp.owner_id = e.id AND mp.slot = 'attachments' AND mp.status = 'active') AS latest_photos,
       CASE WHEN listed.kind = 'team' THEN (SELECT json_group_array(json_object('user_id', person.user_id, 'name', person.name))
@@ -345,14 +396,15 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     if (row.kind === 'team') {
       if (row.team_people === null) throw new Error(`The members of team conversation ${row.id} could not be read`)
       const others = (JSON.parse(row.team_people) as { user_id: string; name: string }[]).filter(person => person.user_id !== opts.userId).map(person => person.name)
-      const work = row.job_kind === null ? null : jobRow(row, message?.text ?? null, locale)
+      const work = row.job_kind === null ? null : jobRow(row, message?.text ?? null, when !== null && Boolean(opts.releasedApp), locale)
       const title = row.name ?? work?.title ?? row.record_title ?? (others.length ? new Intl.ListFormat(locale, { type: 'conjunction' }).format(others) : platformText(locale, 'cms.you_08b041'))
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'team', title, avatar_initial: initial(title), image_url: row.record_image_url, channel: 'direct',
         home: row.record_unit === 'nights' ? row.record_title : work ? row.record_title ?? row.location_title : row.location_title, when,
         ...work && { job_icon: work.icon },
         preview: work?.preview ?? (message ? messagePreview(message.text, message.photos, locale) : ''),
-        preview_from: message && work?.preview !== '' ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null, preview_notice: notice,
+        preview_from: !message || work?.preview === '' ? null : work?.preview !== undefined ? 'Blawby' : message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby',
+        preview_notice: notice || work?.preview !== undefined,
         time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
@@ -392,22 +444,28 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
 }
 
 /**
- * A job's row: the work as its title, as Today's card names it, and the kind's picture for a home with none. While its post or its own
- * reminder is the last message, the preview is what the title and home do not say: a clean's checkout, then the post's lines after its
- * first, which names the job and the home; on a repair's reminder, when it is due and its notes.
+ * A job's row: the work as its title, as Today's card names it, and the kind's picture for a home with none. The preview is the last
+ * message's words, but where a job wrote it, it is what the title and home do not say: how the job ended, or while it is open a clean's
+ * checkout, or when a repair is due and its notes, with the lines of its post after the first, which names the job and the home. A released
+ * iPhone app draws a dated row without its title, so there the preview names the job.
  */
-function jobRow(row: ListRow, text: string | null, locale: string): { title: string; icon: TodayIcon; preview?: string } {
+function jobRow(row: ListRow, text: string | null, untitled: boolean, locale: string): { title: string; icon: TodayIcon; preview?: string } {
   const clean = row.job_kind === 'turnover'
-  const title = clean ? platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: guestGroup(row.job_guest_name, 1, locale) }) : row.job_title
-  if (title === null) throw new Error(`The job of conversation ${row.id} has no title`)
-  const icon = row.product_kind ? todayIcon(row.product_kind) : 'i-lucide-list-checks'
-  const key = (JSON.parse(row.latest_payload_json) as { key?: unknown }).key
-  const post = typeof key === 'string' && key.startsWith('job:')
-  if (text === null || !post && !(typeof key === 'string' && key.startsWith(`reminder:${row.job_id}:`))) return { title, icon }
+  const named = clean ? platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: guestGroup(row.job_guest_name, row.job_party!, locale) }) : row.job_title
+  if (named === null) throw new Error(`The job of conversation ${row.id} has no title`)
+  const title = clean ? named.charAt(0).toUpperCase() + named.slice(1) : named
+  const words = { title, icon: row.product_kind ? todayIcon(row.product_kind) : 'i-lucide-list-checks' as const }
+  const [, event, closing, about] = /^(?:team:[^:]+:(job|reminder|warning|released|cancelled|closed)|(task-closed)):([^:]+)/.exec(row.latest_dedupe_key ?? '') ?? []
+  if (text === null || !about) return words
+  const own = about === row.job_id
+  const say = (line: string) => ({ ...words, preview: untitled && line ? `${title} · ${line}` : line })
+  // The person's own closing words say how it ended.
+  if (row.job_status !== 'open') return own && closing ? words : say(platformText(locale, `cms.${taskStatusLabelKey({ kind: row.job_kind!, status: row.job_status! })}`))
+  if (own && event && (untitled || event !== 'job' && event !== 'reminder')) return words
   const at = (instant: string) => `${calendarDate(localDateKey(instant, row.time_zone), locale)}, ${clockTime(instant, row.time_zone, locale)}`
-  const known = clean ? [row.job_starts_at && platformText(locale, 'cms.checkout_value_1', { value_1: at(row.job_starts_at) })]
-    : post ? [] : [row.job_due_at && platformText(locale, 'cms.due_value_1', { value_1: at(row.job_due_at) }), row.job_notes]
-  return { title, icon, preview: [...known, ...post ? text.split('\n').slice(1) : []].filter(Boolean).join('\n') }
+  const post = own && event === 'job' ? text.split('\n').slice(1) : null
+  return say((clean ? [row.job_starts_at && platformText(locale, 'cms.checkout_value_1', { value_1: at(row.job_starts_at) }), ...post ?? []]
+    : post ?? [row.job_due_at && platformText(locale, 'cms.due_value_1', { value_1: at(row.job_due_at) }), row.job_notes]).filter(Boolean).join('\n'))
 }
 
 type LatestMessage = { authorKind: MessageRow['author_kind']; actorUserId: string | null; actorName: string | null; eventName: string | null; text: string | null; photos: number; sentAt: string }

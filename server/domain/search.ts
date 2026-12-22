@@ -39,6 +39,16 @@ export function searchIndexMatch(table: Source, alias: string, hit: string): str
   return `${alias}.rowid = ${hit}.rowid / ${SEARCH_ROW_STRIDE} AND ${hit}.rowid % ${SEARCH_ROW_STRIDE} = ${lane}`
 }
 
+/** One field of an indexed row in the folded letters the index keeps (search-index.ts `fields`, one to a line). */
+export function indexedFieldSql(table: Source, alias: string, field: string): string {
+  const lane = SEARCH_SOURCES.findIndex(source => source.table === table)
+  const position = (SEARCH_SOURCES[lane]!.fields as readonly string[]).indexOf(field)
+  if (position < 0) throw new Error(`${table} has no indexed field ${field}`)
+  let lines = `SELECT text || char(10) AS lines FROM search_index WHERE rowid = ${alias}.rowid * ${SEARCH_ROW_STRIDE} + ${lane}`
+  for (let line = 0; line < position; line++) lines = `SELECT substr(lines, instr(lines, char(10)) + 1) AS lines FROM (${lines})`
+  return `(SELECT substr(lines, 1, instr(lines, char(10)) - 1) FROM (${lines}))`
+}
+
 /** Match a small scoped projection, including fields without an FTS index (such as a home address). */
 export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {
   const words = searchWords(query)

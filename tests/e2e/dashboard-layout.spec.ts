@@ -4611,10 +4611,10 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   const read = bookings.find(booking => booking.product_id === tenant.products['cabin-05']!.id)!.conversation_id!
   // A clean's row: the home and the stay's dates, the work as its title, then its checkout.
   const nadia = bookings.find(booking => booking.product_id === tenant.products['cabin-60']!.id)!
-  const unread = page.getByRole('link', { name: 'Clean up after Nadia: unread', exact: true })
+  const unread = page.getByRole('link', { name: 'Clean up after Nadia’s group of 2: unread', exact: true })
   const expectCleanRow = async () => {
     await expect(unread.locator('[data-testid^="inbox-when:"]')).toHaveText(`Cabin 60 · ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
-    await expect(unread.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia')
+    await expect(unread.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia’s group of 2')
     await expect(unread.locator('[data-testid^="inbox-preview:"]')).toHaveText(`Checkout: ${formatCalendarDate(nadia.check_out_date, 'en', { month: 'short', day: 'numeric' })}, 11:00 AM`)
   }
   await page.goto(`/dashboard/${tenant.slug}/messages`)

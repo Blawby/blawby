@@ -5,6 +5,7 @@ import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import sharp from 'sharp'
+import type { InboxRow } from '../../server/domain/guest-threads/types.ts'
 import type { DbClient } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { type MemberAccessPrincipal, memberAccessPrincipal, reconcileResponsibilities } from '../../server/utils/member-access.ts'
@@ -23,6 +24,8 @@ import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { localDateTimeToInstant } from '../../utils/timezone.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
+import messagesRoute from '../../server/api/messages/index.get.ts'
+import appVersion from '../../server/middleware/00.app-version.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
@@ -41,7 +44,9 @@ import { checklistRevision } from '../../shared/turnover-checklist.ts'
 // reports is a maintenance job in the same way, in its place's conversation.
 
 const ORG = 'org'
+// The home is two hours behind the business it belongs to.
 const ZONE = 'America/Denver'
+const BUSINESS_ZONE = 'America/New_York'
 // Days count from one reading of the clock, so a run that crosses midnight UTC dates its stays and its expectations alike.
 const today = Date.now()
 const day = (offset: number) => new Date(today + offset * 86_400_000).toISOString().slice(0, 10)
@@ -84,7 +89,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     bindDatabaseEvents(db, env)
     await applySchema(db)
     await db.prepare(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
-      VALUES (?, 'Saltleaf', 'org', 'org', '{}', 'tenant-theme-v1', 'USD', 'active', 'active', 'flat', 'lodging', '2026-10-15T00:00:00.000Z', ?)`).bind(ORG, ZONE).run()
+      VALUES (?, 'Saltleaf', 'org', 'org', '{}', 'tenant-theme-v1', 'USD', 'active', 'active', 'flat', 'lodging', '2026-10-15T00:00:00.000Z', ?)`).bind(ORG, BUSINESS_ZONE).run()
     await db.prepare("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('org-en', ?, 'en', 1, 'published')").bind(ORG).run()
     for (const [id, name] of [['owner', 'Olive Owner'], ['admin', 'Ada Admin'], ['cleaner', 'Cleo Cleaner'], ['cook', 'Cam Cook'], ['fixer', 'Fran Fixer']]) {
       await db.prepare('INSERT INTO user (id, name, email, "emailVerified", createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(id, name, `${id}@example.test`).run()
@@ -154,7 +159,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // The row is titled by the work, at the home, and its preview says the checkout rather than either again.
     const jobRow = async (id: string) => { const row = (await listConversations(db, ORG, { userId: 'owner', kind: 'job' })).find(item => item.id === id); return [row?.title, row?.home, row?.preview, row?.preview_notice, row?.job_icon] }
     const checkoutTime = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(turnover.starts_at!))
-    assert.deepEqual(await jobRow(thread.id), ['Clean up after Dee', 'Cabin', `Checkout: ${checkoutTime}`, true, 'i-lucide-house'])
+    assert.deepEqual(await jobRow(thread.id), ['Clean up after Dee’s group of 2', 'Cabin', `Checkout: ${checkoutTime}`, true, 'i-lucide-house'])
+    // Search finds the row by the title it shows, by the guest and party it names and not another's.
+    const found = async (q: string) => (await listConversations(db, ORG, { userId: 'cleaner', q })).map(item => item.id).sort()
+    assert.deepEqual([await found('Clean up after Dee’s group of 2'), await found('clean up after lee'), await found('Clean up after Dee’s group of 3'), await found('clean up cabin')],
+      [[thread.id], [threads.find(item => item.booking_id === lee.id)!.id], [], threads.map(item => item.id).sort()])
+    // The title is in the reader's language, and so is the search for it.
+    const [japanese] = await listConversations(db, ORG, { userId: 'cleaner', locale: 'ja', conversationIds: [thread.id] })
+    assert.deepEqual([japanese!.title, (await listConversations(db, ORG, { userId: 'cleaner', locale: 'ja', q: japanese!.title })).map(item => item.id)], ['Deeさんのグループ2名の退室後に清掃', [thread.id]])
     const messages = (await conversationPageFor(db, env, cleaner, thread.id)).entries.filter(entry => entry.type === 'message').reverse()
     assert.deepEqual([messages[0]!.automatic, messages[0]!.author_user_id], [true, null])
     // The hosts read along, and it is unread for them too until they do.
@@ -231,6 +243,19 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       assert.equal(response.status, 200, await response.clone().text())
       return (await response.json() as { task: TaskView }).task
     }
+    // The released iPhone app (1.9.6) draws this row's dates, home and preview and never its title, so its preview still names the job.
+    app.use(appVersion)
+    app.get('/api/messages', messagesRoute)
+    const inboxRow = async (headers: Record<string, string>) => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example/api/messages?organization_id=${ORG}`, { headers: { authorization: `Bearer ${token}`, ...headers } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const row = (await response.json() as { threads: InboxRow[] }).threads.find(item => item.id === cookThreads[0]!.id)!
+      return [row.title, row.home, row.preview, row.preview_from]
+    }
+    const [cleanPost] = await automatic(cookThreads[0]!.id)
+    assert.match(cleanPost!.body, /^Clean Cabin after Dee checks out, /)
+    assert.deepEqual([await inboxRow({ 'X-Blawby-App-Version': '1.9.6 (74)' }), await inboxRow({})],
+      [['Clean up after Dee’s group of 2', 'Cabin', cleanPost!.body, 'Blawby'], ['Clean up after Dee’s group of 2', 'Cabin', `Checkout: ${checkoutTime}`, 'Blawby']])
     const open = await native('read', {})
     assert.deepEqual([open.face, open.tag, open.avatar, open.note, open.outcome], ['photo', 'Turnover', null, null, null])
     assert.deepEqual([open.sheet.checkout, open.sheet.checkin], [
@@ -283,6 +308,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:06'))
     assert.deepEqual((await automatic(mayThread.id)).map(message => message.key), [jobKey({ id: mayTask.id, product_id: cabin.id }), `cancelled:${mayTask.id}`])
     assert.equal(await db.prepare("SELECT COUNT(*) AS notices FROM messages WHERE organization_id = ? AND json_extract(payload_json, '$.key') = ?").bind(ORG, `cancelled:${mayTask.id}`).first('notices'), 1)
+    assert.deepEqual((await jobRow(mayThread.id)).slice(0, 4), ['Clean up after May', 'Cabin', 'Cancelled', true])
     // The owner who cancelled the stay is not shown their own cancellation as unread; the cleaner is.
     assert.equal(await isUnread(db, owner, mayThread.id), false)
     assert.equal(await isUnread(db, cook, mayThread.id), true)
@@ -404,6 +430,25 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:10'))
     const hingePosts = (await automatic(repairThread!.id)).map(message => message.key).filter(key => key.includes(hinge.id))
     assert.equal(hingePosts.filter(key => key.startsWith(jobKey(hinge))).length, 2, `posts: ${hingePosts.join(', ')}`)
+    // Of the repairs in one conversation, the row is the open one's: AC is done and the hinge, posted since, is not.
+    assert.deepEqual(await jobRow(repairThread!.id), ['Gate hinge', 'Pine Cabin', '', true, 'i-lucide-list-checks'])
+    const { task: lamp } = await createTask(db, ownerViewer, { ...repair, title: 'Porch lamp', source_message_id: undefined, notes: 'Bulbs are in the shed.', assigned_member_id: 'm-fixer', idempotency_key: 'lamp' })
+    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:11'))
+    assert.equal((await jobRow(repairThread!.id))[0], 'Porch lamp')
+    await updateTask(db, ownerViewer, hinge.id, { version: handedBack.version, title: 'Squeaky gate' })
+    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:12'))
+    assert.deepEqual((await listConversations(db, ORG, { userId: 'fixer', q: 'squeaky gate' })).map(row => row.id), [repairThread!.id], 'a repair is found by the title it has now')
+    // The lamp is done: Fran's "Done" is not the gate's, which is still open.
+    const lit = await closeTask(db, fixerViewer, lamp.id, { status: 'done', env })
+    assert.deepEqual(await jobRow(repairThread!.id), ['Squeaky gate', 'Pine Cabin', '', true, 'i-lucide-list-checks'])
+    // With nothing open, the row is the last job and how it ended.
+    const passed = await closeTask(db, fixerViewer, hinge.id, { status: 'skipped', env })
+    assert.deepEqual((await jobRow(repairThread!.id)).slice(0, 4), ['Squeaky gate', 'Pine Cabin', 'Skipped', false])
+    // Reopened, the lamp is what is left to do: when it is due and its notes, not the "Skipped" under it.
+    const relit = await reopenTask(db, fixerViewer, lamp.id, { version: lit.version })
+    assert.deepEqual((await jobRow(repairThread!.id)).slice(0, 4), ['Porch lamp', 'Cabin', `Due ${repairDue}\nBulbs are in the shed.`, true])
+    await closeTask(db, fixerViewer, relit.id, { status: 'done', env })
+    await reopenTask(db, fixerViewer, hinge.id, { version: passed.version })
     // Fran stops doing maintenance: her open repair goes to the owner, she is told it is no longer hers, and it leaves her view.
     await db.prepare("UPDATE member SET role = 'cleaner' WHERE id = 'm-fixer'").run()
     await reconcileResponsibilities(env, db, { organizationId: ORG })

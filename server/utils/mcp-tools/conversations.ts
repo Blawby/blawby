@@ -26,7 +26,7 @@ const participant = { type: 'object', properties: { id: text, member_id: text, n
 const listRow = { type: 'object', properties: {
   conversation_id: text,
   kind: { type: 'string', enum: ['guest', 'support', 'team'], description: 'guest: a contact or a booking’s guest; support: Airbnb Support; team: members of this business, a job’s conversation included.' },
-  title: { ...text, description: 'Who the conversation is with: the guest, Airbnb Support, or the team conversation’s name or people.' },
+  title: { ...text, description: 'The guest, Airbnb Support, the team conversation’s name or people, or, for a job’s conversation, the job: a clean by its guest, a repair by its title.' },
   channel: { type: 'string', enum: ['airbnb', 'direct'] },
   home: nullableText, when: nullableText, preview: text, preview_from: nullableText, time: text,
   unread: { type: 'boolean', description: 'A message from someone else you have not read, as Messages shows it.' },

@@ -107,4 +107,6 @@ export interface ListGuestThreadsOptions {
   q?: string | null
   limit?: number
   offset?: number
+  /** The list is read by a released iPhone app, which draws a dated row without its title. */
+  releasedApp?: boolean
 }

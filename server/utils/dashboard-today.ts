@@ -47,7 +47,7 @@ export async function readDashboardToday(event: H3Event, orgSlug?: string, rende
   const now = new Date()
   const presentation = { env, event, notificationOffers: true }
   const prepare = (user: string | BatchQuery) => prepareToday({ slug, membership: membershipBySlugQuery(slug, user), range, now, locale,
-    staffAccessWrites: staffAccessWritesEnabled(env), native, presentation, document })
+    staffAccessWrites: staffAccessWritesEnabled(env), native, presentation, document, stayEditorHomes: document && event.context.iosAppVersion !== undefined })
   let plan: ReturnType<typeof prepare> | undefined
   const auth: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
   const session = await getDashboardSession(event, env, auth)

@@ -30,7 +30,9 @@ export default defineHandler(async (event) => {
     const result = await loadDashboardProduct(event, organizationId, query.location_id as string | undefined ?? null, productId, {
       editor: query.editor === '1', calendar, template: query.include === 'agreement_template',
     })
-    return jsonResponse(result, { headers: { 'cache-control': 'private, no-store' } })
+    // Released iPhone builds (contract/1.9.6-74) refuse an offering whose rows open screens they do not have.
+    const offering = result.offering && { ...result.offering, rows: result.offering.rows.filter(row => row.id !== 'questions' && row.id !== 'team') }
+    return jsonResponse({ ...result, offering }, { headers: { 'cache-control': 'private, no-store' } })
   } catch (error) {
     rethrowHttpError(error)
     return jsonResponse({ error: 'Failed to load Product' }, { status: 500 })

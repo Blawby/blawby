@@ -496,13 +496,13 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   const resume = listings?.resume_home_setup
-  const resumeRow = resume && { ...addHome, label: t('continue_your_listing'), summary: resume.place || t('pick_up_where_you_left_off'), to: resume.to,
+  const resumeRow = resume && { ...addHome, label: resume.label, summary: resume.detail, to: resume.to,
     menu_label: t('more_options'), menu: [{ id: 'remove-listing', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: removeUnfinishedListing(locale, slug) }] }
   if (listings && setup) {
-    document.intro = { title: t('how_would_you_like_to_add_a_home'), rows: [
-      resumeRow || { ...addHome, label: t('add_your_first_home'), summary: t('start_with_the_location_and_listing_details'), to: setup.manual_to },
-      { id: 'airbnb', label: t('import_from_airbnb'), summary: t(setup.can_connect ? 'choose_the_listings_to_bring_over' : 'choose_the_listings_to_bring_over_airbnb_sync_requires_business'), icon: 'i-simple-icons-airbnb', symbol: 'house',
-        to: setup.can_connect ? setup.airbnb_to : dashboard + '/billing', native: setup.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
+    document.intro = { title: setup.title, rows: [
+      resumeRow || { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
+      { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
+        to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
   } else if (!location && resumeRow) {
     document.intro = { rows: [...required.slice(0, 1), resumeRow] }
@@ -726,7 +726,7 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const locationQueries = locationRead.queries.map(statement => locationGate
     ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
   const selected = typeof query.location_id === 'string' ? query.location_id : undefined
-  const homes = prepareDashboardCatalogHomes(query.document === 'true', page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
+  const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
   const firstPage = page && query.cursor === undefined
   const counts = page ? {
     query: `SELECT p.kind, count(*) AS total FROM products p WHERE ${productsInScope}

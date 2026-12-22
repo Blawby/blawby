@@ -87,7 +87,10 @@ export async function connectionRows(
 
 export async function readDashboardConnections(event: H3Event, orgSlug?: string) {
   const plan = prepareDashboardConnections(applicationLocale(event))
-  return { ...await plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries)), connectionFilters: planFilters(applicationLocale(event)) }
+  const { connections, ...read } = await plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries))
+  // Released apps (contract/1.9.6-74) read a connection's state as its summary and status.
+  return { ...read, connections: connections.map(({ note, ...row }) => note
+    ? { ...row, summary: note.label, status: note.status === 'warning' ? 'error' as const : note.status } : row), connectionFilters: planFilters(applicationLocale(event)) }
 }
 
 /** The connections, the plan that unlocks each and the modules that show them, as statements read under the viewer's membership. */

@@ -50,7 +50,7 @@ function importedRent(source: Reservation, currency: StayHome['currency']) {
   const scale = 10 ** currencyFractionDigits(currency)
   const monthly = 'monthlyRate' in source && source.monthlyRate ? Math.round(source.monthlyRate * scale) : null
   const paid = 'paidAmount' in source && source.paidAmount && source.paidDate
-    ? { amount_minor: Math.round(source.paidAmount * scale), paid_on: source.paidDate, method: 'other', ...('paidPeriod' in source && source.paidPeriod ? { period_start: source.paidPeriod } : {}) }
+    ? { amount_minor: Math.round(source.paidAmount * scale), paid_on: source.paidDate, method: 'paidMethod' in source && source.paidMethod ? source.paidMethod : 'other', ...('paidPeriod' in source && source.paidPeriod ? { period_start: source.paidPeriod } : {}) }
     : null
   return { monthly, paid, rent_due_day: 'rentDueDay' in source ? source.rentDueDay : undefined }
 }
@@ -122,7 +122,7 @@ function channelOf(name: string): StayChannel | null {
   if (key.startsWith('airbnb')) return 'airbnb'
   if (['homeaway', 'vrbo', 'vrboical'].includes(key)) return 'vrbo'
   if (key === 'bookingcom') return 'booking_com'
-  if (['direct', 'website', 'bookingengine', 'wordpress', 'partner'].includes(key)) return 'direct'
+  if (['direct', 'hostaway', 'hostawaydirect', 'hostawaybookingengine', 'website', 'bookingengine', 'wordpress', 'partner'].includes(key)) return 'direct'
   return null
 }
 const HELD = ['new', 'modified']
@@ -210,7 +210,7 @@ async function plan(db: DbClient, access: StayAccess, body: unknown, draft?: Exp
       const channel = channelOf(stay.channelName)
       const code = channel === 'airbnb' ? stay.confirmationCode || stay.channelReservationId : channel === 'direct' ? null : stay.channelReservationId
       const own = existing.find(row => row.idempotency_key === keyFor(String(stay.id))) ?? (code ? existing.find(row => row.channel === channel && row.channel_booking_id === code) : undefined)
-      const row: MigrationStay = { source_id: String(stay.id), guest_name: stay.guestName ?? '', check_in_date: stay.arrivalDate, check_out_date: stay.departureDate, channel, state: 'ready', issue: null, booking_id: own?.id ?? null }
+      const row: MigrationStay = { source_id: String(stay.id), guest_name: stay.guestName ?? '', check_in_date: stay.arrivalDate, check_out_date: stay.departureDate, channel, state: 'ready', issue: null, booking_id: own?.id ?? null, imported_source: own?.idempotency_key === keyFor(String(stay.id)) }
       if (own) {
         const issue = own.product_id !== home?.product_id ? 'Already in Blawby at another home'
           : own.status !== 'confirmed' ? `Already in Blawby, ${own.status}`
@@ -330,13 +330,13 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
 /** Check the selected homes in one read, then verify their occupied dates with Airbnb. The guide checks every matched home. */
 export async function verifyStayMigration(db: DbClient, env: MigrationEnv, access: StayAccess, body: unknown, draft?: ExportDraft): Promise<MigrationVerification> {
   const requested = body !== null && typeof body === 'object' ? (body as { product_ids?: unknown }).product_ids : undefined
-  if (!draft && (!Array.isArray(requested) || !requested.length || requested.length > 5 || requested.some(id => typeof id !== 'string'))) fail(422, 'MIGRATION_VERIFY_SCOPE', 'Choose between one and five homes to check')
+  if ((!draft || requested !== undefined) && (!Array.isArray(requested) || !requested.length || requested.length > 5 || requested.some(id => typeof id !== 'string'))) fail(422, 'MIGRATION_VERIFY_SCOPE', 'Choose between one and five homes to check')
   const planned = await plan(db, access, body, draft)
   requireOwnHomes(planned)
   if (draft && (planned.listings.length === 0 || planned.listings.some(listing => !listing.product_id || listing.remaining || listing.stays.some(stay => stay.state === 'needs_attention')))) {
     fail(409, 'MIGRATION_NEEDS_ATTENTION', 'Review the migration before checking the calendars')
   }
-  const productIds = draft ? planned.listings.map(listing => listing.product_id!) : [...new Set(requested as string[])]
+  const productIds = requested === undefined ? planned.listings.map(listing => listing.product_id!) : [...new Set(requested as string[])]
   const selection = productIds.map(productId => {
     const listing = planned.listings.find(listing => listing.product_id === productId)
     const home = planned.homes.find(home => home.product_id === productId)
@@ -352,6 +352,6 @@ export async function verifyStayMigration(db: DbClient, env: MigrationEnv, acces
   return { homes: selection.map(({ home, listing }, index) => {
     const live = checks[index]!
     const mismatches = [...live.mismatches, ...listing.remaining ? [`${listing.remaining} changes from Hostaway are not saved yet`] : []]
-    return { product_id: home.product_id, name: home.internal_name, state: mismatches.length && live.state === 'verified' ? 'needs_attention' : live.state, mismatches, unverified_dates: live.unverified_dates, detail: live.detail }
+    return { product_id: home.product_id, name: home.internal_name, state: mismatches.length && live.state === 'verified' ? 'needs_attention' : live.state, mismatches, checked_dates: live.checked_dates, unverified_dates: live.unverified_dates, detail: live.detail }
   }) }
 }

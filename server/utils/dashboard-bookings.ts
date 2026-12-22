@@ -3,7 +3,7 @@ import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { formatMinorAmount } from '~/shared/prices'
 import { homeCalendarToday, parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
-import { calendarReservationPath } from '~/shared/messages-contract'
+import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
@@ -402,14 +402,14 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
     owners: { placementIds: `SELECT ${productCoverPlacementIdSql(BATCH_VIEWER.organization, 'searched.product_id')}` } })
   const statement = { query: `SELECT searched.*, ${pictures.query} AS product_pictures FROM (${found.query}) searched ORDER BY searched.starts_at DESC, searched.id`,
     params: [...pictures.params ?? [], ...found.params ?? []] }
-  return { query: statement, read(result: D1Result, input: { manage: boolean; slug: string; locale: string; organizationId: string }) {
+  return { query: statement, read(result: D1Result, input: { manage: boolean; slug: string; locale: string; organizationId: string; native?: boolean }) {
     const { items, pagination } = messageListPage(result.results as Array<BookedRecordInRange & { product_pictures: string }>, { limit, offset })
     return {
       bookings: items.map(({ product_pictures, ...record }) => ({
         image_url: ownerPicturesFromRows(input.organizationId, 'product', [record.product_id], JSON.parse(product_pictures) as unknown[], false).get(record.product_id)?.imageUrl ?? null,
         booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
         status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
-        to: calendarReservationPath(input.slug, record.id),
+        to: (input.native ? bookingEditorPath : calendarReservationPath)(input.slug, record.id),
         location_title: record.location_title,
         // A member who looks after a home reads its guest by first name, as its turnover does.
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
@@ -423,13 +423,13 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
   } }
 }
 
-export async function dashboardBookingSearch(event: H3Event, query: { q?: unknown; limit?: unknown; offset?: unknown }) {
+export async function dashboardBookingSearch(event: H3Event, query: { q?: unknown; limit?: unknown; offset?: unknown; view?: unknown }) {
   const plan = prepareDashboardBookingSearch(query)
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw dashboardOrganizationRequired()
   const { env, organization, rows: [records] } = await readDashboardMemberResources(event, { slug }, [plan.query])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  return plan.read(records!, { manage: access.manage, slug: organization.slug, locale: applicationLocale(event), organizationId: organization.id })
+  return plan.read(records!, { manage: access.manage, slug: organization.slug, locale: applicationLocale(event), organizationId: organization.id, native: query.view !== 'calendar' })
 }
 
 /**
@@ -489,18 +489,20 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
       ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
     const locale = applicationLocale(event)
+    // The native apps' own grid reads every home at once and opens only the native screens these addresses name; the dashboard's reads pages.
+    const native = !window.page
     const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
     const homes = calendar.homes.map(({ home, nights, status, website_published, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
         ...(window.locationId ? { location_id: window.locationId } : {}) })
-      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, view: 'month',
+      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, ...(native ? {} : { view: 'month' }),
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
         home, ...(status !== 'listed' || !website_published ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
         nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + (shown.anchor ?? shown.from).slice(0, 7),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
-          to: `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,
+          to: native ? route : `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,
         } } : {}),
       }
     })
@@ -527,7 +529,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
           : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'compact'), date: formatCalendarDate(due_on, locale, { month: 'short', day: 'numeric' }) }) }))
       }
       return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
-        ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: calendarReservationPath(slug, stay.booking_id) } : {}) }
+        ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: (native ? bookingEditorPath : calendarReservationPath)(slug, stay.booking_id) } : {}) }
     }
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date > shown.from
     const stays = calendar.stays.filter(inWindow).map(labelled)
@@ -678,7 +680,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       today_by_timezone: Object.fromEntries([...zones, [timezone, today]]),
       ...(search ? { search } : {}),
       booking_search: {
-        endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug }),
+        endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug, ...(paged ? { view: 'calendar' } : {}) }),
         label: text('search'), results_label: text('bookings_found'), loading_label: text('searching_bookings'),
         empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }), empty_image: '/images/empty-states/search-empty.webp',
         error_label: text('bookings_could_not_be_searched'), more_label: text('more_bookings'),
@@ -708,7 +710,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
       // One home's calendar is that home's, as Vue's: its name, Back to every home, and Add stay for it.
       ...(productId ? { back_to: route + (locationId ? '?' + new URLSearchParams({ location_id: locationId }) : '') } : {}),
-      ...(calendar.can_create_stay ? { add_stay_to: `${route}/stays/new${productId ? '?' + new URLSearchParams({ product_id: productId }) : ''}` } : {}),
+      ...(calendar.can_create_stay ? { add_stay_to: paged ? `${route}/stays/new${productId ? '?' + new URLSearchParams({ product_id: productId }) : ''}` : `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),
     } satisfies HomeCalendarViewport
     const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId },
       { ...(from ? read : allHomesFirstWindow(now, earliest, firstDays)), anchor: all_homes.viewport.anchor })

@@ -1,4 +1,4 @@
-import { messageTemplateKind } from '~/server/utils/message-template-form'
+import { messageTemplateKind, nativeMessageTemplate } from '~/server/utils/message-template-form'
 import { defineHandler } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { readAutomaticMessagesScreen } from '~/server/utils/inbox-screen'
@@ -28,6 +28,6 @@ export default defineHandler(async (event) => {
   return jsonResponse({
     ...page,
     can_manage: access.manage,
-    templates: page.templates.map(template => ({ ...template, schedule_label: template.schedule ? messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)) : null })),
+    templates: page.templates.map(template => ({ ...nativeMessageTemplate(template), schedule_label: template.schedule ? messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)) : null })),
   })
 })

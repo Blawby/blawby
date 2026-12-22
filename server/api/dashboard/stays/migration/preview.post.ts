@@ -8,7 +8,7 @@ import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
-import { previewStayMigration } from '~/server/domain/stay-migration'
+import { reviewStayMigration } from '~/server/domain/stay-migration-review'
 
 const migrationMessages: Readonly<Record<string, string>> = Object.freeze({
   HOSTAWAY_CREDENTIALS_REFUSED: 'cms.check_hostaway_account_credentials',
@@ -33,7 +33,7 @@ export default defineHandler(async (event) => {
   const body = await readRequiredBody(event)
   const locale = applicationLocale(event)
   try {
-    if (!isRecord(body) || typeof body.step !== 'string') return jsonResponse(await previewStayMigration(db, access, body))
+    if (!isRecord(body) || typeof body.step !== 'string') return jsonResponse(await reviewStayMigration(db, access, body))
     access.audit = organizationEventContext(event, 'dashboard', session.user.id, session.session)
     return jsonResponse(await advanceHostawayScreen(db, env, access, locale, body))
   } catch (cause) {

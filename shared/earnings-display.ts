@@ -46,7 +46,7 @@ export interface EarningsPerformance {
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
 /** `payouts` is always null: released iPhone builds (through 1.9.4) decode the key; payouts are shown in Stripe's Express Dashboard. */
-export interface EarningsOverview { presentation:DashboardPresentation; month:string; performance:EarningsPerformance; payouts:null }
+export interface EarningsOverview { presentation:DashboardPresentation; month:string; performance:EarningsPerformance; payouts:Awaited<ReturnType<typeof import('~/server/domain/payments/earnings').readStripePayouts>>|null }
 
 /** One payment a payout carried, or one line of the transactions list. */
 export interface PayoutItem { gross_amount:number; fee_amount:number; buyer_name:string|null; payment_id:string; title:string; image_url:string|null; amount:number; currency:string; starts_at:string|null; ends_at:string|null; timezone:string|null; name:string|null }

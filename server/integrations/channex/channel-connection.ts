@@ -1255,13 +1255,6 @@ export class ChannexConnection {
   }
 
   /** Install Messages on a connected home's property and import its conversations. */
-  async syncMessages(productId: string): Promise<{ threads: number }> {
-    await this.requireChannelSync()
-    const mapping = await queryFirst<MappingRow>(this.db, "SELECT * FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
-    if (!mapping || mapping.enabled !== 1 || !mapping.property_id) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before importing conversations')
-    return this.syncHomeMessages(productId, mapping.property_id)
-  }
-
   private async syncHomeMessages(productId: string, propertyId: string) {
     await installChannexMessages(channexAccount(this.env, propertyId), propertyId)
     return backfillChannexMessages(this.db, this.env, propertyId, this.organizationId)

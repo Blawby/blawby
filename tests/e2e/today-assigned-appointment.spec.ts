@@ -206,12 +206,11 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await memberPage.setViewportSize({ width: 390, height: 844 })
     await expect(thread).toBeHidden()
     await expect(detail).toBeVisible()
-    await expect(detail.getByText('Awaiting review', { exact: true })).toBeVisible()
-    // The record leads with the client's full name, then the day and its times as one range, and the practice area booked.
+    // The record leads with the client's full name, then the day and its times as one range, the practice area booked and its state.
     await expect(detail.getByRole('heading', { name: guestName, level: 2, exact: true })).toBeVisible()
     const at = (instant: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: session.timezone }).format(new Date(instant)).replace(/[\u00a0\u202f]/g, ' ')
     const range = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: session.timezone }).formatRange(new Date(session.starts_at), new Date(session.ends_at)).replace(/[\u00a0\u2009\u202f]/g, ' ')
-    await expect(detail.getByText(`${at(session.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}`, { exact: true })).toBeVisible()
+    await expect(detail.getByText(`${at(session.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}\nAwaiting review`, { exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
     // The record's Help Center link opens a page that exists.
     const help = await detail.getByTestId('catalog-help').getAttribute('href')

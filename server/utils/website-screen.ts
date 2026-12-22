@@ -259,7 +259,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
               ...group.primary_domain_id && group.status === 'active' && group.role !== 'canonical' ? [{ id: `${id}-primary`, label: t('make_primary'), icon: 'i-lucide-star', group: id,
                 action: { kind: 'request' as const, label: t('make_primary'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}`, method: 'PATCH' as const, body: { role: 'canonical' } }] } }] : [],
               ...customs.length ? [{ id: `${id}-remove`, label: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), icon: 'i-lucide-trash-2', group: id,
-                action: { kind: 'request' as const, label: t('remove_domain'), requests: customs.map(domain => ({ path: `${base}/${encodeURIComponent(domain.id)}`, method: 'DELETE' as const })),
+                action: { kind: 'request' as const, label: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), requests: customs.map(domain => ({ path: `${base}/${encodeURIComponent(domain.id)}`, method: 'DELETE' as const })),
                   confirm: { title: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), detail: t('the_domain_stops_serving_this_site'), confirm_label: t('remove_domain'), cancel_label: t('keep_domain') } } }] : [],
             ]
           }),

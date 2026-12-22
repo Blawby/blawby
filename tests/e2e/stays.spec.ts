@@ -255,7 +255,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   // price makes this home publishable without changing the earlier unpriced proof.
   await page.goto(`/dashboard/${slug}/products/${productId}/price`)
   const priceIndex = page.locator('#dashboard-panel-product-price')
-  await priceIndex.getByRole('link', { name: 'Per night Not set Add', exact: true }).click()
+  await priceIndex.getByRole('link', { name: 'Per night Not set', exact: true }).click()
   const nightlyPrice = page.locator('#dashboard-panel-product-price-nightly')
   // The field still announces its currency when a host edits the amount.
   await nightlyPrice.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')

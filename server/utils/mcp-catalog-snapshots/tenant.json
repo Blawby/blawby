@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:455b7bba73c91baa55feccf9618c8db36404865e449a28c15669233965013f84",
-  "documentationFingerprint": "sha256:bc913279ece2e0fa099c75279cc99d3dcaed07c950d6641d441dfafbf9361bf2",
+  "fingerprint": "sha256:fd0aa0a22c2f793dae372a892fc8661661d17977f8a33cf37818177b212a7089",
+  "documentationFingerprint": "sha256:c6a6ed765a2d064a360540395d3f926885011f19ba97eec0156a78ce555daa45",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -15731,6 +15731,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -43271,6 +43327,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -85792,6 +85904,62 @@
                           "null"
                         ]
                       },
+                      "outcome": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "closed_at": {
+                                "type": "string"
+                              },
+                              "closed_by": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "photos": {
+                                "items": {
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "thumbnail_url": {
+                                      "type": "string"
+                                    },
+                                    "url": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "url",
+                                    "thumbnail_url"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "note",
+                              "photos",
+                              "closed_at",
+                              "closed_by"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
+                      },
                       "overdue": {
                         "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
                         "type": [
@@ -123400,6 +123568,62 @@
                   "null"
                 ]
               },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
+              },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
                 "type": [
@@ -152692,6 +152916,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",

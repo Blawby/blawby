@@ -34,6 +34,7 @@ import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
 import bookingRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -103,6 +104,7 @@ async function boot(calendarInstant?: Date) {
   app.get('/api/dashboard/bookings/:booking_id', bookingRoute)
   app.get('/api/dashboard/bookings/calendar', calendarRoute)
   app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
+  app.post('/api/organizations/:organization_id/tasks/:task_id/complete', completeTaskRoute)
   const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
     const headers = new Headers({ origin: 'https://proof.example' })
     if (native) headers.set('authorization', `Bearer ${token}`)
@@ -609,10 +611,18 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
 
     // MCP answers the same clean with the fields its schema declares, and none of how a card draws it.
     const membership = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
-    const listed = await handleTaskTools({ toolName: 'list_tasks', args: { range: 'upcoming' },
-      organization: { env, db, membership: membership!, organizationId: 'inn', userId: OWNER, role: 'owner', isPlatformAdmin: false, scopes: [] } }) as { sections: Array<{ tasks: Array<Record<string, unknown>> }> }
-    const answered = listed.sections.flatMap(section => section.tasks).find(item => item.id === clean)
+    const answer = async (range: 'today' | 'upcoming') => ((await handleTaskTools({ toolName: 'list_tasks', args: { range },
+      organization: { env, db, membership: membership!, organizationId: 'inn', userId: OWNER, role: 'owner', isPlatformAdmin: false, scopes: [] } })) as { sections: Array<{ tasks: Array<Record<string, unknown>> }> })
+      .sections.flatMap(section => section.tasks).find(item => item.id === clean)
+    const answered = await answer('upcoming')
     const declared = (TASK_TOOLS.find(tool => tool.name === 'complete_task')!.outputSchema as unknown as { properties: { task: { properties: Record<string, unknown> } } }).properties.task.properties
-    assert.deepEqual([answered?.title, answered?.status_line !== undefined, Object.keys(answered!).filter(key => !(key in declared))], ['Clean up after Diana’s group of 2', true, []])
+    assert.deepEqual([answered?.title, answered?.outcome, Object.keys(answered!).filter(key => !(key in declared))], ['Clean up after Diana’s group of 2', null, []])
+
+    // Mia closes it in the dashboard; an assistant can then say who did and what they wrote.
+    const done = await app.request(Object.assign(new Request(`https://proof.example/api/organizations/inn/tasks/${clean}/complete`, { method: 'POST', body: JSON.stringify({ note: 'Left the spare key inside.' }),
+      headers: { authorization: `Bearer ${miaToken}`, origin: 'https://proof.example', 'content-type': 'application/json' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(done.status, 200, await done.clone().text())
+    const closedAt = await db.prepare('SELECT closed_at FROM tasks WHERE id = ?').bind(clean).first('closed_at')
+    assert.deepEqual((await answer('today'))?.outcome, { note: 'Left the spare key inside.', photos: [], closed_at: closedAt, closed_by: 'Mia Torres' })
   } finally { await runtime.dispose() }
 })

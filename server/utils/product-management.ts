@@ -2102,7 +2102,8 @@ async function planProductUpdate(db: DbClient, input: {
     { query: 'DELETE FROM product_variants WHERE organization_id = ? AND product_id = ? AND id NOT IN (SELECT value FROM json_each(?))', params: [organizationId, productId, keptVariants] },
     ...productWrites(organizationId, planned, input.actor, now, 'upsert', {
       writePrices: writesPrices, priceIds, variantIds,
-      stayFields: Object.keys(patch.stay ?? {}) as (keyof ProductStayConfig)[],
+      // A home's type and group are saved together, as a type sent alone can change its group.
+      stayFields: [...new Set([...Object.keys(patch.stay ?? {}), ...(['property_type', 'property_type_group'].some(field => Object.hasOwn(patch.stay ?? {}, field)) ? ['property_type', 'property_type_group'] : [])])] as (keyof ProductStayConfig)[],
       // A narrow edit still restates the Product it read, including its details.
       expectedUpdatedAt: current.updated_at,
     }),

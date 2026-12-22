@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:455b7bba73c91baa55feccf9618c8db36404865e449a28c15669233965013f84",
-  "documentationFingerprint": "sha256:bc913279ece2e0fa099c75279cc99d3dcaed07c950d6641d441dfafbf9361bf2",
+  "fingerprint": "sha256:922957a8e25270ab16a8f5801de55653378a802e54f3229ab90bfcdaebe6152c",
+  "documentationFingerprint": "sha256:51dd3b064a0d2ba7608f6c33e4a719265d7cc04b2ffce7d02cf28222d3d155bd",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -79461,7 +79461,7 @@
     {
       "name": "list_conversations",
       "title": "List conversations",
-      "description": "Read Messages: every conversation you can see, newest first — guests (contacts and bookings: classes, consultations, tables and stays, and each class or experience date’s own conversation with everyone booked into it), Airbnb Support and your team conversations — with unread counts per kind as the filter menu shows them. Filter by kind, current/past/blocked, unread, starred, type and words. Follow page_info. Read one with get_conversation.",
+      "description": "Read Messages: every conversation you can see, newest first — guests (contacts and bookings: classes, consultations, tables and stays, and each class or experience date’s own conversation with everyone booked into it), Airbnb Support, your team conversations and those of jobs (cleans and repairs) — with unread counts per kind as the filter menu shows them. Filter by kind, current/past/blocked, unread, type and words. Follow page_info. Read one with get_conversation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -79470,11 +79470,13 @@
             "type": "string"
           },
           "kind": {
+            "description": "jobs: team conversations a clean or repair was posted in; team: every other team conversation.",
             "enum": [
               "all",
               "guests",
               "support",
-              "team"
+              "team",
+              "jobs"
             ],
             "type": "string"
           },
@@ -79507,10 +79509,6 @@
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
-          },
-          "starred": {
-            "description": "Only conversations you starred.",
-            "type": "boolean"
           },
           "type": {
             "description": "Guest conversations of this kind only.",
@@ -79554,7 +79552,7 @@
                   ]
                 },
                 "kind": {
-                  "description": "guest: a contact or a booking’s guest; support: Airbnb Support; team: members of this business.",
+                  "description": "guest: a contact or a booking’s guest; support: Airbnb Support; team: members of this business, a job’s conversation included.",
                   "enum": [
                     "guest",
                     "support",
@@ -79573,13 +79571,6 @@
                   "type": "string"
                 },
                 "preview_from": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "starred_at": {
-                  "description": "When you starred it: it is in your Starred filter. Null when it is not starred.",
                   "type": [
                     "string",
                     "null"
@@ -79614,8 +79605,7 @@
                 "preview_from",
                 "time",
                 "unread",
-                "muted_at",
-                "starred_at"
+                "muted_at"
               ],
               "type": "object"
             },
@@ -118828,21 +118818,9 @@
     {
       "name": "set_conversation_seat",
       "title": "Set conversation seat",
-      "description": "Mute or star a conversation for yourself. muted_at true: you get no email, WhatsApp or push alert for its new messages until you unmute it; it stays in Messages and unread still shows. starred_at true: it is in your Starred filter, archived or not. false clears either. You send true or false and the answer gives the time each was set; setting one already set keeps its time. Nobody else’s Messages or alerts change, and nothing is sent.",
+      "description": "Mute a conversation for yourself. muted_at true: you get no email, WhatsApp or push alert for its new messages until you unmute it; it stays in Messages and unread still shows. false unmutes it. The answer gives the time it was muted; muting again keeps that time. Nobody else’s Messages or alerts change, and nothing is sent.",
       "inputSchema": {
         "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "muted_at"
-            ]
-          },
-          {
-            "required": [
-              "starred_at"
-            ]
-          }
-        ],
         "properties": {
           "conversation_id": {
             "description": "A conversation_id from list_conversations, start_conversation or a booking read.",
@@ -118857,13 +118835,11 @@
             "minLength": 1,
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
             "type": "string"
-          },
-          "starred_at": {
-            "type": "boolean"
           }
         },
         "required": [
-          "conversation_id"
+          "conversation_id",
+          "muted_at"
         ],
         "type": "object"
       },
@@ -118880,18 +118856,11 @@
               "string",
               "null"
             ]
-          },
-          "starred_at": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         },
         "required": [
           "conversation_id",
-          "muted_at",
-          "starred_at"
+          "muted_at"
         ],
         "type": "object"
       },
@@ -153071,8 +153040,8 @@
       "description": "Summarize guest and team conversations, pending bookings and reviews awaiting a reply.",
       "arguments": [],
       "rendered": {
-        "description": "Summarize guest and team conversations, pending bookings, and unreplied reviews",
-        "text": "Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, Airbnb Support and team conversations, with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts. Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; mark_conversation_read and mark_conversation_unread change only the caller’s read position. Summarize unanswered messages and pending bookings. Use send_message with a stable idempotency_key only for the message or photo the user requests, then read it back. Use get_product_booking before confirm_product_booking, reject_product_booking, cancel_product_booking or request_product_booking_change for table reservations, classes, consultations and stays. A proposal emails the guest and keeps the existing allocation until accepted. Consultations always require client acceptance. An allowed move with apply: true changes the allocation immediately; use the returned change_status and read back the booking before reporting the outcome. Financial actions requiring the dashboard remain incomplete; report the returned handoff. Use list_locations and list_location_reviews to read reviews separately; provider reviews and imported Google Q&A remain managed in Google. Report failed deliveries and actions awaiting guest acceptance accurately."
+        "description": "Summarize guest, team and job conversations, pending bookings, and unreplied reviews",
+        "text": "Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, Airbnb Support, team conversations and jobs — cleans and repairs, under kind jobs and not team — with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts. Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; mark_conversation_read and mark_conversation_unread change only the caller’s read position. Summarize unanswered messages and pending bookings. Use send_message with a stable idempotency_key only for the message or photo the user requests, then read it back. Use get_product_booking before confirm_product_booking, reject_product_booking, cancel_product_booking or request_product_booking_change for table reservations, classes, consultations and stays. A proposal emails the guest and keeps the existing allocation until accepted. Consultations always require client acceptance. An allowed move with apply: true changes the allocation immediately; use the returned change_status and read back the booking before reporting the outcome. Financial actions requiring the dashboard remain incomplete; report the returned handoff. Use list_locations and list_location_reviews to read reviews separately; provider reviews and imported Google Q&A remain managed in Google. Report failed deliveries and actions awaiting guest acceptance accurately."
       },
       "toolContracts": {
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
@@ -153081,7 +153050,7 @@
         "get_product_booking": "sha256:d5d4cc98e13a4f34fef8536eff8990df4dca90410d4cac98cb436dec4796af14",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
-        "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",
+        "list_conversations": "sha256:28e2aea2873204f2ba9c187c519243a366bf18270b26d7cd1fc44468aa3d1d75",
         "list_location_reviews": "sha256:95068cff21ac3fea416a9fa8ec3a8ad2d01db79ea0825274c0295b89f15f5d92",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "mark_conversation_read": "sha256:4284ca380f9c4245e346ef2952bbb3d0e49719491d6a3ada129bf55a681672a4",
@@ -153211,7 +153180,7 @@
         "get_organization_analytics": "sha256:a9369775ee0da2b397a53aa3677d2371dbd7becbc35a0b2b9fc590a93f4f1fd7",
         "get_product": "sha256:a48e9e6abee8a7ee2d6e6f8db0b3568eef64d032774849a40d68592b56525521",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",
+        "list_conversations": "sha256:28e2aea2873204f2ba9c187c519243a366bf18270b26d7cd1fc44468aa3d1d75",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",

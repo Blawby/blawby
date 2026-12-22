@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:9b4ecb42c0acde140eb3411bafdb199118c58e1243ad5cf7f3793a8d8287b092",
-  "documentationFingerprint": "sha256:7daa99d2217606c360b979dd348ea539c0badbdc249c1fe6a0a410c12f90c88e",
+  "fingerprint": "sha256:e6e7c0e60a5ac78b118678b9fae501e66ed3df929a25e9f4e4f87efdf411d3ec",
+  "documentationFingerprint": "sha256:4ae2d7314ceb481209303ca06abe610d8d04c427922a77e1d329792c2d754e69",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -76521,6 +76521,19 @@
                 "paid_minor": {
                   "type": "integer"
                 },
+                "payment_status": {
+                  "enum": [
+                    "unpaid",
+                    "partial",
+                    "paid",
+                    "overpaid",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "product_id": {
                   "description": "The home the guest slept at for this part.",
                   "minLength": 1,
@@ -76655,6 +76668,19 @@
                 },
                 "paid_minor": {
                   "type": "integer"
+                },
+                "payment_status": {
+                  "enum": [
+                    "unpaid",
+                    "partial",
+                    "paid",
+                    "overpaid",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "product_id": {
                   "minLength": 1,
@@ -122526,6 +122552,19 @@
                 "paid_minor": {
                   "type": "integer"
                 },
+                "payment_status": {
+                  "enum": [
+                    "unpaid",
+                    "partial",
+                    "paid",
+                    "overpaid",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "product_id": {
                   "description": "The home the guest slept at for this part.",
                   "minLength": 1,
@@ -122660,6 +122699,19 @@
                 },
                 "paid_minor": {
                   "type": "integer"
+                },
+                "payment_status": {
+                  "enum": [
+                    "unpaid",
+                    "partial",
+                    "paid",
+                    "overpaid",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "product_id": {
                   "minLength": 1,

@@ -1,3 +1,5 @@
+import createLucideIcon from 'lucide-react/dist/esm/createLucideIcon.js'
+import { AIRBNB_MARK } from '../../../shared/stay-channels'
 import { tinted } from './Glyphs.web'
 import ChevronDownIcon from 'lucide-react/dist/esm/icons/chevron-down.js'
 import CheckIcon from 'lucide-react/dist/esm/icons/check.js'
@@ -20,6 +22,7 @@ import SettingsIcon from 'lucide-react/dist/esm/icons/settings.js'
 import SlidersHorizontalIcon from 'lucide-react/dist/esm/icons/sliders-horizontal.js'
 import Trash2Icon from 'lucide-react/dist/esm/icons/trash-2.js'
 import TriangleAlertIcon from 'lucide-react/dist/esm/icons/triangle-alert.js'
+import UsersIcon from 'lucide-react/dist/esm/icons/users.js'
 
 export const ArrowDown = tinted(() => ArrowDownIcon)
 export const ArrowRight = tinted(() => ArrowRightIcon)
@@ -40,5 +43,9 @@ export const Settings = tinted(() => SettingsIcon)
 export const SlidersHorizontal = tinted(() => SlidersHorizontalIcon)
 export const Trash2 = tinted(() => Trash2Icon)
 export const TriangleAlert = tinted(() => TriangleAlertIcon)
+export const Users = tinted(() => UsersIcon)
+const airbnbMark = createLucideIcon('airbnb-mark', [['path', { d: AIRBNB_MARK, key: 'mark' }]])
+/** Filled, not stroked: it is drawn with `fill` and no stroke width. */
+export const AirbnbMark = tinted(() => airbnbMark)
 export const Check = tinted(() => CheckIcon)
 export const ChevronDown = tinted(() => ChevronDownIcon)

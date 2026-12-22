@@ -2035,6 +2035,8 @@ export interface StayCalendarStay {
   /** For the people who manage the business: the stay's total, what was paid toward it, and what it owes now (an overdue month, a balance once it began, a deposit not received). */
   total_minor?: number
   paid_minor?: number
+  /** Where the whole stay stands, from the same ledger as its detail; null where its channel collects. */
+  payment_status?: StayMoney['payment_status']
   owed_minor?: number
   /** Each unpaid part of it and the nights it pays for, oldest first: a month's own nights, or the whole stay for a balance or a deposit. `owed` once it has fallen due. */
   dues?: StayCalendarDue[]
@@ -2136,8 +2138,10 @@ export function calendarStays(records: CalendarBookedRecord[], manage: boolean, 
   return records.flatMap((record) => {
     if (record.unit !== 'nights' || record.conversation_id === null || !keep(record)) return []
     if (record.adults === null || record.children === null) throw new Error(`Stay ${record.id} has no party breakdown`)
+    // How many are coming is a detail of the stay, as the guest's name is.
+    const party = record.viewer_can_read_details ? { adults: record.adults, children: record.children } : { adults: 0, children: 0 }
     const stay = { unit: 'nights' as const, booking_id: record.id, conversation_id: record.viewer_seated ? record.conversation_id : null, product_id: record.product_id, status: record.status,
-      guest_name: manage ? record.guest_name : stayGuestFirstName(record.guest_name), adults: record.adults, children: record.children,
+      guest_name: manage ? record.guest_name : stayGuestFirstName(record.guest_name), ...party,
       check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone), ...(manage ? { channel: record.channel } : {}), ...(Number(record.overbooked) === 1 ? { overbooked: true as const } : {}), name: record.product_name,
       ...stayMoneyOnCalendar(record, now) }
     return staysOverlap(stay, window.from, window.to) ? [stay] : []
@@ -2168,7 +2172,7 @@ export function calendarStaySegments(records: CalendarBookedRecord[], manage: bo
 
 /** What the people who manage the business read of a stay's money on the calendar: its total, what was paid and what it owes now. */
 export interface StayCalendarDue { from: string; to: string; due_on: string; amount_minor: number; owed: boolean }
-type CalendarMoney = Pick<StayCalendarStay, 'total_minor' | 'paid_minor' | 'owed_minor' | 'dues'>
+type CalendarMoney = Pick<StayCalendarStay, 'total_minor' | 'paid_minor' | 'payment_status' | 'owed_minor' | 'dues'>
 
 /** What a stay owes now, and every unpaid part of it on the nights it pays for: each month's own, the whole stay for a balance or a deposit, joined where they cover the same nights. */
 function duesOnCalendar(record: CalendarBookedRecord, dues: Due[]): Pick<CalendarMoney, 'owed_minor' | 'dues'> {
@@ -2219,7 +2223,7 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
   }
   const totals = stayMoney(ledgerStay(record), money, now)
   const owed = bookingDues({ ...record, created_at: record.created_at, deposit_minor: record.deposit_minor ?? null, deposit_received_minor }, totals, now)
-  return { total_minor: record.total_minor, paid_minor: totals.paid_minor, ...duesOnCalendar(record, owed) }
+  return { total_minor: record.total_minor, paid_minor: totals.paid_minor, payment_status: totals.payment_status, ...duesOnCalendar(record, owed) }
 }
 
 function homesWithPhotosFrom<T extends StayHomeSelection>(

@@ -78,6 +78,7 @@ import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibilit
 import { hashPassword } from 'better-auth/crypto'
 import { loadSettingsPayload, updateOrganizationSettingsFields } from '../../server/utils/organization-settings.ts'
 import { buyStay } from './support/stay-checkout.ts'
+import { stayPaymentStates } from '../../shared/all-homes-layout.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -173,10 +174,10 @@ const guest = { adults: 2, guest_name: 'Ana', guest_email: 'ana@example.test', t
 
 const stayWindow = { from: '2026-11-10', to: '2026-11-12' }
 
-async function calendarPage(db: D1Database, input: Parameters<typeof prepareStayCalendar>[0]) {
+async function calendarPage(db: D1Database, input: Parameters<typeof prepareStayCalendar>[0], reader = OWNER) {
   const plan = prepareStayCalendar({ ...input, coverPhotoOnly: true, explainMinimumGaps: true })
-  const viewer = membershipByIdQuery(ORG, OWNER)
-  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))), true)
+  const viewer = membershipByIdQuery(ORG, reader)
+  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))), reader === OWNER)
 }
 
 test('Calendar pages keep gap context, display-name cursors and Unicode search', { timeout: 120_000 }, async context => {
@@ -213,6 +214,41 @@ test('Calendar pages keep gap context, display-name cursors and Unicode search',
     assert.deepEqual(seen, [alpha.id, zulu.id, eclair.id])
     const search = await calendarPage(db, { ...stayWindow, productId: null, search: 'ECLAIR', page: { size: 1 } })
     assert.deepEqual(search.homes.map(row => [row.home.product_id, row.home.internal_name]), [[eclair.id, 'Éclair']])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('Calendar stays say what is paid to the people who read payments, and how many are coming to those who read the stay', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const stay = (idempotency_key: string, check_in_date: string, check_out_date: string, total_minor: number) =>
+      createStay(db, env, manager, { ...guest, product_id: cabin.id, idempotency_key, check_in_date, check_out_date, total_minor })
+    const paid = await stay('paid', '2026-11-02', '2026-11-05', 45_000)
+    await recordStayPayment(db, env, manager, paid.id, { amount_minor: 45_000, method: 'cash', paid_on: '2026-10-14', idempotency_key: 'paid-in-full' })
+    const unpaid = await stay('unpaid', '2026-11-06', '2026-11-09', 45_000)
+    const free = await stay('free', '2026-11-10', '2026-11-13', 0)
+    const channel = await applyChannelBooking(db, env, ORG, cabin.id, { provider: 'channex', external_booking_id: 'chx-money', channel_booking_id: 'HMMONEY', channel: 'airbnb',
+      revision_id: 'chx-money-1', provider_updated_at: NOW, cancelled: false, check_in_date: '2026-11-14', check_out_date: '2026-11-17', adults: 2, children: 1, infants: 0,
+      guest_name: 'Bo', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30_000, currency: 'USD', imported: false })
+    const read = async (reader?: string) => new Map((await calendarPage(db, { from: '2026-11-01', to: '2026-11-20', productId: cabin.id, page: { size: 1 } }, reader)).stays.map(row => [row.booking_id, row]))
+    const owner = await read()
+    assert.deepEqual([paid, unpaid, free, channel].map(({ id }) => [owner.get(id)!.payment_status, stayPaymentStates(owner.get(id)!)]),
+      [['paid', ['paid']], ['unpaid', ['upcoming']], ['paid', ['unknown']], [null, ['unknown']]])
+    assert.deepEqual([owner.get(channel.id)!.adults, owner.get(channel.id)!.children], [2, 1])
+
+    const membership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER })
+    assert(membership)
+    await setListingAccess(db, env, memberAccessPrincipal(membership, { env }), { listingId: cabin.id, memberId: `m-${OUTSIDER}`, access: 'calendar' })
+    const member = await read(OUTSIDER)
+    assert.equal(member.size, 4)
+    for (const row of member.values()) {
+      assert.equal('payment_status' in row, false)
+      assert.deepEqual(stayPaymentStates(row), ['unknown'])
+      assert.deepEqual([row.guest_name, row.adults, row.children], [null, 0, 0])
+    }
   } finally {
     await runtime.dispose()
   }

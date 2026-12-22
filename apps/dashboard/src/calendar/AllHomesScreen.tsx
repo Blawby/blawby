@@ -16,7 +16,7 @@ import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
-import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
 import { markedToday } from '../../../../shared/year-calendar'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
@@ -147,8 +147,8 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
 }
 
 type RowProps = {
-  row: CalendarRow; columns: Column[]; stays: StayParts; bars?: VisibleStay[]
-  left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
+  row: CalendarRow; columns: Column[]; stays: StayParts; bars?: HomeStays
+  left: number; homeWidth: number; bodyWidth: number; scale: number; cellWidth: number; rowHeight: number; trackWidth: number
   today: string; compact: boolean; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   press: (home: string, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', home: string, day: string) => void
@@ -219,30 +219,27 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   </Pressable>
 })
 
-const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, today, compact, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
   const compactStatus = compact && Boolean(row.status_label)
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
   const cells = columns.map((column, index) => {
     const night = row.nights.get(column.date)
-    const departing = bars?.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
+    const departing = bars?.bars.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
     return <NightCell key={column.date} homeId={home.product_id} homeName={home.internal_name} minNights={home.min_nights}
       night={night} covered={Boolean(night?.booking_id && stayAt(stays, night.booking_id, home.product_id, column.date))}
       date={column.date} label={column.label} today={column.date === today} active={selected !== null && picks(selected, column.date)}
       checkoutInset={departing ? departing.right - index * cellWidth : 0} cellWidth={cellWidth}
       nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
   })
-  const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])
+  const viewport = useMemo(() => ({ offset, cellWidth, bodyWidth, end: columns.length * cellWidth }), [offset, cellWidth, bodyWidth, columns.length])
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
-    <View style={[styles.cells, { left }]}>{cells}{bars?.map((bar) => {
-      const parts = shared!.parts.get(bar.key)
-      return parts ? <ReservationBar key={bar.key}
-        bar={bar} parts={parts} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
-        home={home.internal_name} overbooked={labels.overbooked} colors={colors}
-        open={() => press(home.product_id, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, home.product_id, bar.day.date, bar.stay)}
-        onBlur={() => blurStay(bar.stay.booking_id)} /> : null
-    })}{shared?.crowds.map((crowd) => {
+    <View style={[styles.cells, { left }]}>{cells}{bars?.bars.map(bar => bar.parts.length ? <ReservationBar key={bar.key}
+      bar={bar} viewport={viewport} start={left - homeWidth + bar.left} scale={scale}
+      home={home.internal_name} labels={labels} colors={colors}
+      open={() => press(home.product_id, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, home.product_id, bar.day.date, bar.stay)}
+      onBlur={() => blurStay(bar.stay.booking_id)} /> : null)}{bars?.crowds.map((crowd) => {
       // More stays than the row can show on these nights: the count opens the home on that held date, as the night under it does.
       const column = columns[Math.min(columns.length - 1, Math.floor(crowd.at / cellWidth))]!
       return <Pressable key={crowd.left} testID={`stays-more-${home.product_id}-${column.date}`} accessibilityRole="button"
@@ -475,7 +472,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }, [data.bookings, data.segments])
   const displayed = useRef({ rows, stays })
   useLayoutEffect(() => { displayed.current = { rows, stays } }, [rows, stays])
-  const bars = useMemo(() => staysInView([...stays.values()].flat(), columns, cellWidth), [stays, columns, cellWidth])
+  // Lanes come from every stay read, so a bar keeps its own while the one it shares nights with is scrolled away.
+  const lanes = useMemo(() => stayLanes([...stays.values()].flat()), [stays])
+  const bars = useMemo(() => staysInView([...stays.values()].flat(), lanes, columns, cellWidth, rowHeight), [stays, lanes, columns, cellWidth, rowHeight])
 
   const jump = useCallback((day: string, fraction = 0) => {
     liveColumn.current = runway + fraction
@@ -754,10 +753,10 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }, [resizeRows, focusCell])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
-      homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
+      homeWidth={homeWidth} bodyWidth={bodyWidth} scale={Math.max(1, fontScale)} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
       today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, wide, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
+  ), [columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [

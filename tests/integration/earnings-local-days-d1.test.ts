@@ -74,7 +74,7 @@ test('transactions are the money of the business\'s own days, as its months coun
     assert.equal(performance.months.find(month => month.month === '2026-03')?.total, 151000)
     const landing = await screen('leaf=index&month=2026-03')
     const paidMarch = landing.rows.find(row => row.id === 'pay-march')
-    assert.deepEqual([paidMarch?.summary, paidMarch?.value_detail], ['Mar 1', 'Paid'])
+    assert.deepEqual([paidMarch?.lines, paidMarch?.value_detail], [['Mar 1'], 'Paid'])
     const ledger = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-03-01&through=2026-03-31')).json() as { payments: Array<{ id: string; day: string }> }
     assert.equal(ledger.payments.find(row => row.id === 'pay-march')?.day, '2026-03-01')
 

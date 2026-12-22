@@ -153,7 +153,7 @@ export function ChoicePicker({ field, values, setValues, disabled, ink }: { fiel
     {field.placeholder ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 16, borderColor: ink.border, borderWidth: 1, borderRadius: 999, marginBottom: 16, ...searching && focusRing(ink) }}>
       <Search size={20} color={ink.secondary} />
       <TextInput accessibilityLabel={field.placeholder} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery}
-        onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} style={[{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 12 }, Platform.OS === 'web' && { outlineWidth: 0 }]} />
+        onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} style={[{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 12 }, Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 0 }]} />
     </View> : null}
     {pills.length && !needle ? <ScrollView horizontal showsHorizontalScrollIndicator={false} role="radiogroup" aria-label={field.label} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
       {pills.map(pill => <Pressable key={pill.value} role="radio" aria-checked={only === pill.value} accessibilityLabel={pill.label} onPress={() => setOnly(pill.value)}

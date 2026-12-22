@@ -212,6 +212,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   const searchOpen = Boolean(values.q || values.search)
   const search = target({ search: searchOpen ? undefined : '1', q: undefined })
   // Past conversations and blocked guests are pages under Messages, searched or not: a compact title on one line, the shared Back to the inbox, and only search beside it.
+  // Back stands beside the title alone, so the search field and the filters start the body.
   const pushed = !current
   const headerLine: Node[] = [{ ...label('inbox-title', title, pushed ? 'pushedTitle' : 'heading'), role: 'heading' },
     { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: search }]
@@ -304,7 +305,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   })]
   return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), ...pushed && { header_dismiss: true as const },
     // Blocked is opened from Messaging settings alone; Past also from the inbox's foot, whose Back is its route's.
-    ...slug !== null && (values.mailbox === 'blocked' || values.from_settings !== undefined) && { back_to: settingsBackTo(slug, values.from_settings) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
+    ...slug !== null && (values.mailbox === 'blocked' || values.from_settings !== undefined) && { back_to: settingsBackTo(slug, values.from_settings) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',pushed ? header.slice(0, 1) : header),body:group('column','inbox-body','body',pushed ? [...header.slice(1), ...body] : body)} }
 }
 
 function messageVariableLabels(vertical: string | null): Record<typeof GUEST_MESSAGE_VARIABLES[number], string> {
@@ -506,7 +507,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     body.push({ ...label('scheduled-more', t('more_scheduled_messages'), 'action'), action: { kind: 'append', list_id: 'scheduled-list', control_id: 'scheduled-more', document: scheduledMessagesLink(slug, next).document } })
   }
   const refresh_control: Node = { kind: 'icon', id: 'scheduled-refresh', icon: 'i-lucide-repeat-2', accessibility_label: t('refresh_status'), style: 'icon', action: { kind: 'refresh' } }
-  const heading: Node[] = [{ ...label('scheduled-title-text', title, 'heading'), role: 'heading' }]
+  const heading: Node[] = [{ ...label('scheduled-title-text', title, 'pushedTitle'), role: 'heading' }]
   // A conversation's outbox closes to it; a home's goes back to its automatic messages, and the business's to Messaging settings.
   const back_to = conversationId ? undefined : productId ? dashboardBackTo(slug, automaticMessagesLink(slug, productId).to) : settingsBackTo(slug, url.searchParams.get('from_settings'))
   return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...back_to && { back_to }, refresh_control, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', heading), body: group('column', 'scheduled-body', 'body', body) } } }

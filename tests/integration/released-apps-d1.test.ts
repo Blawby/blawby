@@ -5,10 +5,12 @@ import { hashPassword } from 'better-auth/crypto'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { createTenantPage } from '../../server/utils/content/pages.ts'
+import { createStay, setStayNights } from '../../server/domain/stays.ts'
 import { addLocalDays } from '../../shared/calendar-date.ts'
 import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import bookingSearchRoute from '../../server/api/dashboard/bookings/search.get.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import connectRoute from '../../server/api/dashboard/connect/index.get.ts'
 import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
@@ -113,6 +115,7 @@ async function boot(t: TestContext) {
   app.use(appVersion)
   app.get('/api/account/screen', accountScreenRoute)
   app.get('/api/dashboard/bookings/calendar', calendarRoute)
+  app.get('/api/dashboard/bookings/search', bookingSearchRoute)
   app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/dashboard/connect', connectRoute)
   app.post('/api/dashboard/connect', connectStartRoute)
@@ -287,6 +290,51 @@ test('Swift HostawayMigrationPreview: every row the import would refuse is named
   assert.deepEqual(closed.results.map(row => row.date), [today, day(1), day(3), day(4), day(5)])
 })
 
+test('Swift HostawayMigrationState.importRecords: every request of a passed preview advances, and what a save would refuse is named before it', { timeout: 120_000 }, async (t) => {
+  const { call, home, db, env, run } = await boot(t)
+  const [cabin, loft] = [await home('Garden studio'), await home('Loft')]
+  const path = `/api/dashboard/stays/migration`
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(new Date())
+  const day = (offset: number) => addLocalDays(today, offset)
+  const columns = { source_id: 'Id', source_listing: 'Listing', guest_name: 'Guest', check_in_date: 'Arrival', check_out_date: 'Departure', adults: 'Adults', total: 'Total', currency: 'Currency', status: 'Status', channel: 'Channel', payment_status: 'Payment Status', channel_booking_id: 'Code' }
+  const file = (...rows: string[]) => ({ csv: ['Id,Listing,Guest,Arrival,Departure,Adults,Total,Currency,Status,Channel,Payment Status,Code', ...rows].join('\n'), columns, date_format: 'iso', decimal_format: 'dot',
+    homes: { 101: cabin.id, 202: loft.id }, overrides: {}, blocks: [], blocks_reviewed: [cabin.id, loft.id] })
+  const review = (input: object) => call('POST', `${path}/preview?org=${ORG}`, input)
+  // The app's own loop: a request that leaves work must have committed something and left less than the one before.
+  const move = async (input: object) => {
+    const { can_import, fingerprint } = await review(input)
+    assert.equal(can_import, true)
+    let remaining = Infinity, requests = 0
+    for (;;) {
+      const result = await call('POST', `${path}/import?org=${ORG}`, { ...input, fingerprint })
+      requests++
+      if (!result.has_more) return requests
+      assert.ok(result.outcomes.some((outcome: { committed: boolean }) => outcome.committed) || result.blocks.some((block: { state: string; committed: boolean }) => block.state === 'saved' && block.committed))
+      assert.ok(result.remaining < remaining)
+      remaining = result.remaining
+    }
+  }
+  // A home with no price, and nights the host already blocked, take an imported stay.
+  await run('DELETE FROM prices WHERE product_variant_id IN (SELECT id FROM product_variants WHERE product_id = ?)', cabin.id)
+  await setStayNights(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, from: day(1), to: day(2), closed: true })
+  const first = file(`leaving,101,Morgan,${day(-5)},${today},1,300.00,USD,new,direct,Unpaid,`, `blocked,101,Dylan,${day(1)},${day(2)},1,300.00,USD,new,direct,Unpaid,`,
+    ...Array.from({ length: 9 }, (_, index) => `owner-${index},202,,${day(10 + index * 3)},${day(11 + index * 3)},1,0,USD,ownerstay,direct,Unpaid,`))
+  assert.equal(await move(first), 2)
+  const counts = async () => { const { receipt } = (await call('GET', `${path}?org=${ORG}`)).recent_import; return [receipt.imported, receipt.existing] }
+  assert.deepEqual(await counts(), [2, 0])
+
+  const refused = await review(file(`slept,101,Robin,${day(-3)},${day(1)},1,300.00,USD,new,direct,Unpaid,`,
+    `code-a,202,Sam,${day(60)},${day(62)},1,300.00,USD,new,airbnbOfficial,Unpaid,HMSAME`, `code-b,202,Sam,${day(70)},${day(72)},1,300.00,USD,new,airbnbOfficial,Unpaid,HMSAME`))
+  assert.equal(refused.can_import, false)
+  assert.deepEqual(refused.rows.map((row: { source_id: string; issues: string[] }) => [row.source_id, row.issues[0]]), [['slept', 'Another stay already holds some of these nights in Blawby'],
+    ['code-a', 'Another reservation has the same confirmation code'], ['code-b', 'Another reservation has the same confirmation code']])
+
+  // The same file, read again once its stays have ended.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 4 * 86_400_000 })
+  await move(first)
+  assert.deepEqual(await counts(), [2, 0])
+})
+
 test('Swift AutomaticMessageOptions and MessageTemplate: the offerings a message applies to, and a schedule the editor can read back', { timeout: 120_000 }, async (t) => {
   const { call, home, db } = await boot(t)
   const cabin = await home('Garden studio')
@@ -321,7 +369,10 @@ test('Swift AutomaticMessageOptions and MessageTemplate: the offerings a message
   // A week before arrival is a choice in the app's own list, and its save leaves the channels and late bookings as they were.
   await write(week, 'dashboard')
   const shown = (await stored('app')).schedule.offset_hours
-  assert.ok(options.offset_hours.some((offset: { value: number }) => offset.value === shown))
+  assert.equal(options.offset_hours.length, 145)
+  const named = (await call('GET', `/api/dashboard/message-templates/offerings?org=${ORG}`)).offset_hours
+  assert.equal(named.length, 146)
+  assert.deepEqual(named[0], { value: shown, label: options.offset_days.find((offset: { value: number }) => offset.value === -7).label })
   await write({ trigger: 'check_in', offset_hours: shown }, 'app')
   assert.deepEqual((await stored('dashboard')).schedule, { ...week, product_ids: [cabin.id] })
 })
@@ -354,6 +405,21 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   assert.deepEqual(product.offering.rows.filter((row: { to?: string; native?: string }) => row.to && !destinations.includes(row.native!)), [])
   const grid = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=all_homes&from=2026-12-01&to=2026-12-31`)
   assert.ok(JSON.stringify(grid).includes(cabin.id))
+  // The same requests from the dashboard keep every row and the dashboard's own addresses.
+  const board = await call('GET', `/api/editor/organizations/${ORG}/products/${tour.id}?editor=1`, undefined, 200, 'dashboard')
+  const kept = (rows: Array<{ id: string }>) => rows.map(row => row.id)
+  assert.deepEqual(kept(board.offering.rows).filter(id => !kept(product.offering.rows).includes(id)), ['team'])
+  await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'found', guest_name: 'Dylan', check_in_date: addLocalDays(NOW.slice(0, 10), 400), check_out_date: addLocalDays(NOW.slice(0, 10), 402), adults: 1, total_minor: 30_000 })
+  const opens = async (from: 'app' | 'dashboard') => {
+    const found = (await call('GET', `/api/dashboard/bookings/search?org=${ORG}&q=Dylan`, undefined, 200, from)).bookings[0]
+    const all = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=all_homes&unit=nights&from=2026-12-01&to=2026-12-31`, undefined, 200, from)
+    const scope = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=scope`, undefined, 200, from)
+    return { search: new URL(found.to, 'https://proof.example').pathname.replace(found.booking_id, 'id'), month: new URL(all.homes[0].to, 'https://proof.example').searchParams.get('view'),
+      nights: new URL(all.homes[0].night_editor.to, 'https://proof.example').pathname, add: scope.all_homes.add_stay_to, endpoint: scope.all_homes.booking_search.endpoint }
+  }
+  const endpoint = `/api/dashboard/bookings/search?org=${ORG}`
+  assert.deepEqual(await opens('app'), { search: `/dashboard/${ORG}/bookings/id`, month: null, nights: `/dashboard/${ORG}/calendar`, add: `/dashboard/${ORG}/bookings/stay/new`, endpoint })
+  assert.deepEqual(await opens('dashboard'), { search: `/dashboard/${ORG}/calendar/reservation/id`, month: 'month', nights: `/dashboard/${ORG}/calendar/nights`, add: `/dashboard/${ORG}/calendar/stays/new`, endpoint })
 })
 
 test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready account and earnings without a Stripe request, connection states and an invitation’s delivery', { timeout: 120_000 }, async (t) => {
@@ -362,16 +428,18 @@ test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready accoun
   await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('platform-en', 'platform', 'en', 1, 'published')")
   await createTenantPage(db, { organizationId: 'platform', userId: null, env, data: { path: '/policies/terms', title: 'Terms of Service', page_type: 'legal', locale: 'en',
     blocks: [{ type: 'markdown', data: { markdown: readFileSync(new URL('../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' } }] } })
-  const begun = await call('POST', `/api/dashboard/connect?org=${ORG}`, { country: 'US', return_to: 'app' })
+  const begun = await call('POST', `/api/dashboard/connect?org=${ORG}`, { country: 'CA', return_to: 'app' })
   // The app's browser sheet has no session: the link signs it in to the payout page, whose Stripe setup returns to the app.
   const opened = await send('GET', begun.onboarding_url, {})
   assert.equal(opened.status, 303)
-  assert.equal(opened.headers.get('location'), `/dashboard/${ORG}/payments/payout-method?return_to=app`)
+  assert.equal(opened.headers.get('location'), `/dashboard/${ORG}/payments/payout-method?return_to=app&country=CA`)
   const level = resolveDashboardRoute(opened.headers.get('location')!)!
   const cookie = opened.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
   const setup = await send('GET', level.documentPath!, { cookie })
   assert.equal(setup.status, 200, await setup.clone().text())
-  assert.equal((await setup.json() as { commit: { base: Record<string, unknown> } }).commit.base.return_to, 'app')
+  const form = await setup.json() as { commit: { base: Record<string, unknown> }; fields: Array<{ key: string; value: string }> }
+  assert.equal(form.commit.base.return_to, 'app')
+  assert.equal(form.fields.find(field => field.key === 'country')!.value, 'CA')
   assert.equal((await call('GET', `/api/dashboard/connect?org=${ORG}`)).payout, null)
   await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'ready', ?, ?)", ORG, NOW, NOW)
   const connect = await call('GET', `/api/dashboard/connect?org=${ORG}`)
@@ -385,6 +453,8 @@ test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready accoun
   const { connections } = await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`)
   for (const row of connections) assert.ok(row.summary && row.note === undefined, row.id)
   assert.equal(connections.find((row: { id: string }) => row.id === 'airbnb').status, 'neutral')
+  const board = (await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`, undefined, 200, 'dashboard')).connections.find((row: { id: string }) => row.id === 'airbnb')
+  assert.ok(board.note.label && board.summary === undefined)
   await run("INSERT INTO invitation (id, organizationId, email, role, status, expiresAt, createdAt, inviterId) VALUES ('invite', ?, 'new@proof.example', 'member', 'pending', ?, ?, ?)", ORG, Math.floor(Date.now() / 1000) + 86_400, Math.floor(Date.now() / 1000), OWNER)
   const members = await call('GET', `/api/dashboard/members?org=${ORG}`)
   assert.deepEqual(members.invitations[0].delivery, { sent: false, failed: false, sent_at: null, message: 'Invitation saved. Email delivery is unconfirmed.' })

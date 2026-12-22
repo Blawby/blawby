@@ -41,17 +41,17 @@ export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
 }
 
 /** Where the money comes from and goes to: Stripe Connect's setup, the card surcharge and who still owes, read from D1 alone in the screen's batch. */
-export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsLeaf, returnTo?: unknown): MemberPane<CatalogScreenDocument> {
+export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsLeaf, opened: Record<string, unknown> = {}): MemberPane<CatalogScreenDocument> {
   const connect = prepareConnect()
   // Who still owes is read for the index and its own leaf; the readers it is not shown to are refused before its rows are used.
   const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery]
     : leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization })] : []
-  return { slug, statements: [...connect.queries, ...detail], read: resources => paymentsScreen(event, slug, leaf, resources, connect, returnTo === 'app'),
+  return { slug, statements: [...connect.queries, ...detail], read: resources => paymentsScreen(event, slug, leaf, resources, connect, opened),
     // Payments opens how the business gets paid beside it, its first row.
     ...leaf === 'index' ? { opens: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` } : {} }
 }
 
-async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, resources: MemberResources, connect: ReturnType<typeof prepareConnect>, returnsToApp: boolean): Promise<CatalogScreenDocument> {
+async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, resources: MemberResources, connect: ReturnType<typeof prepareConnect>, opened: Record<string, unknown>): Promise<CatalogScreenDocument> {
   const unpaidOf = async () => {
     await assertUnpaidReader({ organizationId: resources.organization.id, role: resources.organization.role })
     return unpaidBookings(resources.rows.at(-1)!.results as UnpaidRow[])
@@ -95,7 +95,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const ready = account?.status === 'ready'
     const termsPublished = resources.rows[connect.queries.length]!.results.length === 1
     const enrollmentUnavailable = !account && !termsPublished
-    const choices = canManage && !enrollmentUnavailable && !account?.stripe_account_id ? { countries, suggested_country } : null
+    const choices = canManage && !enrollmentUnavailable && !account?.stripe_account_id ? { countries, suggested_country: countries.find(code => code === opened.country) ?? suggested_country } : null
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
     if (account?.requirements.length) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
@@ -118,7 +118,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
       : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.verify_your_business'),
         commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url', 
           // Opened from the iPhone app: Stripe hands the host back there.
-          base: { ...(!account ? { fee_terms_version: PAYMENTS_FEE_TERMS_VERSION } : {}), ...(returnsToApp ? { return_to: 'app' } : {}) } } }
+          base: { ...(!account ? { fee_terms_version: PAYMENTS_FEE_TERMS_VERSION } : {}), ...(opened.return_to === 'app' ? { return_to: 'app' } : {}) } } }
     return { title: t('cms.how_you_get_paid'), presentation: dashboardPresentation,
       lead: enrollmentUnavailable ? t('cms.payment_terms_not_yet_published')
         : ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),

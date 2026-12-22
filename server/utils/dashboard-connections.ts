@@ -1,3 +1,4 @@
+import { releasedApp } from '~/server/utils/app-version'
 import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
@@ -87,9 +88,9 @@ export async function connectionRows(
 
 export async function readDashboardConnections(event: H3Event, orgSlug?: string) {
   const plan = prepareDashboardConnections(applicationLocale(event))
-  const { connections, ...read } = await plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries))
-  // Released apps (contract/1.9.6-74) read a connection's state as its summary and status.
-  return { ...read, connections: connections.map(({ note, ...row }) => note
+  const read = await plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries))
+  // The released app reads a connection's state as its summary and status.
+  return { ...read, connections: !releasedApp(event) ? read.connections : read.connections.map(({ note, ...row }) => note
     ? { ...row, summary: note.label, status: note.status === 'warning' ? 'error' as const : note.status } : row), connectionFilters: planFilters(applicationLocale(event)) }
 }
 

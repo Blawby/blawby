@@ -213,10 +213,14 @@ export async function importStayMigrationReview(db: DbClient, env: Env, access: 
     return { source_id: row.source_id, booking_id: row.existing_booking_id, state, detail: row.skip_reason, committed: state === 'imported' }
   })
   const missing = (from: MigrationPreview, block: { product_id: string; from: string; to: string }) => from.listings.some(listing => listing.product_id === block.product_id && listing.blocks.some(range => range.from < block.to && range.to > block.from))
-  const blocks = review.input.blocks.map(({ product_id, from, to, note }) => {
-    const pending = missing(saved, { product_id, from, to })
-    return { product_id, from, to, note, state: pending ? 'pending' as const : 'saved' as const, detail: null, committed: !pending && missing(plan, { product_id, from, to }) }
-  })
+  const outcome = (block: { product_id: string; from: string; to: string }, note: string | null) => {
+    const pending = missing(saved, block)
+    return { product_id: block.product_id, from: block.from, to: block.to, note, state: pending ? 'pending' as const : 'saved' as const, detail: null, committed: !pending && missing(plan, block) }
+  }
+  // The app counts saved blocks as progress, and an owner stay's nights are blocks the file brought rather than the host.
+  const entered = review.input.blocks
+  const blocks = [...entered.map(block => outcome(block, block.note)), ...plan.listings.flatMap(({ product_id, blocks }) => product_id === null ? [] : blocks
+    .filter(range => !entered.some(block => block.product_id === product_id && block.from === range.from && block.to === range.to)).map(range => outcome({ product_id, ...range }, null)))]
   const count = (state: typeof outcomes[number]['state']) => outcomes.filter(outcome => outcome.state === state).length
   const receipt = { fingerprint: review.fingerprint, imported: count('imported'), existing: count('existing'), skipped: count('skipped'), failed: 0, remaining: saved.remaining, has_more: saved.remaining > 0, outcomes, blocks }
   await executeBatch(db, [organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId, eventType: 'stay.migration_imported', entityType: 'stay_migration', entityId: review.fingerprint,
@@ -240,11 +244,13 @@ export async function stayMigrationContext(db: DbClient, access: StayAccess) {
   requireManager(access)
   const homes = await listStayHomes(db, access)
   // One move imports in several requests; each receipt counts only its own, so the last one is read with what the whole move brought.
-  const event = await queryFirst<{ occurred_at: string; payload_json: string; imported: number }>(db, `WITH last AS (SELECT occurred_at, payload_json FROM activity_entries WHERE organization_id = ? AND event_name = 'stay.migration_imported' ORDER BY occurred_at DESC, rowid DESC LIMIT 1)
-    SELECT last.occurred_at, last.payload_json, (SELECT SUM(json_extract(entry.payload_json, '$.afterState.imported')) FROM activity_entries entry WHERE entry.organization_id = ? AND entry.event_name = 'stay.migration_imported'
-      AND json_extract(entry.payload_json, '$.afterState.fingerprint') = json_extract(last.payload_json, '$.afterState.fingerprint')) AS imported FROM last`, [access.organizationId, access.organizationId])
+  const event = await queryFirst<{ occurred_at: string; payload_json: string; imported_ids: string }>(db, `WITH last AS (SELECT occurred_at, payload_json FROM activity_entries WHERE organization_id = ? AND event_name = 'stay.migration_imported' ORDER BY occurred_at DESC, rowid DESC LIMIT 1)
+    SELECT last.occurred_at, last.payload_json, (SELECT json_group_array(DISTINCT json_extract(outcome.value, '$.source_id')) FROM activity_entries entry, json_each(entry.payload_json, '$.afterState.outcomes') outcome
+      WHERE json_extract(outcome.value, '$.state') = 'imported' AND entry.organization_id = ? AND entry.event_name = 'stay.migration_imported'
+      AND json_extract(entry.payload_json, '$.afterState.fingerprint') = json_extract(last.payload_json, '$.afterState.fingerprint')) AS imported_ids FROM last`, [access.organizationId, access.organizationId])
   if (!event) return { homes: homes.map(homeFields), recent_import: null }
   const last = JSON.parse(event.payload_json).afterState as Awaited<ReturnType<typeof importStayMigrationReview>>
-  const receipt = { ...last, imported: event.imported, existing: last.existing + last.imported - event.imported }
+  const imported = new Set(JSON.parse(event.imported_ids) as string[])
+  const receipt = { ...last, imported: imported.size, existing: last.outcomes.filter(outcome => outcome.state === 'existing' && !imported.has(outcome.source_id)).length }
   return { homes: homes.map(homeFields), recent_import: { fingerprint: receipt.fingerprint, occurred_at: event.occurred_at, receipt } }
 }

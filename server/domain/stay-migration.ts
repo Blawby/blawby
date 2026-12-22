@@ -125,6 +125,8 @@ export function channelOf(name: string): StayChannel | null {
   if (['direct', 'hostaway', 'hostawaydirect', 'hostawaybookingengine', 'website', 'bookingengine', 'wordpress', 'partner'].includes(key)) return 'direct'
   return null
 }
+/** The channel's own reference for a reservation; a direct stay has none. */
+const channelCode = (source: Reservation, channel: StayChannel | null) => channel === 'airbnb' ? source.confirmationCode || source.channelReservationId : channel === 'direct' ? null : source.channelReservationId
 const HELD = ['new', 'modified']
 
 /** The stay a reservation becomes. The review judges exactly these fields and the import writes them. */
@@ -179,6 +181,9 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
     csv ? draft?.reservations ?? hostawayExportReservations(readHostawayExport(input.csv), input.columns, input.date_format, input.decimal_format) : account!.reservations(from),
   ])
   const heldReservations = reservations.filter(stay => stay.departureDate >= from)
+  // An import is refused for any night its stay takes, so a stay under way or past the calendar's end is judged on all of them.
+  const firstNight = heldReservations.reduce((first, stay) => stay.arrivalDate < first ? stay.arrivalDate : first, from)
+  const lastNight = heldReservations.reduce((last, stay) => stay.departureDate > last ? stay.departureDate : last, to)
   const byListing = new Map(providerListings.map(listing => [String(listing.id), listing]))
   const enteredBlocks = readMigrationBlocks(input.blocks, homes, from, to)
   const listingIds = new Set([...heldReservations.map(stay => String(stay.listingMapId)), ...Object.keys(choices), ...enteredBlocks.map(block => `block:${block.product_id}`)])
@@ -195,7 +200,7 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
       AND (idempotency_key IN (SELECT value FROM json_each(?)) OR channel_booking_id IN (SELECT value FROM json_each(?)))`,
       params: [access.organizationId, JSON.stringify(heldReservations.map(stay => keyFor(String(stay.id)))), JSON.stringify(heldReservations.flatMap(stay => [stay.confirmationCode, stay.channelReservationId].filter(Boolean)))] },
     { query: `SELECT home.product_id, n.date, CASE WHEN ${stayHostClosedSql('home', 'n.date')} THEN 1 ELSE 0 END AS closed, CASE WHEN home.product_id = n.product_id THEN n.min_stay_arrival END AS min_stay_arrival, 0 AS booked FROM product_nights n JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.product_id JOIN product_stay_configs home ON home.organization_id = n.organization_id AND (home.product_id = source.product_id OR (home.unit_id IS NOT NULL AND home.unit_id = source.unit_id)) WHERE n.organization_id = ? AND n.date >= ? AND n.date < ?
-      UNION ALL SELECT product_id, date, 0, NULL, 1 FROM occupied_stay_nights WHERE organization_id = ? AND date >= ? AND date < ?`, params: [access.organizationId, from, to, access.organizationId, from, to] },
+      UNION ALL SELECT product_id, date, 0, NULL, 1 FROM occupied_stay_nights WHERE organization_id = ? AND date >= ? AND date < ?`, params: [access.organizationId, from, to, access.organizationId, firstNight, lastNight] },
   ], { operation: 'read Hostaway migration inventory' })
   const airbnb = airbnbResult!.results as { product_id: string; listing_id: string }[]
   const existing = existingResult!.results as ExistingStay[]
@@ -229,7 +234,7 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
     const minimums = hostMinimums(days, rules.min_nights)
     const stays: MigrationStay[] = held.filter(stay => HELD.includes(stay.status)).map(stay => {
       const channel = channelOf(stay.channelName)
-      const code = channel === 'airbnb' ? stay.confirmationCode || stay.channelReservationId : channel === 'direct' ? null : stay.channelReservationId
+      const code = channelCode(stay, channel)
       const own = existing.find(row => row.idempotency_key === keyFor(String(stay.id))) ?? (code ? existing.find(row => row.channel === channel && row.channel_booking_id === code) : undefined)
       const row: MigrationStay = { source_id: String(stay.id), guest_name: stay.guestName ?? '', check_in_date: stay.arrivalDate, check_out_date: stay.departureDate, channel, state: 'ready', issue: null, booking_id: own?.id ?? null, imported_source: own?.idempotency_key === keyFor(String(stay.id)) }
       if (own) {
@@ -268,6 +273,12 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
     return { listing_id: id, name: source.internalListingName || source.name, product_id: home?.product_id ?? null, matched_by_airbnb: Boolean(automatic) && home?.product_id === automatic,
       rules, current, minimums: missingMinimums, blocks, stays, remaining: 0, reservations: held, closed: blockDates, rules_pending: rulesPending }
   })
+  // One confirmation code is one booking, so two reservations that carry it cannot both be saved.
+  const coded = Map.groupBy(listings.flatMap(listing => listing.stays.flatMap(stay => {
+    const code = stay.state === 'ready' && channelCode(listing.reservations.find(source => String(source.id) === stay.source_id)!, stay.channel)
+    return code ? [{ stay, key: `${stay.channel} ${code}` }] : []
+  })), entry => entry.key)
+  for (const same of coded.values()) if (same.length > 1) for (const { stay } of same) { stay.state = 'needs_attention'; stay.issue = 'Another reservation has the same confirmation code' }
   // Two exported reservations cannot hold the same night of one home, or of homes the host made share availability.
   if (csv) {
     const inventory = new Map(homes.map(home => [home.product_id, home.unit_id ? `unit:${home.unit_id}` : `home:${home.product_id}`]))
@@ -335,7 +346,7 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
       if (writes >= WRITES_PER_CALL) break
       const source = listing.reservations.find(reservation => String(reservation.id) === stay.source_id)!
       const rent = importedRent(source, home.currency)
-      const code = stay.channel === 'airbnb' ? source.confirmationCode || source.channelReservationId : stay.channel === 'direct' ? null : source.channelReservationId
+      const code = channelCode(source, stay.channel)
       await createStay(db, env, access, {
         ...stayInput(source, home), product_id: home.product_id, idempotency_key: keyFor(stay.source_id), ...(rent.paid ? { payment: rent.paid } : {}),
       }, { imported: { source: 'hostaway', source_id: stay.source_id, channel: stay.channel!, channel_booking_id: code, rent_due_day: rent.rent_due_day } })

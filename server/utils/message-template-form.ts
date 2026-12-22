@@ -8,6 +8,7 @@ import { jsonResponse, readRequiredBody } from './api-response'
 import { readDashboardMemberResources } from './dashboard-context'
 import { applicationLocale } from './localization'
 import { memberAccessPrincipal } from './member-access'
+import { releasedApp } from './app-version'
 import { isRecord } from './type-guards'
 
 export function messageTemplateKind(event: H3Event): MessageTemplateKind {
@@ -16,9 +17,6 @@ export function messageTemplateKind(event: H3Event): MessageTemplateKind {
   if (kind === 'quick_reply' || kind === 'automatic') return kind
   messagingError(400, 'INVALID_MESSAGING_QUERY', 'Choose a message template type', 'kind')
 }
-
-/** Whether a released iPhone build is asking: its own editor shows less of a schedule than the dashboard's. */
-const releasedApp = (event: H3Event) => event.context.iosAppVersion !== undefined
 
 /** A template as the released app's editor reads it: that editor has hours or a day and time, so a day at the booking's own time is its hours. */
 export function nativeMessageTemplate(event: H3Event, template: MessageTemplate): MessageTemplate {

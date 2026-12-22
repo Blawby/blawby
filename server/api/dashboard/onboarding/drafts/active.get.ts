@@ -7,8 +7,9 @@ import { executeBatch } from '~/server/db'
 import { getDraftMedia, parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { createPreviewToken, previewSecretOf } from '~/server/utils/preview-token'
 import { defineHandler } from 'nitro'
-import { discardAbandonedOnboardingDraft } from '~/server/utils/onboarding-screen'
-import { WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
+import { discardAbandonedOnboardingDraft, readDraftOnboardingFlow } from '~/server/utils/onboarding-screen'
+import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
+import { applicationLocale } from '~/server/utils/localization'
 
 const noDraft = { success: true, draft: null, resume_action: null }
 
@@ -26,10 +27,13 @@ export default defineHandler(async (event) => {
   plan ??= prepareActiveOnboardingDraft(session.user.id, true)
   const row = plan.read((auth.results ?? await executeBatch(db, [plan.query]))[0]!)
 
-  if (!row) return jsonResponse(noDraft)
+  // The native apps open setup with its questions in the same read.
+  const screen = event.url.searchParams.get('view') === 'screen'
+  const empty = async () => jsonResponse({ ...noDraft, ...(screen ? { flow: await readDraftOnboardingFlow(env, applicationLocale(event), null, null) } : {}) })
+  if (!row) return empty()
   if (row.status === 'abandoned') {
     await discardAbandonedOnboardingDraft(env, row, session.user.id)
-    return jsonResponse(noDraft)
+    return empty()
   }
 
   const payload = parseStoredOnboardingDraftPayload(row.payload_json)
@@ -42,6 +46,7 @@ export default defineHandler(async (event) => {
     : null
 
   return jsonResponse({
+    ...(screen ? { flow: await readDraftOnboardingFlow(env, applicationLocale(event), row, payload) } : {}),
     success: true,
     resume_action: WEBSITE_ONBOARDING_RESUME_ACTION,
     draft: {
@@ -52,6 +57,8 @@ export default defineHandler(async (event) => {
       google_place_id: payload.source.placeId,
       vertical: row.vertical,
       details: payload.source.details,
+      // Setup asks its questions in order, so a draft paused at or past the time zone, or finished, has been asked it.
+      timezone_step_visited: !payload.partial || payload.paused_step !== undefined && ONBOARDING_STEP_IDS.indexOf(payload.paused_step) >= ONBOARDING_STEP_IDS.indexOf('timezone'),
       paused_step: payload.partial ? payload.paused_step ?? null : null,
       config: payload.preview?.config ?? null,
       logo_image: getDraftMedia(payload, 'logo'),

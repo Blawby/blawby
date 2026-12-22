@@ -372,7 +372,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert(post?.type === 'message')
     assert.equal(post.body, `Maintenance at Cabin: AC not cooling.\nDue ${ac.sheet.date}\nDee wrote: “The AC is blowing warm air.”`)
     assert.equal(post.photos.length, 1)
-    assert.deepEqual(await jobRow(repairThread!.id), ['AC not cooling', 'Cabin', 'Today: maintenance at Cabin: AC not cooling.', true, 'i-lucide-house'])
+    // The reminder's row says when it is due, not the home and the work again.
+    const repairDue = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(repair.due_at))
+    assert.deepEqual(await jobRow(repairThread!.id), ['AC not cooling', 'Cabin', `Due ${repairDue}`, true, 'i-lucide-house'])
     // Its Done is on the post, for Fran.
     assert.deepEqual(repairPage.job_actions, { [post.id]: ac.id })
     // The cleaner, who looks after the cabin, does not see repair work; Fran sees only her own.

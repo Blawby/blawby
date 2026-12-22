@@ -215,9 +215,12 @@ type ListRow = {
   /** A team conversation's members, in seat order, as JSON. */
   team_people: string | null
   /** The job a team conversation was last posted, whose guest checks out before a clean. */
+  job_id: string | null
   job_kind: string | null
   job_title: string | null
   job_starts_at: string | null
+  job_due_at: string | null
+  job_notes: string | null
   job_guest_name: string | null
 }
 
@@ -272,7 +275,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       -- A buyer's order conversation is about its order, not the branch it ships from.
       (SELECT ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_number,
       booked_product.kind AS product_kind, o.vertical,
-      job_task.kind AS job_kind, job_task.title AS job_title, job_task.starts_at AS job_starts_at,
+      job_task.id AS job_id, job_task.kind AS job_kind, job_task.title AS job_title, job_task.starts_at AS job_starts_at, job_task.due_at AS job_due_at, job_task.notes AS job_notes,
       (SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay WHERE job_task.kind = 'turnover' AND stay.organization_id = gt.organization_id
         AND stay.booking_id = gt.booking_id AND stay.kind = 'booking') AS job_guest_name,
       -- The listing's cover, as Airbnb's inbox shows it beside each conversation.
@@ -389,9 +392,9 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
 }
 
 /**
- * A job's row: the work as its title, as Today's card names it, and the kind's picture for a home with none. While its post, or a clean's
- * reminder, is the last message, the preview is what the title and home do not say: a clean's checkout, then the post's lines after its first,
- * which names the job and the home.
+ * A job's row: the work as its title, as Today's card names it, and the kind's picture for a home with none. While its post or its own
+ * reminder is the last message, the preview is what the title and home do not say: a clean's checkout, then the post's lines after its
+ * first, which names the job and the home; on a repair's reminder, when it is due and its notes.
  */
 function jobRow(row: ListRow, text: string | null, locale: string): { title: string; icon: TodayIcon; preview?: string } {
   const clean = row.job_kind === 'turnover'
@@ -400,9 +403,11 @@ function jobRow(row: ListRow, text: string | null, locale: string): { title: str
   const icon = row.product_kind ? todayIcon(row.product_kind) : 'i-lucide-list-checks'
   const key = (JSON.parse(row.latest_payload_json) as { key?: unknown }).key
   const post = typeof key === 'string' && key.startsWith('job:')
-  if (text === null || !post && !(clean && typeof key === 'string' && key.startsWith('reminder:'))) return { title, icon }
-  const checkout = clean && row.job_starts_at ? platformText(locale, 'cms.checkout_value_1', { value_1: `${calendarDate(localDateKey(row.job_starts_at, row.time_zone), locale)}, ${clockTime(row.job_starts_at, row.time_zone, locale)}` }) : null
-  return { title, icon, preview: [checkout, ...post ? text.split('\n').slice(1) : []].filter(Boolean).join('\n') }
+  if (text === null || !post && !(typeof key === 'string' && key.startsWith(`reminder:${row.job_id}:`))) return { title, icon }
+  const at = (instant: string) => `${calendarDate(localDateKey(instant, row.time_zone), locale)}, ${clockTime(instant, row.time_zone, locale)}`
+  const known = clean ? [row.job_starts_at && platformText(locale, 'cms.checkout_value_1', { value_1: at(row.job_starts_at) })]
+    : post ? [] : [row.job_due_at && platformText(locale, 'cms.due_value_1', { value_1: at(row.job_due_at) }), row.job_notes]
+  return { title, icon, preview: [...known, ...post ? text.split('\n').slice(1) : []].filter(Boolean).join('\n') }
 }
 
 type LatestMessage = { authorKind: MessageRow['author_kind']; actorUserId: string | null; actorName: string | null; eventName: string | null; text: string | null; photos: number; sentAt: string }

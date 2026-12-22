@@ -85,7 +85,7 @@ function stayHomeSetup<T>(organization: DashboardOrganizationRow, homes: T[], ma
   const first_home_setup = needsFirstHome
     ? {
         title: t('how_would_you_like_to_add_a_home'),
-        manual: resume_home_setup ?? { label: t('add_your_first_home'), detail: t('start_with_the_location_and_listing_details'), to: manualSetupTo },
+        manual: resume_home_setup ?? { label: platformText(locale, 'cms_metadata.today.add_your_first_home'), detail: t('start_with_the_location_and_listing_details'), to: manualSetupTo },
         airbnb: { label: t('import_from_airbnb'), detail: t(canConnect ? 'choose_the_listings_to_bring_over' : 'choose_the_listings_to_bring_over_airbnb_sync_requires_business'),
           to: `/dashboard/${encodeURIComponent(organization.slug)}/integrations/airbnb`, can_connect: canConnect },
       }

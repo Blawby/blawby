@@ -431,7 +431,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ? prepareDashboardCatalog({
       organizationId: { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, catalogRoles)} THEN ${BATCH_VIEWER.organization} END` },
       assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: [...catalogRead.products] })) },
-    }, catalogQuery) : null
+    }, catalogQuery, applicationLocale(event)) : null
   const statements = [
     host, membership,
     ...workspace.queries.map(query => withViewer(membership, query)),

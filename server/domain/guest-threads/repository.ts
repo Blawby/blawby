@@ -172,14 +172,16 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
     const answer = { named, many, word, party: null, name: null }
     if (parts.some(part => part !== NAME && part !== COUNT && part.includes(text))) return [answer]
     if (parts.includes(COUNT) && /^\d+$/.test(text)) return [{ ...answer, party: `*${text}*` }]
-    // A word across the name or number and the words around them, wherever it starts and ends: "omar's", "deeさんのグループ2名".
+    // A word across the name or number and the words around them, wherever it starts and ends: "omar's", "deeさんのグループ2名". A language written
+    // without spaces lets it be read several ways; the post settles which name is the guest's.
+    const readings: Answer[] = []
     for (let from = 0; from < parts.length; from++) for (let to = from + 1; to < parts.length; to++) {
-      const pattern = parts.slice(from, to + 1).map((part, at) => part === NAME ? '(?<name>.+)' : part === COUNT ? '(?<count>\\d+)'
+      const pattern = parts.slice(from, to + 1).map((part, at) => part === NAME ? '(?<name>.+?)' : part === COUNT ? '(?<count>\\d+)'
         : at === 0 ? anyOf(Array.from(part, (_, start) => part.slice(start))) : from + at === to ? anyOf(Array.from(part, (_, end) => part.slice(0, part.length - end))) : escaped(part)).join('')
       const found = new RegExp(`^${pattern}$`, 'u').exec(text)?.groups
-      if (found) return [{ ...answer, name: found.name ?? null, party: found.count === undefined ? null : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` }]
+      if (found) readings.push({ ...answer, name: found.name ?? null, party: found.count === undefined ? null : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` })
     }
-    return []
+    return readings
   })))
   if (!answers.length) return null
   // The index finds the candidates by the words only it can answer, else by the name inside a word, else by what every clean's post says.

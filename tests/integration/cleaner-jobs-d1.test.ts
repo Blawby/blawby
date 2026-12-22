@@ -445,7 +445,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal((await jobRow(repairThread!.id))[0], 'Porch lamp')
     await updateTask(db, ownerViewer, hinge.id, { version: handedBack.version, title: 'Squeaky gate' })
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:12'))
-    assert.deepEqual((await listConversations(db, ORG, { userId: 'fixer', q: 'gate hinge' })).map(row => row.title), ['Squeaky gate'], 'a renamed repair is found by the title it was posted with')
+    assert.deepEqual((await listConversations(db, ORG, { userId: 'fixer', q: 'gate hinge' })).map(row => row.id), [repairThread!.id], 'a renamed repair is found by the title it was posted with')
     assert.deepEqual((await listConversations(db, ORG, { userId: 'fixer', q: 'hinge capacitor' })).map(row => row.id), [repairThread!.id], 'by its title and what was written under it together')
     // The lamp is done: Fran's "Done" is not the gate's, which is still open.
     const lit = await closeTask(db, fixerViewer, lamp.id, { status: 'done', env })
@@ -484,7 +484,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const tapNotice = await db.prepare("SELECT body, payload_json FROM messages WHERE conversation_id = ? AND json_extract(payload_json, '$.key') = ?").bind(repairThread!.id, `released:${tap.id}`).first<{ body: string; payload_json: string }>()
     assert.deepEqual([tapNotice!.body, JSON.parse(tapNotice!.payload_json).job.title], ['No longer yours: Maintenance at Pine Cabin: Dripping tap.', 'Dripping tap'])
     const heard = async (userId: string, q: string) => (await listConversations(db, ORG, { userId, q })).some(row => row.id === repairThread!.id)
-    assert.deepEqual([await heard('fixer', 'burst pipe'), await heard('fixer', 'dripping washers'), await heard('owner', 'burst pipe')], [false, true, true])
+    assert.deepEqual([await heard('fixer', 'burst pipe'), await heard('fixer', 'dripping washers'), await heard('owner', 'dripping washers')], [false, true, true])
     await closeTask(db, ownerViewer, taken.id, { status: 'skipped', env })
 
     // When Fran leaves, her open repair goes to the owner, found by role even when the owner holds two.

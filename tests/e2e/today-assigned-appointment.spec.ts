@@ -52,7 +52,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
   const schedulePath = `/api/organizations/${ORGANIZATION}/members/${actor.id}/scheduling`
   type Schedule = { timezone: string; weekly: Array<{ weekday: number; start: string; end: string }>; time_off: Array<{ start: string; end: string }>; public_name: string | null; public_photo_url: string | null; public_bio: string | null; public_approved: number; updated_at: string }
   const previousSchedule = (await body<{ scheduling: Schedule | null }>(await page.request.get(schedulePath), 200)).scheduling
-  const previousMode = await body<{ mode: string; external_url: string | null }>(await page.request.get(`${EDITOR}/consultation`), 200)
+  const consultationMode = async () => (await body<{ settings: { consultation_mode: string } }>(
+    await page.request.get('/api/dashboard/settings', { params: { org: SLUG } }), 200)).settings.consultation_mode
+  const previousMode = await consultationMode()
   const dayDate = new Date(Date.now() + 2 * 86_400_000)
   const day = dayDate.toISOString().slice(0, 10)
   const guestName = `Maya${Date.now()} Chen`
@@ -404,9 +406,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
       }
     } catch (error) { failures.push(error) }
     try {
-      await body(await page.request.put(`${EDITOR}/consultation`, { data: { mode: previousMode.mode, ...(previousMode.external_url ? { external_url: previousMode.external_url } : {}) } }), 200)
-      const restored = await body<{ mode: string }>(await page.request.get(`${EDITOR}/consultation`), 200)
-      expect(restored.mode).toBe(previousMode.mode)
+      await body(await page.request.put(`${EDITOR}/consultation`, { data: { mode: previousMode } }), 200)
+      expect(await consultationMode()).toBe(previousMode)
     } catch (error) { failures.push(error) }
     try {
       if (scheduleWritten && previousSchedule) {

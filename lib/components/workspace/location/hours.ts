@@ -5,7 +5,6 @@ import { platformText } from '~/shared/platform-locales'
 import { WEEKDAYS, isFullDayOpeningPeriod, toTimeString, weeklyHoursForEditing, type OpeningHours, type SpecialHours, type WeekPoint } from '~/shared/reservation-hours'
 import { formatCalendarDate, formatTime } from '~/utils/timezone'
 
-export type LocationHoursForm = { timezone: string; hours: OpeningHours; specialHours: SpecialHours }
 export type SpecialHoursEntry = NonNullable<SpecialHours>[number]
 
 /** Monday first, the way a week reads on a sign in a window. WEEKDAYS is indexed from Sunday because that is what the stored WeekPoint.day means. */

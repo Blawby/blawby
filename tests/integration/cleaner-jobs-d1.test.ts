@@ -329,7 +329,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       kind: 'stay', name: 'Studio', variants: [{ name: 'Studio', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
       stay: { location_id: 'cabin-site', check_in_time: '15:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-cook' },
     } })
-    const kit = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'kit', check_in_date: day(14), check_out_date: day(16), adults: 1, guest_name: 'Kit', guest_email: 'kit@example.test', total_minor: 30_000 })
+    const kitCheckout = day(16)
+    const kit = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'kit', check_in_date: day(14), check_out_date: kitCheckout, adults: 1, guest_name: 'Kit', guest_email: 'kit@example.test', total_minor: 30_000 })
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:20'))
     const kitThread = (await teamThreads(cook)).find(item => item.booking_id === kit.id)!
     for (const userId of ['owner', 'cook']) await markConversationRead(db, { organizationId: ORG, conversationId: kitThread.id, userId })
@@ -337,8 +338,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:21'))
     const kitTask = (await taskRow(`turnover:${kit.id}`))!
     const kitPosts = await automatic(kitThread.id)
+    const checkoutDay = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(kitCheckout))
     assert.deepEqual([kitPosts.length, kitPosts.at(-1)?.key.startsWith(`${jobKey({ id: kitTask.id, product_id: studio.id })}:after:`), kitPosts.at(-1)?.body],
-      [2, true, 'Clean Studio after Kit checks out, Wed, Jan 6, 10:00 AM.'])
+      [2, true, `Clean Studio after Kit checks out, ${checkoutDay}, 10:00 AM.`])
     assert.equal(await isUnread(db, owner, kitThread.id), false)
     assert.equal(await isUnread(db, cook, kitThread.id), true)
     const repair = { kind: 'maintenance', title: 'AC not cooling', product_id: cabin.id, location_id: 'cabin-site', source_message_id: 'ac-report', due_at: at(day(5), '17:00').toISOString() }

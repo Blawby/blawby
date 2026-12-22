@@ -17,7 +17,7 @@ import { calendarDate, clockTime, conversationEventActor, conversationEventText,
 import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
-import { foldedFieldsSql, indexedFieldSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
+import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { jobPostMatchSql, taskScopeSql, taskStatusLabelKey, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { foldSearchText, searchWords } from '~/shared/search'
@@ -136,80 +136,70 @@ const jobTaskSql = () => `
 const cleanGuestSql = (thread: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay WHERE stay.organization_id = ${thread}.organization_id
         AND stay.booking_id = ${thread}.booking_id AND stay.kind = 'booking')`
 
-/** What the post of every clean says, whoever leaves and whichever home (cleaner-jobs.ts posts it in English). */
-const CLEAN_POST_WORDS = platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim()
-const firstWordSql = (text: string) => `(SELECT substr(name, 1, instr(name || ' ', ' ') - 1) FROM (SELECT trim(${text}) AS name))`
-const bookerNameSql = (booker: string) => indexedFieldSql('conversations', booker, "json_extract(payload_json, '$.guest.name')")
+/** What the post of every clean says after the guest's first name, whoever leaves and whichever home (cleaner-jobs.ts posts it in English), as the index folds it. */
+const CLEAN_POST_WORDS = foldSearchText(platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim())
+const [NAME, COUNT] = ['\uE000', '\uE001']
+type CleanTitleForm = { named: number; many: number; tokens: string[][] }
+const cleanTitleForms = new Map<string, CleanTitleForm[]>()
+/** The forms a clean's title takes in a language ("Clean up after a guest", "… Omar’s group of 2"), each word split around the name and the number. */
+function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
+  let forms = cleanTitleForms.get(locale)
+  if (!forms) {
+    forms = [
+      { named: 0, many: 0, group: platformText(locale, 'cms_metadata.today.a_guest') },
+      { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count: COUNT }) },
+      { named: 1, many: 0, group: NAME },
+      { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: NAME, count: COUNT }) },
+    ].map(({ group, ...form }) => ({ ...form, tokens: foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)) }))
+    cleanTitleForms.set(locale, forms)
+  }
+  return forms
+}
 
 /**
- * The words an open job's row shows now, for a member who may see it: a repair's title or a guest renamed since the job was posted, and the
- * home. Open jobs only, read through the organization's open tasks; a closed one is found by what its conversation was told. Binds the terms.
- */
-const openJobWordsSql = (organization: string, user: string, access: string) => `SELECT id, word FROM (WITH shown(id, text) AS MATERIALIZED (
-      SELECT thread.rowid, CASE t.kind WHEN 'turnover' THEN CASE WHEN thread.name IS NULL THEN (SELECT ${firstWordSql(bookerNameSql('booker'))} FROM conversations booker
-            WHERE booker.organization_id = t.organization_id AND booker.booking_id = thread.booking_id AND booker.kind = 'booking') END ELSE ${foldedFieldsSql(['t.title'])} END
-          || char(10) || COALESCE((SELECT ${indexedFieldSql('product_stay_configs', 'config', 'internal_name')} FROM product_stay_configs config WHERE config.organization_id = t.organization_id AND config.product_id = t.product_id), '')
-      FROM tasks t INDEXED BY tasks_status_due_idx CROSS JOIN conversations thread ON thread.id IN (
-          SELECT c.id FROM conversations c WHERE t.kind = 'turnover' AND t.subject_type = 'booking' AND c.organization_id = t.organization_id AND c.booking_id = t.subject_id AND c.kind = 'team'
-          UNION ALL SELECT c.id FROM conversations c WHERE t.kind = 'maintenance' AND c.organization_id = t.organization_id AND c.location_id = t.location_id AND c.booking_id IS NULL AND c.kind = 'team')
-      WHERE t.organization_id = ${organization} AND t.status = 'open' AND t.kind IN ('turnover', 'maintenance') AND ${jobVisibleSql('t', user)} AND ${access}
-        AND EXISTS (SELECT 1 FROM messages post WHERE post.dedupe_key > 'team:' || thread.id || ':job:' || t.id || ':' AND post.dedupe_key < 'team:' || thread.id || ':job:' || t.id || ';')
-    ) SELECT shown.id, term.key AS word FROM shown CROSS JOIN json_each(?) term WHERE instr(shown.text, term.value) > 0)`
-
-/**
- * A clean is titled in the reader's language when it is read ("Clean up after Omar's group of 2"), so the index holds its guest and home but
- * not the rest. The query's words the title's own words answer are settled here, against each form the title takes; in SQL they only ask
- * that a conversation the index found is a clean titled in that form. Null when no word is the title's.
+ * A clean is titled in the reader's language when it is read ("Clean up after Omar's group of 2"); the index holds its post, with the guest
+ * and home, but not the rest. The query's words the title's own words answer are settled here, against each form the title takes; in SQL they
+ * only ask that a conversation the index found is a clean titled in that form. A name inside a word ("omar's") is looked up where the post
+ * says it. Null when no word is the title's.
  */
 function cleanTitleWords(query: string, locale: string, user: string): { terms: string[]; sql: string; params: string[] } | null {
   const words = searchWords(query)
-  const [NAME, COUNT] = ['\uE000', '\uE001']
-  const forms = [
-    { named: 0, many: 0, group: platformText(locale, 'cms_metadata.today.a_guest') },
-    { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count: COUNT }) },
-    { named: 1, many: 0, group: NAME },
-    { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: NAME, count: COUNT }) },
-  ]
+  const forms = cleanTitleFormsIn(locale)
   const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
   const anyOf = (texts: string[]) => `(?:${texts.map(escaped).join('|')})`
   type Answer = { named: number; many: number; word: number; party: string | null; name: string | null }
-  const answers: Answer[] = forms.flatMap(({ named, many, group }) => foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })).split(/\s+/).flatMap(token => {
-    const parts = token.split(/([\uE000\uE001])/).filter(Boolean)
-    return words.flatMap((text, word): Answer[] => {
-      const answer = { named, many, word, party: null, name: null }
-      if (parts.some(part => part !== NAME && part !== COUNT && part.includes(text))) return [answer]
-      if (parts.includes(COUNT) && /^\d+$/.test(text)) return [{ ...answer, party: `*${text}*` }]
-      // A word across the name or number and the words around them, wherever it starts and ends: "omar's", "deeさんのグループ2名".
-      for (let from = 0; from < parts.length; from++) for (let to = from + 1; to < parts.length; to++) {
-        const pattern = parts.slice(from, to + 1).map((part, at) => part === NAME ? '(?<name>.+)' : part === COUNT ? '(?<count>\\d+)'
-          : at === 0 ? anyOf(Array.from(part, (_, start) => part.slice(start))) : from + at === to ? anyOf(Array.from(part, (_, end) => part.slice(0, part.length - end))) : escaped(part)).join('')
-        const found = new RegExp(`^${pattern}$`, 'u').exec(text)?.groups
-        if (found) return [{ ...answer, name: found.name ?? null, party: found.count === undefined ? null : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` }]
-      }
-      return []
-    })
-  }))
+  const answers: Answer[] = forms.flatMap(({ named, many, tokens }) => tokens.flatMap(parts => words.flatMap((text, word): Answer[] => {
+    const answer = { named, many, word, party: null, name: null }
+    if (parts.some(part => part !== NAME && part !== COUNT && part.includes(text))) return [answer]
+    if (parts.includes(COUNT) && /^\d+$/.test(text)) return [{ ...answer, party: `*${text}*` }]
+    // A word across the name or number and the words around them, wherever it starts and ends: "omar's", "deeさんのグループ2名".
+    for (let from = 0; from < parts.length; from++) for (let to = from + 1; to < parts.length; to++) {
+      const pattern = parts.slice(from, to + 1).map((part, at) => part === NAME ? '(?<name>.+)' : part === COUNT ? '(?<count>\\d+)'
+        : at === 0 ? anyOf(Array.from(part, (_, start) => part.slice(start))) : from + at === to ? anyOf(Array.from(part, (_, end) => part.slice(0, part.length - end))) : escaped(part)).join('')
+      const found = new RegExp(`^${pattern}$`, 'u').exec(text)?.groups
+      if (found) return [{ ...answer, name: found.name ?? null, party: found.count === undefined ? null : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` }]
+    }
+    return []
+  })))
   if (!answers.length) return null
   // The index finds the candidates by the words only it can answer, else by the name inside a word, else by what every clean's post says.
   const indexed = words.flatMap((_, word) => answers.some(answer => answer.word === word) ? [] : [word])
   const names = [...new Set(answers.flatMap(answer => answer.name ?? []))]
   const everyClean = !indexed.length && forms.some(form => words.every((_, word) => answers.some(answer => answer.word === word && answer.name === null && answer.named === form.named && answer.many === form.many)))
-  const terms = indexed.length ? [] : [...names, ...everyClean ? [foldSearchText(CLEAN_POST_WORDS)] : []]
+  const terms = [...names.map(name => `${name} ${CLEAN_POST_WORDS}`), ...everyClean ? [CLEAN_POST_WORDS] : []]
   const candidates = indexed.length ? `SELECT id FROM matched WHERE word IN (${indexed.join()}) GROUP BY id HAVING count(DISTINCT word) = ${indexed.length}` : `SELECT DISTINCT id FROM matched WHERE word >= ${words.length}`
-  return { terms, params: [JSON.stringify(answers.map(answer => [answer.named, answer.many, answer.word, answer.party, answer.name]))], sql: `SELECT id, word FROM (
+  return { terms, params: [JSON.stringify(answers.map(answer => [answer.named, answer.many, answer.word, answer.party, answer.name === null ? null : words.length + names.indexOf(answer.name)]))], sql: `SELECT id, word FROM (
       WITH candidate AS MATERIALIZED (${candidates}), clean AS MATERIALIZED (
         SELECT thread.rowid AS id, thread.id AS thread_id, thread.organization_id, thread.booking_id, EXISTS (SELECT 1 FROM ${postedJobsSql('thread')} AND ${jobVisibleSql('t', user)}) AS visible
         FROM candidate CROSS JOIN conversations thread ON thread.rowid = candidate.id WHERE thread.kind = 'team' AND thread.booking_id IS NOT NULL AND thread.name IS NULL
-      ), titled(id, name, party) AS MATERIALIZED (
-        SELECT clean.id, (SELECT ${firstWordSql(bookerNameSql('booker'))} FROM conversations booker
-            WHERE booker.organization_id = clean.organization_id AND booker.booking_id = clean.booking_id AND booker.kind = 'booking'), stay.party_size
-        FROM clean CROSS JOIN bookings stay ON stay.id = clean.booking_id WHERE clean.visible
-        UNION ALL SELECT clean.id, ${foldedFieldsSql(["json_extract(told.payload_json, '$.job.guest')"])}, json_extract(told.payload_json, '$.job.party')
+      ), titled(id, guest, party) AS MATERIALIZED (
+        SELECT clean.id, ${cleanGuestSql('clean')}, stay.party_size FROM clean CROSS JOIN bookings stay ON stay.id = clean.booking_id WHERE clean.visible
+        UNION ALL SELECT clean.id, json_extract(told.payload_json, '$.job.guest'), json_extract(told.payload_json, '$.job.party')
         FROM clean CROSS JOIN messages told ON told.id = ${toldJobSql('clean', 'thread_id')} WHERE NOT clean.visible
       ) SELECT titled.id, json_extract(answer.value, '$[2]') AS word FROM titled CROSS JOIN json_each(?) answer
-        WHERE json_extract(answer.value, '$[0]') = (titled.name <> '') AND json_extract(answer.value, '$[1]') = (titled.party > 1)
+        WHERE json_extract(answer.value, '$[0]') = (trim(COALESCE(titled.guest, '')) <> '') AND json_extract(answer.value, '$[1]') = (titled.party > 1)
           AND (json_extract(answer.value, '$[3]') IS NULL OR titled.party GLOB json_extract(answer.value, '$[3]'))
-          AND (json_extract(answer.value, '$[4]') IS NULL OR instr(titled.name, json_extract(answer.value, '$[4]')) > 0))` }
+          AND (json_extract(answer.value, '$[4]') IS NULL OR EXISTS (SELECT 1 FROM matched WHERE matched.id = titled.id AND matched.word = json_extract(answer.value, '$[4]'))))` }
 }
 /** The list kinds: a guest's conversation, an Airbnb Support case, a job's, or the team's own about anything else. */
 function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {
@@ -244,7 +234,6 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   // Search covers Current and Past (#2103): the mailbox narrows only a list nobody is searching. Blocked stays out of search.
   const searchUser = typeof opts.userId === 'string' ? `'${opts.userId.replaceAll("'", "''")}'` : opts.userId.sql
   const titled = opts.q && !opts.buyerAudience ? cleanTitleWords(opts.q, opts.locale ?? 'en', searchUser) : null
-  const organization = organizationId === null || typeof organizationId !== 'string' ? organizationId?.sql : `'${organizationId.replaceAll("'", "''")}'`
   const search = opts.q ? searchMatchSql(opts.q, hits => {
     const access = participantGuard('thread', { sql: searchUser }, opts.buyerAudience ? 'guest' : 'member').sql
     const found = [
@@ -256,7 +245,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN business_locations place CROSS JOIN conversations thread
         WHERE ${searchIndexMatch('business_locations', 'place', 'hit')} AND thread.organization_id = place.organization_id AND thread.location_id = place.id AND ${access}`,
     ]
-    // A job's conversation is found by its home as it was told of it and, while open, as it is now.
+    // A job's conversation is found by its home as its post named it.
     if (!opts.buyerAudience) found.push(
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN product_stay_configs home CROSS JOIN bookings booking CROSS JOIN conversations thread
         WHERE ${searchIndexMatch('product_stay_configs', 'home', 'hit')} AND booking.organization_id = home.organization_id AND booking.product_id = home.product_id
@@ -267,7 +256,6 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
     )
     return found.join(' UNION ALL ')
   }, { sources: opts.buyerAudience ? ['conversations', 'messages', 'business_locations'] : ['conversations', 'messages', 'business_locations', 'product_stay_configs'], organization: organizationId,
-    ...!opts.buyerAudience && { unindexed: { sql: openJobWordsSql(organization!, searchUser, participantGuard('thread', { sql: searchUser }, 'member').sql), params: [JSON.stringify([...searchWords(opts.q), ...titled?.terms ?? []])] } },
     ...titled && { derived: titled } }) : null
   if (search) { where += ' AND gt.rowid = found.id'; params.unshift(...search.params) }
   where += ` AND (${HAS_CONVERSATION_SQL}${opts.buyerAudience ? ' OR gt.user_id IS NOT me.user_id' : ''}) AND ${SESSION_WRITTEN_SQL}`

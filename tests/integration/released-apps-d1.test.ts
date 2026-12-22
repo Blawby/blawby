@@ -6,8 +6,9 @@ import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { createTenantPage } from '../../server/utils/content/pages.ts'
 import { createStay, setStayNights } from '../../server/domain/stays.ts'
+import { PLATFORM_LOCALES } from '../../shared/platform-locales.ts'
 import { addLocalDays } from '../../shared/calendar-date.ts'
-import { formatCalendarDate } from '../../utils/timezone.ts'
+import { formatCalendarDate, formatCalendarRange } from '../../utils/timezone.ts'
 import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
@@ -155,8 +156,8 @@ async function boot(t: TestContext) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
   /** A request as the released app sends it, a bearer token and its version, which names no platform; the dashboard names no version. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each response is asserted field by field
-  const call = async (method: string, path: string, body?: unknown, status = 200, from: 'app' | 'dashboard' = 'app'): Promise<any> => {
-    const response = await send(method, path, { authorization: `Bearer ${token}`, ...(from === 'app' ? { 'x-blawby-app-version': '1.9.6 (74)' } : {}) }, body)
+  const call = async (method: string, path: string, body?: unknown, status = 200, from: 'app' | 'dashboard' = 'app', language = 'en'): Promise<any> => {
+    const response = await send(method, path, { authorization: `Bearer ${token}`, 'accept-language': language, ...(from === 'app' ? { 'x-blawby-app-version': '1.9.6 (74)' } : {}) }, body)
     assert.equal(response.status, status, `${method} ${path}: ${await response.clone().text()}`)
     return await response.json()
   }
@@ -485,9 +486,17 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   const row = async (from: 'app' | 'dashboard') => {
     const { threads } = await call('GET', `/api/messages?organization_id=${ORG}&kind=jobs`, undefined, 200, from)
     assert.equal(threads.length, 1)
-    assert.ok(threads[0].when)
+    assert.equal(threads[0].when, formatCalendarRange(addLocalDays(today, 20), addLocalDays(today, 23), 'en'))
     return [threads[0].title, threads[0].home, threads[0].preview, threads[0].preview_from]
   }
   assert.deepEqual(await row('app'), ['Clean up after Omar’s group of 3', 'Cabin 7', `Clean Cabin 7 after Omar checks out, ${checkout({ weekday: 'short' })}, 11:00 AM.`, 'Blawby'])
   assert.deepEqual(await row('dashboard'), ['Clean up after Omar’s group of 3', 'Cabin 7', `Checkout: ${checkout({})}, 11:00 AM`, 'Blawby'])
+  // Search finds it by its post's words, by its title in every language, and by the name inside "omar’s"; not by a home or a party its title does not name.
+  const found = async (q: string, locale = 'en') => (await call('GET', `/api/messages?${new URLSearchParams({ organization_id: ORG, q })}`, undefined, 200, 'dashboard', locale)).threads.filter((thread: { kind: string }) => thread.kind === 'team').map((thread: { title: string }) => thread.title)
+  for (const { locale } of PLATFORM_LOCALES) {
+    const { threads: [{ title }] } = await call('GET', `/api/messages?organization_id=${ORG}&kind=jobs`, undefined, 200, 'dashboard', locale)
+    assert.deepEqual(await found(title, locale), [title], locale)
+  }
+  const title = 'Clean up after Omar’s group of 3'
+  assert.deepEqual([await found('clean cabin 7 after omar checks out'), await found('omar’s'), await found('mar’s group'), await found('clean up'), await found('7’s group'), await found('omar’s group of 2')], [[title], [title], [title], [title], [], []])
 })

@@ -8,6 +8,7 @@ import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { Avatar as SupportAvatar, type ThreadWords } from './Thread'
 import { Avatar } from './Rows'
+import { ChoicePicker } from './CatalogForm'
 import { DocumentSheet } from '../DocumentSheet'
 import { Picture } from '../Picture'
 import { ChevronRight } from '../Glyphs'
@@ -35,7 +36,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
   const [manage, setManage] = useState(manageFirst)
   const [removing, setRemoving] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)
-  const [picking, setPicking] = useState<Array<{ id: string; name: string; email: string }> | null>(null)
+  const [picking, setPicking] = useState<Array<{ id: string; name: string; email: string; image: string | null }> | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [inviting, setInviting] = useState(false)
   const [email, setEmail] = useState('')
@@ -131,7 +132,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
     try {
       const result = await host.request('/api/dashboard/team/members?org=' + encodeURIComponent(conversation.organization_slug))
       if (!isRecord(result) || !Array.isArray(result.members)) throw new Error('Invalid workspace members response')
-      setPicking((result.members as Array<{ id: string; name: string; email: string }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
+      setPicking((result.members as Array<{ id: string; name: string; email: string; image: string | null }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
     } catch (cause) { setMemberFailure(say(cause, 'read', L('cms.workspace_members_could_not_be_loaded'))) }
     finally { setBusy(false) }
   }
@@ -195,9 +196,8 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
       {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), 'i-lucide-users', () => { setManage(!manage); setRemoving(null) }) : null}
       {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>
         {memberFailure ? <ReadFailure message={memberFailure} retry={() => void loadMembers()} color={ink.accent} label={L('cms.retry')} /> : picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
-          {picking.map(person => <Pressable key={person.id} accessibilityRole="checkbox" accessibilityState={{ checked: selected.includes(person.id) }} disabled={busy}
-            onPress={() => setSelected(selected.includes(person.id) ? selected.filter(id => id !== person.id) : [...selected, person.id])} style={{ paddingVertical: 8 }}>
-            <Text style={text}>{`${selected.includes(person.id) ? '☑' : '☐'} ${person.name}`}</Text><Text style={{ color: ink.secondary }}>{person.email}</Text></Pressable>)}
+          <ChoicePicker field={{ key: 'member_user_ids', label: L('cms.add_people'), kind: 'tags', choice_style: 'person', value: '', optional: false,
+            choices: picking.map(person => ({ value: person.id, label: person.name, description: person.email, image: person.image })) }} values={selected} setValues={setSelected} disabled={busy} ink={ink} />
           {!picking.length ? <Text style={{ color: ink.secondary }}>{L('cms.everyone_in_this_workspace_is_already_in_the_conversation')}</Text> : null}
           {picking.length ? button(L('cms.add'), () => void operate({ action: 'add', member_user_ids: selected }), true, !selected.length || selected.length + conversation.participants.length > 50) : null}
         </>}

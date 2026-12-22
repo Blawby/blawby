@@ -6437,6 +6437,7 @@
   "cms.quick_schedule_event_sentence": "排定於{value_1}傳送",
   "cms.quick_schedule_relative_sentence": "排定於{value_2}{value_1}傳送",
   "cms.quick_reply_dont_schedule": "不排定傳送",
+  "cms.quick_reply_not_scheduled": "未排定傳送",
   "cms.scheduled_sends_will_be_cancelled": "將取消 {value_1} 則排定傳送 | 將取消 {value_1} 則排定傳送",
   "cms.schedule_late_booking_sentence": "，若預訂較晚則在預訂後立即傳送",
   "cms.menu_needs_location_first": "建立菜單前需要先新增地點。",

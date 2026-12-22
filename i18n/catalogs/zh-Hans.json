@@ -6437,6 +6437,7 @@
   "cms.quick_schedule_event_sentence": "计划于{value_1}发送",
   "cms.quick_schedule_relative_sentence": "计划于{value_2}{value_1}发送",
   "cms.quick_reply_dont_schedule": "不安排发送",
+  "cms.quick_reply_not_scheduled": "未安排发送",
   "cms.scheduled_sends_will_be_cancelled": "将取消 {value_1} 条定时发送 | 将取消 {value_1} 条定时发送",
   "cms.schedule_late_booking_sentence": "，若预订较晚则在预订后立即发送",
   "cms.menu_needs_location_first": "创建菜单前需要先添加地点。",

@@ -6437,6 +6437,7 @@
   "cms.quick_schedule_event_sentence": "Geplant für {value_1}",
   "cms.quick_schedule_relative_sentence": "Geplant für {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "Nicht planen",
+  "cms.quick_reply_not_scheduled": "Nicht geplant",
   "cms.scheduled_sends_will_be_cancelled": "{value_1} geplanter Versand wird storniert | {value_1} geplante Sendungen werden storniert",
   "cms.schedule_late_booking_sentence": " oder direkt nach der Buchung, wenn später gebucht",
   "cms.menu_needs_location_first": "Für eine Speisekarte wird zuerst ein Standort benötigt.",

@@ -12,7 +12,7 @@ import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet } from './screens'
-import { SurfaceBack } from './SaveBar'
+import { SurfaceBack, SurfaceFit } from './SaveBar'
 import { inkOf } from './ink'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
@@ -42,6 +42,7 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
 export function Screen({ host, screen: kind, documentPath, route, initialDocument, served, revalidate, colorScheme }: DashboardProps) {
   const say = useMessage(undefined, host)
   const paneDismiss = useContext(SurfaceBack)
+  const fitted = useContext(SurfaceFit)
   const [path, setPath] = useState(documentPath)
   // The inline document arrives with the page. API documents use the decoder when the browser first has one to read.
   const seedReader = initialDocument !== undefined && !served
@@ -298,9 +299,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {deviceReadFailure && <ReadFailure message={deviceReadFailure.detail} color={ink?.text} retry={() => void readDevice(true)} label={deviceReadFailure.actions[0]?.label} />}
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
-  return <DeviceView.Provider value={deviceView}><View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
+  return <DeviceView.Provider value={deviceView}><View style={{ ...fitted?.column ?? { flex: 1 }, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}
-    {screen && ink ? <ScrollView ref={scroll} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+    {screen && ink ? <ScrollView ref={scroll} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', paddingLeft: 16, alignItems: 'center', flexDirection: 'row' }}>
         {paneDismiss}
         <View style={{ flex: 1, minWidth: 0 }}>{renderNode(head)}</View>

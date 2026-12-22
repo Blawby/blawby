@@ -6437,6 +6437,7 @@
   "cms.quick_schedule_event_sentence": "Programado para {value_1}",
   "cms.quick_schedule_relative_sentence": "Programado para {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "No programar",
+  "cms.quick_reply_not_scheduled": "Sin programar",
   "cms.scheduled_sends_will_be_cancelled": "Se cancelará {value_1} envío programado | Se cancelarán {value_1} envíos programados",
   "cms.schedule_late_booking_sentence": " o justo después de reservar si se reserva más tarde",
   "cms.menu_needs_location_first": "Un menú necesita primero una ubicación.",

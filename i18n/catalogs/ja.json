@@ -6437,6 +6437,7 @@
   "cms.quick_schedule_event_sentence": "送信予定：{value_1}",
   "cms.quick_schedule_relative_sentence": "送信予定：{value_2}の{value_1}",
   "cms.quick_reply_dont_schedule": "スケジュールしない",
+  "cms.quick_reply_not_scheduled": "スケジュールなし",
   "cms.scheduled_sends_will_be_cancelled": "予約送信{value_1}件がキャンセルされます | 予約送信{value_1}件がキャンセルされます",
   "cms.schedule_late_booking_sentence": "。それ以降の予約では予約直後に送信します",
   "cms.menu_needs_location_first": "メニューを作成するには、まず店舗が必要です。",

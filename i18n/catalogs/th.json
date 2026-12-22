@@ -6437,6 +6437,7 @@
   "cms.quick_schedule_event_sentence": "กำหนดส่ง {value_1}",
   "cms.quick_schedule_relative_sentence": "กำหนดส่ง {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "ไม่ตั้งเวลาส่ง",
+  "cms.quick_reply_not_scheduled": "ยังไม่ได้ตั้งเวลาส่ง",
   "cms.scheduled_sends_will_be_cancelled": "ข้อความที่ตั้งเวลาส่ง {value_1} รายการจะถูกยกเลิก | ข้อความที่ตั้งเวลาส่ง {value_1} รายการจะถูกยกเลิก",
   "cms.schedule_late_booking_sentence": " หรือส่งทันทีหลังจองหากจองภายหลัง",
   "cms.menu_needs_location_first": "ต้องมีสถานที่ก่อนจึงจะสร้างเมนูได้",

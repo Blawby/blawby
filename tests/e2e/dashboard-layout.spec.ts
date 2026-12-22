@@ -3803,6 +3803,20 @@ test.describe('dashboard pane hierarchy', () => {
     const back = (pane: string) => page.locator(`#dashboard-panel-${pane}`).getByTestId('dashboard-navbar-back')
     await back('messages-past').click()
     await expect(page).toHaveURL(messages)
+    // Messaging settings is a panel over the inbox: its Close returns there.
+    await page.getByLabel('Messaging settings', { exact: true }).click()
+    await expect(page).toHaveURL(settings)
+    const panel = page.getByRole('dialog', { name: 'Messaging settings', exact: true })
+    await expect(panel.getByText('Blocked guests', { exact: true })).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: testInfo.outputPath('messaging-settings-panel-375.png') })
+    await panel.getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(messages)
+    // Automatic messages, opened from them, goes back to them.
+    await open(page, settings)
+    await page.getByText('Automatic messages', { exact: true }).click()
+    await expect(page).toHaveURL(`${messages}/automatic`)
+    await back('automatic-messages').click()
+    await expect(page).toHaveURL(settings)
     // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
     await open(page, settings)
     await page.getByText('Quick replies', { exact: true }).click()

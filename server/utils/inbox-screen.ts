@@ -1,4 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { dashboardBackTo } from '~/shared/dashboard-layout'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -178,9 +179,8 @@ function messagingSettings(slug: string, vertical: string | null, manage: boolea
       { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked' }) }),
   )
   const rows = links.flatMap((node, index) => index ? [{ kind: 'divider' as const, id: 'messaging-divider-' + index, style: 'divider' }, node] : [node])
-  // A page under Messages: the shared header's Back is its route's, to the inbox.
   return {
-    title, header_dismiss: true, presentation: p,
+    title, header_dismiss: true, fit_sheet: true, presentation: p,
     layout: {
       styles,
       header: group('row', 'messaging-settings-header', 'headerLine', [{ ...label('messaging-settings-title', title, 'pushedTitle'), role: 'heading' }]),
@@ -361,7 +361,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   })
   const t = words(applicationLocale(event))
   const title = t(quick ? conversationId ? 'quick_replies' : 'manage_quick_replies' : 'automatic_messages')
-  const heading: Node[] = [{ ...label('automatic-title', title, 'heading'), role: 'heading' }]
+  const heading: Node[] = [{ ...label('automatic-title', title, 'pushedTitle'), role: 'heading' }]
   if (access.manage && !conversationId) heading.push(quick
     ? { ...label('automatic-new', t('create'), 'primary'), action: detail('new'), accessibility_label: t('new_quick_reply') }
     : { kind: 'icon', id: 'automatic-new', icon: 'i-lucide-plus', symbol: 'plus', style: 'icon', accessibility_label: t('new_automatic_message'), action: detail('new') })
@@ -370,13 +370,13 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const scope = scheduleWords(organization.vertical)
   /**
    * A quick reply as Airbnb's card: its title, its text on one line, and what is true of where it applies: the offerings it is for, in the business's
-   * words, and its schedule when it has one. An agency books nothing, so its replies are for no offering and say only their schedule.
+   * words, and its schedule or that it has none. An agency books nothing, so its replies are for no offering and cannot be scheduled.
    */
   const quickCard = (template: typeof templates[number]): Node => {
     const homes = template.schedule?.product_ids ?? []
     const coverage = [organization.vertical === 'agency' ? null
       : homes.length === 0 ? t(`schedule_${scope}_scope_all`) : homes.length === 1 ? names.get(homes[0]!) ?? t('automatic_offering_unavailable') : t(`schedule_${scope}_scope_count`, { count: homes.length }),
-      template.schedule ? messageScheduleLabel(template.schedule, organization.vertical, locale) : null].filter(Boolean).join(' · ')
+      template.schedule ? messageScheduleLabel(template.schedule, organization.vertical, locale) : organization.vertical === 'agency' ? null : t('quick_reply_not_scheduled')].filter(Boolean).join(' · ')
     return { ...group('column', 'automatic-message:' + template.id, 'card', [
       label('automatic-name:' + template.id, template.title, 'title'),
       { ...label('automatic-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => t(variableLabels[key])) },
@@ -413,8 +413,10 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   if (!quick) body.push({ ...label('automatic-outbox', t('sent_and_upcoming'), 'action'),
     action: { ...link(outbox, 'scheduled_messages'), query: productId ? { product_id: productId } : undefined } })
   if (conversationId && access.manage) body.push({ ...label('quick-replies-manage', t('manage_quick_replies'), 'action'), action: { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { conversationId, mailbox, manage: true }) } })
-  // Back is the route's own: to the conversation, the picker or Messaging settings it was opened from, as Airbnb's Manage quick replies.
-  return { session_id: session.session.id, screen: { title, presentation: p, ...quick && { header_dismiss: true as const },
+  // A quick reply list's Back is its route's own: to the conversation, the picker or Messaging settings it was opened from, as Airbnb's Manage quick replies.
+  // Automatic messages are at one address: a home's go back to its arrival guide, the business's to Messaging settings.
+  const back_to = quick ? undefined : dashboardBackTo(slug, productId ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}?guide=arrival` : messagingSettingsLink(slug).to)
+  return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...back_to && { back_to },
     layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
 }
 
@@ -511,11 +513,12 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
   const template = messageTemplate(requireMessageTemplate(rows[0]!.results[0] as MessageTemplateRow | undefined))
   const { offerings } = readMessageOfferings(rows[1]!.results as MessageOfferingRow[])
   const names = new Map(offerings.map(offering => [offering.id, offering.name]))
+  const variableLabels = messageVariableLabels(organization.vertical)
   return { session_id: session.session.id, screen: {
     title: template.title, presentation: p, header_dismiss: true, layout: { styles,
       header: { ...label('automatic-name', template.title, 'heading'), role: 'heading' },
       body: group('column', 'automatic-detail', 'body', [
-        label('automatic-content', template.body),
+        { ...label('automatic-content', template.body), insertions: guestMessageInsertions(template.body, key => words(locale)(variableLabels[key])) },
         ...(template.schedule ? [label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical, locale), 'detail')] : []),
         ...(template.schedule?.channels ? [label('automatic-channels', new Intl.ListFormat(locale).format(template.schedule?.channels.map(channel => messageChannelLabel(locale, channel))), 'detail')] : []),
         ...(template.schedule?.product_ids ?? []).map(id => label('automatic-offering:' + id, names.get(id) ?? words(locale)('automatic_offering_unavailable'))),

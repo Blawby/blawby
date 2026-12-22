@@ -349,7 +349,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         home: row.record_unit === 'nights' ? row.record_title : work ? row.record_title ?? row.location_title : row.location_title, when,
         ...work && { job_icon: work.icon },
         preview: work?.preview ?? (message ? messagePreview(message.text, message.photos, locale) : ''),
-        preview_from: message ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null, preview_notice: notice,
+        preview_from: message && work?.preview !== '' ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null, preview_notice: notice,
         time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }

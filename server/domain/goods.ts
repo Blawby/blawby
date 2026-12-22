@@ -543,7 +543,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   const purchase = {
     title, tax_code: null, quantity: 1, price: { unit_amount: total, currency: quote.currency, tax_behavior: behaviors.length === 1 ? behaviors[0] : 'unspecified' },
     automatic_tax: acceptance.automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: fingerprint,
-    fee_mode: connected.fee_mode, billing_fx: connected.fee_mode === 'separate' ? await quotePaymentsBillingFx(stripe, quote.currency) : undefined, product_id: quote.lines[0]!.product_id, order,
+    fee_mode: connected.fee_mode, fee_terms_version: connected.fee_terms_version, billing_fx: connected.fee_mode === 'separate' ? await quotePaymentsBillingFx(stripe, quote.currency) : undefined, product_id: quote.lines[0]!.product_id, order,
   }
   const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
   const number = `(SELECT COALESCE(MAX(number), 1000) + 1 FROM orders WHERE organization_id = ?)`

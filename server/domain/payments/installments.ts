@@ -74,7 +74,7 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
   }
   const description = `Rent · ${period.period_start} to ${period.period_end}`
   const id = crypto.randomUUID()
-  const snapshot = JSON.stringify({ fee_mode: setup.connected.fee_mode, rent_link: true, ...(authorization ? { autopay_session_id: authorization.sessionId } : {}), title: description, installment: { period_start: periodStart, period_end: period.period_end } })
+  const snapshot = JSON.stringify({ fee_mode: setup.connected.fee_mode, fee_terms_version: setup.connected.fee_terms_version, rent_link: true, ...(authorization ? { autopay_session_id: authorization.sessionId } : {}), title: description, installment: { period_start: periodStart, period_end: period.period_end } })
   const stamp = now.toISOString()
   const existingQuery = `organization_id=? AND subject_id=? AND ${openRentLink} AND json_extract(price_snapshot_json, '$.installment.period_start')=?`
   const params = [organizationId, bookingId, periodStart]
@@ -407,13 +407,14 @@ export async function recordInstallmentPayment(db: DbClient, stripe: Stripe, env
   const periodStart = invoice.metadata?.blawby_period_start ?? null
   const stay = await readStayMoney(db, organizationId, bookingId)
   if (!stay) throw new Error(`Invoice ${invoice.id} names no stay of its business`)
+  const firstSnapshot = JSON.parse(first.price_snapshot_json) as Record<string, unknown>
   const rentLink = invoice.metadata?.blawby_rent_link === '1'
-  if (rentLink && (JSON.parse(first.price_snapshot_json).invoice_id !== invoice.id || invoice.amount_paid !== first.amount || !periodStart)) {
+  if (rentLink && (firstSnapshot.invoice_id !== invoice.id || invoice.amount_paid !== first.amount || !periodStart)) {
     throw new Error(`Rent invoice ${invoice.id} does not match its payment request`)
   }
   await recordPaidInvoice(db, stripe, env, invoice, {
     organizationId, stripeAccount, livemode: first.livemode, subjectType: 'booking', subjectId: bookingId, buyerUserId: first.buyer_user_id, locationId: first.location_id, currency: first.currency,
-    snapshot: { title: invoice.description, fee_mode: paymentFeeMode(JSON.parse(first.price_snapshot_json)), ...(!rentLink ? { checkout_payment_id: first.id } : { rent_link: true, autopay_session_id: JSON.parse(first.price_snapshot_json).autopay_session_id }), installment: { period_start: periodStart, period_end: invoice.metadata?.blawby_period_end } },
+    snapshot: { title: invoice.description, fee_mode: paymentFeeMode(firstSnapshot), fee_terms_version: firstSnapshot.fee_terms_version, ...(!rentLink ? { checkout_payment_id: first.id } : { rent_link: true, autopay_session_id: firstSnapshot.autopay_session_id }), installment: { period_start: periodStart, period_end: invoice.metadata?.blawby_period_end } },
     ...(rentLink ? { pendingPaymentId: first.id } : {}),
   }, (_paymentId, applied) => [receiptsAre(organizationId, bookingId, JSON.parse(stay.offline_payments_json)), ...stayMoneyTaskQueries(organizationId, {
     // The month this invoice paid is paid on Today, once, with the payment that records it.

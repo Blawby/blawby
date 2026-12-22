@@ -2469,9 +2469,16 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     }
     await recordStayPayment(db, env, manager, lease.id, { idempotency_key: 'rent-first', amount_minor: 180_000, period_start: first, method: 'cash', paid_on: NOW.slice(0, 10) })
     for (const action of ['refund', 'cancel_booking']) await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES (?, ?, ?, 'rent-second', ?, NULL, '2999-01-01T00:00:00.000Z')").bind(`approve-${action}`, ORG, OWNER, action).run()
-    const rent = async (leaf: 'refunds' | 'transactions', period = {}) => (await screen(earningsScreenEndpoint(ORG, leaf, period))).rows.filter(row => row.label === 'Grace Becker').map(row => row.summary).sort()
+    const rent = async (leaf: 'refunds' | 'transactions', dates = {}) => (await screen(earningsScreenEndpoint(ORG, leaf, dates))).rows.filter(row => row.label === 'Grace Becker').map(row => row.summary).sort()
+    const period = { from: addLocalDays(NOW.slice(0, 10), -1), through: NOW.slice(0, 10) }
     assert.deepEqual(await rent('refunds'), [month(second, third), month(third, end)].sort())
-    assert.deepEqual(await rent('transactions', { from: addLocalDays(NOW.slice(0, 10), -1), through: NOW.slice(0, 10) }), [month(first, second), month(second, third), month(third, end)].sort())
+    assert.deepEqual(await rent('transactions', period), [month(first, second), month(second, third), month(third, end)].sort())
+    // A month recorded as paid is still that month after the stay is shortened to end before it.
+    const annex = await home(db, env, { name: 'Annex', location: 'lake-site' })
+    const shortened = await createStay(db, env, manager, { product_id: annex.id, idempotency_key: 'shortened', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Grace Becker', total_minor: 540_000 })
+    const { stay: recorded } = await recordStayPayment(db, env, manager, shortened.id, { idempotency_key: 'shortened-third', amount_minor: 180_000, period_start: third, method: 'cash', paid_on: NOW.slice(0, 10) })
+    await updateStay(db, env, manager, shortened.id, { version: recorded.version, check_out_date: second }, 'en')
+    assert.ok((await rent('transactions', period)).includes(month(third, end).replace('Villa', 'Annex')))
     const approvalFor = async (action: string) => (await screen(earningsScreenEndpoint(ORG, 'refund-approval', { id: `approve-${action}` }))).rows.find(row => row.id === 'subject')?.value
     assert.equal(await approvalFor('refund'), month(second, third))
     // Cancelling gives back every month, so it names the lease: the day it began and no checkout.

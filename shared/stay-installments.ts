@@ -51,7 +51,8 @@ function nightsFromTotal(stay: { check_in_date: string; check_out_date: string; 
 export function rentPeriodEnd(start: string, checkOut: string | null, secondDueDay: number | null = null): string {
   const second = secondDueDay === null ? start : rentDueOn(start, secondDueDay)
   const end = second > start ? second : nextRentMonth(start)
-  return checkOut === null || end < checkOut ? end : checkOut
+  // A month paid before the stay was shortened to end ahead of it is still that month.
+  return checkOut !== null && checkOut > start && checkOut < end ? checkOut : end
 }
 
 /** The nights from check-in to checkout, by calendar month: each part is due on its month's 1st (the first on check-in). */

@@ -23,14 +23,17 @@ export const dashboardPaletteSchema = z.object({ background: color, card: color,
   warning_accent: color,
   /** A finished or signed state, green as Vue's success. */
   success_accent: color,
-  /** Words and glyphs on an accent fill: a primary or destructive button, a direct stay's bar. */
+  /** Words and glyphs on an accent fill: a primary or destructive button. */
   on_accent: color,
   /** A control that can't be used yet: its words, and the fill of a filled one. Dimming is a colour, never an opacity. */
   disabled: color, disabled_fill: color,
   /** A night that can't be booked, and today's column, as solid fills under their words. */
   closed_fill: color, today_fill: color,
   /** The veil behind a sheet or over a photo, the words and glyphs drawn on it, and every shadow. */
-  scrim: color, on_scrim: color, shadow: color })
+  scrim: color, on_scrim: color, shadow: color,
+  /** A stay's bar on the calendar by what its payment says, and the words and glyphs on it. */
+  bar_unknown_fill: color, bar_unknown_ink: color, bar_paid_fill: color, bar_paid_ink: color,
+  bar_upcoming_fill: color, bar_upcoming_ink: color, bar_overdue_fill: color, bar_overdue_ink: color })
 /** Native dashboard presentation is composed by the platform; iOS applies accessibility scaling. */
 export const dashboardPresentationSchema = z.object({
   gap: z.number(), minimum_card_width: z.number(), card_padding: z.number(), card_height: z.number(), corner_radius: z.number(),

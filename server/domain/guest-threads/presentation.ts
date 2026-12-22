@@ -97,7 +97,10 @@ export function calendarDate(date: string, locale: string = 'en'): string {
 export interface JobFacts {
   task_id: string; kind: 'turnover' | 'maintenance'; status: TaskStatus; product_id: string | null; home: string
   /** A repair's own title; a clean is named by the guests who check out before it. */
-  title: string | null; guest: string | null; party: number | null
+  title: string | null
+  /** Their first name, all a title says of them. */
+  guest: string | null
+  party: number | null
   /** The day of the checkout, or the day a repair is due. */
   date: string | null
 }

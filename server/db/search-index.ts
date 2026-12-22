@@ -3,7 +3,7 @@ import folds from '../../shared/search-character-folds.json' with { type: 'json'
 /** Derived indexes of canonical rows; source rowids occupy disjoint lanes. */
 export const SEARCH_SOURCES = [
   { table: 'conversations', columns: 'id, name, payload_json', fields: ["name", "json_extract(payload_json, '$.guest.name')", "json_extract(payload_json, '$.guest.email')", "json_extract(payload_json, '$.guest.phone')", "replace(replace(replace(replace(replace(replace(json_extract(payload_json, '$.guest.phone'), ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), '+', '')", "json_extract(payload_json, '$.participant.title')"] },
-  { table: 'messages', columns: 'id, body, payload_json', fields: ["body", "json_extract(payload_json, '$.meta.name')"] },
+  { table: 'messages', columns: 'id, body, payload_json', fields: ["body", "json_extract(payload_json, '$.meta.name')", "json_extract(payload_json, '$.job.title')", "json_extract(payload_json, '$.job.guest')"] },
   { table: 'products', columns: 'id, name', fields: ['name'] },
   { table: 'product_stay_configs', columns: 'product_id, internal_name', fields: ['internal_name'] },
   { table: 'business_locations', columns: 'id, title', fields: ['title'] },

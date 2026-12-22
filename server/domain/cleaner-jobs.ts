@@ -2,7 +2,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { jobThreadParticipantsKey, postAutomaticTeamMessage, reseatAutomaticThread } from '~/server/domain/team-messages'
-import type { JobFacts } from '~/server/domain/guest-threads/presentation'
+import { firstName, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
 import { isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { notifyTaskStarting } from '~/server/utils/notifications'
@@ -185,7 +185,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       const plan: PlannedSend[] = []
       const subject: JobSubject | null = isJobTask(task) ? jobSubject(task) : null
       const starts = task.kind === 'turnover' ? task.starts_at : task.due_at
-      const facts: JobFacts | null = isJobTask(task) ? { task_id: task.id, kind: task.kind as JobFacts['kind'], status: task.status, product_id: task.product_id, home: task.home, title: task.title, guest: task.guest, party: task.party,
+      const facts: JobFacts | null = isJobTask(task) ? { task_id: task.id, kind: task.kind as JobFacts['kind'], status: task.status, product_id: task.product_id, home: task.home, title: task.title, guest: task.guest?.trim() ? firstName(task.guest) : null, party: task.party,
         date: starts !== null ? localDateAt(new Date(starts), task.timezone) : task.checkout_day ?? (task.checkout === null ? null : bookingDay(task.checkout, task.stay_timezone!)) } : null
       const jobPrefix = `job:${task.id}:`
       const endKeys = jobEndKeys(task.id)

@@ -8,14 +8,17 @@ type Source = typeof SEARCH_SOURCES[number]['table']
 /** FTS runs once per query word; canonical row lookups start from those hits. */
 export function searchMatchSql(query: string, matchingRows: (hits: string) => string, scope: {
   sources: readonly Source[]; organization: string | { sql: string } | null
-  /** More `(id, word)` rows, matched on text the index does not hold; apart from `matchingRows`, as D1 allows a compound of five. */
-  unindexed?: { sql: string; params: string[] }
+  /**
+   * More terms to look up, keyed after the query's own words, and more `(id, word)` rows made from `matched`. Apart from `matchingRows`, as
+   * D1 allows a compound of five.
+   */
+  derived?: { terms: string[]; sql: string; params: string[] }
 }): { sql: string; params: Array<string | number> } | null {
   if (query.length > 200 || query.includes('\0')) throw new HTTPError({ statusCode: 422, message: 'Search for up to 200 characters without null characters', data: { code: 'INVALID_SEARCH', field: 'q' } })
   const words = searchWords(query)
   if (!words.length) return null
   const kinds = scope.sources.map(table => `kind : "t${String(SEARCH_SOURCES.findIndex(source => source.table === table)).padStart(2, '0')};"`).join(' OR ')
-  const terms = words.map(word => {
+  const terms = [...words, ...scope.derived?.terms ?? []].map(word => {
     const points = Array.from(word)
     const term = points.length < 3
       ? `short_grams : "${points.length === 1 ? 'u' : 'b'}${points.map(point => point.codePointAt(0)!.toString(16).padStart(6, '0')).join('')};"`
@@ -31,8 +34,8 @@ export function searchMatchSql(query: string, matchingRows: (hits: string) => st
       SELECT search_index.rowid, search_word.key AS word FROM json_each(?) search_word
       CROSS JOIN search_index WHERE search_index MATCH (${expression})
     ), matched AS MATERIALIZED (${matchingRows('search_hits')})
-    SELECT id FROM ${scope.unindexed ? `(SELECT id, word FROM matched UNION ALL ${scope.unindexed.sql})` : 'matched'} GROUP BY id HAVING count(DISTINCT word) = ?`,
-    params: [d1JsonStringSet(terms), ...scope.unindexed?.params ?? [], words.length],
+    SELECT id FROM ${scope.derived ? `(SELECT id, word FROM matched WHERE word < ${words.length} UNION ALL ${scope.derived.sql})` : 'matched'} GROUP BY id HAVING count(DISTINCT word) = ?`,
+    params: [d1JsonStringSet(terms), ...scope.derived?.params ?? [], words.length],
   }
 }
 
@@ -51,10 +54,19 @@ export function indexedFieldSql(table: Source, alias: string, field: string): st
   return `(SELECT substr(lines, 1, instr(lines, char(10)) - 1) FROM (${lines}))`
 }
 
-/** Fields the index does not hold, one to a line, in the letters it folds to. */
-export function foldedFieldsSql(fields: string[]): string {
+/** The last field of an indexed row, likewise. */
+export function indexedLastFieldSql(table: Source, alias: string): string {
+  const lane = SEARCH_SOURCES.findIndex(source => source.table === table)
+  return `(SELECT replace(text, rtrim(text, replace(text, char(10), '')), '') FROM search_index WHERE rowid = ${alias}.rowid * ${SEARCH_ROW_STRIDE} + ${lane})`
+}
+
+/** Match a small scoped projection, including fields without an FTS index (such as a home address). */
+export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {
+  const words = searchWords(query)
+  if (!words.length) return null
   const text = fields.map(field => `COALESCE(${field}, '')`).join(' || char(10) || ')
-  return `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
+  return {
+    sql: `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
       characters(position, folded) AS (
         SELECT 0, ''
         UNION ALL
@@ -63,15 +75,9 @@ export function foldedFieldsSql(fields: string[]): string {
           substr(input.text, position + 1, 1))
         FROM characters CROSS JOIN input WHERE position < length(input.text)
       )
-      SELECT group_concat(folded, '' ORDER BY position) FROM characters)`
-}
-
-/** Match a small scoped projection, including fields without an FTS index (such as a home address). */
-export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {
-  const words = searchWords(query)
-  if (!words.length) return null
-  return {
-    sql: `(WITH shown(folded) AS MATERIALIZED (SELECT ${foldedFieldsSql(fields)}) SELECT NOT EXISTS (SELECT 1 FROM json_each(?) word, shown WHERE instr(shown.folded, word.value) = 0))`,
+      SELECT NOT EXISTS (
+        SELECT 1 FROM json_each(?) word WHERE instr((SELECT group_concat(folded, '' ORDER BY position) FROM characters), word.value) = 0
+      ))`,
     params: [JSON.stringify(words)],
   }
 }

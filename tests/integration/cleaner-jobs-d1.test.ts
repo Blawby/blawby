@@ -161,6 +161,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const found = async (q: string) => (await listConversations(db, ORG, { userId: 'cleaner', q })).map(item => item.id).sort()
     assert.deepEqual([await found('Clean up after Dee’s group of 2'), await found('clean up after lee'), await found('Clean up after Dee’s group of 3'), await found('clean up cabin')],
       [[thread.id], [threads.find(item => item.booking_id === lee.id)!.id], [], threads.map(item => item.id).sort()])
+    assert.deepEqual([await found('group of 2'), await found('up'), await found('dee’s 2 checks'), await found('cabin’s group')], [[thread.id], threads.map(item => item.id).sort(), [thread.id], []])
     // The title is in the reader's language, and so is the search for it.
     const [japanese] = await listConversations(db, ORG, { userId: 'cleaner', locale: 'ja', conversationIds: [thread.id] })
     assert.deepEqual([japanese!.title, (await listConversations(db, ORG, { userId: 'cleaner', locale: 'ja', q: japanese!.title })).map(item => item.id)], ['Deeさんのグループ2名の退室後に清掃', [thread.id]])
@@ -284,6 +285,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual((await jobRow(thread.id, 'cleaner')).slice(0, 4), held)
     const zed = await updateStay(db, env, manager, dee.id, { version: dee.version, guest_name: 'Zed Park' }, 'en')
     assert.deepEqual((await jobRow(thread.id, 'cleaner')).slice(0, 4), held)
+    assert.deepEqual((await listConversations(db, ORG, { userId: 'owner', q: 'clean up after zed’s group of 2 cabin' })).map(item => item.id).includes(thread.id), true, 'the owner finds it by the guest it names now')
     assert.deepEqual([await found('zed'), await found('clean up after zed’s group of 2'), await found('clean up after dee’s group of 2')], [[], [], [thread.id]])
     assert.equal((await jobRow(thread.id, 'cleaner', 'ja'))[2], `担当から外れました · ${weekday(day(3), 'ja')}`)
     assert.deepEqual((await jobRow(thread.id)).slice(0, 3), ['Clean up after Zed’s group of 2', 'Cabin', `No longer yours · ${weekday(day(3))}`], 'the owner sees the job, and the notice that ended it here')
@@ -462,6 +464,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await db.prepare("UPDATE member SET role = 'maintenance' WHERE id = 'm-fixer'").run()
     // Doing maintenance again she sees the lamp she fixed, which titles the row; the notice under it names the repair it is about.
     assert.deepEqual((await jobRow(repairThread!.id, 'fixer')).slice(0, 4), ['Porch lamp', 'Cabin', 'No longer yours · Squeaky gate · Pine Cabin', true])
+    assert.deepEqual(await listConversations(db, ORG, { userId: 'fixer', q: 'oiled latch' }), [], 'nor is the row found by what the gate is called since')
 
     // When Fran leaves, her open repair goes to the owner, found by role even when the owner holds two.
     await db.prepare("UPDATE member SET role = 'owner,maintenance' WHERE id = 'm-owner'").run()

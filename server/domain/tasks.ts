@@ -1636,7 +1636,15 @@ export async function updateTask(db: DbClient, viewer: TaskViewer, taskId: strin
         version = version + 1, updated_at = ?
       WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open'`,
     params: [after.assigned_member_id, startsAt, dueAt, notes, title, reassigned ? 1 : 0, reassigned ? 1 : 0, reassigned ? 1 : 0, new Date().toISOString(), viewer.principal.organizationId, taskId, current.version],
-  }, taskEventQuery(viewer, current, reassigned ? 'task.assigned' : 'task.updated', { before, after })], { operation: 'Update task' })
+  }, taskEventQuery(viewer, current, reassigned ? 'task.assigned' : 'task.updated', { before, after }),
+  // Messages finds a repair by the title it has now: its posts carry it in the search index.
+  ...current.kind === 'maintenance' && title !== current.title ? [{
+    query: `UPDATE messages SET payload_json = json_set(payload_json, '$.job.title', ?) WHERE id IN (
+      SELECT post.id FROM tasks t JOIN conversations c ON c.organization_id = t.organization_id AND c.location_id = t.location_id AND c.kind = 'team' AND c.booking_id IS NULL
+      JOIN messages post ON post.dedupe_key > 'team:' || c.id || ':${JOB_POST_PREFIX}' || t.id || ':' AND post.dedupe_key < 'team:' || c.id || ':${JOB_POST_PREFIX}' || t.id || ';'
+      WHERE t.organization_id = ? AND t.id = ? AND t.version = ? AND t.title = ? AND json_type(post.payload_json, '$.job') = 'object')`,
+    params: [title, viewer.principal.organizationId, taskId, current.version + 1, title],
+  }] : []], { operation: 'Update task' })
   if (results[0]?.meta.changes !== 1) fail(409, 'TASK_VERSION_CONFLICT', 'This task changed since you opened it; reload it and try again', 'version')
   return afterWrite(db, viewer, taskId, reassigned && assigned ? assigned : undefined)
 }

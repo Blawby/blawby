@@ -2872,6 +2872,8 @@
   "cms.all_homes": "すべての宿泊施設",
   "cms.calendar_settings": "カレンダー設定",
   "cms.search_offerings": "提供内容を検索",
+  "cms.search_practice_areas": "取扱分野を検索",
+  "cms.no_practice_areas_or_consultations_match_your_search": "検索に一致する取扱分野や法律相談がありません。",
   "cms.search_listings": "リスティングを検索",
   "cms.search_homes_or_bookings": "宿泊施設または予約を検索",
   "cms.search_could_not_be_completed": "検索を完了できませんでした",

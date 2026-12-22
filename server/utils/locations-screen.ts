@@ -174,7 +174,8 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         ...field.key === 'address.addressLines.1' ? {} : { clears: ['latitude', 'longitude'], ...loc.latitude !== null ? { clears_note: t('address_change_removes_map_pin') } : {} } }))
       const shared = sharedLocationLine(overview.counts.homes, loc.title, locale)
       return form(t('address'), a ? [...fields, search] : [search, ...fields],
-      { updated_at: loc.updated_at }, { ...shared ? { lead: shared } : {}, ...a ? { rows: [{ id: 'clear', label: t('clear_address'),
+      // The language the address is written in is no field of the form, so it is sent back as it was.
+      { updated_at: loc.updated_at, ...a?.languageCode ? { address: { languageCode: a.languageCode } } : {} }, { ...shared ? { lead: shared } : {}, ...a ? { rows: [{ id: 'clear', label: t('clear_address'),
         action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, latitude: null, longitude: null, updated_at: loc.updated_at } }] } }] } : {} })
     }
     case 'photos': {

@@ -2837,6 +2837,8 @@
   "cms.all_homes": "Tous les hébergements",
   "cms.calendar_settings": "Paramètres du calendrier",
   "cms.search_offerings": "Rechercher des offres",
+  "cms.search_practice_areas": "Rechercher des domaines de pratique",
+  "cms.no_practice_areas_or_consultations_match_your_search": "Aucun domaine de pratique ni consultation ne correspond à votre recherche.",
   "cms.search_listings": "Rechercher des annonces",
   "cms.search_homes_or_bookings": "Rechercher des logements ou des réservations",
   "cms.search_could_not_be_completed": "Impossible de terminer la recherche",

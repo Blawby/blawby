@@ -2837,6 +2837,8 @@
   "cms.all_homes": "모든 숙소",
   "cms.calendar_settings": "캘린더 설정",
   "cms.search_offerings": "제공 항목 검색",
+  "cms.search_practice_areas": "업무 분야 검색",
+  "cms.no_practice_areas_or_consultations_match_your_search": "검색과 일치하는 업무 분야나 법률 상담이 없습니다.",
   "cms.search_listings": "숙소 목록 검색",
   "cms.search_homes_or_bookings": "숙소 또는 예약 검색",
   "cms.search_could_not_be_completed": "검색을 완료하지 못했습니다",

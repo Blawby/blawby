@@ -2872,6 +2872,8 @@
   "cms.all_homes": "Tất cả nhà cho thuê",
   "cms.calendar_settings": "Cài đặt lịch",
   "cms.search_offerings": "Tìm kiếm dịch vụ và sản phẩm",
+  "cms.search_practice_areas": "Tìm lĩnh vực hành nghề",
+  "cms.no_practice_areas_or_consultations_match_your_search": "Không có lĩnh vực hành nghề hoặc dịch vụ tư vấn nào khớp với tìm kiếm.",
   "cms.search_listings": "Tìm chỗ ở",
   "cms.search_homes_or_bookings": "Tìm nhà hoặc đặt chỗ",
   "cms.search_could_not_be_completed": "Không thể hoàn tất tìm kiếm",

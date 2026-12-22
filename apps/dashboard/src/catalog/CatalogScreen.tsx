@@ -82,8 +82,13 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     return () => { activeAction.current = undefined; queued.current = undefined }
   }, [endpoint])
   const [typed, setQuery] = useState('')
-  // A shut search box narrows nothing; opened again, it holds what was typed.
-  const searching = !raw?.search?.close_label || new URLSearchParams((route ?? '').split('?')[1]).has('search')
+  // The header's Search opens the box at `?search`. It stays open, with what was typed, while a result is open over the list and on the way back, whose
+  // address does not name it; it shuts when the list's own address drops it. A shut box narrows nothing.
+  const [here = '', asked = ''] = (route ?? '').split('?')
+  const opens = new URLSearchParams(asked).has('search')
+  const [box, setBox] = useState({ route, here, list: here, open: opens })
+  if (box.route !== route) setBox({ route, here, list: opens ? here : box.list, open: opens || box.open && !(here === box.list && box.here === here) })
+  const searching = !raw?.search?.close_label || box.open
   const query = searching ? typed : ''
   const cardPage = raw?.card_page
   const term = query.trim()
@@ -176,12 +181,15 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const asking = useConfirm(ink)
   // Another document starts clean: nothing open on the last one can act on this one.
   useEffect(() => { setRetitled(undefined); setFailure(''); setFailedRead(undefined) }, [endpoint])
+  // Each step of a form starts at its top, not where the step before was left.
+  useEffect(() => { if (doc?.steps) scroller.current?.scrollTo({ y: 0, animated: false }) }, [retitled])
   useEffect(() => { setActivation(undefined) }, [revision])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
-  useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
+  useEffect(() => { if (!box.open) setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
   useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+    in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act<T>(run: () => Promise<T>): Promise<boolean> {
@@ -404,7 +412,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Gallery doc={doc} ink={ink} />
       <Artwork doc={doc} />
       {!((doc.date_grid || doc.year_grid) && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />}
-      {searching ? <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} close={() => { setQuery(''); void leaveMode('search').catch(cause => setFailure(say(cause))) }} /> : null}
+      {searching ? <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} close={() => { setQuery(''); setBox(current => ({ ...current, open: false })); void leaveMode('search').catch(cause => setFailure(say(cause))) }} /> : null}
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
         title: cardPage.failed_label, message: failedCards.message, retry_label: cardPage.retry_label, image: doc.empty_illustration,

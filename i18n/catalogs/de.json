@@ -2837,6 +2837,8 @@
   "cms.all_homes": "Alle Unterkünfte",
   "cms.calendar_settings": "Kalendereinstellungen",
   "cms.search_offerings": "Angebote suchen",
+  "cms.search_practice_areas": "Rechtsgebiete suchen",
+  "cms.no_practice_areas_or_consultations_match_your_search": "Keine Rechtsgebiete oder Beratungen entsprechen Ihrer Suche.",
   "cms.search_listings": "Inserate suchen",
   "cms.search_homes_or_bookings": "Unterkünfte oder Buchungen suchen",
   "cms.search_could_not_be_completed": "Die Suche konnte nicht abgeschlossen werden",

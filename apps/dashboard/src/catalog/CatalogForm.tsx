@@ -338,6 +338,9 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
   </View>
 }
 
+/** The longest pause the platforms still read as one double tap. */
+const DOUBLE_TAP_MS = 500
+
 function formCommit(doc: CatalogScreenDocument) {
   const commit = doc.commit
   return commit?.kind === 'save_catalog_fields' || commit?.kind === 'save_notification_preferences' || commit?.kind === 'save_organization_settings' || commit?.kind === 'submit_request' || commit?.kind === 'start_checkout' ? commit : undefined
@@ -392,6 +395,15 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const introduction = step?.introduction && !introduced.includes(step.id) ? step.introduction : undefined
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const stepsBack = Boolean(step && stepIndex > 0 && doc.back_step_label)
+  // A second tap on a footer button lands on whatever the next step puts in its place, so a step's footer waits out a double tap before it can be pressed.
+  const stage = introduction ? `${stepId}:introduction` : stepId
+  const [settled, setSettled] = useState(stage)
+  useEffect(() => {
+    if (settled === stage) return
+    const wait = setTimeout(() => setSettled(stage), DOUBLE_TAP_MS)
+    return () => clearTimeout(wait)
+  }, [stage, settled])
+  const settling = settled !== stage
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
   // The page is named for what is on screen: a stage's introduction before the step it introduces.
   const title = introduction?.title ?? step?.title
@@ -451,8 +463,14 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const shown = (field: CatalogField, values = draft, choices = lists) => field.visible_when?.every(rule => 'min_count' in rule ? (choices[rule.field] ?? []).length >= rule.min_count
     : 'filled' in rule ? [rule.field, field.key].some(key => values[key]?.trim())
       : (choices[rule.field] ?? [values[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
+  // A line of a joined box, as an address's neighbourhood in a country without one, empties when it hides: what is saved is what is on screen.
+  useEffect(() => {
+    const hidden = formFields.filter(field => field.joined && draft[field.key] && !shown(field))
+    if (hidden.length) setDraft(current => ({ ...current, ...Object.fromEntries(hidden.map(field => [field.key, ''])) }))
+  }, [draft])
   // A form in steps shows only the fields of the step the reader is on.
-  const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
+  // The field being typed in stays while it is, even emptied: it goes once the reader leaves it.
+  const here = (field: CatalogField) => (shown(field) || focused === field.key) && (!step || step.fields.includes(field.key))
   const toggles = step?.controls ? [] : formFields.filter(field => field.kind === 'toggle' && !field.inline_toggle && here(field))
   const fields = formFields.filter(field => (field.kind !== 'toggle' || step?.controls || field.inline_toggle) && here(field))
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
@@ -1130,13 +1148,13 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     </View> : null}
   </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
-    save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={!introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
+    save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={settling || !introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>
-      {/* On a later step Back takes Cancel's place: the header still leaves the form. */}
-      {stepsBack ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label!} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
+      {/* Back alone: a form in steps is left by its header's Close, on every step. */}
+      {stepsBack ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_step_label!} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
-      {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={catalogExitIsEmpty(commit.exit.empty, { ...draft, ...lists }) ? commit.exit.empty?.label ?? commit.exit.label : commit.exit.label} onPress={() => void save(true)} /> : null}
-      {doc.cancel_label && !stepsBack ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
+      {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy || settling} label={catalogExitIsEmpty(commit.exit.empty, { ...draft, ...lists }) ? commit.exit.empty?.label ?? commit.exit.label : commit.exit.label} onPress={() => void save(true)} /> : null}
+      {doc.cancel_label && !(steps && doc.back_step_label) ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
       {doc.footer_action && footerAction ? <TextStep ink={ink} disabled={busy || Boolean(waiting)} label={doc.footer_action.label} onPress={() => footerAction(doc.footer_action!)} /> : null}
   </SheetFooter> : null)
 }

@@ -5370,6 +5370,8 @@ export default {
     "all_homes": "All homes",
     "calendar_settings": "Calendar settings",
     "search_offerings": "Search offerings",
+    "search_practice_areas": "Search practice areas",
+    "no_practice_areas_or_consultations_match_your_search": "No practice areas or consultations match your search.",
     "search_listings": "Search listings",
     "search_homes_or_bookings": "Search homes or bookings",
     "value_1_reserved_value_2": "{value_1} reserved{value_2}",

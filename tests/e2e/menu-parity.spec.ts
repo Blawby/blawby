@@ -490,8 +490,21 @@ test('Catalog searches beyond the first page and opens the matching listing', as
   await expect(result).toBeVisible()
   await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
   await picture(page, info, 'catalog-stays')
-  await result.click()
-  await expect(page.getByRole('heading', { name: 'Listing editor', exact: true })).toBeVisible()
+  // The search is still there on the way back from a result, by the header's Back and by the browser's, at both widths.
+  for (const size of [{ width: 375, height: 844 }, { width: 1280, height: 900 }]) {
+    await page.setViewportSize(size)
+    for (const back of [() => page.getByTestId('dashboard-navbar-back').filter({ visible: true }).click(), () => page.goBack()]) {
+      await result.click()
+      await expect(page.getByRole('heading', { name: 'Listing editor', exact: true })).toBeVisible()
+      await back()
+      await expect(page.getByRole('searchbox', { name: 'Search listings', exact: true })).toHaveValue('Cabin 64')
+      await expect(result).toBeVisible()
+      await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
+    }
+  }
+  await page.getByRole('button', { name: 'Close search', exact: true }).click()
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toBeVisible()
 })
 
 test('the listing scroll clears View and other Catalog filters expose their tools', async ({ page, baseURL }, info) => {

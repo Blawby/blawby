@@ -2837,6 +2837,8 @@
   "cms.all_homes": "所有房源",
   "cms.calendar_settings": "日曆設定",
   "cms.search_offerings": "搜尋所提供的項目",
+  "cms.search_practice_areas": "搜尋執業領域",
+  "cms.no_practice_areas_or_consultations_match_your_search": "沒有符合搜尋條件的執業領域或法律諮詢。",
   "cms.search_listings": "搜尋房源",
   "cms.search_homes_or_bookings": "搜尋房源或預訂",
   "cms.search_could_not_be_completed": "無法完成搜尋",

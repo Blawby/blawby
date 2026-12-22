@@ -2872,6 +2872,8 @@
   "cms.all_homes": "บ้านพักทั้งหมด",
   "cms.calendar_settings": "การตั้งค่าปฏิทิน",
   "cms.search_offerings": "ค้นหารายการที่ให้บริการ",
+  "cms.search_practice_areas": "ค้นหาสาขากฎหมาย",
+  "cms.no_practice_areas_or_consultations_match_your_search": "ไม่มีสาขากฎหมายหรือการปรึกษาที่ตรงกับการค้นหา",
   "cms.search_listings": "ค้นหาที่พัก",
   "cms.search_homes_or_bookings": "ค้นหาที่พักหรือการจอง",
   "cms.search_could_not_be_completed": "ไม่สามารถค้นหาให้เสร็จได้",

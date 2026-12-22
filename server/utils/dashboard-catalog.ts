@@ -531,11 +531,12 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const label = home.internal_name
       const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
       const status = stayHomeStatus(home)
-      const listing = `${base}/${encodeURIComponent(home.product_id)}`
+      // The address keeps the list's own filter, so the list behind an open home, and the one Back returns to, is the list it was opened from.
+      const listing = `${base}/${encodeURIComponent(home.product_id)}`, filter = kind === 'stay' ? '?kind=stay' : ''
       return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
-        image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${listing}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
+        image: home.photos[0]?.url ?? null, image_fit: 'cover', to: listing + filter, native: 'stay', query: { product_id: home.product_id },
         // The pill of a draft that needs action opens its steps to publish, each a link to the step; the tile opens the listing as every tile does.
-        badge: requirement(home) ? { label: t('action_required'), tone: 'error', to: `${listing}/publication?kind=stay` } : { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
+        badge: requirement(home) ? { label: t('action_required'), tone: 'error', to: `${listing}/publication${filter}` } : { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
     }
     const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {
@@ -567,8 +568,10 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search'), close_label }
     }
     if (page) {
-      document.search ??= { close_label, label: t(specific === 'experience' ? 'search_experiences' : specific === 'item' ? 'search_products' : 'search_offerings'),
-          empty_label: t('no_value_1_match_your_search', { value_1: t(specific === 'experience' ? 'experiences' : specific === 'item' ? 'products' : 'offerings') }) }
+      document.search ??= { close_label, ...organization.vertical === 'service'
+        ? { label: t('search_practice_areas'), empty_label: t('no_practice_areas_or_consultations_match_your_search') }
+        : { label: t(specific === 'experience' ? 'search_experiences' : specific === 'item' ? 'search_products' : 'search_offerings'),
+          empty_label: t('no_value_1_match_your_search', { value_1: t(specific === 'experience' ? 'experiences' : specific === 'item' ? 'products' : 'offerings') }) } }
       const more = document.cards.length > page.size
       document.cards = document.cards.slice(0, page.size)
       const last = document.cards.at(-1)

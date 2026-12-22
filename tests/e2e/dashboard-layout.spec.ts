@@ -469,6 +469,8 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     expect(location.status()).toBe(200)
     const { address, latitude, longitude } = (await location.json()).location
     originalLocation = { address, latitude, longitude }
+    const languaged = await page.request.patch(locationApi, { params, data: { address: { ...address, languageCode: 'th' } } })
+    expect(languaged.status()).toBe(200)
     const setPin = await page.request.patch(homeApi, { params, data: { latitude: 8.052, longitude: 98.898 } })
     expect(setPin.status()).toBe(200)
     // The address opens inside the listing. The unit line keeps the pin; the street line says, as it changes, that saving removes it.
@@ -510,13 +512,29 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await building.fill(buildingLine)
     await unit.fill('')
     await expect(building).toHaveValue(buildingLine)
+    // Emptied to be typed again, it stays while it is being typed in.
+    await building.fill('')
+    await expect(building).toBeFocused()
+    await building.fill(buildingLine)
+    // A neighbourhood written for Thailand leaves with it: another country hides the line, and it comes back empty.
+    const neighbourhood = page.getByRole('textbox', { name: 'Neighbourhood', exact: true })
+    const country = async (label: string) => {
+      await page.getByRole('combobox', { name: 'Country', exact: true }).click()
+      await page.getByRole('option', { name: label, exact: true }).click()
+    }
+    await neighbourhood.fill('Ao Nang')
+    await country('United States')
+    await expect(neighbourhood).toHaveCount(0)
+    await country('Thailand')
+    await expect(neighbourhood).toHaveValue('')
     const addressSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
     await page.getByTestId('catalog-save').click()
     expect((await addressSaved).status()).toBe(200)
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location`)
     const savedLocation = await page.request.get(locationApi, { params })
     expect(savedLocation.status()).toBe(200)
-    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null, address: { addressLines: [`${streetAddress} East`, buildingLine] } })
+    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null, address: { addressLines: [`${streetAddress} East`, buildingLine], languageCode: 'th' } })
+    expect((await (await page.request.get(locationApi, { params })).json()).location.address.sublocality).toBeUndefined()
     // The same editor opened while creating a home returns to the creation screen.
     await open(page, `${dashboard}/products/new/address/${place.slug}?kind=stay`)
     await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveValue(`${streetAddress} East`)
@@ -2628,14 +2646,14 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
       const url = new URL(response.url())
       return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'
     })
-    await page.getByRole('link', { name: 'Search offerings', exact: true }).click()
-    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('ESTATE PLANNING')
+    await page.getByRole('link', { name: 'Search practice areas', exact: true }).click()
+    await page.getByRole('searchbox', { name: 'Search practice areas', exact: true }).fill('ESTATE PLANNING')
     const matching = await lookup
     expect(matching.status(), await matching.text()).toBe(200)
     expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
     await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
-    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('Pineapple')
-    await expect(page.getByText('No offerings match your search.', { exact: true })).toBeVisible()
+    await page.getByRole('searchbox', { name: 'Search practice areas', exact: true }).fill('Pineapple')
+    await expect(page.getByText('No practice areas or consultations match your search.', { exact: true })).toBeVisible()
     await expect(page.getByText('Éstate Planning', { exact: true })).toHaveCount(0)
   } finally {
     try {
@@ -4289,7 +4307,19 @@ test.describe('dashboard pane hierarchy', () => {
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
-      await next.click()
+      // A double tap on Next only opens the next step, and one on its Back only returns: neither creates the practice area nor leaves the form.
+      await next.dblclick()
+      const introduction = kind.getByRole('textbox', { name: 'Short description', exact: true })
+      await expect(introduction).toBeVisible()
+      await kind.getByRole('button', { name: 'Back', exact: true }).dblclick()
+      await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(name)
+      await next.dblclick()
+      await expect(introduction).toBeVisible()
+      await expect(kind.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+      await expect(createPracticeArea).toBeEnabled()
+      const untouched = await page.request.get(`/api/dashboard/catalog?${new URLSearchParams({ org: legal.slug, document: 'true', pagination: 'grid', kind: 'service', q: name })}`)
+      expect(untouched.status()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await untouched.json()).cards).toEqual([])
       await kind.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
       const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products` && response.request().method() === 'POST')
       await expect(createPracticeArea).toBeEnabled()

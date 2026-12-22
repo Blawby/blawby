@@ -2837,6 +2837,8 @@
   "cms.all_homes": "所有房源",
   "cms.calendar_settings": "日历设置",
   "cms.search_offerings": "搜索所提供的项目",
+  "cms.search_practice_areas": "搜索执业领域",
+  "cms.no_practice_areas_or_consultations_match_your_search": "没有符合搜索条件的执业领域或法律咨询。",
   "cms.search_listings": "搜索房源",
   "cms.search_homes_or_bookings": "搜索房源或预订",
   "cms.search_could_not_be_completed": "无法完成搜索",

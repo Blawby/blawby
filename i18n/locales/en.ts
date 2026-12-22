@@ -5201,6 +5201,7 @@ export default {
     "job": "Job",
     "jobs": "Jobs",
     "skipped": "Skipped",
+    "no_longer_yours": "No longer yours",
     "confirmed": "Confirmed",
     "not_confirmed_yet": "Not confirmed yet",
     "actions_for_value_1_s_message": "Actions for {value_1}'s message",

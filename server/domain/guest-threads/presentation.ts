@@ -7,6 +7,8 @@ import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { isRecord } from '~/server/utils/type-guards'
 import { messageRole, parseMessagePayload, REVIEW_REQUESTED_EVENT, type MessageRow } from '~/server/domain/conversations'
 import { platformText } from '~/shared/platform-locales'
+import { guestGroup } from '~/shared/dashboard-today'
+import type { TaskStatus } from '~/server/domain/tasks'
 /*
   How the inbox says a time, a date range and a person, formatted once here on
   the server for every surface: the web list and conversation, the iOS tab and
@@ -86,6 +88,31 @@ export function transcriptDays(timeZone: string, now: Date, locale: string = 'en
 /** One calendar date: "Jul 20". */
 export function calendarDate(date: string, locale: string = 'en'): string {
   return formatCalendarDate(date, locale, { month: 'short', day: 'numeric' })
+}
+
+/**
+ * A job as its conversation was told of it, stored with each post of it and each notice that it left (messages.payload_json $.job): what
+ * someone who no longer has the job still reads about it.
+ */
+export interface JobFacts {
+  task_id: string; kind: 'turnover' | 'maintenance'; status: TaskStatus; product_id: string | null; home: string
+  /** A repair's own title; a clean is named by the guests who check out before it. */
+  title: string | null; guest: string | null; party: number | null
+  /** The day of the checkout, or the day a repair is due. */
+  date: string | null
+}
+
+/** A job named as Today's card names it: "Clean up after Nadia's group of 2", or a repair's title. */
+export function jobTitle(job: Pick<JobFacts, 'kind' | 'title' | 'guest' | 'party'>, locale: string): string {
+  if (job.kind === 'maintenance') return job.title!
+  const title = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: guestGroup(job.guest, job.party!, locale) })
+  return title.charAt(0).toUpperCase() + title.slice(1)
+}
+
+/** The notice that a job left its conversation; under the job's own title and home it does not say them again. */
+export function jobNotice(job: JobFacts, titled: boolean, locale: string): string {
+  return [platformText(locale, `cms.${job.status === 'open' ? 'no_longer_yours' : job.status}`), ...titled ? [] : [jobTitle(job, locale), job.home],
+    job.date && formatCalendarDate(job.date, locale, { weekday: 'short', month: 'short', day: 'numeric' })].filter(Boolean).join(' · ')
 }
 
 /**

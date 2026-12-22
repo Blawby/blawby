@@ -5,6 +5,7 @@ import { announceContentReport, assertSameReport, contentReportId, contentReport
 import { assertAssignedBookingAccess, assertLocationAccess, listOrganizationMembers, roleAllows, type MemberAccessPrincipal, type OrganizationMemberRow } from '~/server/utils/member-access'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
+import type { JobFacts } from './guest-threads/presentation'
 import { notifyTeamMessage } from '~/server/utils/notifications'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
@@ -415,6 +416,8 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   threadId?: string
   /** Photos already stored that the post carries: a guest's photos of what needs repair. */
   photoAssetIds?: readonly string[]
+  /** The job the message posts or takes back, as it is told. */
+  job?: JobFacts
   /** The source record must still match when the message is written. */
   guard?: ConversationGuard
   /** Who made the change the post reports: it is read for them as it is written, so it does not mark their conversation unread. */
@@ -447,7 +450,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   const messageId = crypto.randomUUID()
   const row = await appendMessage(db, {
     id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
-    payload: { key: input.idempotencyKey }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
+    payload: { key: input.idempotencyKey, job: input.job }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
   }, [...messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()),
     ...(input.readByUserIds ?? []).map(userId => readThroughQuery({ conversationId: threadId, organizationId: input.organizationId, userId, messageId, now: new Date().toISOString() }))])
   const created = row.id === messageId

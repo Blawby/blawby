@@ -63,7 +63,6 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </View>)}
       <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: wide ? 32 : 28, lineHeight: wide ? 40 : 36, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
       {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textAlign: 'center' }}>{row.summary}</Text> : null}
-      {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     </View>
   }
   // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces.

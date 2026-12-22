@@ -521,5 +521,7 @@ test('a stay’s recorded refund shows separately from the balance', async ({ pa
   await expect(page.getByTestId('stay-amount-paid')).toContainText('400')
   await expect(page.getByTestId('stay-amount-refunded')).toContainText('50')
   await expect(page.getByTestId('stay-balance')).toHaveText(/^\D*0(?:\.00)?\D*$/)
-  await testInfo.attach('stay-refund-balance', { body: await page.getByRole('heading', { name: 'Payment info', exact: true }).locator('..').screenshot(), contentType: 'image/png' })
+  const screenshot = testInfo.outputPath('stay-refund-balance.png')
+  await page.getByRole('heading', { name: 'Payment info', exact: true }).locator('..').screenshot({ path: screenshot })
+  await testInfo.attach('stay-refund-balance', { path: screenshot, contentType: 'image/png' })
 })

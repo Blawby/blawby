@@ -5,10 +5,10 @@ import test from 'node:test'
 import { listAgenda, listTodayAgenda } from '../../server/utils/dashboard-agenda.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
-import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, readStayHome, recordStayPayment, importStayNights, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
+import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, prepareStayCalendar, readHomeCalendar, readStayCalendar, readStayHome, recordStayPayment, importStayNights, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
@@ -35,7 +35,7 @@ import { getThreadOperationalRecord, requestActions } from '../../server/domain/
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
-import { listOrganizationNotificationMembers, memberAccessPrincipal, resolveMembership, resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { listOrganizationNotificationMembers, memberAccessPrincipal, membershipByIdQuery, resolveMembership, resolveOrganizationMembership, withViewer } from '../../server/utils/member-access.ts'
 import { assertConversationAccess } from '../../server/domain/conversations.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { listScheduledGuestMessages, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
@@ -505,8 +505,10 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     const refunded = await recordStayPayment(db, env, manager, stay.id, { amount_minor: -5_000, method: 'cash', paid_on: '2026-11-03', note: 'Goodwill', idempotency_key: 'pay-6' })
     assert.deepEqual([refunded.stay.payment_status, refunded.stay.paid_minor, refunded.stay.refunded_minor, refunded.stay.balance_minor], ['paid', 40_000, 5_000, 0])
     assert.deepEqual([await balanceTask(), await owes()], ['done', []])
-    const calendar = await readHomeCalendar(db, manager, { productId: cabin.id, from: '2026-11-01', to: '2026-11-04' })
-    const bar = calendar.stays.find(record => record.booking_id === stay.id)
+    const calendar = prepareStayCalendar({ productId: cabin.id, from: '2026-11-01', to: '2026-11-04' })
+    const viewer = membershipByIdQuery(ORG, OWNER)
+    const calendarRows = await executeBatch(db, calendar.queries.map(query => withViewer(viewer, query)))
+    const bar = calendar.read(calendarRows, true).stays.find(record => record.booking_id === stay.id)
     assert.deepEqual([bar?.paid_minor, bar?.owed_minor, bar?.dues], [40_000, 0, undefined])
     const removed = await deleteStayPayment(db, env, manager, stay.id, refunded.payment.id)
     assert.deepEqual([removed.paid_minor, removed.payment_status], [45_000, 'paid'])

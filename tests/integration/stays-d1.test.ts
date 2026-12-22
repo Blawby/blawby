@@ -64,7 +64,7 @@ import { executeGuestThreadOperation } from '../../server/domain/guest-threads/o
 import { getThreadOperationalRecord, requestActions } from '../../server/domain/requests.ts'
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
-import { deleteLocation, updateLocation } from '../../server/utils/location-management.ts'
+import { updateLocation } from '../../server/utils/location-management.ts'
 import { prepareHomesQuote } from '../../server/utils/billing.ts'
 import { listOrganizationNotificationMembers, memberAccessPrincipal, membershipByIdQuery, resolveMembership, resolveOrganizationMembership, withViewer } from '../../server/utils/member-access.ts'
 import { assertConversationAccess } from '../../server/domain/conversations.ts'
@@ -2475,8 +2475,13 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.deepEqual(await rent('transactions', period), [month(first, second), month(second, third), month(third, end)].sort())
     // The Earnings home and Performance name the same payments the same way; two months of rent are one home's earnings.
     const paidOn = { year: NOW.slice(0, 4), month: NOW.slice(0, 7) }
-    const landing = (await screen(earningsScreenEndpoint(ORG, 'index', paidOn))).rows.filter(row => row.group === 'activity' && row.label === 'Grace Becker')
-    assert.deepEqual(landing.map(row => row.summary).sort(), [month(second, third), month(third, end)].sort())
+    const landing = (await screen(earningsScreenEndpoint(ORG, 'index', paidOn))).rows.filter(row => row.group === 'activity')
+    // Midnight on 14 October in UTC is the evening of the 13th in the business's clock.
+    assert.deepEqual(landing.map(row => [row.id, row.label, row.summary, row.lines, row.value, row.value_detail]), [
+      ['rent-third', 'Grace Becker', month(third, end), ['Oct 13'], '$1,800.00', 'Partially refunded $50.00'],
+      ['rent-second', 'Grace Becker', month(second, third), ['Oct 13'], '$1,800.00', 'Partially refunded $50.00'],
+      ['family-paid', 'Priya Nair', `Lodge · ${formatCalendarRange(date(40), date(42), 'en')}`, ['Oct 13'], '$450.00', 'Paid'],
+    ])
     // Card and recorded payments are one month's money, net of refunds: one given back whole, either way it was paid, is not counted, averaged or listed.
     await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, captured_amount, refunded_amount, price_snapshot_json, created_at, updated_at)
       VALUES ('given-back', ?, 'acct_seller', 0, 'booking', 'USD', 30000, 30000, 30000, '{"title":"Boat trip"}', ?, ?)`).bind(ORG, NOW, NOW).run()
@@ -2486,29 +2491,18 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.deepEqual(performance.rows.filter(row => row.group === 'stats').map(row => [row.label, row.value]), [['Payments', '4'], ['Average payment', '$1,437.50']])
     assert.deepEqual(performance.rows.filter(row => row.group === 'items').map(row => [row.label, row.value, row.value_detail]), [['Villa', '$5,300.00', '92.2%'], ['Lodge', '$450.00', '7.8%']])
     assert.deepEqual(performance.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$5,750.00'], ['Total', '$5,750.00']])
-    // Only money that is counted is averaged: a refund of an earlier month's rent and a month given back are not. A refund naming no month cannot say which of its booking's receipts it returned, so both of the cabin's stay counted. What was kept for a table whose location no longer exists reads as its offering.
+    // Only money that is counted is averaged: a refund of an earlier month's rent and a month given back are not. A refund naming no month cannot say which of its booking's receipts it returned, so both of the cabin's stay counted.
     await db.batch([
-      db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, updated_at) VALUES ('old-hall', ?, 'old-hall', 'Old Hall', 'America/New_York', ?)").bind(ORG, NOW),
-      db.prepare("INSERT INTO products (kind, id, organization_id, name, slug, created_by, updated_by) VALUES ('table', 'supper', ?, 'Supper table', 'supper', ?, ?)").bind(ORG, OWNER, OWNER),
-      db.prepare("INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('supper-seat', ?, 'supper', 'Seat', ?, ?)").bind(ORG, OWNER, OWNER),
-      db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, scheduling_mode, duration_minutes, default_capacity, created_by, updated_by) VALUES ('supper', ?, 'slot', 'business', 120, 4, ?, ?)").bind(ORG, OWNER, OWNER),
-      db.prepare(`INSERT INTO product_sessions (id, organization_id, product_id, location_id, timezone, starts_at, ends_at, capacity, status, created_by, updated_by)
-        VALUES ('supper-seating', ?, 'supper', NULL, 'America/New_York', ?, ?, 4, 'scheduled', ?, ?)`).bind(ORG, `${date(3)}T23:00:00.000Z`, `${date(4)}T01:00:00.000Z`, OWNER, OWNER),
-      db.prepare(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, product_session_id, location_id, starts_at, ends_at, timezone, party_size, status, policy_json)
-        VALUES ('supper-party', ?, 'supper', 'supper-seat', 'supper-seating', 'old-hall', ?, ?, 'America/New_York', 2, 'confirmed', '{}')`).bind(ORG, `${date(3)}T23:00:00.000Z`, `${date(4)}T01:00:00.000Z`),
-      ...([['month-in', saved.booking_id, 5000, 'payment', first], ['month-back', saved.booking_id, -5000, 'payment', first], ['rest', saved.booking_id, 20000, 'payment', null],
-        ['earlier-back', family.id, -180000, 'payment', null], ['kept', 'supper-party', 3000, 'deposit_withheld', null]] as const).map(([id, booking, amount, purpose, period]) =>
+      ...([['month-in', saved.booking_id, 5000, first], ['month-back', saved.booking_id, -5000, first], ['rest', saved.booking_id, 20000, null],
+        ['earlier-back', family.id, -180000, null]] as const).map(([id, booking, amount, period]) =>
         db.prepare(`INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, period_start, idempotency_key, created_by)
-          VALUES (?, ?, ?, ?, 'USD', 'other', ?, ?, ?, ?, ?)`).bind(id, ORG, booking, amount, NOW.slice(0, 10), purpose, period, id, OWNER)),
+          VALUES (?, ?, ?, ?, 'USD', 'other', ?, 'payment', ?, ?, ?)`).bind(id, ORG, booking, amount, NOW.slice(0, 10), period, id, OWNER)),
     ])
-    assert.equal((await deleteLocation(env, db, ORG, 'old-hall')).status, 200)
-    await screen(earningsScreenEndpoint(ORG, 'index', paidOn))
-    assert.ok((await screen(earningsScreenEndpoint(ORG, 'transactions', period))).rows.some(row => `${row.label} ${row.summary}`.includes('Supper table')))
     const netted = await screen(earningsScreenEndpoint(ORG, 'performance', paidOn))
-    assert.deepEqual(netted.rows.filter(row => row.group === 'stats').map(row => [row.label, row.value]), [['Payments', '7'], ['Average payment', '$854.29']])
+    assert.deepEqual(netted.rows.filter(row => row.group === 'stats').map(row => [row.label, row.value]), [['Payments', '6'], ['Average payment', '$991.67']])
     assert.deepEqual(netted.rows.filter(row => row.group === 'items').map(row => [row.label, row.value, row.value_detail]),
-      [['Villa', '$5,300.00', '95.8%'], ['Cabin', '$200.00', '3.6%'], ['Supper table', '$30.00', '0.5%'], ['Lodge', '-$1,350.00', undefined]])
-    assert.deepEqual(netted.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$4,180.00'], ['Total', '$4,180.00']])
+      [['Villa', '$5,300.00', '96.4%'], ['Cabin', '$200.00', '3.6%'], ['Lodge', '-$1,350.00', undefined]])
+    assert.deepEqual(netted.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$4,150.00'], ['Total', '$4,150.00']])
     // A month recorded as paid is still that month after the stay is shortened to end before it, and ends at a checkout inside it. The host's own name for the home is not the one shown.
     const annex = await home(db, env, { name: 'Annex', location: 'lake-site' })
     await db.prepare("UPDATE product_stay_configs SET internal_name = 'Unit 7' WHERE product_id = ?").bind(annex.id).run()

@@ -41,7 +41,7 @@ const paidPeriodSql = (key: string) => `COALESCE(json_extract(p.price_snapshot_j
 const BOOKED_FOR_SQL = `(SELECT CASE booked.kind WHEN 'table' THEN (SELECT l.title FROM business_locations l WHERE l.organization_id = b.organization_id AND l.id = b.location_id) ELSE booked.name END
   FROM products booked WHERE booked.organization_id = b.organization_id AND booked.id = b.product_id) AS booked_name,
   b.starts_at AS booked_from, CASE WHEN NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone`
-// A booking keeps its product, so a recorded payment always has this title when the place it was for is gone.
+// The booked product's own name, which a booking always has: what a recorded payment is called when its booking names no place.
 const BOOKED_PRODUCT_SQL = '(SELECT product.name FROM products product WHERE product.organization_id = b.organization_id AND product.id = b.product_id) AS title'
 export const PAID_FOR_SQL = `${BOOKED_FOR_SQL},
   ${paidPeriodSql('period_start')}, ${paidPeriodSql('period_end')}`

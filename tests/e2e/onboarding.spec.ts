@@ -329,7 +329,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(liveHtml).toContain(`--site-action-light:${starterPalette('forest').light.action}`)
 
   // The new site's section holds the slug the other tenant's collection holds.
-  const own = await page.request.get(`/api/editor/organizations/${organizationId}/collections`)
+  const own = await page.request.get(`${catalogUrl}/products`, { params: { include: 'collections' } })
   expect(own.status(), await own.text()).toBe(200)
   const ownCollections = (await own.json() as { collections: Array<{ name: string; slug: string; location_id: string | null }> }).collections
   expect(ownCollections).toEqual([expect.objectContaining({ name: 'Small plates', slug: heldCollection.slug, location_id: null })])

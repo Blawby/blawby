@@ -92,12 +92,12 @@ export function stayNightsPane(event: H3Event, slug: string, query: Record<strin
   } catch (error) {
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
-  const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids, coverPhotoOnly: true, explainMinimumGaps: chosen.ids.length === 1, stays: false })
+  const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids, explainMinimumGaps: chosen.ids.length === 1, stays: false })
   return { slug, statements: [...plan.queries, connectedAssistants(chosen.ids)], read: ({ env, organization, rows }) =>
     stayNightsDocument(event, chosen, plan.read, { env, organization, rows: rows.slice(0, -1) }, rows.at(-1)!.results) }
 }
 
-async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar>['read'],
+async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar<false>>['read'],
   { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>, assistants: unknown[]): Promise<CatalogScreenDocument> {
   const { slug, ids, ranges, from, to, weekdays, calendar: route, concern, mode } = chosenNights
   const locale = applicationLocale(event)

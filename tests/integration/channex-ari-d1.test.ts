@@ -1357,6 +1357,13 @@ test('unit imports cannot feed delivered occupancy back as host blocks; own move
     assert.equal((await getStay(db, manager, moved.id)).overbooked, false, 'projecting a moved reservation twice cannot conflict with itself')
     const elsewhere = (await db.prepare('SELECT product_id FROM product_stay_configs WHERE product_id NOT IN (?, ?)').bind(a, b).first())!.product_id as string
     await db.prepare('UPDATE product_channel_mappings SET enabled = 0 WHERE product_id = ?').bind(elsewhere).run()
+    // Both homes of a moved stay hold its nights at a third home of the unit, which names the one it was booked on, whichever id sorts first.
+    await setStayUnit(db, env, manager, elsewhere, a)
+    const back = await applyChannelBooking(db, env, ORG, b, { provider: 'channex', external_booking_id: 'moved-back', channel_booking_id: 'moved-back', channel: 'airbnb', revision_id: 'back-1', provider_updated_at: new Date().toISOString(), cancelled: false, check_in_date: day(12), check_out_date: day(14), adults: 1, children: 0, infants: 0, guest_name: 'Guest', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30000, currency: 'USD', imported: false })
+    await moveStay(db, env, manager, back.id, { version: back.version, product_id: a }, 'en')
+    const third = (await readHomeCalendar(db, manager, { productId: elsewhere, from: day(10), to: day(14) })).nights
+    assert.deepEqual(third.map(night => [night.sibling_closure!.product_id, night.sibling_closure!.booking_id]), [[a, moved.id], [a, moved.id], [b, back.id], [b, back.id]])
+    await setStayUnit(db, env, manager, elsewhere, null)
     await clear()
     await moveStay(db, env, manager, moved.id, { version: moved.version, product_id: elsewhere }, 'en')
     await db.prepare('UPDATE product_booking_configs SET assigned_member_id = NULL WHERE product_id = ?').bind(elsewhere).run()

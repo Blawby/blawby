@@ -1,6 +1,6 @@
 import { addConnectedCalendar, listConnectedCalendars, removeConnectedCalendar, replaceStayCalendarExportAddress } from '~/server/domain/stay-connected-calendars'
 import { CALENDAR_READ_FAILURES } from '~/server/domain/stay-ical'
-import { negotiatePlatformLocale, platformText } from '~/shared/platform-locales'
+import { negotiatePlatformLocale } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { AIRBNB_ONLY_FIELD_KEYS } from '~/shared/catalog-screen'
@@ -28,9 +28,9 @@ const minor = { type: 'integer', minimum: 0, description: 'Whole minor units of 
 export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], description: 'null removes them. Dated settings win. booking_lead_time to standard_fees are Airbnb’s own settings and are sent to the listing.', properties: {
   day_of_week_min_nights: { type: 'array', minItems: 7, maxItems: 7, items: { anyOf: [{ type: 'integer', const: -1 }, { type: 'integer', minimum: 1, maximum: MAX_STAY_NIGHTS }] }, description: 'From Monday; -1 uses the default.' },
   weekend_adjustment_percent: { type: 'number', description: 'Percent, Friday and Saturday.' },
-  pricing_rules: { type: ['array', 'null'], maxItems: 20, description: `Discounts, on direct bookings and Airbnb; only the largest applies. ${Object.entries(STAY_PRICING_RULE_TYPES).map(([type, rule]) => `${type}: ${platformText('en', rule.detail)}, up to ${rule.max}.`).join(' ')} null removes all.`,
+  pricing_rules: { type: ['array', 'null'], maxItems: 20, description: 'Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.',
     items: { type: 'object', additionalProperties: false, required: ['rule_type', 'threshold_one', 'price_change'], properties: {
-      rule_type: { type: 'string', enum: Object.keys(STAY_PRICING_RULE_TYPES) }, threshold_one: { type: 'integer', minimum: 0, maximum: MAX_STAY_NIGHTS, description: 'Nights stayed, or days ahead; early-bird days are multiples of 30.' },
+      rule_type: { type: 'string', enum: Object.keys(STAY_PRICING_RULE_TYPES) }, threshold_one: { type: 'integer', minimum: 0, maximum: MAX_STAY_NIGHTS },
       price_change: { type: 'integer', minimum: 1, maximum: 99, description: 'Percent off.' } } } },
   booking_lead_time: { type: ['integer', 'null'], enum: [...STAY_BOOKING_LEAD_TIMES, null], description: 'Advance notice in hours.' },
   max_days_notice: { type: ['integer', 'null'], enum: [...STAY_AVAILABILITY_WINDOWS, null], description: 'Days ahead guests can book; -1: any.' },

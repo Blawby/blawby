@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:2cf7d7416f018ea2dbefa763fd966b9c56f5031b3a1bacbeea50f9dbf4302526",
-  "documentationFingerprint": "sha256:431efd2a38bbb104fb1f35727ba90604bb560b9b2bf3c776bfb622132eadc966",
+  "fingerprint": "sha256:2e5e89905518f129137ceb66ebd5d8c44e65bbea44c1fb06fcd48b5032af5a2e",
+  "documentationFingerprint": "sha256:9f89e0f6ff816748f4a03ce6500163a2164839c58150733ea00ec44285930b21",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -10409,7 +10409,7 @@
                           "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                         },
                         "pricing_rules": {
-                          "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                          "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                           "items": {
                             "additionalProperties": false,
                             "properties": {
@@ -10428,7 +10428,6 @@
                                 "type": "string"
                               },
                               "threshold_one": {
-                                "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                                 "maximum": 1125,
                                 "minimum": 0,
                                 "type": "integer"
@@ -12709,7 +12708,7 @@
                           "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                         },
                         "pricing_rules": {
-                          "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                          "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                           "items": {
                             "additionalProperties": false,
                             "properties": {
@@ -12728,7 +12727,6 @@
                                 "type": "string"
                               },
                               "threshold_one": {
-                                "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                                 "maximum": 1125,
                                 "minimum": 0,
                                 "type": "integer"
@@ -30113,7 +30111,7 @@
                     "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                   },
                   "pricing_rules": {
-                    "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                    "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                     "items": {
                       "additionalProperties": false,
                       "properties": {
@@ -30132,7 +30130,6 @@
                           "type": "string"
                         },
                         "threshold_one": {
-                          "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                           "maximum": 1125,
                           "minimum": 0,
                           "type": "integer"
@@ -32402,7 +32399,7 @@
                         "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                       },
                       "pricing_rules": {
-                        "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                        "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                         "items": {
                           "additionalProperties": false,
                           "properties": {
@@ -32421,7 +32418,6 @@
                               "type": "string"
                             },
                             "threshold_one": {
-                              "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                               "maximum": 1125,
                               "minimum": 0,
                               "type": "integer"
@@ -62182,7 +62178,7 @@
                         "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                       },
                       "pricing_rules": {
-                        "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                        "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                         "items": {
                           "additionalProperties": false,
                           "properties": {
@@ -62201,7 +62197,6 @@
                               "type": "string"
                             },
                             "threshold_one": {
-                              "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                               "maximum": 1125,
                               "minimum": 0,
                               "type": "integer"
@@ -75111,7 +75106,7 @@
                     "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                   },
                   "pricing_rules": {
-                    "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                    "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                     "items": {
                       "additionalProperties": false,
                       "properties": {
@@ -75130,7 +75125,6 @@
                           "type": "string"
                         },
                         "threshold_one": {
-                          "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                           "maximum": 1125,
                           "minimum": 0,
                           "type": "integer"
@@ -114991,7 +114985,7 @@
                     "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                   },
                   "pricing_rules": {
-                    "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                    "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                     "items": {
                       "additionalProperties": false,
                       "properties": {
@@ -115010,7 +115004,6 @@
                           "type": "string"
                         },
                         "threshold_one": {
-                          "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                           "maximum": 1125,
                           "minimum": 0,
                           "type": "integer"
@@ -131453,7 +131446,6 @@
           },
           "stay": {
             "additionalProperties": false,
-            "description": "The location is fixed.",
             "properties": {
               "amenities": {
                 "description": "Replaces the whole list.",
@@ -132018,7 +132010,7 @@
                     "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                   },
                   "pricing_rules": {
-                    "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                    "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                     "items": {
                       "additionalProperties": false,
                       "properties": {
@@ -132037,7 +132029,6 @@
                           "type": "string"
                         },
                         "threshold_one": {
-                          "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                           "maximum": 1125,
                           "minimum": 0,
                           "type": "integer"
@@ -134511,7 +134502,7 @@
                         "description": "Per extra guest a night, whole currency units: 0, or 5 to 300."
                       },
                       "pricing_rules": {
-                        "description": "Discounts, on direct bookings and Airbnb; only the largest applies. STAYED_AT_LEAST_X_DAYS: For stays of at least this many nights, up to 1125. BOOKED_WITHIN_AT_MOST_X_DAYS: For arrivals within this many days of booking, up to 28. BOOKED_BEYOND_AT_LEAST_X_DAYS: For bookings made at least this many days before arrival, in months of 30 days, up to 1080. null removes all.",
+                        "description": "Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.",
                         "items": {
                           "additionalProperties": false,
                           "properties": {
@@ -134530,7 +134521,6 @@
                               "type": "string"
                             },
                             "threshold_one": {
-                              "description": "Nights stayed, or days ahead; early-bird days are multiples of 30.",
                               "maximum": 1125,
                               "minimum": 0,
                               "type": "integer"
@@ -145689,8 +145679,8 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:6b23c32122973a8681b2eed83c4c21f04ab0f9bc13b0930ccd2d9e38f0e74aa6",
-        "get_product": "sha256:ea6305dbf9ff9ee4e6fc3787474facea709c977db4f96f2ebfd52d5bff3ef93a",
+        "create_product": "sha256:b96556a34f73afc35bf145bfca126f7402abc657e134b49e53f766787da80497",
+        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
@@ -145699,7 +145689,7 @@
         "reorder_collections": "sha256:baca48ffb3451b425fffbbf5aa57183d5c4c94b2bca2d4327c402ce1642cf7ee",
         "set_collection_products": "sha256:82212aa8f41ffe80af08867d881ee24e04997fab87dca680edd82eb20f27dd24",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_product": "sha256:1fa0d272bd98fb1fd4fa7774d7e4afd3ad93fd1a5b7f8e4db89e129b5295776c"
+        "update_product": "sha256:d0f4f22d9303fa2d26bc52920cd76d28084b201b6a892e209a7ec7c4a29fa608"
       }
     },
     {
@@ -145743,8 +145733,8 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
-        "create_product": "sha256:6b23c32122973a8681b2eed83c4c21f04ab0f9bc13b0930ccd2d9e38f0e74aa6",
-        "get_product": "sha256:ea6305dbf9ff9ee4e6fc3787474facea709c977db4f96f2ebfd52d5bff3ef93a",
+        "create_product": "sha256:b96556a34f73afc35bf145bfca126f7402abc657e134b49e53f766787da80497",
+        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
@@ -145810,7 +145800,7 @@
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
         "get_location": "sha256:22912fe17b1fd5cdd55f582609bfa94bab5bb22f478b4474e394d1556287f16d",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
-        "get_product": "sha256:ea6305dbf9ff9ee4e6fc3787474facea709c977db4f96f2ebfd52d5bff3ef93a",
+        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
         "get_site_page": "sha256:153759d8986626fa9eadcd8310b33883a06fb2743885cb75d0086c23f3697637",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:51359bae26325740133c4248390d3a2716ef98f3f8f2cce69508d11234b8e8a7",
@@ -145826,7 +145816,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:6b23c32122973a8681b2eed83c4c21f04ab0f9bc13b0930ccd2d9e38f0e74aa6",
+        "create_product": "sha256:b96556a34f73afc35bf145bfca126f7402abc657e134b49e53f766787da80497",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
         "get_site_page": "sha256:153759d8986626fa9eadcd8310b33883a06fb2743885cb75d0086c23f3697637",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
@@ -145852,14 +145842,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:22912fe17b1fd5cdd55f582609bfa94bab5bb22f478b4474e394d1556287f16d",
-        "get_product": "sha256:ea6305dbf9ff9ee4e6fc3787474facea709c977db4f96f2ebfd52d5bff3ef93a",
+        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "replace_product_weekly_schedule": "sha256:cf18280909c4b4237236c8dc06b721974dafcce3b742f199fad0469499d06de7",
         "set_product_booking_config": "sha256:5de08d133701c8675fe342ff6b982c2877f9ffefefea6377f18b899c5eba50d3",
-        "update_product": "sha256:1fa0d272bd98fb1fd4fa7774d7e4afd3ad93fd1a5b7f8e4db89e129b5295776c"
+        "update_product": "sha256:d0f4f22d9303fa2d26bc52920cd76d28084b201b6a892e209a7ec7c4a29fa608"
       }
     },
     {
@@ -145878,7 +145868,7 @@
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
         "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74",
-        "update_product": "sha256:1fa0d272bd98fb1fd4fa7774d7e4afd3ad93fd1a5b7f8e4db89e129b5295776c",
+        "update_product": "sha256:d0f4f22d9303fa2d26bc52920cd76d28084b201b6a892e209a7ec7c4a29fa608",
         "update_site_page": "sha256:1515bc40faee706b8951b5208afacc2d92a6440e872d3257d6f40d14e2db790d"
       }
     },
@@ -145894,14 +145884,14 @@
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:664fba94edfb819d5021718d901bd590024f010e0bcdbc2ef83257959f07877e",
-        "get_product": "sha256:ea6305dbf9ff9ee4e6fc3787474facea709c977db4f96f2ebfd52d5bff3ef93a",
+        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:138f13fe379c9005527b2d7e336c746cb72f2b941392e83078147bba1edd657a",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "update_product": "sha256:1fa0d272bd98fb1fd4fa7774d7e4afd3ad93fd1a5b7f8e4db89e129b5295776c"
+        "update_product": "sha256:d0f4f22d9303fa2d26bc52920cd76d28084b201b6a892e209a7ec7c4a29fa608"
       }
     }
   ]

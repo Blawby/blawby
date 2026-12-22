@@ -15,7 +15,7 @@ function resolveSchema(schema: JsonSchema, root: JsonSchema): JsonSchema {
 const NOT_BLANK = new Set(['^[\\s\\S]*\\S[\\s\\S]*$', '^(?=[\\s\\S]*\\S)[^\\r\\n]*$'])
 
 const KNOWN_PATTERNS = new Map([
-  ['^([01]\\d|2[0-3]):[0-5]\\d$', 'HH:MM'], ['^([01][0-9]|2[0-3]):[0-5][0-9]$', 'HH:MM'], ['^\\d{4}-\\d{2}-\\d{2}$', 'YYYY-MM-DD'], ['^[A-Z]{3}$', 'ISO 4217'],
+  ['^([01]\\d|2[0-3]):[0-5]\\d$', 'HH:MM'], ['^([01][0-9]|2[0-3]):[0-5][0-9]$', 'HH:MM'], ['^\\d{4}-\\d{2}-\\d{2}$', 'YYYY-MM-DD'], ['^[A-Z]{3}$', 'ISO 4217'], ['^[a-z0-9][a-z0-9_-]{0,63}$', 'lowercase key'],
 ])
 
 // `items.N.image`, for a pattern that is only fixed text around a number.
@@ -184,6 +184,24 @@ const withoutNull = (schema: JsonSchema): JsonSchema => {
   return Array.isArray(schema.type) && schema.type.includes('null') ? { ...schema, type: schema.type.length === 2 ? schema.type[0] : schema.type.filter(type => type !== 'null') } : schema
 }
 
+// Codex drops every note of create_product, which cannot fit its limit, and empties its deepest fields.
+// The update tool spells out the ones a price change needs, as their names alone don't say how to fill them.
+const SPELLED_OUT: Record<string, string[]> = { stay: ['calendar_rules.weekend_adjustment_percent', 'calendar_rules.pricing_rules'] }
+
+function fieldAt(schema: JsonSchema, path: string, root: JsonSchema): JsonSchema {
+  return path.split('.').reduce((node, name) => {
+    const resolved = resolveSchema(node, root)
+    const field = (resolveSchema((resolved.items as JsonSchema | undefined) ?? resolved, root).properties as Record<string, JsonSchema> | undefined)?.[name]
+    if (!field) throw new Error(`MCP listing names a missing field: ${path}`)
+    return field
+  }, schema)
+}
+
+const noted = (name: string, field: JsonSchema, root: JsonSchema) => {
+  const note = field.description ?? resolveSchema(field, root).description
+  return `${name}: ${schemaLine(field, root)}${note ? ` (${note})` : ''}`
+}
+
 // An update takes what its create tool takes, so only what differs is said.
 function asInCreate(name: string, field: JsonSchema, created: JsonSchema | undefined, createTool: string, root: JsonSchema): string | null {
   const [fields, known] = [field, created].map(schema => ((schema?.items as JsonSchema | undefined) ?? schema)?.properties as Record<string, JsonSchema> | undefined)
@@ -192,7 +210,8 @@ function asInCreate(name: string, field: JsonSchema, created: JsonSchema | undef
   const missing = Object.keys(known).filter(key => !fields[key])
   const nullable = Object.entries(fields).some(([key, value]) => known[key] && size(value) !== size(known[key]))
   return [`As ${name} in ${createTool}, with only the fields you change`, ...(missing.length ? [`without ${missing.join(', ')}`] : []), ...(nullable ? ['null clears one'] : []),
-    ...(own.length ? [`plus ${schemaLine({ type: 'object', properties: Object.fromEntries(own) }, root)}`] : [])].join('; ')
+    ...(own.length ? [`plus ${schemaLine({ type: 'object', properties: Object.fromEntries(own) }, root)}`] : []),
+    ...(createTool === 'create_product' ? (SPELLED_OUT[name] ?? []).map(path => noted(path, fieldAt(field, path, root), root)) : [])].join('; ')
 }
 
 // The fields of a list's items that another tool already explains, each pointing there.
@@ -273,19 +292,80 @@ function withSharedFields<T extends { name: string; inputSchema: JsonSchema }>(t
   return tools
 }
 
-/** The blocks in a call, each with the one schema its type has, so a refusal can name the block instead of every type it is not. */
-export function blocksInCall(value: unknown, schema: JsonSchema, root = schema, path = ''): { path: string; schema: JsonSchema; value: unknown; takes: string }[] {
-  if (Array.isArray(value)) return schema.items ? value.flatMap((item, index) => blocksInCall(item, schema.items as JsonSchema, root, `${path}[${index}]`)) : []
-  if (!value || typeof value !== 'object') return []
-  const fields = value as Record<string, unknown>
-  if (isBlockUnion(schema.anyOf)) {
-    const branch = schema.anyOf.find(candidate => blockTypeOf(candidate) === fields.type)
-    if (!branch) return []
-    const takes = `${fields.type} data takes ${schemaLine((branch.properties as Record<string, JsonSchema>).data!, root)}`
-    return [{ path: path || String(fields.type), schema: { ...branch, $defs: root.$defs }, value, takes }]
+type Fits = (value: unknown, schema: JsonSchema) => Promise<boolean>
+const at = (path: string, name: string) => path ? `${path}.${name}` : name
+
+// Every field of a tool by name, with where it is, to point a misplaced or misnamed field to the right one.
+function fieldPaths(schema: JsonSchema, root: JsonSchema, path = '', found = new Map<string, string[]>()): Map<string, string[]> {
+  const resolved = resolveSchema(schema, root)
+  if (resolved.items) fieldPaths(resolved.items as JsonSchema, root, path, found)
+  if (!isBlockUnion(resolved.anyOf)) for (const branch of ((resolved.anyOf ?? resolved.oneOf) as JsonSchema[] | undefined) ?? []) fieldPaths(branch, root, path, found)
+  for (const [name, field] of Object.entries((resolved.properties ?? {}) as Record<string, JsonSchema>)) {
+    found.set(name, [...new Set([...found.get(name) ?? [], at(path, name)])])
+    fieldPaths(field, root, at(path, name), found)
   }
-  return Object.entries((schema.properties ?? {}) as Record<string, JsonSchema>)
-    .flatMap(([name, field]) => blocksInCall(fields[name], field, root, path ? `${path}.${name}` : name))
+  return found
+}
+
+// The field meant: one of that name elsewhere, or the fields sharing its rarest words, such as weekend in weekend_price.
+function meant(name: string, paths: Map<string, string[]>): string[] {
+  if (paths.has(name)) return paths.get(name)!
+  const words = (field: string) => field.split('_').filter(word => word.length > 3)
+  const uses = new Map<string, number>()
+  for (const field of paths.keys()) for (const word of words(field)) uses.set(word, (uses.get(word) ?? 0) + 1)
+  const score = (field: string) => words(field).filter(word => words(name).includes(word)).reduce((sum, word) => sum + 1 / uses.get(word)!, 0)
+  const best = Math.max(0, ...[...paths.keys()].map(score))
+  // An ID is only meant by a name that is one.
+  const near = [...paths].filter(([field]) => best >= 0.5 && score(field) === best && (!field.endsWith('_id') || name.endsWith('_id'))).flatMap(([, where]) => where)
+  return near.length <= 3 ? near : []
+}
+
+/** What a refused call got wrong, each part with what that place takes, so the caller can fix it instead of guessing. */
+export async function whyRefused(value: unknown, root: JsonSchema, fits: Fits): Promise<string[]> {
+  const paths = fieldPaths(root, root)
+  const walk = async (value: unknown, schema: JsonSchema, path: string, note?: string): Promise<string[]> => {
+    const resolved = resolveSchema(schema, root)
+    if (await fits(value, resolved)) return []
+    const takes = () => `${path ? `${path}: ` : ''}${schemaLine(resolved, root)}${note ? ` (${note})` : ''}`
+    if (Array.isArray(value) && resolved.items) {
+      const items = (await Promise.all(value.map((item, index) => walk(item, resolved.items as JsonSchema, `${path}[${index}]`, note)))).flat()
+      if (items.length) return items
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const fields = value as Record<string, unknown>
+      const object = ((resolved.anyOf ?? resolved.oneOf) as JsonSchema[] | undefined)?.filter(branch => resolveSchema(branch, root).properties)
+      if (!resolved.properties && object?.length === 1) return walk(value, object[0]!, path, note)
+      // A block is checked against the one schema its type has, not every type it is not.
+      const blocks = isBlockUnion(resolved.anyOf) ? resolved.anyOf : null
+      const block = blocks?.find(candidate => blockTypeOf(candidate) === fields.type)
+      const known = { ...resolved.properties as Record<string, JsonSchema> | undefined, ...block?.properties as Record<string, JsonSchema> | undefined }
+      if (Object.keys(known).length) {
+        const closed = resolved.additionalProperties === false || block?.additionalProperties === false
+        const unknown = closed ? Object.keys(fields).filter(name => !known[name]) : []
+        const missing = [...new Set([...(resolved.required ?? []) as string[], ...(block?.required ?? []) as string[]])].filter(name => fields[name] === undefined)
+        const line = blocks ? '' : takes()
+        const small = Boolean(line) && line.length <= 600
+        if (!unknown.length && small) return [line]
+        const inner = small ? [] : (await Promise.all(Object.entries(known).filter(([name]) => fields[name] !== undefined && !(blocks && name === 'type'))
+          .map(([name, field]) => walk(fields[name], field, at(path, name), block && name === 'data' ? `${fields.type} data` : (field.description ?? resolveSchema(field, root).description) as string | undefined)))).flat()
+        // Names guessed for one field are answered together.
+        const byMeant = new Map<string, string[]>()
+        for (const name of unknown) {
+          const key = meant(name, paths).join(' or ')
+          byMeant.set(key, [...byMeant.get(key) ?? [], at(path, name)])
+        }
+        return [
+          ...(blocks && !block ? [`${at(path, 'type')}: a type append_content_block lists`] : []),
+          ...[...byMeant].map(([where, names]) => `${names.join(', ')} ${names.length > 1 ? 'are not fields' : 'is not a field'}${where ? `; use ${where}` : ''}`),
+          ...(unknown.length ? [small ? line : `${path || 'The call'} takes ${Object.keys(known).join(', ')}`] : []),
+          ...missing.map(name => `${at(path, name)} is required`),
+          ...inner,
+        ]
+      }
+    }
+    return [takes()]
+  }
+  return walk(value, root, '')
 }
 
 /** What tools/list sends. Calls and results are checked against the full definitions. */

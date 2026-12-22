@@ -7,7 +7,7 @@ import { contentScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { FORM_QUESTION_LIMITS, FORM_QUESTION_TYPES, formQuestionsRevision, isChoiceQuestionType, parseStoredFormQuestions, type FormQuestion } from '~/shared/form-questions'
 import { platformText } from '~/shared/platform-locales'
-import { FORM_QUESTION_TYPE_LABELS, formQuestionCopy, formQuestionRowSummary, formQuestionsSummary } from '~/utils/form-question-editing'
+import { FORM_QUESTION_TYPE_LABELS, formQuestionCopy, formQuestionRowSummary, formQuestionsSummary } from '~/server/utils/form-question-editing'
 
 type Leaf = Extract<ContentLeaf, 'questions' | 'question' | 'questions-copy'>
 

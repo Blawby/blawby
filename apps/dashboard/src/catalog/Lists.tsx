@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
-import { Modal } from '../Dialog'
+import { dialogSurface, Modal } from '../Dialog'
 import type { CatalogListEdit, CatalogScreenDocument, DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { EmptyPanel } from './Chrome'
@@ -154,7 +154,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
     {!!failure && !active && order?.labels.use_current ? button(order.labels.use_current, () => void refresh()) : null}
     <Modal visible={Boolean(active)} transparent animationType="fade" onRequestClose={() => { if (!busy) setActive(undefined) }}>
       {active ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
-        <View role="dialog" accessibilityLabel={active.title} accessibilityViewIsModal style={{ maxHeight: '90%', gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
+        <View role="dialog" accessibilityLabel={active.title} accessibilityViewIsModal style={{ ...dialogSurface(ink), maxHeight: '90%' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{active.title}</Text>
           <ScrollView contentContainerStyle={{ gap: 8 }}>
             {active.mode === 'move' ? <>
@@ -231,7 +231,7 @@ function TargetChoice({ action, host, ink, cancel, saved, writing, failure, setF
   }
   return <>
     <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
-      <View role="dialog" accessibilityLabel={action.title} accessibilityViewIsModal style={{ gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
+      <View role="dialog" accessibilityLabel={action.title} accessibilityViewIsModal style={dialogSurface(ink)}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{action.title}</Text>
         {action.labels.select_target ? <Text style={{ color: ink.text, fontWeight: '500' }}>{action.labels.select_target}</Text> : null}
         {action.targets?.length ? action.targets.map(option => <Pressable key={option.id} accessibilityRole="radio" aria-checked={target === option.id} disabled={busy}

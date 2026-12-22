@@ -1,3 +1,4 @@
+import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -23,11 +24,11 @@ import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 
 export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
 
-type Refund = { id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
+type Refund = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null }
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
   title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null
-  payments: Array<{ id: string; amount: number; created_at: string }> }
+  fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
 /** The refunds whose money has left the balance for the buyer (Stripe deducts a pending refund at once), and the disputes whose funds Stripe has withdrawn and not returned: these read as negative amounts. */
@@ -257,7 +258,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const [refunds, disputes] = await view<[Page, Page]>()
     // Each names the buyer, then what was paid for with its booking's dates, its state in Stripe's words, and its amount: negative while the money is the buyer's again.
     const entry = (row: Refund, group: 'refunds' | 'disputes', words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? when(row),
-      ...(row.buyer_name ? { summary: when(row) } : {}), lines: [words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' ')],
+      ...(row.buyer_name ? { summary: when(row) } : {}), lines: [words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...(readFeeReturns(row.fee_returns_json) ?? []).map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`)],
       value_align: 'end' as const, value: row.amount === null ? t('cms.everything_still_held_for_this_payment') : money(RETURNED[group].includes(row.status) ? -row.amount : row.amount, row.currency),
       // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
       to: paymentTransactionPath(slug, row.payment_id, row.subject_type === 'booking' ? row.subject_id : null) })
@@ -281,7 +282,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       // A declined or cancelled booking refunds every payment it holds money on: each is named by the day it was paid, with what it gets back.
       rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name }] : [], { id: 'subject', label: t('cms.for'), value: when(approval) },
         ...approval.payments.length > 1 ? approval.payments.map(entry => ({ id: `payment-${entry.id}`, label: formatCalendarDate(bookingDay(entry.created_at, approval.timezone!), locale, { dateStyle: 'medium' }), value: money(entry.amount, approval.currency) })) : [],
-        ...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
+        ...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t(approval.fee_returns ? 'cms.refund_returns_blawby_fee_on_eligible_payments' : 'cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
       save_label: t(button), save_destructive: true, cancel_label: t('cms.cancel'), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }
 
@@ -328,6 +329,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
             `${t('cms.payment_net_credited')} · ${money(row.capture_balance.net, row.capture_balance.currency)}`,
           ] : []),
           ...(row.separately_billed_costs?.map(cost => `${t('cms.processing_fees_billed_separately')} · ${money(cost.amount, cost.currency)}`) ?? []),
+          ...(row.fee_credits?.map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`) ?? []),
         ],
         value: money(row.kind === 'offline' ? row.captured_amount - row.refunded_amount : row.captured_amount, row.currency), value_detail: row.currency, to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.

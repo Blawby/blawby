@@ -341,7 +341,7 @@ function accountPurchaseScreen(record: DashboardBookingDetails, locale: string):
   const receipt = record.payments?.[0]
   if (!receipt) throw new Error('Purchase document requires its payment')
   const { payment, refunds } = receipt
-  const date = formatTimestamp(record.created_at, locale, 'UTC')
+  const date = formatTimestamp(record.created_at, locale, record.timezone)
   const pickup = record.order ? pickupOrderStatus(record.order) : null
   const pickupStatus = pickup ? platformText(locale, pickup) : null
   const rows: CatalogRow[] = [{
@@ -354,7 +354,7 @@ function accountPurchaseScreen(record: DashboardBookingDetails, locale: string):
     symbol: 'phone', external_url: `tel:${record.contact_phone}` })
   if (pickupStatus) rows.push({ id: 'pickup', group: 'purchase', label: platformText(locale, 'shop.pickup'),
     summary: `${record.location_title} · ${pickupStatus}` })
-  rows.push(...paymentRows({ payment, refunds }, locale, { group: 'payment', own: true }))
+  rows.push(...paymentRows({ payment, refunds }, locale, record.timezone, { group: 'payment', own: true }))
   return {
     title: paymentStateLabel(payment, locale), presentation: dashboardPresentation, fields: [], rows,
     image_size: 96, groups: [{ id: 'purchase', label: platformText(locale, 'cms_metadata.stay.purchase') }, { id: 'payment', label: platformText(locale, 'cms.payment_info') }],

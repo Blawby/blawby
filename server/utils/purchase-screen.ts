@@ -18,7 +18,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
-import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
+import { formatCalendarDate, formatTimestamp, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 
@@ -94,9 +94,11 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
 
   const rows: CatalogRow[] = []
   const add = (row: CatalogRow) => { rows.push(row) }
-  const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) => formatCalendarDate(at.slice(0, 10), locale, options)
+  // A stored day reads as itself; an instant reads as the day it was in the purchase's zone.
+  const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) =>
+    formatCalendarDate(isValidCalendarDate(at) ? at : localDateAt(new Date(at), purchase.timezone), locale, options)
   const paid = purchase.payments?.[0]
-  add({ id: 'summary', group: 'summary', label: purchase.name, summary: [paid ? paymentStateLabel(paid.payment, locale) : null, formatTimestamp(purchase.created_at, locale, 'UTC', { dateStyle: 'medium' })].filter(Boolean).join(' · ') })
+  add({ id: 'summary', group: 'summary', label: purchase.name, summary: [paid ? paymentStateLabel(paid.payment, locale) : null, formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })].filter(Boolean).join(' · ') })
   // A booking's payment is one part of the booking: its record is the booking.
   if (destination && destination.to !== `/dashboard/${org}/bookings/payment/${encodeURIComponent(paymentId)}`) add({ id: 'booking', group: 'summary', label: tx('cms_metadata.today.open_booking'), icon: 'i-lucide-calendar', to: destination.to })
   if (purchase.guest_name) {
@@ -114,7 +116,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     add({ id: 'membership-access', group: 'membership', label: t('access_until'), value: day(membership.paid_through) })
     for (const payment of membership.payments) add({ id: `membership-payment-${payment.id}`, group: 'membership', icon: 'i-lucide-receipt-text',
       label: payment.period_start && payment.period_end ? `${day(payment.period_start)} – ${day(payment.period_end)}` : day(payment.created_at),
-      value: `${money(payment.amount)}${payment.refunded_amount ? ` ${t('refunded_value_1_2cf2b7', { value_1: money(payment.refunded_amount) })}` : ''}`,
+      value: `${money(payment.amount)}${payment.refunded_amount ? ` ${t('refunded_value_1_2cf2b7', { value_1: money(payment.refunded_amount) })}` : ''}`, value_align: 'end',
       to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(payment.id)}` })
     const cancel = (when: 'at_period_end' | 'now', label: string, detail: string): CatalogRow['action'] => ({ kind: 'request', label,
       requests: [{ path: `/api/dashboard/memberships/${encodeURIComponent(membership.id)}/cancel?org=${org}`, method: 'POST', body: { when } }],
@@ -135,12 +137,12 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const status = order.status === 'cancelled' ? [tx('shop.order_cancelled'), order.payment?.refunded_amount ? t('refunded_value_1', { value_1: money(order.payment.refunded_amount) }) : null].filter(Boolean).join(' · ')
       : pickup && pickup !== 'shop.order_paid' ? tx(pickup) : order.fulfilled_at ? tx('shop.order_shipped')
         : [tx('shop.order_paid'), order.ship_by ? tx(order.delivery_method === 'shipping' ? 'cms_metadata.today.ship_by_date' : 'cms.order_ready_by_date', { date: orderDay(order.ship_by) }) : null].filter(Boolean).join(' · ')
-    add({ id: 'order-status', group: 'order', label: status, ...(order.fulfilled_at ? { value: formatTimestamp(order.fulfilled_at, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' }) } : {}) })
+    add({ id: 'order-status', group: 'order', label: status, ...(order.fulfilled_at ? { value: formatTimestamp(order.fulfilled_at, locale, purchase.timezone, { weekday: 'short', month: 'short', day: 'numeric' }) } : {}) })
     for (const line of order.lines) add({ id: `line-${line.id}`, group: 'order', label: `${line.title}${line.variant_title ? ` · ${line.variant_title}` : ''} × ${line.quantity}`,
-      value: money(line.unit_amount * line.quantity), ...(line.made_to_order_quantity ? { summary: t('value_1_made_to_order', { value_1: line.made_to_order_quantity }) } : {}) })
-    if (order.delivery_method === 'shipping') add({ id: 'shipping', group: 'order', label: t('shipping_value_1', { value_1: order.shipping_rate_name ?? '' }), value: money(order.shipping_amount) })
-    add({ id: 'total', group: 'order', label: t('total'), value: money(order.subtotal_amount + order.shipping_amount) })
-    if (order.payment?.refunded_amount) add({ id: 'refunded', group: 'order', label: t('refunded'), value: `−${money(order.payment.refunded_amount)}` })
+      value: money(line.unit_amount * line.quantity), value_align: 'end', ...(line.made_to_order_quantity ? { summary: t('value_1_made_to_order', { value_1: line.made_to_order_quantity }) } : {}) })
+    if (order.delivery_method === 'shipping') add({ id: 'shipping', group: 'order', label: t('shipping_value_1', { value_1: order.shipping_rate_name ?? '' }), value: money(order.shipping_amount), value_align: 'end' })
+    add({ id: 'total', group: 'order', label: t('total'), value: money(order.subtotal_amount + order.shipping_amount), value_align: 'end' })
+    if (order.payment?.refunded_amount) add({ id: 'refunded', group: 'order', label: t('refunded'), value: `−${money(order.payment.refunded_amount)}`, value_align: 'end' })
     const details = order.shipping_details
     if (details) add({ id: 'ship-to', group: 'order', label: t('ship_to'), lines: [...shippingAddressLines(details), details.phone].filter((line): line is string => Boolean(line)) })
     else add({ id: 'pickup', group: 'order', label: t('pickup_at'), lines: [order.location_title, order.location_address].filter((line): line is string => Boolean(line)) })
@@ -155,7 +157,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   }
 
   for (const entry of purchase.payments ?? []) {
-    rows.push(...paymentRows(entry, locale))
+    rows.push(...paymentRows(entry, locale, purchase.timezone))
     if (entry.payment.captured_amount > entry.payment.refunded_amount) add({ id: `${entry.payment.id}-refund`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: entry.payment.id }) })
   }
 

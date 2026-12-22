@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:2e5e89905518f129137ceb66ebd5d8c44e65bbea44c1fb06fcd48b5032af5a2e",
-  "documentationFingerprint": "sha256:9f89e0f6ff816748f4a03ce6500163a2164839c58150733ea00ec44285930b21",
+  "documentationFingerprint": "sha256:f5af20726ceccca90b78ae8e631bece29249418f3c2ff9ec3109b3b083dd5013",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -59540,6 +59540,24 @@
                   "null"
                 ]
               },
+              "fee_credits": {
+                "items": {
+                  "properties": {
+                    "amount": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "amount"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "id": {
                 "type": "string"
               },
@@ -81399,6 +81417,24 @@
                     "string",
                     "null"
                   ]
+                },
+                "fee_credits": {
+                  "items": {
+                    "properties": {
+                      "amount": {
+                        "type": "integer"
+                      },
+                      "currency": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "currency",
+                      "amount"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "id": {
                   "type": "string"

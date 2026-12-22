@@ -460,7 +460,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     if (field.accepted_value !== undefined) return field.disabled || text === field.accepted_value
     if (field.kind === 'tags' || field.kind === 'photos') {
       const values = listValues[field.key] ?? []
-      return field.disabled || (field.optional || values.length > 0) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
+      return field.disabled || (field.optional || values.length >= (field.min_items ?? 1)) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
     }
     if (field.kind === 'palette') { try { const value = JSON.parse(text) as Record<string, Record<string, string>>; return field.palette!.modes.every(mode => field.palette!.roles.every(entry => HEX.test(value[mode]?.[entry.role] ?? ''))) } catch { return false } }
     if (field.kind === 'options') return text !== 'invalid'

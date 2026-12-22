@@ -86,7 +86,7 @@ export async function createMembershipCheckout(db: DbClient, env: CloudflareEnv,
   const customer = input.buyer.isAnonymous ? null : await connectedBuyerCustomer(db, stripe, input.buyer, stripeAccount, connected.livemode)
   const title = product.variants.filter(entry => entry.active).length > 1 ? `${product.name} (${variant.name})` : product.name
   const metadata = {
-    [PRODUCT_KEY]: product.id, blawby_fee_mode: connected.fee_mode, blawby_variant_id: variant.id, blawby_price_id: price.id, blawby_location_id: locationId ?? '',
+    [PRODUCT_KEY]: product.id, blawby_fee_mode: connected.fee_mode, blawby_fee_terms_version: connected.fee_terms_version ?? '', blawby_variant_id: variant.id, blawby_price_id: price.id, blawby_location_id: locationId ?? '',
     blawby_buyer_user_id: input.buyer.id, blawby_guest_name: guest.name, blawby_guest_email: guest.email, blawby_guest_phone: guest.phone ?? '',
     blawby_title: title, blawby_terms: formatBillingTerms(formatMinorAmount(price.unit_amount, price.currency), price),
   }
@@ -369,7 +369,7 @@ export async function recordMembershipPayment(db: DbClient, stripe: Stripe, env:
   const conversationId = crypto.randomUUID()
   await recordPaidInvoice(db, stripe, env, invoice, {
     organizationId, stripeAccount, livemode: Number(livemode), subjectType: 'membership', subjectId: subscriptionId, buyerUserId, locationId, currency,
-    snapshot: { title, fee_mode: metadata.blawby_fee_mode, product_id: productId, variant_id: metadata.blawby_variant_id ?? null, price_id: metadata.blawby_price_id ?? null, quantity: 1,
+    snapshot: { title, fee_mode: metadata.blawby_fee_mode, fee_terms_version: metadata.blawby_fee_terms_version || null, product_id: productId, variant_id: metadata.blawby_variant_id ?? null, price_id: metadata.blawby_price_id ?? null, quantity: 1,
       membership: { subscription_id: subscriptionId, member_name: guest.name, ...period, ...(first ? { conversation_id: conversationId } : {}) } },
   }, paymentId => first ? requestInsertQueries({
     id: conversationId, kind: 'contact', organization_id: organizationId, location_id: locationId, booking_id: null, user_id: buyerUserId, created_at: new Date().toISOString(),

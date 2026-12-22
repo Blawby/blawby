@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
-import { Modal } from '../Dialog'
+import { dialogSurface, Modal } from '../Dialog'
 import { activationReviewSchema, type ActivationReview, type CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'
@@ -17,7 +17,7 @@ export function useConfirm(ink: CatalogInk | undefined) {
   const close = (answer: boolean) => { settle.current?.(answer); setAsk(undefined) }
   const dialog = <Modal visible={Boolean(ask)} transparent animationType="fade" onRequestClose={() => close(false)}>
     {ask && ink ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
-      <View role="dialog" accessibilityLabel={ask.title} accessibilityViewIsModal style={{ gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 420, width: '100%', alignSelf: 'center' }}>
+      <View role="dialog" accessibilityLabel={ask.title} accessibilityViewIsModal style={{ ...dialogSurface(ink), maxWidth: 420 }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{ask.title}</Text>
         <Text style={{ color: ink.secondary }}>{ask.description}</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>

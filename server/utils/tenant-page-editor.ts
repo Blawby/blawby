@@ -1,7 +1,7 @@
 import {
   tenantPageBlockRegistry,
   type TenantPageBlockType,
-} from './tenant-page-blocks'
+} from '~/utils/tenant-page-blocks'
 
 type EditorData = Record<string, unknown>
 

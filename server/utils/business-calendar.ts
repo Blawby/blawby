@@ -491,7 +491,10 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const yearStart = year + '-01-01'
     const nextYear = parseDate(yearStart).add({ years: 1 }).toString()
     const route = `/dashboard/${encodeURIComponent(slug)}`
-    const calendarQuery = root().to.split('?')[1] ?? ''
+    // A night opens beside the calendar with the address's own query, so the calendar behind it is the one already drawn and is not read again.
+    // The selection's nights take `from`, so a grid opened at a `from` keeps its place as its `date`, as All Homes does.
+    const { from: gridFrom, ...kept } = params
+    const calendarQuery = businessCalendarLink(slug, gridFrom && !kept.date ? { ...kept, date: gridFrom } : params).to.split('?')[1] ?? ''
     if (canEditNights && view === 'month') control.night_selection = {
       label: text('select_nights'), edit_label: text('edit_selected_nights'), cancel_label: text('cancel'), sheet: nightSheetWords(text),
       to: `${route}/calendar/nights?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(calendarQuery)), product_ids: JSON.stringify([home.product_id]) })}`,
@@ -656,7 +659,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     // A stay being hosted reads from its check-in to its effective checkout: an early checkout ends it there.
     const schedule = current && item.check_out_date ? formatCalendarRange(localDateAt(new Date(item.starts_at), item.timezone), item.check_out_date, locale)
       : stay && item.stay_moment ? text(item.stay_moment === 'arrival' ? 'check_in' : 'checkout') : undefined
-    const summary = stay ? item.name : [item.subtitle, item.location_title].filter(Boolean).join(' · ')
+    // A stay's home is its summary unless the card's title already names it (a viewer who cannot read the guest sees the home as the title).
+    const summary = stay ? item.name === item.title ? undefined : item.name : [item.subtitle, item.location_title].filter(Boolean).join(' · ')
     const booking = item.booking_id && item.to && (!day || item.to === bookingEditorPath(slug, item.booking_id))
     const facts = [schedule, current ? undefined : time, stay && item.party_size != null ? party(item.party_size) : undefined, state].filter(Boolean).join(' · ')
     // A booking the viewer reads is its client's: their picture or initial, or the person icon where the client gave no name; never the business's
@@ -665,7 +669,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const picture = client && item.title.trim() || stay && item.guest_image_url ? { image: item.guest_image_url, avatar: true as const }
       : client ? { image: null, icon: 'i-lucide-user' }
       : { image: item.resource_image_url, image_fit: 'cover' as const, icon: stay ? 'i-lucide-house' : item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket' }
-    return { id: item.id, group: item.day_key, label: item.title, summary: summary ?? undefined, lines: [facts],
+    // A day's card draws its lines, not a summary: its home (or place) is its first line, beside the photo, then its times.
+    return { id: item.id, group: item.day_key, label: item.title, ...day ? { lines: [summary, facts].filter((line): line is string => Boolean(line)) } : { summary: summary ?? undefined, lines: [facts] },
       to: (booking && item.booking_id ? reservation(item.booking_id) : item.to) ?? undefined, ...picture,
     }
   }

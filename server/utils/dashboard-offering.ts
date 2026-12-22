@@ -17,7 +17,7 @@ import { HTTPError } from 'nitro'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { platformText } from '~/shared/platform-locales'
-import { formQuestionsSummary } from '~/utils/form-question-editing'
+import { formQuestionsSummary } from '~/server/utils/form-question-editing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 

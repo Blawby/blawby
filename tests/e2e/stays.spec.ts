@@ -993,6 +993,8 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   flow = await read()
   const key = flow.draft?.idempotency_key ?? crypto.randomUUID()
+  // The photos step is one of the steps walked below, so its five-photo rule is checked.
+  expect(flow.steps.map(step => step.id)).toContain('photos')
   for (const step of flow.steps) {
     const saved = await request.post(api, { headers, data: { step: step.id, action: 'exit', idempotency_key: key,
       ...(flow.draft ? { revision: flow.draft.revision } : {}), answers: { ...flow.defaults, ...flow.draft?.answers, address_query: 'Ocean Avenue', amenities: [], photo_ids: [] } } })
@@ -1045,6 +1047,11 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(page.getByRole('checkbox', { name: 'Family-friendly', exact: true })).toBeDisabled()
         await expect(page.getByText('Choose up to two highlights to start your description.', { exact: true })).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-highlights-${entrance}-375.png`) })
+      }
+      // As Airbnb's host flow: the photos step goes on with five photos; with none, Next stays off and the step says how many it needs.
+      if (step.id === 'photos') {
+        await expect(page.getByText('You’ll need 5 photos to continue. You can add more or change them later.', { exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
       }
       if (step.id === 'pin') {
         await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })

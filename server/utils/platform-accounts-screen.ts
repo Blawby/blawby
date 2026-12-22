@@ -6,7 +6,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { platformAccountsEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
-import { canOpenPlatformAccounts } from '~/utils/platform-admin-access'
+import { canOpenPlatformAccounts } from '~/server/utils/platform-admin-access'
 
 export const PLATFORM_ACCOUNTS_PAGE_SIZE = 50
 

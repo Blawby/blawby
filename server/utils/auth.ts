@@ -31,7 +31,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { assertStaffRoles, staffAccessWritesEnabled, validateInvitationGrants } from '~/server/domain/listing-access'
 import { organizationAccessControl, organizationRoleDefinitions, organizationRoles } from '~/utils/organization-access'
-import { platformAdminAccessControl, platformAdminRoles } from '~/utils/platform-admin-access'
+import { platformAdminAccessControl, platformAdminRoles } from '~/server/utils/platform-admin-access'
 import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { isTracingTranscript, recordRequestExternalCall, timeTranscriptPhase, unwrapInstrumentedD1 } from '~/server/utils/request-metrics'
@@ -1016,6 +1016,14 @@ function buildAuth(env: CloudflareEnv) {
           if (env.STRIPE_BILLING_METER_MIGRATION === 'true') {
             const { replaceRenewedStripeMeters } = await loadStripeMeterUsage()
             await replaceRenewedStripeMeters(stripeClient, event)
+          }
+          if (!event.account && event.type === 'invoice.finalized') {
+            const { publishFinalizedVolumeRefunds } = await import('~/server/domain/payments/refund-fees')
+            await publishFinalizedVolumeRefunds(env, stripeClient, event.data.object)
+          }
+          if (!event.account && event.type === 'application_fee.refunded') {
+            const { recordApplicationFeeReturns } = await import('~/server/domain/payments/refund-fees')
+            await recordApplicationFeeReturns(db, stripeClient, event.data.object)
           }
           const { reportBillingUsageForSubscriptionEvent } = await loadBilling()
           const organizationId = await reportBillingUsageForSubscriptionEvent(env, db, event)

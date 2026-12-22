@@ -25,7 +25,7 @@ import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
 import { unnamedReviewerKey } from '~/utils/vertical-copy'
 import { formatTimestamp } from '~/utils/timezone'
-import type { QaRow } from '~/utils/organization-qa'
+import type { QaRow } from '~/server/utils/organization-qa'
 import type { OwnerReviewCollectionMethod } from '~/shared/organization-reviews'
 
 const GENERAL = 'general'

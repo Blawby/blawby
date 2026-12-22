@@ -9,7 +9,7 @@ import { IconButton, OutlineButton, SelectField } from '../FormControls'
 import { ArrowLeft, X } from '../Glyphs'
 import { ArrowUp, Check, Images } from '../ScreenGlyphs'
 import { Backdrop } from '../Backdrop'
-import { Modal } from '../Dialog'
+import { dialogSurface, Modal } from '../Dialog'
 import { EmptyPanel } from './Chrome'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
 import { useFinePointer } from '../shell/breakpoints'
@@ -169,7 +169,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <Backdrop onPress={closeCategory} color={ink.scrim} disabled={busy} />
         <View role="dialog" accessibilityViewIsModal accessibilityLabel={editingLabel}
-          style={{ width: 440, maxWidth: '96%', padding: 20, gap: 16, borderRadius: 16, backgroundColor: ink.background }}>
+          style={{ ...dialogSurface(ink), width: 440, maxWidth: '96%', gap: 16 }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, fontWeight: '600' }}>{editingLabel}</Text>
           {urls[editing.id] ? <Image accessibilityIgnoresInvertColors source={{ uri: urls[editing.id] }} resizeMode="contain"
             style={{ width: '100%', height: 144, backgroundColor: ink.muted, borderRadius: 8 }} /> : null}

@@ -11,6 +11,14 @@ export const dialogOpen = () => showing.size > 0
 export const DialogsHidden = createContext(false)
 
 /**
+ * The one surface a centred dialog sits on: the raised card colour with its edge, over the scrim, so it never reads as the page it covers (in
+ * dark mode the page colour under the scrim is the same as the page colour).
+ */
+export const dialogSurface = (ink: { card: string; border: string }) => ({
+  gap: 12, padding: 20, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, maxWidth: 480, width: '100%' as const, alignSelf: 'center' as const,
+})
+
+/**
  * iOS presents one modal at a time from the app's root and refuses another while one is up or still leaving: the refused one never shows and its
  * empty host takes every touch. So the dashboard's top-level modals take turns. Each modal that wants to show joins the line; only the first is
  * passed to iOS. From the commit that hands it to iOS (React Native starts the presentation then, before onShow) it holds its turn until iOS

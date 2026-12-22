@@ -582,10 +582,10 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       document.card_page = { first, next: more && next ? endpoint + params : null, counts: data.counts,
         failed_label: t('value_1_could_not_be_loaded', { value_1: screen.title }), retry_label: t('try_again'), loading_label: t('loading') }
     }
-    // Search opens its box from the header, as Your listings does, and only over offerings there are to find.
-    if (document.search && document.cards.length) {
+    // Search opens its box from the header under every pill, as Airbnb's listings do.
+    if (document.search) {
       const { to } = catalogFilterLink(slug, kind, location?.id)
-      document.header_actions!.splice(1, 0, { id: 'search', label: document.search.label, icon: 'i-lucide-search', to: `${to}${to!.includes('?') ? '&' : '?'}search=1` })
+      document.header_actions!.splice(settings ? -1 : 1, 0, { id: 'search', label: document.search.label, icon: 'i-lucide-search', to: `${to}${to!.includes('?') ? '&' : '?'}search=1` })
     }
   } else {
     const collectionMembers = new Map(collections.map(section => [section.id, products.flatMap(product => {

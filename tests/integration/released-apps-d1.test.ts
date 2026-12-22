@@ -258,7 +258,7 @@ test('Swift AutomaticMessageOptions and MessageTemplate: the offerings a message
   assert.equal(read.template.schedule.delay_minutes, 1)
   const saved = await call('PUT', `/api/dashboard/message-templates/${created.template.id}?org=${ORG}`, { title: 'Welcome', body: 'Hello again', version: read.template.version, schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } })
   assert.deepEqual([saved.template.body, saved.template.schedule.delay_minutes], ['Hello again', 1])
-  const list = await call('GET', `/api/dashboard/message-templates?org=${ORG}&limit=50`)
+  const list = await call('GET', `/api/dashboard/message-templates?org=${ORG}&limit=100&offset=0`)
   assert.equal(list.can_manage, true)
   assert.deepEqual(Object.keys(list.pagination).sort(), ['has_more', 'limit', 'next_offset', 'offset'])
   assert.ok(list.templates[0].schedule_label)

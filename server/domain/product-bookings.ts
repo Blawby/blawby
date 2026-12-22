@@ -835,8 +835,8 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   // A search reads only the bookings whose details the viewer may read, since it matches their guests.
   const calendar = range.includeCalendarGrants && viewer.role && !range.search ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
   const privateColumn = (expression: string) => range.guest ? expression : `CASE WHEN ${known} THEN ${expression} END`
-  // What was paid toward the booking's total, and what it owes, only for the people who manage the business.
-  // A deposit, held or kept for damage, is not payment for the booking.
+  // Net receipts are displayed as paid. The ledger below determines what is still owed.
+  // A deposit, held or kept for damage, does not pay the booking.
   const management = range.includePayments && viewer.role ? roleMatchesSql(viewer.role, workspaceManagementRoles) : null
   const paid = management ? `CASE WHEN ${management} THEN
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')

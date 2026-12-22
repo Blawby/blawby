@@ -340,9 +340,12 @@
                   <span>{{ $t('cms.paid') }}</span>
                   <span data-testid="stay-amount-paid">{{ money(detail.paid_minor) }}</span>
                 </p>
+                <p v-if="detail.refunded_minor > 0" class="mt-2 flex items-baseline justify-between gap-4 text-base text-highlighted">
+                  <span>{{ $t('cms.refunded') }}</span><span data-testid="stay-amount-refunded">{{ money(detail.refunded_minor) }}</span>
+                </p>
                 <p class="mt-2 flex items-baseline justify-between gap-4 text-base font-semibold text-highlighted">
                   <span>{{ $t('cms.balance') }}</span>
-                  <span data-testid="stay-balance">{{ money(Math.max(detail.total_minor - detail.paid_minor, 0)) }}</span>
+                  <span data-testid="stay-balance">{{ money(detail.balance_minor) }}</span>
                 </p>
               </template>
               <!-- A stay paid monthly: each month, what it is due and where it stands. -->

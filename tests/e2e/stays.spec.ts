@@ -500,3 +500,28 @@ test('a stay on held nights is refused under the form naming the stay there, and
   await expectStatus(readBack, 200)
   expect((await readBack.json() as { booking: { guest_name: string; status: string } }).booking).toMatchObject({ guest_name: 'Second Guest', status: 'confirmed' })
 })
+
+test('a stay’s recorded refund shows separately from the balance', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(180_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Records payments in isolated local D1')
+  const { request, headers, slug, productId, api } = await createStayHome(page, baseURL!)
+  const created = await request.post(api('bookings'), { headers, data: { product_id: productId,
+    check_in_date: localDay(2), check_out_date: localDay(5), adults: 1, children: 0, infants: 0,
+    guest_name: 'Demo Guest', total_minor: 45_000, idempotency_key: crypto.randomUUID() } })
+  await expectStatus(created, 201)
+  const bookingId = (await created.json() as { booking: { booking_id: string } }).booking.booking_id
+  for (const amount_minor of [45_000, -5_000]) {
+    const recorded = await request.post(api(`bookings/${bookingId}/payments`), { headers, data: {
+      amount_minor, method: 'cash', paid_on: localDay(0), idempotency_key: crypto.randomUUID(),
+    } })
+    await expectStatus(recorded, 201)
+  }
+  await page.goto(`/dashboard/${slug}/bookings/${bookingId}`)
+  await expect(page.getByTestId('stay-payment-status')).toHaveText('Paid')
+  await expect(page.getByTestId('stay-amount-paid')).toContainText('400')
+  await expect(page.getByTestId('stay-amount-refunded')).toContainText('50')
+  await expect(page.getByTestId('stay-balance')).toHaveText(/^\D*0(?:\.00)?\D*$/)
+  const screenshot = testInfo.outputPath('stay-refund-balance.png')
+  await page.getByRole('heading', { name: 'Payment info', exact: true }).locator('..').screenshot({ path: screenshot })
+  await testInfo.attach('stay-refund-balance', { path: screenshot, contentType: 'image/png' })
+})

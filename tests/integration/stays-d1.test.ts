@@ -1640,13 +1640,9 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await saveRules(cabin.id, { ...rules, allow_rtb_beyond_max_days_notice: true })
     await accepted(await quote(cabin.slug, 60, 62), 2)
     assert.equal((await calendar(cabin.slug, 61, 63)).nights[0]?.available, true)
-    // One millisecond later day seven is inside the notice: a request while the home takes them, which holds its nights unconfirmed, and refused at the quote and the booking write once it does not.
+    // One millisecond later day seven is inside the notice: a request while the home takes them, and refused at the quote and the booking write once it does not.
     t.mock.timers.setTime(Date.now() + 1)
     await accepted(await quote(instant.slug, 7, 9), 2, 'review')
-    const shortNotice = await submit(instant.slug, 'review', 7, 9, 'instant-short-notice')
-    assert.ok(shortNotice.ok, await shortNotice.clone().text())
-    assert.deepEqual(await db.prepare('SELECT status, request_status FROM bookings WHERE organization_id = ? AND product_id = ?').bind(ORG, instant.id).all().then(({ results }) => results),
-      [{ status: 'pending', request_status: 'awaiting_approval' }])
     await saveRules(instant.id, rules)
     await refusal(await quote(instant.slug, 5, 7), 'STAY_ADVANCE_NOTICE_REQUIRED')
     for (const method of ['instant', 'review'] as const) await refusal(await submit(instant.slug, method, 5, 7, `instant-notice-${method}`), 'STAY_ADVANCE_NOTICE_REQUIRED')
@@ -1858,6 +1854,14 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(intentCount, 0)
     const originalClaims = await db.prepare('SELECT date,booking_id FROM stay_nights WHERE booking_id=? ORDER BY date').bind(bookingId).all()
     assert.deepEqual(originalClaims.results, [date(10), date(11)].map(date => ({ date, booking_id: bookingId })))
+
+    // A stay inside an Instant Book home's advance notice is held as a request, never confirmed.
+    await saveRules(instant.id, { ...rules, allow_rtb_below_booking_lead_time: true })
+    const shortNotice = await submit(instant.slug, 'review', 5, 7, 'instant-short-notice')
+    assert.equal(shortNotice.status, 201, await shortNotice.clone().text())
+    assert.deepEqual(await db.prepare('SELECT status, request_status FROM bookings WHERE id = ?').bind((await shortNotice.json()).booking_id).first(), { status: 'pending', request_status: 'awaiting_approval' })
+    assert.equal(intentCount, 0)
+    await saveRules(instant.id, { turnover_days: 2 })
 
     const decision = await executeGuestThreadOperation(db, { threadId: activity, organizationId: ORG, action: 'confirm', actorUserId: OWNER,
       idempotencyKey: 'approve-stay-request', stayManager: true, version: (await read()).booking.version, env })

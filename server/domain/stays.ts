@@ -5247,7 +5247,7 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
       for (const date of occupied) if (Math.abs(date - nightTime) <= buffer * 86_400_000) return true
       return false
     },
-    arrivalOpen: (day: string) => arrivalMs(day) > now.getTime(),
+    arrivalOpen: (day: string) => arrivalMs(day) >= now.getTime(),
     maxStay: (night: Pick<StayNight, 'max_stay'>) => night.max_stay ?? (longerRequests ? null : maximum),
     // A stay longer than the home's maximum, or arriving inside its advance notice, on a home that takes requests for one, is a request the host approves, even on Instant Book.
     confirmationMode: (night: Pick<StayNight, 'date' | 'max_stay'>, nights: number): LodgingConfirmationMode =>

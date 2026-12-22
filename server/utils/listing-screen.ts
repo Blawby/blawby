@@ -182,7 +182,10 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     // The window and shorter minimum become one rule. A host adding it must name both.
     const companion = entry === window ? lastMinimum.field : window.field
     const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }]
-      : [field, ...entry.more ?? [], ...stayRequestExceptionField(stay, entry.exception ?? field, locale)]
+      : [field, ...entry.more ?? [], ...stayRequestExceptionField(stay, entry.exception ?? field, locale)
+        // On Instant Book a same-day arrival books without a request, so the switch goes with a notice of days.
+        .map(exception => entry.exception && stay.confirmation_mode === 'instant'
+          ? { ...exception, visible_when: [{ field: field.key, values: (field.choices ?? []).flatMap(choice => choice.value === 'same_day' ? [] : [choice.value]) }] } : exception)]
     const rows: CatalogRow[] = lastMinute && fields.length === 1 ? [{
       id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: settings, requests: [{
         path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',

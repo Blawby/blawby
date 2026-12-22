@@ -5235,11 +5235,13 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
   const occupied = buffer > 0 ? new Set(occupiedRows.map(row => Date.parse(`${row.date}T00:00:00Z`))) : new Set<number>()
   const arrivalMs = (day: string) => localDateTimeToInstant(day, home.check_in_time ?? '00:00', home.timezone, 'earlier').getTime()
   const shortNotice = (day: string) => hours > 0 && arrivalMs(day) - now.getTime() < hours * 3_600_000
+  // On Instant Book a notice of whole days can take requests inside it; a same-day cutoff closes the arrival.
+  const noticeRequests = rules?.allow_rtb_below_booking_lead_time === true && (review || hours >= 24)
   return {
     withinWindow,
     arrivalRefusal(day: string): PublicStayNight['arrival_refusal'] {
       if (!withinWindow(day)) return 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
-      if (shortNotice(day) && !rules?.allow_rtb_below_booking_lead_time) return 'STAY_ADVANCE_NOTICE_REQUIRED'
+      if (shortNotice(day) && !noticeRequests) return 'STAY_ADVANCE_NOTICE_REQUIRED'
     },
     preparation: (night: Pick<StayNight, 'date' | 'available'>) => {
       if (!night.available) return false
@@ -5247,7 +5249,8 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
       for (const date of occupied) if (Math.abs(date - nightTime) <= buffer * 86_400_000) return true
       return false
     },
-    arrivalOpen: (day: string) => arrivalMs(day) >= now.getTime(),
+    // A request needs time for the host to answer before check-in; an instant booking for today does not.
+    arrivalOpen: (day: string) => !(review || shortNotice(day)) || arrivalMs(day) > now.getTime(),
     maxStay: (night: Pick<StayNight, 'max_stay'>) => night.max_stay ?? (longerRequests ? null : maximum),
     // A stay longer than the home's maximum, or arriving inside its advance notice, on a home that takes requests for one, is a request the host approves, even on Instant Book.
     confirmationMode: (night: Pick<StayNight, 'date' | 'max_stay'>, nights: number): LodgingConfirmationMode =>

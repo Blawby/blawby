@@ -1646,17 +1646,21 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await saveRules(instant.id, rules)
     await refusal(await quote(instant.slug, 5, 7), 'STAY_ADVANCE_NOTICE_REQUIRED')
     for (const method of ['instant', 'review'] as const) await refusal(await submit(instant.slug, method, 5, 7, `instant-notice-${method}`), 'STAY_ADVANCE_NOTICE_REQUIRED')
-    // An arrival whose check-in time has passed is refused whether or not the home takes short-notice requests, and with no notice set.
+    // Inside a notice of days, an arrival whose check-in time has passed is refused whether or not the home takes short-notice requests. A same-day cutoff stays closed with the switch on.
     const beforeArrival = Date.now()
     t.mock.timers.setTime(localDateTimeToInstant(date(0), '16:00', 'America/Denver', 'earlier').getTime() + 1)
-    for (const [calendar_rules, expected] of [[{ ...rules, allow_rtb_below_booking_lead_time: true }, 'STAY_REQUEST_CHECK_IN_PASSED'], [rules, 'STAY_ADVANCE_NOTICE_REQUIRED'], [{}, 'STAY_REQUEST_CHECK_IN_PASSED']] as const) {
+    for (const [calendar_rules, expected] of [[{ ...rules, allow_rtb_below_booking_lead_time: true }, 'STAY_REQUEST_CHECK_IN_PASSED'], [rules, 'STAY_ADVANCE_NOTICE_REQUIRED'], [{ booking_lead_time: 2, allow_rtb_below_booking_lead_time: true }, 'STAY_ADVANCE_NOTICE_REQUIRED']] as const) {
       await saveRules(instant.id, calendar_rules)
-      for (const response of [await quote(instant.slug, 0, 2), await submit(instant.slug, 'review', 0, 2, `instant-passed-${expected}`)]) {
+      for (const response of [await quote(instant.slug, 0, 2), await submit(instant.slug, 'review', 0, 2, `instant-passed-${calendar_rules.booking_lead_time}-${expected}`)]) {
         assert.equal(response.status, expected === 'STAY_REQUEST_CHECK_IN_PASSED' ? 409 : 422, await response.clone().text())
         assert.equal((await response.json()).data.code, expected)
       }
       assert.equal((await calendar(instant.slug, 0, 2)).nights[0]?.closed_to_arrival, true)
     }
+    // With same-day notice, an Instant Book home still sells tonight.
+    await saveRules(instant.id, { booking_lead_time: 0, allow_rtb_below_booking_lead_time: true })
+    await accepted(await quote(instant.slug, 0, 2), 2, 'instant')
+    assert.equal((await calendar(instant.slug, 0, 2)).nights[0]?.closed_to_arrival, false)
     t.mock.timers.setTime(beforeArrival)
     await saveRules(cabin.id, { default_max_nights: 27, allow_rtb_above_max_nights: true })
     await refusal(await quote(cabin.slug, 10, 38), 'STAY_MAX_NIGHTS')
@@ -2055,6 +2059,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
       event.context.tenantType = 'tenant'
       event.context.tenantHost = 'demo.sites.example'
     })
+    app.get('/api/public/products/:slug/availability', publicAvailabilityRoute)
     app.get('/api/public/products/:slug/quote', publicQuoteRoute)
     app.post('/api/public/products/:slug/book', publicBookingRoute)
     app.get('/api/account/bookings/:booking_id', accountStayRoute)
@@ -2064,6 +2069,14 @@ test('a non-refundable stay booked through the site is charged and frozen at its
       method: body === undefined ? 'GET' : 'POST', headers: { ...headers, 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.61' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }), { runtime: runtimeContext }))
+
+    const pay = async (payment: Awaited<ReturnType<typeof requirePayment>>, surcharge = 0) => {
+      const chargedAmount = payment.amount + surcharge
+      const charge = { id: `ch_${payment.id}`, payment_intent: payment.stripe_payment_intent_id, livemode: false, amount: chargedAmount, created: Math.floor(Date.now() / 1000), billing_details: { email: 'ana@example.com' }, receipt_url: null }
+      const authorized = { id: payment.stripe_payment_intent_id, livemode: false, currency: 'usd', amount: chargedAmount, amount_details: { surcharge: { amount: surcharge } }, created: charge.created, status: 'requires_capture', metadata: { blawby_payment_id: payment.id }, latest_charge: charge } as unknown as Stripe.PaymentIntent
+      await reconcilePaymentIntent(db, { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: chargedAmount, latest_charge: { ...charge, amount_captured: chargedAmount } }) } } as unknown as Stripe, payment, authorized, env)
+      return { stayId: (await requirePayment(db, ORG, payment.id)).subject_id!, chargedAmount }
+    }
 
     // The guest books each stay at the non-refundable rate the site quoted, through the site's own checkout.
     const book = async (key: string, checkIn: string, checkOut: string, surcharge = 0) => {
@@ -2081,11 +2094,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
       assert.deepEqual([payment.amount, snapshot.stay.total_minor, snapshot.stay.cancellation_policy, snapshot.policy.cancellation], [quote.total_minor, quote.total_minor, 'non_refundable', 'non_refundable'])
       assert.deepEqual(intents.at(-1), { id: payment.stripe_payment_intent_id, amount: quote.total_minor, payment: paymentId })
       // Stripe authorizes it; the booking is saved at that total under the non-refundable policy, then captured.
-      const chargedAmount = payment.amount + surcharge
-      const charge = { id: `ch_${paymentId}`, payment_intent: payment.stripe_payment_intent_id, livemode: false, amount: chargedAmount, created: Math.floor(Date.now() / 1000), billing_details: { email: 'ana@example.com' }, receipt_url: null }
-      const authorized = { id: payment.stripe_payment_intent_id, livemode: false, currency: 'usd', amount: chargedAmount, amount_details: { surcharge: { amount: surcharge } }, created: charge.created, status: 'requires_capture', metadata: { blawby_payment_id: paymentId }, latest_charge: charge } as unknown as Stripe.PaymentIntent
-      await reconcilePaymentIntent(db, { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: chargedAmount, latest_charge: { ...charge, amount_captured: chargedAmount } }) } } as unknown as Stripe, payment, authorized, env)
-      const stayId = (await requirePayment(db, ORG, paymentId)).subject_id!
+      const { stayId, chargedAmount } = await pay(payment, surcharge)
       const stored = await db.prepare('SELECT total_minor, policy_json FROM bookings WHERE id = ?').bind(stayId).first<{ total_minor: number; policy_json: string }>()
       assert.deepEqual([stored!.total_minor, JSON.parse(stored!.policy_json).cancellation], [quote.total_minor, 'non_refundable'])
       const captured = await requirePayment(db, ORG, paymentId)
@@ -2124,6 +2133,20 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     const cancelled = await cancelStay(db, env, manager, hostStay.stayId, { version: (await getStay(db, manager, hostStay.stayId)).version, reason: 'Pipe burst', authorization_id: 'host-refund', actorRole: 'owner' })
     assert.equal(cancelled.status, 'cancelled')
     assert.deepEqual(await db.prepare('SELECT amount, status FROM payment_refunds WHERE payment_id = ?').bind(hostStay.paymentId).all().then(rows => rows.results), [{ amount: null, status: 'queued' }])
+
+    // An Instant Book home with no check-in time and same-day notice sells today: the calendar, the quote and the booking write agree, and the stay is saved.
+    await updateStayHome(env, db, manager, cabin.id, { check_in_time: null, calendar_rules: { booking_lead_time: 0 } })
+    const today = await call(`/api/public/products/${cabin.slug}/availability?from=2027-01-12&to=2027-01-14`)
+    assert.equal(today.status, 200, await today.clone().text())
+    assert.partialDeepStrictEqual((await today.json()).nights[0], { date: '2027-01-12', available: true, closed_to_arrival: false })
+    const tonight = await call(`/api/public/products/${cabin.slug}/quote?check_in_date=2027-01-12&check_out_date=2027-01-14&adults=2`)
+    assert.equal(tonight.status, 200, await tonight.clone().text())
+    assert.equal((await tonight.json()).quote.confirmation_mode, 'instant')
+    const bookedToday = await call(`/api/public/products/${cabin.slug}/book`, { guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123',
+      check_in_date: '2027-01-12', check_out_date: '2027-01-14', adults: 2, confirmation_mode: 'instant', idempotency_key: 'instant-today' })
+    assert.equal(bookedToday.status, 201, await bookedToday.clone().text())
+    const { stayId: todayId } = await pay(await requirePayment(db, ORG, (await bookedToday.json()).payment_id))
+    assert.partialDeepStrictEqual(await getStay(db, manager, todayId), { status: 'confirmed', check_in_date: '2027-01-12', check_out_date: '2027-01-14', total_minor: 30_000 })
   } finally {
     await runtime.dispose()
   }

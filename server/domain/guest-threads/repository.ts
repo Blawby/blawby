@@ -1,6 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
-import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor } from '~/shared/messages-contract'
+import { isPlatformMessageAuthor } from '~/shared/messages-contract'
 import { HTTPError } from 'nitro'
 import { BOOKING_ENDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
@@ -105,9 +105,8 @@ function threadTypeWhere(type: GuestThreadSubmissionType): string {
   return ` AND (gt.kind = 'session' OR (gt.kind = 'booking' AND NOT ${STAY_CONVERSATION_SQL}))`
 }
 
-/** A job's conversation is the team conversation Blawby posted the job in: a clean, or a repair (cleaner-jobs.ts `postJobs`, keyed by tasks.ts `jobKey`). */
-const JOB_CONVERSATION_SQL = `EXISTS (SELECT 1 FROM messages job WHERE job.conversation_id = gt.id AND job.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-  AND instr(json_extract(job.payload_json, '$.key'), 'job:') = 1)`
+/** A job's conversation is the team conversation Blawby posted the job in: a clean, or a repair (cleaner-jobs.ts `postJobs`, keyed by tasks.ts `jobKey`): one seek per team conversation in the unique index of `messages.dedupe_key`, written by team-messages.ts `teamMessageKey`. */
+const JOB_CONVERSATION_SQL = `EXISTS (SELECT 1 FROM messages job WHERE job.dedupe_key > 'team:' || gt.id || ':job:' AND job.dedupe_key < 'team:' || gt.id || ':job;')`
 
 /** The list kinds: a guest's conversation, an Airbnb Support case, a job's, or the team's own about anything else. */
 function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {

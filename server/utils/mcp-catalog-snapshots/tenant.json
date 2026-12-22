@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:9b3d2d5173cf432581b23ad155f8047ca45db62a99c2e8928a4103560afbc3a7",
-  "documentationFingerprint": "sha256:4bcc2adf643b3e17a124c9e3e3478ac47997e04fadc5be1c6fbf785e0e8b3d03",
+  "fingerprint": "sha256:187936a0e3304acac963644dd00c878ef22869388d9fd4e6c321a86eb5ebab3c",
+  "documentationFingerprint": "sha256:b1b0970a8d28eba891fc5b8dde79059135ed6af1221d4a6a03a714084bac4787",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -79488,7 +79488,7 @@
                   ]
                 },
                 "kind": {
-                  "description": "guest: a contact or a booking’s guest; support: Airbnb Support; team: members of this business.",
+                  "description": "guest: a contact or a booking’s guest; support: Airbnb Support; team: members of this business, a job’s conversation included.",
                   "enum": [
                     "guest",
                     "support",
@@ -152912,8 +152912,8 @@
       "description": "Summarize guest and team conversations, pending bookings and reviews awaiting a reply.",
       "arguments": [],
       "rendered": {
-        "description": "Summarize guest and team conversations, pending bookings, and unreplied reviews",
-        "text": "Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, Airbnb Support and team conversations, with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts. Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; mark_conversation_read and mark_conversation_unread change only the caller’s read position. Summarize unanswered messages and pending bookings. Use send_message with a stable idempotency_key only for the message or photo the user requests, then read it back. Use get_product_booking before confirm_product_booking, reject_product_booking, cancel_product_booking or request_product_booking_change for table reservations, classes, consultations and stays. A proposal emails the guest and keeps the existing allocation until accepted. Consultations always require client acceptance. An allowed move with apply: true changes the allocation immediately; use the returned change_status and read back the booking before reporting the outcome. Financial actions requiring the dashboard remain incomplete; report the returned handoff. Use list_locations and list_location_reviews to read reviews separately; provider reviews and imported Google Q&A remain managed in Google. Report failed deliveries and actions awaiting guest acceptance accurately."
+        "description": "Summarize guest, team and job conversations, pending bookings, and unreplied reviews",
+        "text": "Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, Airbnb Support, team conversations and jobs — cleans and repairs, under kind jobs and not team — with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts. Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; mark_conversation_read and mark_conversation_unread change only the caller’s read position. Summarize unanswered messages and pending bookings. Use send_message with a stable idempotency_key only for the message or photo the user requests, then read it back. Use get_product_booking before confirm_product_booking, reject_product_booking, cancel_product_booking or request_product_booking_change for table reservations, classes, consultations and stays. A proposal emails the guest and keeps the existing allocation until accepted. Consultations always require client acceptance. An allowed move with apply: true changes the allocation immediately; use the returned change_status and read back the booking before reporting the outcome. Financial actions requiring the dashboard remain incomplete; report the returned handoff. Use list_locations and list_location_reviews to read reviews separately; provider reviews and imported Google Q&A remain managed in Google. Report failed deliveries and actions awaiting guest acceptance accurately."
       },
       "toolContracts": {
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
@@ -152922,7 +152922,7 @@
         "get_product_booking": "sha256:d5d4cc98e13a4f34fef8536eff8990df4dca90410d4cac98cb436dec4796af14",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
-        "list_conversations": "sha256:1b4983110e86a468f31107fb5bc0b00be94ca24903bd0db46d4a3e3acb430bf1",
+        "list_conversations": "sha256:28e2aea2873204f2ba9c187c519243a366bf18270b26d7cd1fc44468aa3d1d75",
         "list_location_reviews": "sha256:95068cff21ac3fea416a9fa8ec3a8ad2d01db79ea0825274c0295b89f15f5d92",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "mark_conversation_read": "sha256:4284ca380f9c4245e346ef2952bbb3d0e49719491d6a3ada129bf55a681672a4",
@@ -153052,7 +153052,7 @@
         "get_organization_analytics": "sha256:a9369775ee0da2b397a53aa3677d2371dbd7becbc35a0b2b9fc590a93f4f1fd7",
         "get_product": "sha256:a48e9e6abee8a7ee2d6e6f8db0b3568eef64d032774849a40d68592b56525521",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "list_conversations": "sha256:1b4983110e86a468f31107fb5bc0b00be94ca24903bd0db46d4a3e3acb430bf1",
+        "list_conversations": "sha256:28e2aea2873204f2ba9c187c519243a366bf18270b26d7cd1fc44468aa3d1d75",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",

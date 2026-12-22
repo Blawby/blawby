@@ -253,7 +253,7 @@ test('an older-messages read can fail and retry without losing the draft reply',
   // Read back through the list: the conversation is muted.
   const listed = await page.request.get('/api/messages', { params: { organization_id: tenant.organizationId, q: name } })
   await expectStatus(listed, 200)
-  expect((await listed.json() as { threads: Array<{ id: string; muted_at: string | null }> }).threads.map(thread => [thread.id, thread.muted_at !== null])).toEqual([[conversation, true]])
+  expect((await listed.json() as { threads: Array<{ id: string; muted_at: string | null }> }).threads.map(({ id, muted_at }) => ({ id, muted_at }))).toEqual([{ id: conversation, muted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/) }])
   await sheet.getByRole('button', { name: 'Unmute this conversation', exact: true }).click()
   await expect(sheet.getByRole('button', { name: 'Mute this conversation', exact: true })).toBeVisible()
   await expect(page).toHaveTitle(new RegExp(name))

@@ -177,6 +177,8 @@ export const conversation_participants = sqliteTable("conversation_participants"
 	archived_at: text(),
 	// This person's own Mute: no message alerts from it, as Airbnb's conversation action.
 	muted_at: text(),
+	// Neither read nor written; dropped once no Worker that can still run reads it.
+	starred_at: text(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, table => [
 	primaryKey({ columns: [table.conversation_id, table.user_id], name: "conversation_participants_pk" }),

@@ -1,11 +1,12 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardBackTo } from '~/shared/dashboard-layout'
+import { childAddress } from '~/shared/dashboard-route'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { automaticMessageReader, automaticMessagesLink, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
+import { INBOX_FILTER_KEYS, automaticMessageReader, automaticMessagesLink, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
@@ -80,7 +81,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   const { view: _view, org, search, settings, from_settings, ...params } = filters
   if (org !== undefined && (typeof org !== 'string' || !org.trim())) throw bad('Choose a workspace')
   if (search !== undefined && search !== '1') throw bad('Invalid search mode')
-  if (from_settings !== undefined && (from_settings !== '1' || params.mailbox !== 'past' || org === undefined)) throw bad('Only a workspace’s Past conversations open from its settings')
+  if (from_settings !== undefined && (typeof from_settings !== 'string' || params.mailbox !== 'past' && params.mailbox !== 'blocked' || org === undefined)) throw bad('Only a workspace’s Past conversations and blocked guests open from its settings')
   const allowed = ['mailbox', 'q', 'kind', 'unread', 'location_id', 'limit', 'offset']
   if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
   const parsed = parseGuestThreadListQuery({ limit: '15', ...params })
@@ -88,7 +89,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
     if (settings !== '1' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => {
       const manage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { operations: ['update'] } })
-      return { screen: messagingSettings(organization.slug, organization.vertical, manage, applicationLocale(event)), session_id: session.session.id }
+      return { screen: messagingSettings(organization.slug, organization.vertical, manage, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search })), session_id: session.session.id }
     } }
     return { pane }
   }
@@ -157,10 +158,13 @@ const styles: DashboardLayout['styles'] = {
     coverage: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, max_lines: 1 },
     primary: { background: 'text', foreground: 'background', min_height: 40, padding_x: 16, justify: 'center', align: 'center', radius: 20, font_family: 'Poppins', font_weight: 600, font_size: 15, line_height: 22 },
   }
-function messagingSettings(slug: string, vertical: string | null, manage: boolean, locale: string): LayoutScreen {
+/** Back to Messaging settings, over the inbox as it was filtered when they opened the page. */
+const settingsBackTo = (slug: string, inbox?: string | null) => dashboardBackTo(slug, messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(inbox ?? ''))).to)
+
+/** `inbox` is the inbox's filters behind the panel, which each page it opens gives back. */
+function messagingSettings(slug: string, vertical: string | null, manage: boolean, locale: string, inbox: string): LayoutScreen {
   const t = words(locale)
   const title = t('messaging_settings')
-  const base = inboxScreenLink(slug).to
   // Each place the settings open is a row with its picture and a chevron, as Airbnb's Messaging settings.
   const entry = (id: string, text: string, icon: string, symbol: string, action: Link): Node => ({ ...group('row', 'messaging-' + id, 'settingRow', [
     { kind: 'icon', id: 'messaging-icon-' + id, style: 'icon', icon, symbol },
@@ -168,14 +172,14 @@ function messagingSettings(slug: string, vertical: string | null, manage: boolea
     { kind: 'icon', id: 'messaging-chevron-' + id, style: 'chevron', icon: 'i-lucide-chevron-right', symbol: 'chevron.right' },
   ]), accessibility_label: text, action })
   const links: Node[] = [
-    entry('quick-replies', t('quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug) }),
-    entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past', from_settings: '1' }) }),
+    entry('quick-replies', t('quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { inbox: inboxScreenFilters(new URLSearchParams(inbox)) }) }),
+    entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past', from_settings: inbox }) }),
   ]
-  if (manage && vertical !== 'agency') links.push(entry('automatic', t('automatic_messages'), 'i-lucide-calendar-clock', 'calendar.badge.clock', { kind: 'route', presentation: 'page', ...automaticMessagesLink(slug) }))
+  if (manage && vertical !== 'agency') links.push(entry('automatic', t('automatic_messages'), 'i-lucide-calendar-clock', 'calendar.badge.clock', { kind: 'route', presentation: 'page', ...automaticMessagesLink(slug, undefined, 0, inbox) }))
   links.push(
-    entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(base + '/scheduled', 'scheduled_messages')),
+    entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(scheduledMessagesLink(slug, new URLSearchParams(inbox && { from_settings: inbox })).to, 'scheduled_messages')),
     entry('blocked', t('blocked_value_1', { value_1: getVerticalCopy(vertical, locale).guestsLabelPlural }), 'i-lucide-ban', 'nosign',
-      { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked' }) }),
+      { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked', from_settings: inbox }) }),
   )
   const rows = links.flatMap((node, index) => index ? [{ kind: 'divider' as const, id: 'messaging-divider-' + index, style: 'divider' }, node] : [node])
   return {
@@ -300,7 +304,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   })]
   return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), ...pushed && { header_dismiss: true as const },
     // Blocked is opened from Messaging settings alone; Past also from the inbox's foot, whose Back is its route's.
-    ...slug !== null && (values.mailbox === 'blocked' || values.from_settings) && { back_to: dashboardBackTo(slug, messagingSettingsLink(slug).to) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
+    ...slug !== null && (values.mailbox === 'blocked' || values.from_settings !== undefined) && { back_to: settingsBackTo(slug, values.from_settings) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }
 
 function messageVariableLabels(vertical: string | null): Record<typeof GUEST_MESSAGE_VARIABLES[number], string> {
@@ -325,12 +329,15 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   // opened from it.
   const match = /^\/dashboard\/([^/]+)\/messages\/(?:(automatic)|settings\/quick-replies|(?:(past|blocked)\/)?([^/]+)\/quick-replies(\/manage)?)$/.exec(url.pathname)
   const quick = Boolean(match) && !match![2]
-  const keys = quick ? ['offset'] : ['product_id', 'offset']
+  const underSettings = quick && match![4] === undefined
+  const keys: readonly string[] = quick ? underSettings ? INBOX_FILTER_KEYS : ['offset'] : ['product_id', 'offset', 'from_settings']
   if (!match || url.origin !== 'https://blawby.invalid' || url.hash || [...url.searchParams.keys()].some(key => !keys.includes(key) || url.searchParams.getAll(key).length !== 1)) throw bad('Invalid automatic messages link')
   const under = match[4] === undefined ? undefined : decoded(match[4], 'Invalid automatic messages link')
   if (under !== undefined && !under.trim()) throw bad('Choose one conversation')
   const mailbox = match[3] as ConversationMailbox | undefined
   const productId = url.searchParams.get('product_id') ?? undefined
+  const fromSettings = url.searchParams.get('from_settings') ?? undefined
+  const inbox = underSettings ? inboxScreenFilters(url.searchParams) : undefined
   const manage = match[5] !== undefined
   const conversationId = under !== undefined && !manage ? under : null
   if (productId !== undefined && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
@@ -351,10 +358,10 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const names = new Map(readMessageOfferings(rows[1]!.results as MessageOfferingRow[]).offerings.map(offering => [offering.id, offering.name]))
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const { templates, pagination } = plan.read(rows[0]!.results as Parameters<typeof plan.read>[0])
-  const base = (quick ? quickRepliesLink(slug, { conversationId: under, mailbox, ...manage && { manage: true as const } }) : automaticMessagesLink(slug)).to
-  const outbox = inboxScreenLink(slug).to + '/scheduled' + (productId ? '?' + new URLSearchParams({ product_id: productId }) : '')
+  const base = (quick ? quickRepliesLink(slug, { conversationId: under, mailbox, ...manage && { manage: true as const }, inbox }) : automaticMessagesLink(slug, productId, 0, fromSettings)).to
+  const outbox = scheduledMessagesLink(slug, new URLSearchParams({ ...productId && { product_id: productId }, ...fromSettings && { from_settings: fromSettings } })).to
   const detail = (id: string): Link => ({
-    ...link(base + '/' + encodeURIComponent(id) + (productId ? '?' + new URLSearchParams({ product_id: productId }) : ''), 'automatic_message_editor'),
+    ...link(childAddress(base, encodeURIComponent(id)), 'automatic_message_editor'),
     query: { ...(id !== 'new' && { template_id: id }), ...(productId && { product_id: productId }) },
   })
   const t = words(applicationLocale(event))
@@ -406,14 +413,14 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     label('automatic-empty-title', t(quick ? 'no_quick_replies_yet' : 'no_automatic_messages_yet'), 'bold'),
   ]))
   if (pagination.next_offset !== null) body.push({ ...label('automatic-more', t(quick ? 'more_quick_replies' : 'more_automatic_messages'), 'action'), action: {
-    kind: 'append', list_id: 'automatic-list', control_id: 'automatic-more', document: (quick ? quickRepliesLink(slug, { conversationId: under, mailbox, ...manage && { manage: true as const }, offset: pagination.next_offset }) : automaticMessagesLink(slug, productId, pagination.next_offset)).document,
+    kind: 'append', list_id: 'automatic-list', control_id: 'automatic-more', document: (quick ? quickRepliesLink(slug, { conversationId: under, mailbox, ...manage && { manage: true as const }, offset: pagination.next_offset, inbox }) : automaticMessagesLink(slug, productId, pagination.next_offset, fromSettings)).document,
   } })
   if (!quick) body.push({ ...label('automatic-outbox', t('sent_and_upcoming'), 'action'),
     action: { ...link(outbox, 'scheduled_messages'), query: productId ? { product_id: productId } : undefined } })
   if (conversationId && access.manage) body.push({ ...label('quick-replies-manage', t('manage_quick_replies'), 'action'), action: { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { conversationId, mailbox, manage: true }) } })
   // A quick reply list's Back is its route's own: to the conversation, the picker or Messaging settings it was opened from, as Airbnb's Manage quick replies.
   // Automatic messages are at one address: a home's go back to its arrival guide, the business's to Messaging settings.
-  const back_to = quick ? undefined : dashboardBackTo(slug, productId ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}?guide=arrival` : messagingSettingsLink(slug).to)
+  const back_to = quick ? undefined : productId ? dashboardBackTo(slug, `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}?guide=arrival`) : settingsBackTo(slug, fromSettings)
   return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...back_to && { back_to },
     layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
 }
@@ -425,7 +432,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   if (typeof path !== 'string' || !path.startsWith('/dashboard/')) throw bad('Invalid scheduled messages link')
   const url = new URL(path, 'https://blawby.invalid')
   const match = /^\/dashboard\/([^/]+)\/messages\/scheduled$/.exec(url.pathname)
-  if (!match || url.hash || [...url.searchParams.keys()].some(key => !['conversation_id', 'product_id', 'offset'].includes(key) || url.searchParams.getAll(key).length !== 1)) throw bad('Invalid scheduled messages link')
+  if (!match || url.hash || [...url.searchParams.keys()].some(key => !['conversation_id', 'product_id', 'offset', 'from_settings'].includes(key) || url.searchParams.getAll(key).length !== 1)) throw bad('Invalid scheduled messages link')
   const slug = decoded(match[1]!, 'Invalid scheduled messages link')
   const conversationId = url.searchParams.get('conversation_id')
   if (conversationId !== null && !conversationId.trim()) throw bad('Choose one conversation')
@@ -501,7 +508,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   const refresh_control: Node = { kind: 'icon', id: 'scheduled-refresh', icon: 'i-lucide-repeat-2', accessibility_label: t('refresh_status'), style: 'icon', action: { kind: 'refresh' } }
   const heading: Node[] = [{ ...label('scheduled-title-text', title, 'heading'), role: 'heading' }]
   // A conversation's outbox closes to it; a home's goes back to its automatic messages, and the business's to Messaging settings.
-  const back_to = conversationId ? undefined : dashboardBackTo(slug, (productId ? automaticMessagesLink(slug, productId) : messagingSettingsLink(slug)).to)
+  const back_to = conversationId ? undefined : productId ? dashboardBackTo(slug, automaticMessagesLink(slug, productId).to) : settingsBackTo(slug, url.searchParams.get('from_settings'))
   return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...back_to && { back_to }, refresh_control, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', heading), body: group('column', 'scheduled-body', 'body', body) } } }
 }
 
@@ -516,7 +523,7 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
   const variableLabels = messageVariableLabels(organization.vertical)
   return { session_id: session.session.id, screen: {
     title: template.title, presentation: p, header_dismiss: true, layout: { styles,
-      header: { ...label('automatic-name', template.title, 'heading'), role: 'heading' },
+      header: group('row', 'automatic-detail-header', 'headerLine', [{ ...label('automatic-name', template.title, 'pushedTitle'), role: 'heading' }]),
       body: group('column', 'automatic-detail', 'body', [
         { ...label('automatic-content', template.body), insertions: guestMessageInsertions(template.body, key => words(locale)(variableLabels[key])) },
         ...(template.schedule ? [label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical, locale), 'detail')] : []),
@@ -532,7 +539,7 @@ function messageChannelLabel(locale: string, channel: StayChannel): string {
 }
 
 /** Creating or editing an automatic message is one form; its offerings, moments and timing come from the workspace. */
-export async function readMessageTemplateForm(event: H3Event, slug: string, templateId: string, productId?: string, kind: MessageTemplateKind = 'automatic', under?: { conversationId: string; mailbox?: ConversationMailbox }): Promise<CatalogScreenDocument> {
+export async function readMessageTemplateForm(event: H3Event, slug: string, templateId: string, productId?: string, kind: MessageTemplateKind = 'automatic', under?: { conversationId: string; mailbox?: ConversationMailbox }, fromSettings?: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const text = words(locale)
   const creating = templateId === 'new'
@@ -554,7 +561,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId))
     + '?' + new URLSearchParams({ org: slug, ...(quick && { kind }) })
   // A quick reply returns to the list it was opened from: under Messaging settings, or the conversation's Manage list.
-  const returnTo = (quick ? quickRepliesLink(slug, under ? { ...under, manage: true } : {}) : automaticMessagesLink(slug, productId)).to
+  const returnTo = (quick ? quickRepliesLink(slug, under ? { ...under, manage: true } : { inbox: inboxScreenFilters(new URLSearchParams(fromSettings)) }) : automaticMessagesLink(slug, productId, 0, fromSettings)).to
   // A quick reply is deleted as one, scheduled or not; what the confirmation says follows whether it has sends waiting.
   const remove = text(quick ? 'delete_quick_reply' : 'delete_automatic_message')
   const title = template?.title ?? text(quick ? 'new_quick_reply' : 'new_automatic_message')

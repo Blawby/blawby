@@ -501,14 +501,14 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     if (head?.documentPath !== level.documentPath) return undefined
     return head.generation === store.generation(level.documentPath) ? head : { ...head, stale: true }
   }
-  // The row a list opens by itself, last open beside it: a panel that took its place closes to that row, not to the list's first.
+  // The row a list opens by itself, last open beside it: a panel that took its place closes to that row, not to the list's first. Kept per list as it is filtered and searched.
   const opensRow = (index: DashboardLevel, path: string) => { const row = index.autoOpenOnce ? undefined : headFor(index)?.auto_open; return row !== undefined && resolveDashboardRoute(row)?.id === resolveDashboardRoute(path)?.id }
   const rows = useRef(new Map<string, string>())
-  for (const [index, level] of levels.entries()) if (index > 0 && opensRow(levels[index - 1]!, level.path)) rows.current.set(levels[index - 1]!.path, level.path)
+  for (const [index, level] of levels.entries()) if (index > 0 && opensRow(levels[index - 1]!, level.path)) rows.current.set(levels[index - 1]!.documentPath, level.path)
   const exitOf = (at: number) => {
     const parent = at > 0 ? headFor(levels[at - 1]!) : undefined
     if (parent && !parent.stale && parent.create_open) return upOf(at - 1) ?? upOf(at)
-    const row = levels[at]!.aside && !dialog ? rows.current.get(levels[at - 1]!.path) : undefined
+    const row = levels[at]!.aside && !dialog ? rows.current.get(levels[at - 1]!.documentPath) : undefined
     return row && opensRow(levels[at - 1]!, row) ? screenAddress(row, new URLSearchParams(search), levels[at]!.query) : upOf(at)
   }
   const end = levels.length - 1

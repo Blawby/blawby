@@ -3817,14 +3817,15 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page).toHaveURL(`${settings}?unread=1`)
     await panel.getByTestId('dashboard-navbar-close').click()
     await expect(page).toHaveURL(`${messages}?unread=1`)
-    // Past, Blocked and Sent and upcoming, opened from them, go back to them.
-    for (const [name, url, id] of [['Past conversations', `${messages}/past?from_settings=1`, 'messages-past'], ['Blocked guests', `${messages}/blocked`, 'messages-blocked'],
-      ['Sent and upcoming', `${messages}/scheduled`, 'scheduled-guest-messages']] as const) {
-      await open(page, settings)
+    // What they open goes back to them, still over the inbox as it was filtered.
+    for (const [name, url, id] of [['Past conversations', 'past?from_settings=unread%3D1', 'messages-past'], ['Blocked guests', 'blocked?from_settings=unread%3D1', 'messages-blocked'],
+      ['Sent and upcoming', 'scheduled?from_settings=unread%3D1', 'scheduled-guest-messages'], ['Automatic messages', 'automatic?from_settings=unread%3D1', 'automatic-messages'],
+      ['Quick replies', 'settings/quick-replies?unread=1', 'quick-replies']] as const) {
+      await open(page, `${settings}?unread=1`)
       await panel.getByText(name, { exact: true }).click()
-      await expect(page).toHaveURL(url)
+      await expect(page).toHaveURL(`${messages}/${url}`)
       await back(id).click()
-      await expect(page).toHaveURL(settings)
+      await expect(page).toHaveURL(`${settings}?unread=1`)
     }
     // On a wide screen the panel closes to the conversation that was open, not the list's first, and Automatic messages keeps the list beside it.
     await page.setViewportSize({ width: 1440, height: 900 })

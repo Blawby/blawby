@@ -3574,7 +3574,7 @@
   "cms.value_1_linked": "{value_1} vinculada",
   "cms.value_1_location_inactive": "{value_1} · Ubicación inactiva",
   "cms.value_1_logo": "Logo de {value_1}",
-  "cms.value_1_made_to_order": "· {value_1} bajo pedido",
+  "cms.value_1_made_to_order": "{value_1} bajo pedido",
   "cms.value_1_menu": "Menú de {value_1}",
   "cms.value_1_more": "+ {value_1} más",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1} debe ser una foto JPEG, PNG, WebP, GIF o AVIF de hasta 10 MB.",
@@ -6509,5 +6509,12 @@
   "vertical.experience.page_empty": "Esta página está vacía. Añada secciones para que los clientes conozcan su negocio y lo que ofrece.",
   "vertical.lodging.page_empty": "Esta página está vacía. Añada secciones para que los huéspedes conozcan sus alojamientos.",
   "vertical.service.page_empty": "Esta página está vacía. Añada secciones para que los visitantes conozcan su despacho y sus servicios.",
-  "vertical.agency.page_empty": "Esta página está vacía. Añada secciones para que los clientes conozcan su trabajo y lo que ofrece."
+  "vertical.agency.page_empty": "Esta página está vacía. Añada secciones para que los clientes conozcan su trabajo y lo que ofrece.",
+  "cms.cancellation_reason_guest_cancelled": "Cancelada por el huésped",
+  "cms.cancellation_reason_guest_withdrew": "El huésped retiró la solicitud",
+  "cms.cancellation_reason_stay_request_expired": "La solicitud venció",
+  "cms.cancellation_reason_host_rejected": "Rechazada por el anfitrión",
+  "cms.cancellation_reason_host_cancelled": "Cancelada por el anfitrión",
+  "cms.cancellation_reason_payment_failed": "El pago no se completó",
+  "cms.add_count_photos": "Añade {count} fotos"
 }

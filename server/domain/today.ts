@@ -236,7 +236,7 @@ async function presentToday(
         const left = segments[moving]!, next = segments[moving + 1]!
         const clock = record.ends_at.length > 10 ? localPartsAt(new Date(record.ends_at), zone) : null
         const at = clock ? localDateTimeToInstant(day, `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`, zone, 'compatible').toISOString() : null
-        add({ ...base, day, draft: null, image_url: picture('product', next.product_id), line: next.name, id: `move:${record.id}`, noun: 'reservation',
+        add({ ...base, day, draft: null, image_url: picture('product', next.product_id), line: null, id: `move:${record.id}`, noun: 'reservation',
           order: at ? [0, at] : [1, ''], when: at ? time(at, zone) : platformText(locale, 'stay.all_day'),
           headline: platformText(locale, 'cms_metadata.today.group_moves_from_home_to_home', { group: Who, from: left.name, to: next.name }), action })
       } else if (end === day) {

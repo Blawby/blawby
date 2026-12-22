@@ -90,7 +90,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const inCurrency = (result: D1Result, currency: string) => ({ ...result, results: (result.results as Array<{ currency: string }>).filter(row => row.currency === currency) })
   const currencies = [...new Set([...paymentResult.results, ...channelResult.results].map(row => (row as { currency: string }).currency))]
   const monthly = earningsAllowed ? (currencies.length ? currencies : [organization.default_currency]).map(currency => ({
-    currency, ...earningsYear([inCurrency(paymentResult, currency), inCurrency(channelResult, currency)], year, organization.timezone),
+    currency, ...earningsYear([inCurrency(paymentResult, currency), inCurrency(channelResult, currency)], year),
   })) : []
   const reviews = rows[earned + insights.queries.length]!.results[0] as { count: number; rating: number | null }
   const totals = monthly.map(({ currency, months }) => {

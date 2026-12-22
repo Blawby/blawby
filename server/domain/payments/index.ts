@@ -124,6 +124,10 @@ const PAYMENT_GUEST_SQL = (field: 'name' | 'email') => `(SELECT json_extract(pc.
       WHEN 'membership' THEN (SELECT json_extract(pf.price_snapshot_json, '$.membership.conversation_id') FROM payments pf WHERE pf.organization_id = p.organization_id
         AND pf.subject_type = 'membership' AND pf.subject_id = p.subject_id AND json_type(pf.price_snapshot_json, '$.membership.conversation_id') = 'text' LIMIT 1) END))`
 
+/** A payment's clock: its place's, or the business's when it was bought online. Every screen dates the payment by it. */
+export const paymentTimezoneSql = (payment: string) => `COALESCE((SELECT l.timezone FROM business_locations l WHERE l.organization_id = ${payment}.organization_id AND l.id = ${payment}.location_id),
+  (SELECT o.timezone FROM organization o WHERE o.id = ${payment}.organization_id))`
+
 /**
  * The person named on the payment `p`: the paying account when it has a name; otherwise the guest its reservation, order or membership carries.
  * PAYER_EMAIL_SQL and PAYER_IMAGE_SQL are always that same person's. Transactions, a payment's detail and receipts, the refund form and its approval, and the payment

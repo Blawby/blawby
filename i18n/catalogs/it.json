@@ -3574,7 +3574,7 @@
   "cms.value_1_linked": "{value_1} collegato",
   "cms.value_1_location_inactive": "{value_1} · Sede inattiva",
   "cms.value_1_logo": "Logo di {value_1}",
-  "cms.value_1_made_to_order": "· {value_1} realizzati su ordinazione",
+  "cms.value_1_made_to_order": "{value_1} realizzati su ordinazione",
   "cms.value_1_menu": "Menu di {value_1}",
   "cms.value_1_more": "+ altri {value_1}",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1} deve essere una foto JPEG, PNG, WebP, GIF o AVIF fino a 10 MB.",
@@ -6509,5 +6509,12 @@
   "vertical.experience.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché i clienti conoscano la tua attività e la tua offerta.",
   "vertical.lodging.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché gli ospiti conoscano i tuoi alloggi.",
   "vertical.service.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché i visitatori conoscano il tuo studio e i tuoi servizi.",
-  "vertical.agency.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché i clienti conoscano il tuo lavoro e la tua offerta."
+  "vertical.agency.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché i clienti conoscano il tuo lavoro e la tua offerta.",
+  "cms.cancellation_reason_guest_cancelled": "Cancellata dall’ospite",
+  "cms.cancellation_reason_guest_withdrew": "L’ospite ha ritirato la richiesta",
+  "cms.cancellation_reason_stay_request_expired": "La richiesta è scaduta",
+  "cms.cancellation_reason_host_rejected": "Rifiutata dall’host",
+  "cms.cancellation_reason_host_cancelled": "Cancellata dall’host",
+  "cms.cancellation_reason_payment_failed": "Il pagamento non è andato a buon fine",
+  "cms.add_count_photos": "Aggiungi {count} foto"
 }

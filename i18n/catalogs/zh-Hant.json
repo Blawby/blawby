@@ -3574,7 +3574,7 @@
   "cms.value_1_linked": "已連結{value_1}",
   "cms.value_1_location_inactive": "{value_1} · 地點未啟用",
   "cms.value_1_logo": "{value_1}標誌",
-  "cms.value_1_made_to_order": "· {value_1}件接單製作",
+  "cms.value_1_made_to_order": "{value_1}件接單製作",
   "cms.value_1_menu": "{value_1}菜單",
   "cms.value_1_more": "另有{value_1}個",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1}必須是大小不超過10 MB的 JPEG、PNG、WebP、GIF 或 AVIF 照片。",
@@ -6509,5 +6509,12 @@
   "vertical.experience.page_empty": "此頁面是空的。新增區塊，讓客戶了解您的業務與服務。",
   "vertical.lodging.page_empty": "此頁面是空的。新增區塊，讓房客了解您的房源。",
   "vertical.service.page_empty": "此頁面是空的。新增區塊，讓訪客了解您的事務所與服務。",
-  "vertical.agency.page_empty": "此頁面是空的。新增區塊，讓客戶了解您的作品與服務。"
+  "vertical.agency.page_empty": "此頁面是空的。新增區塊，讓客戶了解您的作品與服務。",
+  "cms.cancellation_reason_guest_cancelled": "由房客取消",
+  "cms.cancellation_reason_guest_withdrew": "房客撤回了申請",
+  "cms.cancellation_reason_stay_request_expired": "申請已過期",
+  "cms.cancellation_reason_host_rejected": "由房東婉拒",
+  "cms.cancellation_reason_host_cancelled": "由房東取消",
+  "cms.cancellation_reason_payment_failed": "付款未成功",
+  "cms.add_count_photos": "新增 {count} 張相片"
 }

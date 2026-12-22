@@ -69,7 +69,7 @@ function YearMonths({ year, ink, go, activeDay }: { year: Year; ink: CatalogInk;
 }
 
 export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay, selection, selectedNights, aside, hideTitle, reveal }: {
-  grid?: Grid; year?: Year; ink: CatalogInk; go(to: string): void; activeDay?: string
+  grid?: Grid; year?: Year; ink: CatalogInk; go(to: string, day?: string): void; activeDay?: string
   selection?: { selecting: boolean; range: { from: string; to: string } | null; choose(day: string): void }
   selectedNights?: { from: string; to: string }
   aside?: React.ReactNode; hideTitle?: boolean
@@ -129,15 +129,17 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
                 {days.map(day => {
                   const cancelled = new Set(day.cancelled_entry_indexes)
                   const tint = day.in_month ? ink.text : ink.secondary
-                  const picked = activeDay === day.date || Boolean(
+                  // Only a day that opens as a day can be the one open beside the grid: a home's nights open as a selection.
+                  const opened = activeDay === day.date && Boolean(day.to?.includes(`/calendar/${day.date}`))
+                  const picked = opened || Boolean(
                     selectedNights && day.date >= selectedNights.from && day.date < selectedNights.to ||
                     selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
                   const selectable = Boolean(day.to && day.selectable !== false)
-                  const open = day.to ? link(day.to, () => go(day.to!)) : {}
+                  const open = day.to ? link(day.to, () => go(day.to!, day.date)) : {}
                   const marked = day.in_month && day.date === today
                   return <View key={day.date} testID={`day-${day.date}`} style={{ width: `${100 / 7}%`, paddingHorizontal: 2 }}>
                     <Pressable accessibilityLabel={day.accessibility_label}
-                      {...(selection?.selecting ? { 'aria-pressed': picked } : { 'aria-current': activeDay === day.date ? 'page' as const : marked ? 'date' as const : undefined })}
+                      {...(selection?.selecting ? { 'aria-pressed': picked } : { 'aria-current': opened ? 'page' as const : marked ? 'date' as const : undefined })}
                       disabled={selection?.selecting ? !selectable : !day.to}
                       {...(selection?.selecting ? { accessibilityRole: 'button' as const, onPress: () => selection.choose(day.date) } : open)}
                       style={({ hovered }: { hovered?: boolean }) => ({ flex: 1, minHeight: height, minWidth: 0, overflow: 'hidden', alignItems: 'center',

@@ -3609,7 +3609,7 @@
   "cms.value_1_linked": "เชื่อมโยง {value_1} แล้ว",
   "cms.value_1_location_inactive": "{value_1} · สถานที่ไม่ใช้งาน",
   "cms.value_1_logo": "โลโก้ {value_1}",
-  "cms.value_1_made_to_order": "· ผลิตตามสั่ง {value_1}",
+  "cms.value_1_made_to_order": "ผลิตตามสั่ง {value_1}",
   "cms.value_1_menu": "เมนู {value_1}",
   "cms.value_1_more": "+ อีก {value_1}",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1} ต้องเป็นรูปภาพ JPEG, PNG, WebP, GIF หรือ AVIF ขนาดไม่เกิน 10 MB",
@@ -6509,5 +6509,12 @@
   "vertical.experience.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ลูกค้ารู้จักธุรกิจและสิ่งที่คุณนำเสนอ",
   "vertical.lodging.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้แขกรู้จักที่พักของคุณ",
   "vertical.service.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ผู้เยี่ยมชมรู้จักสำนักงานและบริการของคุณ",
-  "vertical.agency.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ลูกค้ารู้จักผลงานและสิ่งที่คุณนำเสนอ"
+  "vertical.agency.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ลูกค้ารู้จักผลงานและสิ่งที่คุณนำเสนอ",
+  "cms.cancellation_reason_guest_cancelled": "ยกเลิกโดยผู้เข้าพัก",
+  "cms.cancellation_reason_guest_withdrew": "ผู้เข้าพักถอนคำขอ",
+  "cms.cancellation_reason_stay_request_expired": "คำขอหมดอายุแล้ว",
+  "cms.cancellation_reason_host_rejected": "ปฏิเสธโดยเจ้าของที่พัก",
+  "cms.cancellation_reason_host_cancelled": "ยกเลิกโดยเจ้าของที่พัก",
+  "cms.cancellation_reason_payment_failed": "การชำระเงินไม่สำเร็จ",
+  "cms.add_count_photos": "เพิ่มรูปภาพ {count} รูป"
 }

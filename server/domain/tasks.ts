@@ -848,7 +848,10 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const day = (instant: string) => formatTimestamp(instant, locale, zone, { weekday: 'short', month: 'short', day: 'numeric' })
   const calendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
   const sameDay = (a: string, b: string) => localDateAt(new Date(a), zone) === localDateAt(new Date(b), zone)
-  const product = row.product_id ? context.product(row.product_id) : null
+  // Work about a booking names the home the booking is at now, as Today does; a clean is of the home it was made for.
+  const about = row.kind === 'message_delivery' ? context.messages.get(row.subject_id!)?.booking_id : row.kind === 'booking_review' || row.kind === 'booking_change' ? row.subject_id : null
+  const product_id = (about && context.stay(about)?.product_id) || row.product_id
+  const product = product_id ? context.product(product_id) : null
   const place = product?.name ?? (row.location_id ? context.locations.get(row.location_id) ?? null : null)
   const member = row.assigned_member_id ? context.people.get(row.assigned_member_id) : null
   const assignee: TaskPerson | null = row.assigned_member_id && member ? { type: 'member', id: row.assigned_member_id, name: member.userId === viewer.principal.userId ? ct('you_08b041') : member.name, initial: initialOf(member.name), you: member.userId === viewer.principal.userId } : null

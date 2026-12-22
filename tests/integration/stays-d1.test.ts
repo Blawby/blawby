@@ -2720,7 +2720,7 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     // Today, the stay is one card: the guest moves from the cabin to the lake.
     const todayPlan = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date() })
     const cards = (await todayPlan.read(await executeBatch(db, todayPlan.queries))).cards.filter(card => /^(move|moves-in|moves-out|staying|arrival|departure):/.test(card.id) && card.id.includes(stay.id))
-    assert.deepEqual(cards.map(card => [card.id, card.line, card.headline.replace(/^.* moves /, 'moves ')]), [[`move:${stay.id}`, 'Lake', 'moves from Cabin to Lake']])
+    assert.deepEqual(cards.map(card => [card.id, card.line, card.headline.replace(/^.* moves /, 'moves ')]), [[`move:${stay.id}`, null, 'moves from Cabin to Lake']])
     // The cabin turns over on the move date; the stay's checkout turnover is the lake's.
     const turnovers = await db.prepare("SELECT dedupe_key, product_id, status FROM tasks WHERE kind = 'turnover' AND subject_id = ? ORDER BY dedupe_key").bind(stay.id).all()
     assert.deepEqual(turnovers.results, [{ dedupe_key: `turnover:${stay.id}`, product_id: lake.id, status: 'open' }, { dedupe_key: `turnover:${stay.id}:${cabin.id}:2027-03-02`, product_id: cabin.id, status: 'open' }])

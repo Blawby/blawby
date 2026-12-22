@@ -3609,7 +3609,7 @@
   "cms.value_1_linked": "Đã liên kết {value_1}",
   "cms.value_1_location_inactive": "{value_1} · Địa điểm ngừng hoạt động",
   "cms.value_1_logo": "Logo {value_1}",
-  "cms.value_1_made_to_order": "· {value_1} làm theo đơn",
+  "cms.value_1_made_to_order": "{value_1} làm theo đơn",
   "cms.value_1_menu": "Thực đơn {value_1}",
   "cms.value_1_more": "+ {value_1} mục nữa",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1} phải là ảnh JPEG, PNG, WebP, GIF hoặc AVIF tối đa 10 MB.",
@@ -6509,5 +6509,12 @@
   "vertical.experience.page_empty": "Trang này đang trống. Hãy thêm các phần để khách hàng tìm hiểu về doanh nghiệp và những gì bạn cung cấp.",
   "vertical.lodging.page_empty": "Trang này đang trống. Hãy thêm các phần để khách lưu trú tìm hiểu về chỗ ở của bạn.",
   "vertical.service.page_empty": "Trang này đang trống. Hãy thêm các phần để khách truy cập tìm hiểu về văn phòng và dịch vụ của bạn.",
-  "vertical.agency.page_empty": "Trang này đang trống. Hãy thêm các phần để khách hàng tìm hiểu về công việc và những gì bạn cung cấp."
+  "vertical.agency.page_empty": "Trang này đang trống. Hãy thêm các phần để khách hàng tìm hiểu về công việc và những gì bạn cung cấp.",
+  "cms.cancellation_reason_guest_cancelled": "Khách đã hủy",
+  "cms.cancellation_reason_guest_withdrew": "Khách đã rút lại yêu cầu",
+  "cms.cancellation_reason_stay_request_expired": "Yêu cầu đã hết hạn",
+  "cms.cancellation_reason_host_rejected": "Chủ nhà đã từ chối",
+  "cms.cancellation_reason_host_cancelled": "Chủ nhà đã hủy",
+  "cms.cancellation_reason_payment_failed": "Thanh toán không thành công",
+  "cms.add_count_photos": "Thêm {count} ảnh"
 }

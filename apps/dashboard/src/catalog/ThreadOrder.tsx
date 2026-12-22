@@ -95,7 +95,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     {open ? <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
       {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{error}</Text>}
       {order.lines.map(line => <View key={line.id} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
-        <Text style={{ ...text, flex: 1 }}>{line.title}{line.variant_title ? ` · ${line.variant_title}` : ''} × {line.quantity}{line.made_to_order_quantity ? ` ${L('cms.value_1_made_to_order', { value_1: line.made_to_order_quantity })}` : ''}</Text>
+        <Text style={{ ...text, flex: 1 }}>{line.title}{line.variant_title ? ` · ${line.variant_title}` : ''} × {line.quantity}{line.made_to_order_quantity ? ` · ${L('cms.value_1_made_to_order', { value_1: line.made_to_order_quantity })}` : ''}</Text>
         <Text style={text}>{money(line.unit_amount * line.quantity)}</Text></View>)}
       {order.delivery_method === 'shipping' ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.secondary }}>{L('cms.shipping_value_1', { value_1: order.shipping_rate_name ?? '' })}</Text><Text style={{ color: ink.secondary }}>{money(order.shipping_amount)}</Text></View> : null}
       {order.payment?.refunded_amount ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ ...text, fontWeight: '500' }}>{L('cms.refunded')}</Text><Text style={{ ...text, fontWeight: '500' }}>{`−${money(order.payment.refunded_amount)}`}</Text></View> : null}

@@ -17,7 +17,7 @@ import { calendarDate, clockTime, conversationEventActor, conversationEventText,
 import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
-import { indexedFieldSql, indexedLastFieldSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
+import { foldedFieldsSql, indexedFieldSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { jobPostMatchSql, taskScopeSql, taskStatusLabelKey, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { foldSearchText, searchWords } from '~/shared/search'
@@ -114,6 +114,9 @@ const jobPostSql = (thread: string) => `job.dedupe_key > 'team:' || ${thread}.id
 const jobConversationSql = (thread: string) => `EXISTS (SELECT 1 FROM messages job WHERE ${jobPostSql(thread)})`
 /** A job this member may see, by the task list's own rule; `m` is their membership. */
 const jobVisibleSql = (task: string, user: string) => taskScopeSql(task, () => ({ organization: `${task}.organization_id`, user, member: 'm.id', organizationWide: roleMatchesSql('m.role', rolesAllowing({ task: ['assign'] })) }))
+/** The jobs posted in a conversation, each by its post's key. */
+const postedJobsSql = (thread: string) => `messages job CROSS JOIN tasks t ON t.organization_id = ${thread}.organization_id AND t.id = substr(job.dedupe_key, length('team:' || ${thread}.id || ':job:') + 1,
+          instr(substr(job.dedupe_key, length('team:' || ${thread}.id || ':job:') + 1), ':') - 1) WHERE ${jobPostSql(thread)}`
 /** The last a job's conversation was told of a job: what someone who may see none of its jobs reads of the one they had. */
 const toldJobSql = (thread: string, id = 'id') => `(SELECT told.id FROM messages told WHERE told.conversation_id = ${thread}.${id} AND told.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
       AND json_type(told.payload_json, '$.job') = 'object' ORDER BY told.sequence DESC LIMIT 1)`
@@ -125,10 +128,8 @@ const toldJobSql = (thread: string, id = 'id') => `(SELECT told.id FROM messages
  */
 const jobTaskSql = () => `
     LEFT JOIN tasks job_task ON gt.kind = 'team' AND job_task.organization_id = gt.organization_id AND job_task.id = (
-      SELECT t.id FROM messages job CROSS JOIN tasks t ON t.organization_id = gt.organization_id AND t.id = substr(job.dedupe_key, length('team:' || gt.id || ':job:') + 1,
-        instr(substr(job.dedupe_key, length('team:' || gt.id || ':job:') + 1), ':') - 1)
-      WHERE ${jobPostSql('gt')} AND ${jobVisibleSql('t', 'page.viewer_user_id')}
-      ORDER BY (t.status = 'open' AND ${jobPostMatchSql('t', 'job')}) DESC, COALESCE(instr(latest.dedupe_key, t.id), 0) > 0 DESC, job.sequence DESC LIMIT 1)
+      SELECT id FROM (SELECT t.id, job.sequence, COALESCE(instr(latest.dedupe_key, t.id), 0) > 0 AS told_last, t.status = 'open' AND ${jobPostMatchSql('t', 'job')} AS held
+        FROM ${postedJobsSql('gt')} AND ${jobVisibleSql('t', 'page.viewer_user_id')}) ORDER BY held DESC, told_last DESC, sequence DESC LIMIT 1)
     LEFT JOIN messages told_job ON told_job.id = CASE WHEN gt.kind = 'team' AND job_task.id IS NULL AND ${jobConversationSql('gt')} THEN ${toldJobSql('gt')} END`
 
 /** The guest whose checkout a clean follows, from the stay's own conversation. */
@@ -139,9 +140,21 @@ const cleanGuestSql = (thread: string) => `(SELECT json_extract(stay.payload_jso
 const CLEAN_POST_WORDS = platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim()
 const firstWordSql = (text: string) => `(SELECT substr(name, 1, instr(name || ' ', ' ') - 1) FROM (SELECT trim(${text}) AS name))`
 const bookerNameSql = (booker: string) => indexedFieldSql('conversations', booker, "json_extract(payload_json, '$.guest.name')")
-/** Whether a stay's team conversation is about a clean this member may see. */
-const visibleCleanSql = (thread: string, user: string) => `EXISTS (SELECT 1 FROM tasks t WHERE t.subject_type = 'booking' AND t.subject_id = ${thread}.booking_id AND t.organization_id = ${thread}.organization_id AND t.kind = 'turnover'
-      AND EXISTS (SELECT 1 FROM messages post WHERE post.dedupe_key > 'team:' || ${thread}.id || ':job:' || t.id || ':' AND post.dedupe_key < 'team:' || ${thread}.id || ':job:' || t.id || ';') AND ${jobVisibleSql('t', user)})`
+
+/**
+ * The words an open job's row shows now, for a member who may see it: a repair's title or a guest renamed since the job was posted, and the
+ * home. Open jobs only, read through the organization's open tasks; a closed one is found by what its conversation was told. Binds the terms.
+ */
+const openJobWordsSql = (organization: string, user: string, access: string) => `SELECT id, word FROM (WITH shown(id, text) AS MATERIALIZED (
+      SELECT thread.rowid, CASE t.kind WHEN 'turnover' THEN CASE WHEN thread.name IS NULL THEN (SELECT ${firstWordSql(bookerNameSql('booker'))} FROM conversations booker
+            WHERE booker.organization_id = t.organization_id AND booker.booking_id = thread.booking_id AND booker.kind = 'booking') END ELSE ${foldedFieldsSql(['t.title'])} END
+          || char(10) || COALESCE((SELECT ${indexedFieldSql('product_stay_configs', 'config', 'internal_name')} FROM product_stay_configs config WHERE config.organization_id = t.organization_id AND config.product_id = t.product_id), '')
+      FROM tasks t INDEXED BY tasks_status_due_idx CROSS JOIN conversations thread ON thread.id IN (
+          SELECT c.id FROM conversations c WHERE t.kind = 'turnover' AND t.subject_type = 'booking' AND c.organization_id = t.organization_id AND c.booking_id = t.subject_id AND c.kind = 'team'
+          UNION ALL SELECT c.id FROM conversations c WHERE t.kind = 'maintenance' AND c.organization_id = t.organization_id AND c.location_id = t.location_id AND c.booking_id IS NULL AND c.kind = 'team')
+      WHERE t.organization_id = ${organization} AND t.status = 'open' AND t.kind IN ('turnover', 'maintenance') AND ${jobVisibleSql('t', user)} AND ${access}
+        AND EXISTS (SELECT 1 FROM messages post WHERE post.dedupe_key > 'team:' || thread.id || ':job:' || t.id || ':' AND post.dedupe_key < 'team:' || thread.id || ':job:' || t.id || ';')
+    ) SELECT shown.id, term.key AS word FROM shown CROSS JOIN json_each(?) term WHERE instr(shown.text, term.value) > 0)`
 
 /**
  * A clean is titled in the reader's language when it is read ("Clean up after Omar's group of 2"), so the index holds its guest and home but
@@ -185,13 +198,13 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const candidates = indexed.length ? `SELECT id FROM matched WHERE word IN (${indexed.join()}) GROUP BY id HAVING count(DISTINCT word) = ${indexed.length}` : `SELECT DISTINCT id FROM matched WHERE word >= ${words.length}`
   return { terms, params: [JSON.stringify(answers.map(answer => [answer.named, answer.many, answer.word, answer.party, answer.name]))], sql: `SELECT id, word FROM (
       WITH candidate AS MATERIALIZED (${candidates}), clean AS MATERIALIZED (
-        SELECT thread.rowid AS id, thread.id AS thread_id, thread.organization_id, thread.booking_id, ${visibleCleanSql('thread', user)} AS visible
+        SELECT thread.rowid AS id, thread.id AS thread_id, thread.organization_id, thread.booking_id, EXISTS (SELECT 1 FROM ${postedJobsSql('thread')} AND ${jobVisibleSql('t', user)}) AS visible
         FROM candidate CROSS JOIN conversations thread ON thread.rowid = candidate.id WHERE thread.kind = 'team' AND thread.booking_id IS NOT NULL AND thread.name IS NULL
       ), titled(id, name, party) AS MATERIALIZED (
         SELECT clean.id, (SELECT ${firstWordSql(bookerNameSql('booker'))} FROM conversations booker
-            WHERE booker.organization_id = clean.organization_id AND booker.booking_id = clean.booking_id AND booker.kind = 'booking'), stay.adults + stay.children
+            WHERE booker.organization_id = clean.organization_id AND booker.booking_id = clean.booking_id AND booker.kind = 'booking'), stay.party_size
         FROM clean CROSS JOIN bookings stay ON stay.id = clean.booking_id WHERE clean.visible
-        UNION ALL SELECT clean.id, ${indexedLastFieldSql('messages', 'told')}, json_extract(told.payload_json, '$.job.party')
+        UNION ALL SELECT clean.id, ${foldedFieldsSql(["json_extract(told.payload_json, '$.job.guest')"])}, json_extract(told.payload_json, '$.job.party')
         FROM clean CROSS JOIN messages told ON told.id = ${toldJobSql('clean', 'thread_id')} WHERE NOT clean.visible
       ) SELECT titled.id, json_extract(answer.value, '$[2]') AS word FROM titled CROSS JOIN json_each(?) answer
         WHERE json_extract(answer.value, '$[0]') = (titled.name <> '') AND json_extract(answer.value, '$[1]') = (titled.party > 1)
@@ -231,38 +244,30 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   // Search covers Current and Past (#2103): the mailbox narrows only a list nobody is searching. Blocked stays out of search.
   const searchUser = typeof opts.userId === 'string' ? `'${opts.userId.replaceAll("'", "''")}'` : opts.userId.sql
   const titled = opts.q && !opts.buyerAudience ? cleanTitleWords(opts.q, opts.locale ?? 'en', searchUser) : null
-  // Every term looked up, by the key its hits carry.
-  const wordList = opts.q ? `'${JSON.stringify([...searchWords(opts.q), ...titled?.terms ?? []]).replaceAll("'", "''").replaceAll('?', '\\u003f')}'` : null
+  const organization = organizationId === null || typeof organizationId !== 'string' ? organizationId?.sql : `'${organizationId.replaceAll("'", "''")}'`
   const search = opts.q ? searchMatchSql(opts.q, hits => {
     const access = participantGuard('thread', { sql: searchUser }, opts.buyerAudience ? 'guest' : 'member').sql
     const found = [
-      // A clean's row names the stay's guest as they are called now, which the stay's own conversation holds.
-      opts.buyerAudience ? `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN conversations thread
-        WHERE ${searchIndexMatch('conversations', 'thread', 'hit')} AND ${access} AND thread.user_id = ${searchUser}`
-        : `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN conversations found CROSS JOIN conversations thread
-        WHERE ${searchIndexMatch('conversations', 'found', 'hit')} AND thread.id IN (SELECT found.id UNION ALL SELECT clean.id FROM conversations clean
-          WHERE found.kind = 'booking' AND clean.organization_id = found.organization_id AND clean.booking_id = found.booking_id AND clean.kind = 'team' AND clean.name IS NULL
-            AND instr(${firstWordSql(bookerNameSql('found'))}, json_extract(${wordList}, '$[' || hit.word || ']')) > 0 AND ${visibleCleanSql('clean', searchUser)}) AND ${access}`,
+      `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN conversations thread
+        WHERE ${searchIndexMatch('conversations', 'thread', 'hit')} AND ${access}${opts.buyerAudience ? ` AND thread.user_id = ${searchUser}` : ''}`,
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN messages entry CROSS JOIN conversations thread
         WHERE ${searchIndexMatch('messages', 'entry', 'hit')} AND thread.id = entry.conversation_id AND ${access}
-          AND ${opts.buyerAudience ? guestVisibleSql('entry', `thread.user_id = ${searchUser}`)
-    // A repair's post is found by the title it has now only by those who may see the repair; its words are everyone's in the conversation.
-    : `(json_extract(entry.payload_json, '$.job.title') IS NULL OR instr(entry.body, json_extract(entry.payload_json, '$.job.title')) > 0
-            OR EXISTS (SELECT 1 FROM tasks t WHERE t.organization_id = entry.organization_id AND t.id = json_extract(entry.payload_json, '$.job.task_id') AND ${jobVisibleSql('t', searchUser)}))`}`,
+          ${opts.buyerAudience ? `AND ${guestVisibleSql('entry', `thread.user_id = ${searchUser}`)}` : ''}`,
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN business_locations place CROSS JOIN conversations thread
         WHERE ${searchIndexMatch('business_locations', 'place', 'hit')} AND thread.organization_id = place.organization_id AND thread.location_id = place.id AND ${access}`,
     ]
-    // A clean's row shows the stay's home only to those who may see the clean.
+    // A job's conversation is found by its home as it was told of it and, while open, as it is now.
     if (!opts.buyerAudience) found.push(
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN product_stay_configs home CROSS JOIN bookings booking CROSS JOIN conversations thread
         WHERE ${searchIndexMatch('product_stay_configs', 'home', 'hit')} AND booking.organization_id = home.organization_id AND booking.product_id = home.product_id
-          AND thread.organization_id = booking.organization_id AND thread.booking_id = booking.id AND (thread.kind <> 'team' OR NOT ${jobConversationSql('thread')} OR ${visibleCleanSql('thread', searchUser)}) AND ${access}`,
+          AND thread.organization_id = booking.organization_id AND thread.booking_id = booking.id AND NOT (thread.kind = 'team' AND ${jobConversationSql('thread')}) AND ${access}`,
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN product_stay_configs home CROSS JOIN channel_threads channel CROSS JOIN conversations thread
         WHERE ${searchIndexMatch('product_stay_configs', 'home', 'hit')} AND channel.organization_id = home.organization_id AND channel.product_id = home.product_id
           AND thread.organization_id = channel.organization_id AND thread.id = channel.conversation_id AND ${access}`,
     )
     return found.join(' UNION ALL ')
   }, { sources: opts.buyerAudience ? ['conversations', 'messages', 'business_locations'] : ['conversations', 'messages', 'business_locations', 'product_stay_configs'], organization: organizationId,
+    ...!opts.buyerAudience && { unindexed: { sql: openJobWordsSql(organization!, searchUser, participantGuard('thread', { sql: searchUser }, 'member').sql), params: [JSON.stringify([...searchWords(opts.q), ...titled?.terms ?? []])] } },
     ...titled && { derived: titled } }) : null
   if (search) { where += ' AND gt.rowid = found.id'; params.unshift(...search.params) }
   where += ` AND (${HAS_CONVERSATION_SQL}${opts.buyerAudience ? ' OR gt.user_id IS NOT me.user_id' : ''}) AND ${SESSION_WRITTEN_SQL}`
@@ -380,7 +385,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       (SELECT ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_number,
       booked_product.kind AS product_kind, o.vertical,
       job_task.id AS job_id, job_task.kind AS job_kind, job_task.status AS job_status, job_task.title AS job_title, job_task.starts_at AS job_starts_at, job_task.due_at AS job_due_at, job_task.notes AS job_notes,
-      CASE WHEN job_task.kind = 'turnover' THEN ${cleanGuestSql('gt')} END AS job_guest_name, op.adults + op.children AS job_party, json_extract(told_job.payload_json, '$.job') AS told_job,
+      CASE WHEN job_task.kind = 'turnover' THEN ${cleanGuestSql('gt')} END AS job_guest_name, op.party_size AS job_party, json_extract(told_job.payload_json, '$.job') AS told_job,
       -- The listing's cover, as Airbnb's inbox shows it beside each conversation.
       (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id

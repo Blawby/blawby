@@ -126,7 +126,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     COALESCE((SELECT COALESCE(home.internal_name, p.name) FROM products p LEFT JOIN product_stay_configs home ON home.organization_id = p.organization_id AND home.product_id = p.id
       WHERE p.organization_id = t.organization_id AND p.id = t.product_id), (SELECT title FROM business_locations WHERE organization_id = t.organization_id AND id = t.location_id)) AS home,
     (SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = stay.organization_id AND c.booking_id = stay.id AND c.kind = 'booking') AS guest,
-    stay.adults + stay.children AS party, stay.ends_at AS checkout, stay.actual_check_out_date AS checkout_day, stay.timezone AS stay_timezone
+    stay.party_size AS party, stay.ends_at AS checkout, stay.actual_check_out_date AS checkout_day, stay.timezone AS stay_timezone
     FROM tasks t LEFT JOIN bookings stay ON t.kind = 'turnover' AND t.subject_type = 'booking' AND stay.organization_id = t.organization_id AND stay.id = t.subject_id WHERE t.organization_id = ? AND t.id IN (SELECT value FROM json_each(?))`,
   [organizationId, d1JsonStringSet(taskIds)])
   if (!tasks.length) return
@@ -138,18 +138,19 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   const subjectIds = [...new Set(tasks.flatMap(task => task.job_booking_id && isJobTask(task) ? [task.job_booking_id] : []))]
   // A repair's conversation is its place's.
   const placeIds = [...new Set(tasks.flatMap(task => task.kind === 'maintenance' && task.location_id ? [task.location_id] : []))]
-  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; idempotency_key: string; job: string | null }>(db, `
+  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; idempotency_key: string; job: string | null; post: string | null }>(db, `
     WITH relevant_threads AS (
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IN (SELECT value FROM json_each(?))
       UNION
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IS NULL AND location_id IN (SELECT value FROM json_each(?))
     )
     SELECT m.id AS message_id, m.conversation_id AS thread_id, COALESCE(t.booking_id, t.location_id) AS subject_id, t.participants_key,
-      json_extract(m.payload_json, '$.key') AS idempotency_key, json_extract(m.payload_json, '$.job') AS job
+      json_extract(m.payload_json, '$.key') AS idempotency_key, json_extract(m.payload_json, '$.job') AS job,
+      CASE WHEN json_extract(m.payload_json, '$.key') GLOB 'job:*' THEN m.body END AS post
     FROM relevant_threads r JOIN conversations t ON t.id = r.id JOIN messages m ON m.conversation_id = t.id
     WHERE m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND json_type(m.payload_json, '$.key') = 'text' ORDER BY m.conversation_id, m.sequence`,
     [organizationId, d1JsonStringSet(subjectIds), organizationId, d1JsonStringSet(placeIds)]) : []
-  const told = new Map(posted.flatMap(row => row.job === null ? [] : [[row.message_id, JSON.parse(row.job) as JobFacts]]))
+  const told = new Map(posted.map(row => [row.message_id, { job: row.job === null ? undefined : JSON.parse(row.job) as JobFacts, post: row.post }]))
   const postsByThread = new Map<string, Map<string, string>>()
   const threads = new Map<string, { subject_id: string; participants_key: string }>()
   for (const row of posted) {
@@ -165,7 +166,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   }
   const hostUsers = members.filter(member => isOrganizationWideRole(member.role)).map(member => member.userId)
   // The person whose change to the stay or job this event records already knows it: every notice it posts is read for them and alerts only the others.
-  const post = async (task: TaskRow, job: JobFacts, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; criticalEmail?: boolean }) => {
+  const post = async (task: TaskRow, job: JobFacts | undefined, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; criticalEmail?: boolean }) => {
     const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds.filter(userId => userId !== actorUserId),
       senderName: organization.name, threadId, job, ...delivery, readByUserIds: actorUserId ? [actorUserId] : [], guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, result.messageId))
@@ -184,6 +185,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       // What the job says later; a task that is not open says nothing more.
       const plan: PlannedSend[] = []
       const subject: JobSubject | null = isJobTask(task) ? jobSubject(task) : null
+      if (task.kind === 'turnover' && task.party === null) throw new Error(`The stay of clean ${task.id} could not be read`)
       const starts = task.kind === 'turnover' ? task.starts_at : task.due_at
       const facts: JobFacts | null = isJobTask(task) ? { task_id: task.id, kind: task.kind as JobFacts['kind'], status: task.status, product_id: task.product_id, home: task.home, title: task.title, guest: task.guest?.trim() ? firstName(task.guest) : null, party: task.party,
         date: starts !== null ? localDateAt(new Date(starts), task.timezone) : task.checkout_day ?? (task.checkout === null ? null : bookingDay(task.checkout, task.stay_timezone!)) } : null
@@ -230,12 +232,12 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         const alreadyTold = postsByThread.get(threadId)?.has(end)
         const endKey = alreadyTold ? `${end}:${last[1]}` : end
         const seated = seatUsers.get(threadId) ?? []
-        // A clean that moved to another home is taken back as the job these people had, not as the one it is now.
-        const had = told.get(last[1])
-        const job = { ...had && had.product_id !== task.product_id ? had : facts!, status: task.status }
-        const name = job.kind === 'maintenance' ? `maintenance at ${job.home}: ${job.title}` : `turnover at ${job.home}`
-        const label = platformText('en', `cms.${task.status === 'open' ? 'no_longer_yours' : task.status}`)
-        const body = `${label}: ${name}${job.date ? `, ${formatCalendarDate(job.date, 'en', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}.`
+        // Whoever loses the job is told of it as their own post named it: the edit that took it may have renamed or moved it too.
+        const had = task.status === 'open' ? told.get(last[1])! : null
+        const job = had ? had.job && { ...had.job, status: task.status } : facts!
+        const name = had ? had.post!.split('\n')[0]
+          : `${facts!.kind === 'maintenance' ? `maintenance at ${facts!.home}: ${facts!.title}` : `turnover at ${facts!.home}`}${facts!.date ? `, ${formatCalendarDate(facts!.date, 'en', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}.`
+        const body = `${platformText('en', `cms.${task.status === 'open' ? 'no_longer_yours' : task.status}`)}: ${name}`
         await post(task, job, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body, seated.filter(userId => !hostUsers.includes(userId)), threadId)
       }
       if (task.status !== 'open' || !view || !task.assigned_member_id) {

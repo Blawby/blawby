@@ -94,7 +94,7 @@ export function quickRepliesLink(slug: string, { conversationId, mailbox, manage
 }
 
 export function automaticMessagesPattern(slug: string) {
-  return { path_template: mailboxPath(slug) + '/automatic', path_parameter: 'path', query_parameters: ['product_id', 'offset'],
+  return { path_template: mailboxPath(slug) + '/automatic', path_parameter: 'path', query_parameters: ['from_settings', 'product_id', 'offset'],
     document: { kind: 'layout', endpoint: '/api/dashboard/message-templates' } } as const
 }
 
@@ -126,6 +126,6 @@ export function scheduledMessagesLink(slug: string, query: URLSearchParams = new
 }
 
 export function scheduledMessagesPattern(slug: string) {
-  return { path_template: mailboxPath(slug) + '/scheduled', path_parameter: 'path', query_parameters: ['conversation_id', 'product_id', 'offset'],
+  return { path_template: mailboxPath(slug) + '/scheduled', path_parameter: 'path', query_parameters: ['from_settings', 'conversation_id', 'product_id', 'offset'],
     document: { kind: 'layout', endpoint: '/api/dashboard/scheduled-guest-messages' } } as const
 }

@@ -108,7 +108,8 @@ export interface JobFacts {
 /** A job named as Today's card names it: "Clean up after Nadia's group of 2", or a repair's title. */
 export function jobTitle(job: Pick<JobFacts, 'kind' | 'title' | 'guest' | 'party'>, locale: string): string {
   if (job.kind === 'maintenance') return job.title!
-  const title = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: guestGroup(job.guest, job.party!, locale) })
+  if (job.party === null) throw new Error('The stay of a clean could not be read')
+  const title = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: guestGroup(job.guest, job.party, locale) })
   return title.charAt(0).toUpperCase() + title.slice(1)
 }
 

@@ -8,7 +8,7 @@ import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, 
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
-import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
+import { dashboardBackTo, layoutScreenSchema, type DashboardLayout, type DashboardLayoutAction, type DashboardLayoutNode, type DashboardLayoutStyle, type LayoutScreen } from '~/shared/dashboard-layout'
 
 type Node = DashboardLayoutNode
 type Route = Extract<DashboardLayoutAction, { kind: 'route' }>
@@ -89,7 +89,7 @@ export function businessTodayScreen(
     ]))
   } else if (data.cards.length || cleaning.length) {
     // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
-    const list = (id: string, cards: TodayItem[]): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale))), role: 'list' })
+    const list = (id: string, cards: TodayItem[]) => agendaList(id, cards, locale)
     content.push(title)
     let offset = 0
     sections.forEach((section, index) => {
@@ -103,8 +103,7 @@ export function businessTodayScreen(
     })
     if (!sections.length) content.push(...cleaning)
   } else {
-    styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
-    content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
+    content.push(agendaEmpty(title))
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return agendaScreenSchema.parse({
@@ -172,10 +171,36 @@ function agendaStyles(): DashboardLayout['styles'] {
     actions: { fill_width: true, gap: 8, align: 'stretch' },
     primary: { ...buttonStyle, background: 'text', foreground: 'background', fill_width: true }, secondary: { ...buttonStyle, fill_width: true },
     site_button: { ...buttonStyle, background: 'text', foreground: 'background' },
+    empty_image: { width: 112, height: 112, image_fit: 'contain' },
     error: { ...type(p.body_size, 400, 21), foreground: 'error' }, empty: { fill_width: true, align: 'center', gap: p.gap },
     site: { ...surface, max_width: 792, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, preview_viewport_width: 1440, radius: p.corner_radius },
   }
   return styles
+}
+
+const agendaList = (id: string, cards: TodayItem[], locale: string): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale))), role: 'list' })
+const agendaEmpty = (title: Node) => group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title])
+
+/** The Tasks list: Today's cards under the task filters, with the closed tasks a page at a time. */
+export function tasksAgendaScreen({ slug, locale, title, filters, lists, more, empty }: {
+  slug: string; locale: string; title: string; empty: string
+  filters: Array<{ value: string; label: string; selected: boolean; to: string; document: Route['document'] }>
+  lists: Array<{ id: string; title: string | null; cards: TodayItem[] }>
+  more?: { label: string; document: NonNullable<Route['document']> }
+}): LayoutScreen {
+  const styles = agendaStyles()
+  styles.screen_title = { ...styles.action_title, grow: true, font_size: 16, line_height: 24, text_align: 'center', max_lines: 1 }
+  // The chosen filters start at the page's edge and scroll past it, as Messages' do.
+  const chips = { ...group('row', 'task-filters', 'filters', filters.map(item => ({ ...text('task-filter-' + item.value, item.label, item.selected ? 'filter_on' : 'filter'), role: 'tab' as const, selected: item.selected,
+    action: { kind: 'route' as const, presentation: 'page' as const, to: item.to, document: item.document, replace: true } }))), role: 'tablist' as const, accessibility_label: platformText(locale, 'cms.view') }
+  styles.filters = { ...styles.filters, fill_width: true }
+  const last = lists.at(-1)
+  return layoutScreenSchema.parse({ title, header_dismiss: true, back_to: dashboardBackTo(slug, `/dashboard/${encodeURIComponent(slug)}`), presentation: dashboardPresentation,
+    layout: { styles, header: group('row', 'tasks-header', 'header', [{ ...text('tasks-title', title, 'screen_title'), role: 'heading' }]),
+      body: group('column', 'tasks-body', 'body', [chips,
+        ...lists.flatMap(list => [...list.title ? [{ ...text('tasks-section:' + list.id, list.title, 'heading'), role: 'heading' as const }] : [], agendaList('tasks-list:' + list.id, list.cards, locale)]),
+        ...more && last ? [{ ...text('tasks-more', more.label, 'secondary'), action: { kind: 'append' as const, document: more.document, list_id: 'tasks-list:' + last.id, control_id: 'tasks-more' } }] : [],
+        ...lists.length ? [] : [agendaEmpty({ ...text('tasks-empty', empty, 'heading'), role: 'heading' })]]) } })
 }
 
 function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
@@ -230,7 +255,6 @@ export function personalTodayScreen(range: 'today' | 'upcoming', locale: string,
   styles.visit = { ...styles.card, fill_width: true, align: 'center', justify: 'between', gap: 24 }
   styles.personal_art = { width: 60, height: 60, image_fit: 'contain' }
   styles.personal_photo = { width: 60, height: 60, radius: 30, image_fit: 'cover' }
-  styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
   const header = group('row', 'today-toolbar', 'header', [agendaFilters(personalAgendaFilters(locale), range, locale)])
   const rows = cards.map((card, index): Node => {
     const conversation = items[index]?.conversation_id

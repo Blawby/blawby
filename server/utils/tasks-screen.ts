@@ -1,18 +1,22 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
-import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskStatusLabelKey, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
+import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
+import { firstName } from '~/server/domain/guest-threads/presentation'
+import { tasksAgendaScreen } from '~/server/utils/agenda-layout'
 import { bookingColumns } from '~/server/utils/booking-detail-screen'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
+import type { LayoutDocument, LayoutScreen } from '~/shared/dashboard-layout'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import type { TodayItem } from '~/shared/dashboard-today'
 import { platformText } from '~/shared/platform-locales'
 import { taskCollectionPath } from '~/shared/task-form'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { localDateAt } from '~/utils/timezone'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit'] as const
@@ -21,17 +25,25 @@ type TaskLeaf = typeof LEAVES[number]
 const endpoint = (slug: string, query: Record<string, string>) => '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'tasks', ...query })
 const tasksPath = (slug: string) => `/dashboard/${encodeURIComponent(slug)}/tasks`
 type Task = Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>
-/** What stands where a task's picture would be. */
-const KIND_ICONS: Record<Task['kind'], string> = { turnover: 'i-lucide-brush-cleaning', message_delivery: 'i-lucide-message-circle', booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-clock',
-  maintenance: 'i-lucide-wrench', order_fulfillment: 'i-lucide-package', custom: 'i-lucide-list-checks' }
+/** The kind of work, drawn where the home has no picture. */
+const KIND_ICONS: Record<Task['kind'], TodayItem['icon']> = { turnover: 'i-lucide-house', message_delivery: 'i-lucide-calendar-check', booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-check',
+  maintenance: 'i-lucide-list-checks', order_fulfillment: 'i-lucide-package', custom: 'i-lucide-list-checks' }
 
-/** The day the work or its booking is, said once, so two tasks with the same title and place are told apart: "Overdue since Wed, Dec 9 · 11:00 AM", "Fri, Jan 8 – Mon, Jan 11", "Ship by Wed, Dec 9". `dated`: the row stands under its day already. */
-function taskWhen(task: Task, dated = false): string | null {
+/** The day the work or its booking is, said once, so two tasks with the same title and place are told apart: "Overdue since Wed, Dec 9 · 11:00 AM", "Fri, Jan 8 – Mon, Jan 11", "Ship by Wed, Dec 9". `today`: the card is under Today, so a time is enough. */
+function taskWhen(task: Task, today = false): string | null {
   if (task.status !== 'open') return task.sheet.date
   if (task.kind === 'booking_review' || task.kind === 'booking_change') return task.detail ?? task.sheet.date
   if (task.kind === 'message_delivery') return task.status_line
   if (task.kind === 'order_fulfillment') return task.overdue ?? task.when ?? task.sheet.date
-  return [dated ? null : task.overdue ?? task.sheet.date, task.when].filter(Boolean).join(' · ') || null
+  return [task.overdue ?? (today && task.when ? null : task.sheet.date), task.when].filter(Boolean).join(' · ') || null
+}
+
+/** Where the task stands, as one sentence, when nothing the reader can press says it: "Done Tue, Dec 22", "Casey accepted", "Waiting for Casey to accept". */
+function taskState(task: Task, t: Text): string | null {
+  if (task.status !== 'open') return task.status_line
+  const { confirmation, assignee } = task
+  if (!confirmation || confirmation.state === 'offered') return confirmation && !task.claim ? confirmation.label : null
+  return assignee && !assignee.you ? t(confirmation.state === 'confirmed' ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: firstName(assignee.name) }) : null
 }
 type TaskList = Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>
 
@@ -61,17 +73,19 @@ function historyBack(base: string, list: TaskListQuery, back: unknown): TaskList
   return returned
 }
 
-/** The workspace's tasks: the list Today draws as cards, one task, and the forms that close, skip, decline or edit it, over the tasks API; one batch each. */
+/** The workspace's tasks as Today's cards, in one batch. */
+export function tasksListPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<LayoutDocument> {
+  const list = parseTaskListQuery(query)
+  const origin = historyBack(tasksPath(slug), list, query.back)
+  const plan = prepareTaskList(list, undefined, applicationLocale(event))
+  return { slug, statements: plan.queries, read: async ({ env, organization, rows, session }) => ({ session_id: session.session.id,
+    screen: taskList(event, slug, organization.id, list, await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event }))), origin) }) }
+}
+
+/** One task, and the forms that close, skip, decline or edit it, over the tasks API; one batch each. */
 export function tasksScreenPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
-  const leaf = typeof query.leaf === 'string' ? query.leaf : 'index'
+  const leaf = String(query.leaf)
   const base = tasksPath(slug)
-  if (leaf === 'index') {
-    const list = parseTaskListQuery(query)
-    const origin = historyBack(base, list, query.back)
-    const plan = prepareTaskList(list, undefined, applicationLocale(event))
-    return { slug, statements: plan.queries, read: async ({ env, organization, rows }) =>
-      taskList(event, slug, list, await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event }))), origin) }
-  }
   if (!(LEAVES as readonly string[]).includes(leaf)) throw new HTTPError({ statusCode: 404, message: 'Task screen not found' })
   if (typeof query.task_id !== 'string' || !query.task_id) throw new HTTPError({ statusCode: 400, message: 'Choose a task' })
   const plan = prepareTask(query.task_id, { includeOutcomeConversation: leaf === 'task' || leaf === 'complete' || leaf === 'skip', locale: applicationLocale(event) })
@@ -87,43 +101,50 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   } }
 }
 
-function taskList(event: H3Event, slug: string, list: TaskListQuery, { sections, next_cursor }: TaskList, origin: TaskListQuery | undefined): CatalogScreenDocument {
+function taskList(event: H3Event, slug: string, organizationId: string, list: TaskListQuery, { sections, next_cursor }: TaskList, origin: TaskListQuery | undefined): LayoutScreen {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const base = tasksPath(slug)
+  const history = list.range === 'history'
+  const active = history ? 'history' : list.assignee === 'me' ? 'mine' : list.range
+  const page = (params: Record<string, string>) => ({ kind: 'layout' as const, endpoint: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', view: 'tasks', org: slug, ...params }) })
   const filter = (value: string, label: string, params: Record<string, string>) => {
     const search = new URLSearchParams(params)
-    return { value, label, to: search.size ? `${base}?${search}` : base, document: { kind: 'catalog_screen' as const, endpoint: endpoint(slug, { leaf: 'index', ...params }) } }
+    return { value, label, selected: value === active, to: search.size ? `${base}?${search}` : base, document: page(params) }
   }
-  const history = list.range === 'history'
-  // An appended row leaves its visible index pane in place and supplies its own cursor page to the detail's Back action.
-  const context = history ? { ...historyParams(origin ?? list), ...(origin && { back: historyPath(base, list) }) } : {}
-  const suffix = history ? '?' + new URLSearchParams(context) : ''
-  const groups = sections.map(section => ({ id: section.id,
-    label: section.id === 'history' ? '' : section.id === 'open' ? t('today') : section.id === 'done' ? t('done') : formatCalendarDate(section.id, locale, { weekday: 'long', month: 'short', day: 'numeric' }) }))
-  const items: CatalogRow[] = sections.flatMap(section => section.tasks.map(task => {
-    const summary = history
-      ? [t(taskStatusLabelKey(task)), formatTimestamp(task.outcome!.closed_at, locale, task.timezone, { dateStyle: 'medium', timeStyle: 'short' }), task.sheet.heading, task.place, taskWhen(task)]
-      : [task.place, taskWhen(task, section.id !== 'open' && section.id !== 'done'), task.status_line]
-    return {
-      id: task.id, label: task.title, group: section.id, image: task.image_url, icon: KIND_ICONS[task.kind], ...(task.overdue ? { badge: { label: t('overdue'), tone: 'error' as const } } : {}),
-      summary: [...new Set(summary.filter(Boolean))].join(' · '),
-      to: `${base}/${encodeURIComponent(task.id)}${suffix}`, document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: 'task', task_id: task.id, ...context }) },
-    }
-  }))
-  if (next_cursor) {
-    const params = historyParams(list, next_cursor)
-    const next = filter('history', t('show_more'), params)
-    const back = historyPath(base, origin ?? list)
-    items.push({ id: 'tasks-history-more', label: next.label, group: 'history', append: true, append_group: 'history', to: next.to,
-      document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: 'index', ...params, back }) } })
-  }
-  return {
-    title: platformText(locale, 'cms_metadata.notifications.tasks'), presentation: dashboardPresentation, fields: [], rows: items, groups, back_to: `/dashboard/${encodeURIComponent(slug)}`,
+  // An appended card leaves its list in place and supplies its own cursor page to the task's Back.
+  const suffix = history ? '?' + new URLSearchParams({ ...historyParams(origin ?? list), ...(origin && { back: historyPath(base, list) }) }) : ''
+  return tasksAgendaScreen({ slug, locale, title: platformText(locale, 'cms_metadata.notifications.tasks'),
     filters: [filter('today', t('today'), {}), filter('upcoming', t('upcoming'), { range: 'upcoming' }), filter('mine', t('assigned_to_me'), { assignee: 'me' }),
       filter('history', t('closed'), { range: 'history' })],
-    image_size: 56, filter_label: t('view'), active_filter: history ? 'history' : list.assignee === 'me' ? 'mine' : list.range,
-    ...(items.length ? {} : { empty_title: t('no_tasks_here'), empty_illustration: '/images/empty-states/tasks.webp' }),
+    // Upcoming's cards name their own days, so its days are one list.
+    lists: list.range === 'upcoming' ? [{ id: 'upcoming', title: null, cards: sections.flatMap(section => section.tasks.map(task => taskCard(task))) }].filter(({ cards }) => cards.length)
+      : sections.map(section => ({ id: section.id, title: section.id === 'done' ? t('done') : null, cards: section.tasks.map(task => taskCard(task, section.id === 'open')) })),
+    ...(next_cursor ? { more: { label: t('show_more'), document: page({ ...historyParams(list, next_cursor), back: historyPath(base, origin ?? list) }) } } : {}),
+    empty: t('no_tasks_here') })
+
+  function taskCard(task: Task, today = false): TodayItem {
+    const card = { id: `task:${task.id}`, when: task.status === 'open' ? taskWhen(task, today) : task.status_line, image_url: task.image_url, icon: KIND_ICONS[task.kind], headline: task.title, line: task.place,
+      to: `${base}/${encodeURIComponent(task.id)}${suffix}`, destination: null, draft: null, done: null }
+    const tx: Text = (key, values) => platformText(locale, `cms_metadata.today.${key}`, values)
+    const own = !task.assignee || task.assignee.you
+    if (task.status !== 'open') return { ...card, action: { title: task.outcome?.closed_by ? t('closed_by_value_1', { value_1: task.outcome.closed_by }) : t('details'), detail: '' } }
+    if (task.claim) {
+      const clean = task.kind === 'turnover'
+      return { ...card, claim: { path: task.claim.path, version: task.claim.version, label: clean ? t('accept') : tx('claim') }, action: { title: tx('available_to_accept'), detail: clean ? tx('the_first_cleaner_to_accept_has_it') : '' } }
+    }
+    const state = taskState(task, t)
+    if (state || !own) return { ...card, action: { title: state ?? tx('name_has_it', { name: firstName(task.assignee!.name) }), detail: tx('open_the_job') } }
+    if (task.can.accept) return { ...card, action: { title: tx('accept_or_hand_it_back'), detail: tx('open_the_job_to_confirm_you_can_clean') } }
+    switch (task.kind) {
+      case 'turnover': return { ...card, action: { title: tx('open_the_job'), detail: tx('tap_done_when_it_s_finished') } }
+      case 'booking_review': return { ...card, action: { title: tx('review_the_request'), detail: tx('accept_or_decline') } }
+      case 'booking_change': return { ...card, action: { title: tx('review_the_change'), detail: tx('accept_or_decline') } }
+      case 'message_delivery': return { ...card, action: { title: tx('send_it_yourself'), detail: task.detail ?? '' } }
+      case 'order_fulfillment': return { ...card, action: { title: tx('open_order'), detail: task.detail ?? '' } }
+    }
+    return task.can.complete ? { ...card, done: { path: `${taskCollectionPath(organizationId)}/${encodeURIComponent(task.id)}/complete` }, action: { title: tx('mark_as_done'), detail: task.notes ?? tx('one_tap_when_it_s_finished') } }
+      : { ...card, action: { title: tx('open_the_job'), detail: '' } }
   }
 }
 
@@ -177,16 +198,9 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
     return form(t('edit_task'), t('save'), fields, 'PATCH', api, { version: task.version })
   }
 
-  // Its state as the shared status chip: a closed task's outcome, or what an open one is waiting on.
-  const badge: CatalogRow['badge'] = task.status !== 'open' ? { label: t(taskStatusLabelKey(task)), tone: task.status === 'done' ? 'success' : 'neutral' }
-    : task.overdue ? { label: t('overdue'), tone: 'error' }
-      : task.error ? { label: t('failed'), tone: 'error' }
-        : task.confirmation?.state === 'confirmed' ? { label: t('confirmed'), tone: 'success' }
-          : task.confirmation?.state === 'offered' ? { label: platformText(locale, 'cms_metadata.today.available_to_accept'), tone: 'neutral' }
-            : task.confirmation ? { label: t('not_confirmed_yet'), tone: 'warning' } : { label: t('open'), tone: 'neutral' }
   // The record reads as a reservation does: the job, its day and its place, then checkout beside check-in, who has it and what they were told.
   const when = taskWhen(task)
-  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: task.title, summary: [when, task.place].filter(Boolean).join('\n'), badge }]
+  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: task.title, summary: [when, task.place, taskState(task, t)].filter(Boolean).join('\n') }]
   const { checkout, checkin } = task.sheet
   if (checkout) {
     const sameDay = task.starts_at !== null && task.due_at !== null && localDateAt(new Date(task.starts_at), task.timezone) === localDateAt(new Date(task.due_at), task.timezone)
@@ -196,13 +210,12 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   }
   const info = (group: string, id: string, label: string, extra: Partial<CatalogRow> = {}) => items.push({ id, label, group, ...extra })
   // A clean's sentence says what the title and the two times above it already do, and a task's own notes are its instructions.
-  const said = [task.status_line, checkout || task.detail === task.notes ? null : task.detail].filter((part): part is string => Boolean(part) && part !== when)
+  // What a closed task or a request waits for is already said: in the line under its place, or by its title and Review.
+  const requested = task.kind === 'booking_review' || task.kind === 'booking_change' && task.starts_at === null
+  const said = [task.status === 'open' && !requested ? task.status_line : null, checkout || task.detail === task.notes ? null : task.detail].filter((part): part is string => Boolean(part) && part !== when)
   said.forEach((line, index) => info('details', `line-${index}`, line))
   if (task.outcome?.closed_by) info('details', 'closed-by', t('closed_by_value_1', { value_1: task.outcome.closed_by }))
-  // The chip already says what an open clean waits on; the person's row says it when the chip says something else.
-  const confirmation = task.confirmation && task.confirmation.label !== badge.label ? task.confirmation.label : undefined
-  if (task.assignee) info('assigned', 'assignee', task.assignee.name, { avatar: true, image: null, ...(confirmation ? { summary: confirmation } : {}) })
-  else if (confirmation) info('assigned', 'assignee', confirmation)
+  if (task.assignee) info('assigned', 'assignee', task.assignee.name, { avatar: true, image: null })
   else if (task.kind === 'custom' && task.status === 'open') info('assigned', 'assignee', t('unassigned'))
   task.confirmation?.declined.forEach((entry, index) => info('assigned', `declined-${index}`, t('value_1_declined', { value_1: entry.name }), entry.reason ? { summary: entry.reason } : {}))
   if (task.notes) info('instructions', 'instructions', task.notes, { paragraph: true, clamp: { lines: 8, more: t('read_more') } })

@@ -141,7 +141,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'payments/surcharge', id: 'organization-surcharge', view: 'payments', leaf: 'surcharge' },
   { path: 'payments/unpaid', id: 'organization-unpaid', view: 'payments', leaf: 'unpaid' },
 
-  { path: 'tasks', id: 'organization-tasks', view: 'tasks', leaf: 'index', take: ['?range', '?assignee', '?status', '?kind', '?location_id', '?after'], index: true, blank: true, meta: { tab: 'today' } },
+  { path: 'tasks', id: 'organization-tasks', component: 'layout', endpoint: '/api/dashboard/today', with: { document: 'true', view: 'tasks' }, take: ['org=@org', '?range', '?assignee', '?status', '?kind', '?location_id', '?after'], index: true, blank: true, meta: { tab: 'today' } },
   { path: 'tasks/:task_id', id: 'organization-task', view: 'tasks', leaf: 'task', take: ['task_id', '?range', '?assignee', '?status', '?kind', '?location_id', '?after', '?back'], index: true, blank: true },
   { path: 'tasks/:task_id/:task_leaf', id: 'organization-task-leaf', view: 'tasks', leaf: ':task_leaf', take: ['task_id'], validate: { param: 'task_leaf', values: ['complete', 'skip', 'decline', 'edit'] } },
 

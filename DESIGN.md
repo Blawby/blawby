@@ -177,6 +177,10 @@ Upcoming show the buyer's own bookings and stays. Visit cards open their
 conversations. An empty personal agenda shows a calendar illustration and
 “No bookings today” or “No upcoming bookings.”
 
+Tasks (`/dashboard/:slug/tasks`) is the same agenda with `view=tasks`: every
+task as the card above, under Today, Upcoming, Assigned to me and Closed. A
+card opens its task.
+
 The Today document can include a first-run workspace notification sheet. It
 opens as a bottom sheet on compact screens and a centered dialog on wider
 screens. The server determines workspace and provider eligibility. The host
@@ -495,6 +499,9 @@ writer preserves fields the editor does not show.
 **Public addresses are assigned.** No row edits a slug. Renaming a Product,
 Page, Article, Post or Location keeps its address. New translations get their
 source's address in the new language.
+
+**No status badges on records.** The status of a reservation, a task or an
+appointment is a line of plain text under its heading, never a badge.
 
 **Sizes come from the theme.** Controls are `lg` (16px text, 44px tall, 8px
 radius); the commit bar's Save is `xl` (48px). Sub-labels and counters are 14px

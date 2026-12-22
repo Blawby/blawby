@@ -558,7 +558,7 @@ export interface TaskView {
   avatar: { initial: string; tone: 'warm' | 'cool' } | null
   /** The offering's or home's picture. */
   image_url: string | null
-  /** The state beside the place: "Arriving today", "Waiting for your approval", "Done at 11:48 AM"; `place` says where. */
+  /** The state beside the place: "Arriving today", "Waiting for your approval", "Done at 11:48 AM", "Done Tue, Dec 22"; `place` says where. */
   status_line: string | null
   /** What the work is, in the sentence Today's card uses: "Clean up after Parity’s group of 2", "Check-in instructions to Parity didn’t send", or the task's own title. */
   title: string
@@ -1029,8 +1029,8 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     face = 'compact'
     when = null
     error = null
-    const at = sameDay(row.closed_at!, now.toISOString()) ? time(row.closed_at!) : day(row.closed_at!)
-    status_line = ct('task_status_at_time', { status: ct(taskStatusLabelKey(row)), time: at })
+    const status = ct(taskStatusLabelKey(row))
+    status_line = sameDay(row.closed_at!, now.toISOString()) ? ct('task_status_at_time', { status, time: time(row.closed_at!) }) : ct('task_status_on_date', { status, date: day(row.closed_at!) })
     detail = null
   }
   // A clean offered to the home's cleaners is held by its host until one of them accepts it.

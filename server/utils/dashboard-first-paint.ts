@@ -18,6 +18,7 @@ import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { inboxScreenPane, readInboxScreen } from '~/server/utils/inbox-screen'
 import { sessionScreenPane } from '~/server/utils/session-form-screen'
+import { tasksListPane } from '~/server/utils/tasks-screen'
 import { stayNightsPane } from '~/server/utils/stay-nights-screen'
 import { placeDatesPane } from '~/server/utils/place-dates-screen'
 import { applicationLocale } from '~/server/utils/localization'
@@ -166,6 +167,7 @@ function memberPaneOf(event: H3Event, level: DashboardLevel, opened?: DashboardL
     const menu = dashboardMenuPane(event, level.org, query.native === '1')
     return { ...menu, read: async resources => (await menu.read(resources)).screen }
   }
+  if (target.pathname === '/api/dashboard/today' && query.view === 'tasks') return tasksListPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/catalog') {
     // The detail beside Change shares its timed booking read. Staying on the detail itself still reads either kind.
     const timedBookingDetail = level.id === 'booking-details' && opened?.id === 'booking-change' && opened.path === `${level.path}/change`

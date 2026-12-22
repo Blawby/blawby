@@ -52,10 +52,9 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   }
   if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} card={card} />
   // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces at the size the document sets.
-  // Its status stands on its own line above, so the title keeps the full width.
+  // Its status is a line of that text, never a badge.
   const face = row.image_size ?? 36
-  if (row.heading) return <View style={{ gap: 8, paddingVertical: 8 }}>
-    {row.badge ? <View style={{ flexDirection: 'row' }}><Badge badge={row.badge} ink={ink} /></View> : null}
+  if (row.heading) return <View style={{ paddingVertical: 8 }}>
     <View>
       <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, fontWeight: '600' as const }}>{row.label}</Text>
       {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.summary}</Text> : null}

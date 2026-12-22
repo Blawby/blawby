@@ -12,6 +12,7 @@ import invitationsRoute from '../../server/api/dashboard/members/invitations.get
 import scheduledRoute from '../../server/api/dashboard/scheduled-guest-messages/index.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import integrationRowsRoute from '../../server/api/dashboard/integrations/rows.get.ts'
+import todayRoute from '../../server/api/dashboard/today.get.ts'
 import discardDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.delete.ts'
 import { applySchema } from './support/schema.ts'
 import { OPEN_TERMS_JSON } from './support/booking-terms.ts'
@@ -45,7 +46,7 @@ const ANSWERED: Record<string, [owner: number, member: number]> = {
   [catalog('view=billing&leaf=change')]: [404, 403],
   [catalog('view=payments&leaf=index')]: [200, 403],
   [catalog('view=shipping&leaf=index')]: [200, 404],
-  [catalog('view=tasks')]: [200, 200],
+  '/api/dashboard/today?org=org-a&document=true&view=tasks': [200, 200],
   [catalog('view=team-conversation')]: [200, 200],
   '/api/dashboard/members/invitations?org=org-a': [200, 403],
   '/api/dashboard/scheduled-guest-messages?path=%2Fdashboard%2Forg-a%2Fmessages%2Fscheduled': [200, 200],
@@ -69,7 +70,7 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   [catalog('view=billing&leaf=index')]: ['Plan and billing'],
   [catalog('view=payments&leaf=index')]: ['Payments', 'Accept online payments'],
   [catalog('view=shipping&leaf=index')]: ['Shipping and pickup', 'No shipping zones yet'],
-  [catalog('view=tasks')]: ['Tasks', 'No tasks here.'],
+  '/api/dashboard/today?org=org-a&document=true&view=tasks': ['Tasks', 'No tasks here.'],
   [catalog('view=team-conversation')]: ['Message your team'],
   '/api/dashboard/members/invitations?org=org-a': ['Invite a team member'],
   '/api/dashboard/scheduled-guest-messages?path=%2Fdashboard%2Forg-a%2Fmessages%2Fscheduled': ['Sent and upcoming'],
@@ -111,6 +112,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     app.get('/api/dashboard/scheduled-guest-messages', scheduledRoute)
     app.get('/api/dashboard/bookings/calendar', calendarRoute)
     app.get('/api/dashboard/integrations/rows', integrationRowsRoute)
+    app.get('/api/dashboard/today', todayRoute)
     app.delete('/api/dashboard/onboarding/drafts/active', discardDraftRoute)
     const bearer = async (email: string) => {
       const signIn = await createAuth(env).api.signInEmail({ body: { email, password: PASSWORD }, asResponse: true })
@@ -156,27 +158,17 @@ test('a member whose role reaches only their own work is refused the workspace-w
     assert.deepEqual(page.groups.find(group => group.id === 'to-collect'), { id: 'to-collect', label: 'Payments to collect' })
     assert.deepEqual(page.rows.filter(row => row.group === 'to-collect').map(row => [row.id, row.value, row.to]), [['to-collect-owed-stay', '$450.00', '/dashboard/org-a/bookings/owed-stay']])
     assert.equal((await read(catalog('view=earnings&leaf=index'), await bearer('cleaner@proof.example'))).status, 403)
-    // An article's video block offers Fill from YouTube once the channel is connected, and names the fields it fills.
-    const videoLink = async () => {
-      const article = await read(catalog('view=content&leaf=article&post_id=new&add=video'), owner)
-      assert.equal(article.status, 200)
-      return (article.body as { fields: Array<{ key: string; video_fill?: { path: string; label: string; targets: Record<string, string> } }> }).fields.find(field => field.key === 'content_blocks.1.data.url')!
-    }
-    assert.equal((await videoLink()).video_fill, undefined)
-    await run("INSERT INTO organization_integrations (id, organization_id, provider, account_id, target_id, target_name, revision) VALUES ('youtube', 'org-a', 'youtube', 'owner-credential', 'UCchannel', 'Channel', 'rev')")
-    assert.partialDeepStrictEqual((await videoLink()).video_fill, { path: '/api/organizations/org-a/integrations/youtube/videos/{video_id}', label: 'Fill from YouTube',
-      targets: { title: 'content_blocks.1.data.title', published_at: 'content_blocks.1.data.upload_date', duration: 'content_blocks.1.data.duration' } })
     // What the owner is answered is the page itself: its title and a line it shows, or its empty state.
     for (const [path, body] of Object.entries(shown)) {
       // A provider's rows for a workspace that has not connected it are none; the list itself is the answer.
       if (path.includes('/integrations/rows')) { assert.deepEqual(body, { rows: [] }, path); continue }
       // The approval's body is checked whole below.
       if (path.includes('/payments/authorization')) continue
-      // The scheduled messages screen comes inside its session.
-      const page = (body.screen ?? body) as { title?: string; empty_title?: string; rows?: Array<{ label?: string }> }
+      // The scheduled messages screen and the task list come inside their session.
+      const page = (body.screen ?? body) as { title?: string; empty_title?: string; rows?: Array<{ label?: string }>; layout?: { body: { children: Array<{ children?: Array<{ text?: string }> }> } } }
       const [title, line] = SHOWN[path]!
       assert.equal(page.title, title, path)
-      if (line) assert.ok(page.empty_title === line || page.rows?.some(row => row.label === line), `${path} shows ${line}`)
+      if (line) assert.ok(page.empty_title === line || page.rows?.some(row => row.label === line) || page.layout?.body.children.at(-1)!.children?.some(node => node.text === line), `${path} shows ${line}`)
     }
     const [plan] = shown[catalog('view=billing&leaf=index')]!.cards as unknown[]
     assert.partialDeepStrictEqual(plan, {

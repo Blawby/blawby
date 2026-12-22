@@ -44,11 +44,11 @@ export const stayMoneyColumns = (alias: string, when = '1') => `
     json_extract(${alias}.rent_settings_json, '$.rent_due_day') AS rent_due_day,
     json_extract(${alias}.rent_settings_json, '$.rent_schedule') AS rent_schedule_json`
 
-/** Totals by installment for the calendar's overdue indicator. Receipt details belong to the reservation. */
+/** Totals by installment for the calendar's overdue indicator, refunds apart from receipts as stayMoney reads them. Receipt details belong to the reservation. */
 export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
   'offline_payments_json', (SELECT json_group_array(json_object('period_start', period_start, 'amount_minor', amount_minor)) FROM (
     SELECT period_start, SUM(amount_minor) AS amount_minor FROM offline_payments
-    WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start)),
+    WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start, amount_minor < 0)),
   'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
   'installments_json', json(${online}.installments_json),
   'rent_due_day', ${booking}.rent_due_day,

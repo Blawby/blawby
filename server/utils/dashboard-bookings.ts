@@ -526,7 +526,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
           ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale, 'compact') })
           : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'compact'), date: formatCalendarDate(due_on, locale, { month: 'short', day: 'numeric' }) }) }))
       }
-      return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: readable.has(stay.booking_id) ? platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }) : '',
+      return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     }
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date > shown.from

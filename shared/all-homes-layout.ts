@@ -21,7 +21,8 @@ export type VisibleStay = {
   /** Where the bar is drawn: one part, except where a third stay on the same nights leaves its place to the count. */
   parts: BarPart[]
   /** Its unpaid stretches, in the server's order, across the window. */
-  dues: BarDue[]
+  /** Its nights the server says are paid. */
+  paid: { left: number; right: number } | null; dues: BarDue[]
 }
 export type BarPart = { left: number; right: number; top: number; height: number }
 /** `at` is where its nights begin. */
@@ -132,12 +133,13 @@ export function staysInView(bookings: Iterable<CalendarBarStay>, { lanes, crowds
       right: to >= stay.check_out_date ? right : Math.min(right, at(to)),
     })
     const shared = lanes.get(barKey(stay))
+    const paid = paidNights(stay)
     // A part that goes on at another home has a straight edge there, not a check-in or checkout end.
     const bar: VisibleStay = { stay, key: barKey(stay), day: columns[start ?? 0]!, left, right,
       startsHere: start !== undefined && !stay.continues_from, endsHere: end !== undefined && !stay.continues_to,
       parts: (shared ? shared.map(part => ({ ...between(part), top: laneTop(part.lane), height: lane * scale })) : [{ left, right, ...alone }])
         .filter(part => part.left < part.right),
-      dues: (stay.dues ?? []).map(due => ({ ...between(due), owed: due.owed, label: due.label })).filter(due => due.left < due.right) }
+      paid: paid && between(paid), dues: (stay.dues ?? []).map(due => ({ ...between(due), owed: due.owed, label: due.label })).filter(due => due.left < due.right) }
     const row = rows.get(stay.product_id)
     if (row) row.bars.push(bar)
     else rows.set(stay.product_id, { bars: [bar], crowds: [] })
@@ -158,11 +160,24 @@ export function staysInView(bookings: Iterable<CalendarBarStay>, { lanes, crowds
 
 export type BarState = 'unknown' | 'paid' | 'upcoming' | 'overdue'
 
-/** What a stay's money says: its unpaid parts, or, with none, paid in full only where the server says so of a stay that costs something. */
-export function stayPaymentStates(stay: Pick<CalendarStay, 'dues' | 'payment_status' | 'total_minor'>): BarState[] {
+/**
+ * The nights the server says are paid: only of a stay that costs something, whose status is paid, and that still holds the money. A stay with a rent
+ * schedule is paid on its billed months; any other, whole, once what was paid and kept covers its total.
+ */
+function paidNights(stay: PaidStay): Dates | null {
+  const { payment_status: status, total_minor: total = 0, paid_minor: paid = 0 } = stay
+  if ((status !== 'paid' && status !== 'overpaid') || total <= 0) return null
+  return stay.billed_nights ?? (paid >= total ? { from: stay.check_in_date, to: stay.check_out_date } : null)
+}
+type PaidStay = Pick<CalendarStay, 'payment_status' | 'total_minor' | 'paid_minor' | 'billed_nights' | 'check_in_date' | 'check_out_date'>
+
+/** What a stay's money says in words: its unpaid parts, or, with none, whether its nights are paid. */
+export function stayPaymentStates(stay: PaidStay & Pick<CalendarStay, 'dues'>): BarState[] {
   const dues = stay.dues ?? []
   if (dues.length) return [...dues.some(due => due.owed) ? ['overdue' as const] : [], ...dues.some(due => !due.owed) ? ['upcoming' as const] : []]
-  return [(stay.payment_status === 'paid' || stay.payment_status === 'overpaid') && (stay.total_minor ?? 0) > 0 ? 'paid' : 'unknown']
+  const paid = paidNights(stay)
+  if (!paid || paid.from >= stay.check_out_date || paid.to <= stay.check_in_date) return ['unknown']
+  return paid.from <= stay.check_in_date && paid.to >= stay.check_out_date ? ['paid'] : ['paid', 'unknown']
 }
 
 /** What a stretch of a bar shows. `alone` is the one item, centred, of a stretch with no room for two. */
@@ -190,7 +205,8 @@ const NAME_ROOM = 64
 
 /**
  * What fits in a stretch of a bar. As it narrows the guest count goes first, then the amount, then the channel's mark, and then the name becomes its
- * initial. The status icon and the overbooked mark stay, and a stretch with no room for them all keeps one, centred.
+ * initial. The status icon and the overbooked mark stay to the end; a stretch with no room
+ * for two items keeps one, centred.
  */
 export function barAnatomy(width: number, content: { overbooked?: boolean; channel?: boolean; name?: string; guests?: number; amount?: string }, scale = 1): BarAnatomy {
   const { padding, gap, mark, icon, initial, name: nameStyle, figure } = allHomesVisual.reservation
@@ -205,6 +221,7 @@ export function barAnatomy(width: number, content: { overbooked?: boolean; chann
   const steps: Array<Array<keyof typeof sizes>> = [
     ['alert', 'mark', 'name', 'guests', 'status', 'amount'], ['alert', 'mark', 'name', 'status', 'amount'],
     ['alert', 'mark', 'name', 'status'], ['alert', 'name', 'status'], ['alert', 'initial', 'status'],
+    ...content.overbooked && status ? [['alert' as const, 'status' as const]] : [],
   ]
   const step = steps.find(items => {
     const shown = items.map(item => sizes[item]).filter(Boolean)
@@ -217,19 +234,18 @@ export function barAnatomy(width: number, content: { overbooked?: boolean; chann
 }
 
 /**
- * Each part of a bar as its stretches, cut where an unpaid part of the stay begins or ends. A stretch takes its most urgent amount, owed before upcoming,
+ * Each part of a bar as its stretches, cut where an unpaid or a paid part of the stay begins or ends. A stretch takes its most urgent amount, owed before upcoming,
  * and counts the others on the same nights. The guest is named once, on the first stretch with room for the name, or else on the widest.
  */
 export function barStretches(bar: VisibleStay, scale = 1): BarStretch[][] {
   const { stay } = bar
-  const settled = stayPaymentStates({ ...stay, dues: undefined })[0]!
   const parts = bar.parts.map(part => {
-    const edges = [...new Set([part.left, part.right, ...bar.dues.flatMap(due => [due.left, due.right])])].filter(edge => edge >= part.left && edge <= part.right).sort((a, b) => a - b)
+    const edges = [...new Set([part.left, part.right, ...[...bar.dues, ...bar.paid ? [bar.paid] : []].flatMap(({ left, right }) => [left, right])])].filter(edge => edge >= part.left && edge <= part.right).sort((a, b) => a - b)
     return edges.slice(1).map((right, index) => {
       const left = edges[index]!
       const dues = bar.dues.filter(due => due.left <= left && due.right >= right)
       const due = dues.find(entry => entry.owed) ?? dues[0]
-      return { left, right, state: due ? due.owed ? 'overdue' as const : 'upcoming' as const : settled,
+      return { left, right, state: due ? due.owed ? 'overdue' as const : 'upcoming' as const : bar.paid && bar.paid.left <= left && bar.paid.right >= right ? 'paid' as const : 'unknown' as const,
         ...(due ? { amount: due.label + (dues.length > 1 ? ` +${dues.length - 1}` : '') } : {}) }
     })
   })

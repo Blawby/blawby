@@ -195,7 +195,8 @@ const calendarHomeProperties = { unit_id: nullableText, product_id: text, name: 
 const calendarHome = { type: 'object', properties: calendarHomeProperties, required: Object.keys(calendarHomeProperties), additionalProperties: false }
 const calendarStayProperties = { unit: { const: 'nights' }, booking_id: text, conversation_id: { ...nullableText, description: 'The reservation conversation if the caller has access to it.' }, product_id: text, status: stayProperties.status,
   overbooked: { ...stayProperties.overbooked, const: true },
-  total_minor: stayProperties.total_minor, paid_minor: { type: 'integer' }, payment_status: stayDetail.properties.payment_status, owed_minor: { type: 'integer' },
+  total_minor: stayProperties.total_minor, paid_minor: { type: 'integer' }, payment_status: stayDetail.properties.payment_status,
+  billed_nights: { type: 'object', description: 'On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.', properties: { from: day, to: day }, required: ['from', 'to'], additionalProperties: false }, owed_minor: { type: 'integer' },
   dues: { type: 'array', items: { type: 'object', properties: { from: day, to: day, due_on: day, amount_minor: { type: 'integer' }, owed: { type: 'boolean' } },
     required: ['from', 'to', 'due_on', 'amount_minor', 'owed'], additionalProperties: false } },
   guest_name: { ...nullableText, description: 'The guest as their conversation names them; a member reads the first name.' }, adults: { type: 'integer' }, children: { type: 'integer' },

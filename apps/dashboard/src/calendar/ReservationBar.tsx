@@ -1,22 +1,17 @@
 import React, { useMemo } from 'react'
 import { Animated, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '../Typography'
-import { AirbnbMark, Clock, TriangleAlert, Users } from '../ScreenGlyphs'
-import type { ImageSourcePropType } from 'react-native'
+import { AirbnbMark, CircleAlert, Clock, DirectMark, TriangleAlert, Users } from '../ScreenGlyphs'
 import { STAY_CHANNEL_LABELS, type StayChannel } from '../../../../shared/stay-channels'
 import { allHomesVisual, barStretches, reservationCorners, stayPaymentStates, type BarStretch, type VisibleStay } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import type { HomeCalendarViewport } from '../../../../shared/home-calendar-viewport'
 
-const marks: Record<'vrbo' | 'direct', ImageSourcePropType> = {
-  vrbo: require('../../../../public/images/channels/calendar-vrbo.png'),
-  direct: require('../../../../public/platform/blawby-192.png'),
-}
 const visual = allHomesVisual.reservation
 
 type Colors = DashboardPresentation['light']
-/** The dates on screen, on the scrolled track: how far it is scrolled, a date's width, the dates' width, and where the last drawn date ends in the row. */
-type Viewport = { offset: Animated.Value; cellWidth: number; bodyWidth: number; end: number }
+/** The dates on screen, on the scrolled track: how far it is scrolled, a date's width and the dates' width. */
+type Viewport = { offset: Animated.Value; cellWidth: number; bodyWidth: number }
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>
 export function ReservationBar({ bar, viewport, start, scale, home, labels, colors, open, onKeyDown, onBlur }: {
   bar: VisibleStay; viewport: Viewport; start: number; scale: number
@@ -47,7 +42,7 @@ export function ReservationBar({ bar, viewport, start, scale, home, labels, colo
   })}</>
 }
 
-function Stretch({ stretch, stay, left, start, viewport: { offset, cellWidth, bodyWidth, end }, colors }: {
+function Stretch({ stretch, stay, left, start, viewport: { offset, cellWidth, bodyWidth }, colors }: {
   stretch: BarStretch; stay: VisibleStay['stay']; left: number; start: number; viewport: Viewport; colors: Colors
 }) {
   const { state, amount, anatomy, travel } = stretch
@@ -58,12 +53,11 @@ function Stretch({ stretch, stay, left, start, viewport: { offset, cellWidth, bo
   const caption = useMemo(() => run > 0 ? offset.interpolate({
     inputRange: [start, start + run], outputRange: [0, run], extrapolate: 'clamp',
   }) : undefined, [offset, start, run])
-  // The payment follows the last date on screen the same way. Only a stretch that reaches the last drawn date can end past it.
-  const back = stretch.right > end - cellWidth ? travel : 0
+  // The payment follows the last date on screen the same way.
   const last = start + width - bodyWidth
-  const payment = useMemo(() => back > 0 ? offset.interpolate({
-    inputRange: [last - back, last], outputRange: [-back, 0], extrapolate: 'clamp',
-  }) : undefined, [offset, last, back])
+  const payment = useMemo(() => travel > 0 ? offset.interpolate({
+    inputRange: [last - travel, last], outputRange: [-travel, 0], extrapolate: 'clamp',
+  }) : undefined, [offset, last, travel])
   return <View pointerEvents="none" style={[styles.stretch, { left, width, backgroundColor: fill }, anatomy.alone && styles.alone]}>
     {anatomy.name || anatomy.alert ? <Animated.View style={[styles.caption, anatomy.alone ? undefined : styles.leading, caption && { transform: [{ translateX: caption }] }]}>
       {anatomy.alert ? <View testID={`stay-overbooked-${stay.booking_id}`}><TriangleAlert size={visual.icon} color={ink} /></View> : null}
@@ -76,7 +70,7 @@ function Stretch({ stretch, stay, left, start, viewport: { offset, cellWidth, bo
     </Animated.View> : null}
     {/* The payment has its bar's ground, so a caption scrolled as far as it goes under it. */}
     {anatomy.status ? <Animated.View testID={`stay-due-${stay.booking_id}`} aria-hidden style={[styles.pair, !anatomy.alone && [styles.payment, { backgroundColor: fill }], payment && { transform: [{ translateX: payment }] }]}>
-      {state === 'overdue' ? <TriangleAlert size={visual.icon} color={ink} /> : <Clock size={visual.icon} color={ink} />}
+      {state === 'overdue' ? <CircleAlert size={visual.icon} color={ink} /> : <Clock size={visual.icon} color={ink} />}
       {anatomy.amount ? <Text numberOfLines={1} style={[styles.figure, { color: ink }]}>{amount}</Text> : null}
     </Animated.View> : null}
   </View>
@@ -84,8 +78,9 @@ function Stretch({ stretch, stay, left, start, viewport: { offset, cellWidth, bo
 
 function ChannelMark({ channel, ink }: { channel: StayChannel; ink: string }) {
   if (channel === 'booking_com') return <Text style={[styles.letter, { color: ink }]}>B.</Text>
-  if (channel === 'airbnb') return <AirbnbMark size={visual.mark} color={ink} fill={ink} strokeWidth={0} />
-  return <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.mark} />
+  if (channel === 'vrbo') return <Image accessible={false} source={require('../../../../public/images/channels/calendar-vrbo.png')} resizeMode="contain" style={styles.mark} />
+  const Mark = channel === 'airbnb' ? AirbnbMark : DirectMark
+  return <Mark size={visual.mark} color={ink} fill={ink} strokeWidth={0} />
 }
 
 const styles = StyleSheet.create({

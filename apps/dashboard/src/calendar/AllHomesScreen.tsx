@@ -233,7 +233,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
       checkoutInset={departing ? departing.right - index * cellWidth : 0} cellWidth={cellWidth}
       nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
   })
-  const viewport = useMemo(() => ({ offset, cellWidth, bodyWidth, end: columns.length * cellWidth }), [offset, cellWidth, bodyWidth, columns.length])
+  const viewport = useMemo(() => ({ offset, cellWidth, bodyWidth }), [offset, cellWidth, bodyWidth])
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
     <View style={[styles.cells, { left }]}>{cells}{bars?.bars.map(bar => bar.parts.length ? <ReservationBar key={bar.key}
       bar={bar} viewport={viewport} start={left - homeWidth + bar.left} scale={scale}

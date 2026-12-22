@@ -28,20 +28,35 @@ test('a bar gives up its guest count, amount, channel mark and name in that orde
   // An overbooked bar leads with its mark at the width where it has room for the initial beside it.
   assert.deepEqual(barAnatomy(80, { overbooked: true, channel: true, name: 'Marcus', guests: 6, amount: '$2,480 due' }),
     { alert: true, mark: false, name: 'initial', guests: false, status: true, amount: false, alone: false })
+  // On one night it has room for the two icons alone.
+  assert.deepEqual(barAnatomy(60, { overbooked: true, channel: true, name: 'Marcus', guests: 6, amount: '$2,480 due' }),
+    { alert: true, mark: false, name: undefined, guests: false, status: true, amount: false, alone: false })
 })
 
 test('a bar is coloured by what is unpaid on its nights, and green only when the server says the stay is paid', () => {
   const states = (more: Partial<CalendarStay>) => barStretches(view([stay('Ana', '2026-11-02', '2026-11-12', more)]).bars[0]!).flat().map(({ state, amount }) => [state, amount])
   const total_minor = 100_000
   assert.deepEqual(states({}), [['unknown', undefined]])
-  assert.deepEqual(states({ payment_status: 'paid', total_minor }), [['paid', undefined]])
-  assert.deepEqual(states({ payment_status: 'overpaid', total_minor }), [['paid', undefined]])
-  assert.deepEqual(states({ payment_status: 'paid', total_minor: 0 }), [['unknown', undefined]])
-  assert.deepEqual(states({ payment_status: 'unpaid', total_minor }), [['unknown', undefined]])
+  assert.deepEqual(states({ payment_status: 'paid', total_minor, paid_minor: total_minor }), [['paid', undefined]])
+  assert.deepEqual(states({ payment_status: 'overpaid', total_minor, paid_minor: total_minor + 1 }), [['paid', undefined]])
+  assert.deepEqual(states({ payment_status: 'paid', total_minor: 0, paid_minor: 0 }), [['unknown', undefined]])
+  // Refunded in full: nothing is owed, and nothing is held.
+  assert.deepEqual(states({ payment_status: 'paid', total_minor, paid_minor: 0 }), [['unknown', undefined]])
+  assert.deepEqual(states({ payment_status: 'unpaid', total_minor, paid_minor: total_minor }), [['unknown', undefined]])
   assert.deepEqual(states({ payment_status: 'partial', total_minor, dues: [
     { from: '2026-11-05', to: '2026-11-08', owed: false, label: '$20 due Nov 8' }, { from: '2026-11-05', to: '2026-11-08', owed: true, label: '$90 due' },
     { from: '2026-11-08', to: '2026-11-12', owed: false, label: '$400 due Nov 9' },
   ] }), [['unknown', undefined], ['overdue', '$90 due +1'], ['upcoming', '$400 due Nov 9']])
+})
+
+test('an ongoing lease is green on its billed months and navy on the nights after them', () => {
+  const lease = stay('Ana', '2026-12-01', '2027-12-01', { payment_status: 'paid', total_minor: 1_200_000, paid_minor: 100_000, billed_nights: { from: '2026-12-01', to: '2027-02-01' },
+    dues: [{ from: '2027-01-01', to: '2027-02-01', owed: false, label: '$1,000 due Jan 1' }] })
+  const stretches = (more: Partial<CalendarStay> = {}) => barStretches(view([{ ...lease, ...more }], '2026-12-20', 60).bars[0]!)[0]!.map(({ left, state }) => [left, state])
+  const january = (12 + 1 / 3) * DAY, february = (43 + 1 / 3) * DAY
+  assert.deepEqual(stretches(), [[0, 'paid'], [january, 'upcoming'], [february, 'unknown']])
+  assert.deepEqual(stretches({ dues: undefined }), [[0, 'paid'], [february, 'unknown']])
+  assert.deepEqual(stretches({ dues: undefined, billed_nights: undefined }), [[0, 'unknown']])
 })
 
 test('overlapping stays keep a lane each for their whole length, with the other one scrolled away', () => {

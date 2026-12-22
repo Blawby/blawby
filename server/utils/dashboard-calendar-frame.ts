@@ -7,7 +7,7 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardFrameId } from '~/shared/dashboard-frame'
 import { calendarHomesOperation } from '~/shared/dashboard-first-paint'
 import { escapeDashboardHtml as esc } from '~/shared/dashboard-web-nav'
-import { AIRBNB_MARK, type StayChannel } from '~/shared/stay-channels'
+import { AIRBNB_MARK, DIRECT_MARK, type StayChannel } from '~/shared/stay-channels'
 import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
 import { dashboardHeaderButton } from '~/shared/dashboard-presentation'
 import { yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '~/shared/year-calendar'
@@ -35,8 +35,8 @@ function text(content: string, className: string) {
 }
 
 const channelMark = (channel: StayChannel) => channel === 'booking_com' ? '<b>B.</b>'
-  : channel === 'airbnb' ? `<svg class="cf-filled" width="${visual.reservation.mark}" height="${visual.reservation.mark}" viewBox="0 0 24 24"><path d="${AIRBNB_MARK}"/></svg>`
-    : `<img alt="" src="${channel === 'vrbo' ? '/images/channels/calendar-vrbo.png' : '/platform/blawby-192.png'}">`
+  : channel === 'vrbo' ? '<img alt="" src="/images/channels/calendar-vrbo.png">'
+    : `<svg class="cf-filled" width="${visual.reservation.mark}" height="${visual.reservation.mark}" viewBox="0 0 24 24"><path d="${channel === 'airbnb' ? AIRBNB_MARK : DIRECT_MARK}"/></svg>`
 
 /** A stretch of a stay's bar, as the live grid's ReservationBar draws it. */
 function barStretch({ left, right, state, amount, anatomy }: BarStretch, partLeft: number, stay: CalendarStay) {
@@ -44,7 +44,7 @@ function barStretch({ left, right, state, amount, anatomy }: BarStretch, partLef
   const name = anatomy.name === 'name' ? text(stay.label, 'cf-guest') : anatomy.name ? `<span class="cf-avatar">${text(Array.from(stay.label)[0]?.toLocaleUpperCase() ?? '', 'cf-initial')}</span>` : ''
   const caption = `${anatomy.alert ? icon('triangle-alert', size) : ''}${anatomy.mark ? channelMark(stay.channel!) : ''}${name}${
     anatomy.guests ? `<span class="cf-pair">${icon('users', size)}${text(String(stay.adults + stay.children), 'cf-figure')}</span>` : ''}`
-  const payment = anatomy.status ? `<span class="cf-pair cf-payment">${icon(state === 'overdue' ? 'triangle-alert' : 'clock', size)}${anatomy.amount ? text(amount!, 'cf-figure') : ''}</span>` : ''
+  const payment = anatomy.status ? `<span class="cf-pair cf-payment">${icon(state === 'overdue' ? 'circle-alert' : 'clock', size)}${anatomy.amount ? text(amount!, 'cf-figure') : ''}</span>` : ''
   return `<span class="cf-stretch cf-${state}${anatomy.alone ? ' cf-alone' : ''}" style="left:${px(left - partLeft)};width:${px(right - left)}">${caption ? `<span class="cf-caption">${caption}</span>` : ''}${payment}</span>`
 }
 

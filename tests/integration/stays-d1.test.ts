@@ -219,7 +219,7 @@ test('Calendar pages keep gap context, display-name cursors and Unicode search',
   }
 })
 
-test('Calendar stays say what is paid to the people who read payments, and how many are coming to those who read the stay', { timeout: 120_000 }, async context => {
+test('Calendar stays say what is paid only to the people who read payments', { timeout: 120_000 }, async context => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
   const { runtime, db, env } = await boot()
   try {
@@ -230,25 +230,41 @@ test('Calendar stays say what is paid to the people who read payments, and how m
     await recordStayPayment(db, env, manager, paid.id, { amount_minor: 45_000, method: 'cash', paid_on: '2026-10-14', idempotency_key: 'paid-in-full' })
     const unpaid = await stay('unpaid', '2026-11-06', '2026-11-09', 45_000)
     const free = await stay('free', '2026-11-10', '2026-11-13', 0)
+    const refunded = await stay('refunded', '2026-11-20', '2026-11-23', 45_000)
+    for (const amount_minor of [45_000, -45_000]) await recordStayPayment(db, env, manager, refunded.id, { amount_minor, method: 'cash', paid_on: '2026-10-14', idempotency_key: `refunded${amount_minor}` })
     const channel = await applyChannelBooking(db, env, ORG, cabin.id, { provider: 'channex', external_booking_id: 'chx-money', channel_booking_id: 'HMMONEY', channel: 'airbnb',
       revision_id: 'chx-money-1', provider_updated_at: NOW, cancelled: false, check_in_date: '2026-11-14', check_out_date: '2026-11-17', adults: 2, children: 1, infants: 0,
       guest_name: 'Bo', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30_000, currency: 'USD', imported: false })
-    const read = async (reader?: string) => new Map((await calendarPage(db, { from: '2026-11-01', to: '2026-11-20', productId: cabin.id, page: { size: 1 } }, reader)).stays.map(row => [row.booking_id, row]))
+    const read = async (reader?: string) => new Map((await calendarPage(db, { from: '2026-11-01', to: '2026-11-30', productId: cabin.id, page: { size: 1 } }, reader)).stays.map(row => [row.booking_id, row]))
     const owner = await read()
-    assert.deepEqual([paid, unpaid, free, channel].map(({ id }) => [owner.get(id)!.payment_status, stayPaymentStates(owner.get(id)!)]),
-      [['paid', ['paid']], ['unpaid', ['upcoming']], ['paid', ['unknown']], [null, ['unknown']]])
-    assert.deepEqual([owner.get(channel.id)!.adults, owner.get(channel.id)!.children], [2, 1])
+    assert.deepEqual([paid, unpaid, free, refunded, channel].map(({ id }) => [owner.get(id)!.payment_status, stayPaymentStates(owner.get(id)!)]),
+      [['paid', ['paid']], ['unpaid', ['upcoming']], ['paid', ['unknown']], ['paid', ['unknown']], [null, ['unknown']]])
 
     const membership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER })
     assert(membership)
     await setListingAccess(db, env, memberAccessPrincipal(membership, { env }), { listingId: cabin.id, memberId: `m-${OUTSIDER}`, access: 'calendar' })
     const member = await read(OUTSIDER)
-    assert.equal(member.size, 4)
+    assert.equal(member.size, 5)
     for (const row of member.values()) {
       assert.equal('payment_status' in row, false)
       assert.deepEqual(stayPaymentStates(row), ['unknown'])
-      assert.deepEqual([row.guest_name, row.adults, row.children], [null, 0, 0])
     }
+
+    // An MCP client reads the calendar with its member's own role.
+    const tool = async (userId: string) => {
+      const reader = await resolveOrganizationMembership(env, { organizationId: ORG, userId })
+      assert(reader)
+      const organization: McpOrganizationContext = { env, db, userId, isPlatformAdmin: false, scopes: ['organization:read'], organizationId: ORG, organizationSlug: 'org', role: userId === OWNER ? 'owner' : 'member', membership: reader }
+      const result = await handleStaysTools({ organization, toolName: 'get_stay_calendar', args: { product_id: cabin.id, from: '2026-11-01', to: '2026-11-30' } })
+      const ajv = new Ajv({ strict: false })
+      assert(ajv.validate(STAYS_TOOLS.find(entry => entry.name === 'get_stay_calendar')!.outputSchema, result), ajv.errorsText())
+      return new Map((result as Awaited<ReturnType<typeof calendarPage>>).stays.map(row => [row.booking_id, row]))
+    }
+    const byOwner = await tool(OWNER)
+    assert.deepEqual([paid, unpaid, channel].map(({ id }) => byOwner.get(id)!.payment_status), ['paid', 'unpaid', null])
+    const byMember = await tool(OUTSIDER)
+    assert.equal(byMember.size, 5)
+    assert.equal([...byMember.values()].some(row => 'payment_status' in row || 'paid_minor' in row), false)
   } finally {
     await runtime.dispose()
   }
@@ -727,7 +743,9 @@ test('existing stays keep contractual rent independent of the calendar block', {
     const single = await calendarPage(db, { ...visibleMonth, productId: loft.id })
     const all = await calendarPage(db, { ...visibleMonth, productId: null, page: { size: 10 } })
     for (const view of [single, all]) {
-      assert.equal(view.stays.find(entry => entry.booking_id === ongoing.id)?.paid_minor, 25000)
+      const shown = view.stays.find(entry => entry.booking_id === ongoing.id)
+      assert.equal(shown?.paid_minor, 25000)
+      assert.deepEqual(shown.billed_nights, { from: first, to: preview.installments!.at(-1)!.period_end })
     }
     assert.deepEqual(preview.installments?.slice(0, 2).map(period => [period.due_on, period.paid_minor, period.proposed_paid_minor]),
       [[first, 25000, 25000], [second, 0, 0]])

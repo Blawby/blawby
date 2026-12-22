@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:e6e7c0e60a5ac78b118678b9fae501e66ed3df929a25e9f4e4f87efdf411d3ec",
-  "documentationFingerprint": "sha256:4ae2d7314ceb481209303ca06abe610d8d04c427922a77e1d329792c2d754e69",
+  "fingerprint": "sha256:455b7bba73c91baa55feccf9618c8db36404865e449a28c15669233965013f84",
+  "documentationFingerprint": "sha256:bc913279ece2e0fa099c75279cc99d3dcaed07c950d6641d441dfafbf9361bf2",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -76427,6 +76427,25 @@
                 "adults": {
                   "type": "integer"
                 },
+                "billed_nights": {
+                  "additionalProperties": false,
+                  "description": "On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.",
+                  "properties": {
+                    "from": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "to": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                },
                 "booking_id": {
                   "minLength": 1,
                   "type": "string"
@@ -76584,6 +76603,25 @@
               "properties": {
                 "adults": {
                   "type": "integer"
+                },
+                "billed_nights": {
+                  "additionalProperties": false,
+                  "description": "On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.",
+                  "properties": {
+                    "from": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "to": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
                 },
                 "booking_id": {
                   "minLength": 1,
@@ -122458,6 +122496,25 @@
                 "adults": {
                   "type": "integer"
                 },
+                "billed_nights": {
+                  "additionalProperties": false,
+                  "description": "On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.",
+                  "properties": {
+                    "from": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "to": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                },
                 "booking_id": {
                   "minLength": 1,
                   "type": "string"
@@ -122615,6 +122672,25 @@
               "properties": {
                 "adults": {
                   "type": "integer"
+                },
+                "billed_nights": {
+                  "additionalProperties": false,
+                  "description": "On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.",
+                  "properties": {
+                    "from": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "to": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
                 },
                 "booking_id": {
                   "minLength": 1,

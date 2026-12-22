@@ -86,7 +86,7 @@ import { isEmailAddress } from '~/shared/email-address'
  */
 
 /** Who is asking: managers act on every home; assigned members read the homes they look after. */
-export type StayAccess = { organizationId: string; actorId: string; audit?: OrganizationEvent['context'] } & ({ manage: true; listingId?: string; operationalOnly?: boolean } | { manage: false; userId: string; memberId?: string; role?: string })
+export type StayAccess = { organizationId: string; actorId: string; audit?: OrganizationEvent['context'] } & ({ manage: true; role?: string; listingId?: string; operationalOnly?: boolean } | { manage: false; userId: string; memberId?: string; role?: string })
 type StayMutationEnv = ChannexEnv & GuestInboxPublicationEnv & EventsEnv & { EMAIL_DELIVERY_MODE?: string }
 
 /** A host gives a guest's email under the rule online booking uses (server/utils/email-delivery.ts guestEmailRefusal). */
@@ -100,7 +100,7 @@ function assertGuestEmail(env: { EMAIL_DELIVERY_MODE?: string }, email: string |
 export async function stayAccessFor(principal: MemberAccessPrincipal): Promise<StayAccess> {
   const scope = await bookingOperationsScope(principal)
   if (scope === 'manage') return {
-    organizationId: principal.organizationId, actorId: principal.userId, manage: true,
+    organizationId: principal.organizationId, actorId: principal.userId, manage: true, role: principal.role,
     operationalOnly: !await roleAllows({ ...principal, permissions: { products: ['update'] } }),
   }
   if (scope === null) await assertRoleAllows({ ...principal, permissions: { operations: ['assigned'] } })
@@ -1997,8 +1997,9 @@ export async function readStayCalendar(db: DbClient, access: StayAccess, input: 
   from: string; to: string; homes: Array<{ home: StayCalendarHome; nights: StayNight[] }>; stays: StayCalendarStay[]; segments: StayCalendarSegment[]
 }> {
   const { from, to } = range(input)
+  // A member's role decides whether they read payments; the system's own reads have none, and read none.
   const viewer = access.manage
-    ? { query: "SELECT ? AS organization_id, ? AS user_id, NULL AS member_id, '' AS role, 1 AS organization_wide", params: [access.organizationId, access.actorId] }
+    ? { query: "SELECT ? AS organization_id, ? AS user_id, NULL AS member_id, ? AS role, 1 AS organization_wide", params: [access.organizationId, access.actorId, access.role ?? ''] }
     : membershipByIdQuery(access.organizationId, access.userId)
   const plan = prepareStayCalendar({ from, to, productId: input.productId ?? null })
   const rows = await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read homes calendar' })
@@ -2037,6 +2038,8 @@ export interface StayCalendarStay {
   paid_minor?: number
   /** Where the whole stay stands, from the same ledger as its detail; null where its channel collects. */
   payment_status?: StayMoney['payment_status']
+  /** On a stay with a rent schedule, the nights its billed months cover: nothing after them, or before them, has been billed. Left out once a refund leaves less than those months were paid. */
+  billed_nights?: { from: string; to: string }
   owed_minor?: number
   /** Each unpaid part of it and the nights it pays for, oldest first: a month's own nights, or the whole stay for a balance or a deposit. `owed` once it has fallen due. */
   dues?: StayCalendarDue[]
@@ -2138,10 +2141,8 @@ export function calendarStays(records: CalendarBookedRecord[], manage: boolean, 
   return records.flatMap((record) => {
     if (record.unit !== 'nights' || record.conversation_id === null || !keep(record)) return []
     if (record.adults === null || record.children === null) throw new Error(`Stay ${record.id} has no party breakdown`)
-    // How many are coming is a detail of the stay, as the guest's name is.
-    const party = record.viewer_can_read_details ? { adults: record.adults, children: record.children } : { adults: 0, children: 0 }
     const stay = { unit: 'nights' as const, booking_id: record.id, conversation_id: record.viewer_seated ? record.conversation_id : null, product_id: record.product_id, status: record.status,
-      guest_name: manage ? record.guest_name : stayGuestFirstName(record.guest_name), ...party,
+      guest_name: manage ? record.guest_name : stayGuestFirstName(record.guest_name), adults: record.adults, children: record.children,
       check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone), ...(manage ? { channel: record.channel } : {}), ...(Number(record.overbooked) === 1 ? { overbooked: true as const } : {}), name: record.product_name,
       ...stayMoneyOnCalendar(record, now) }
     return staysOverlap(stay, window.from, window.to) ? [stay] : []
@@ -2172,7 +2173,7 @@ export function calendarStaySegments(records: CalendarBookedRecord[], manage: bo
 
 /** What the people who manage the business read of a stay's money on the calendar: its total, what was paid and what it owes now. */
 export interface StayCalendarDue { from: string; to: string; due_on: string; amount_minor: number; owed: boolean }
-type CalendarMoney = Pick<StayCalendarStay, 'total_minor' | 'paid_minor' | 'payment_status' | 'owed_minor' | 'dues'>
+type CalendarMoney = Pick<StayCalendarStay, 'total_minor' | 'paid_minor' | 'payment_status' | 'billed_nights' | 'owed_minor' | 'dues'>
 
 /** What a stay owes now, and every unpaid part of it on the nights it pays for: each month's own, the whole stay for a balance or a deposit, joined where they cover the same nights. */
 function duesOnCalendar(record: CalendarBookedRecord, dues: Due[]): Pick<CalendarMoney, 'owed_minor' | 'dues'> {
@@ -2223,7 +2224,10 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
   }
   const totals = stayMoney(ledgerStay(record), money, now)
   const owed = bookingDues({ ...record, created_at: record.created_at, deposit_minor: record.deposit_minor ?? null, deposit_received_minor }, totals, now)
-  return { total_minor: record.total_minor, paid_minor: totals.paid_minor, payment_status: totals.payment_status, ...duesOnCalendar(record, owed) }
+  const months = money.rent_schedule_json && !money.installments_json ? totals.installments : null
+  const billed = months?.length && months.reduce((sum, month) => sum + month.paid_minor, 0) <= totals.paid_minor
+    ? { billed_nights: { from: months[0]!.period_start, to: months.at(-1)!.period_end } } : {}
+  return { total_minor: record.total_minor, paid_minor: totals.paid_minor, payment_status: totals.payment_status, ...billed, ...duesOnCalendar(record, owed) }
 }
 
 function homesWithPhotosFrom<T extends StayHomeSelection>(

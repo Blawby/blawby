@@ -338,10 +338,11 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
       `INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('loc-stays', 'org-stays', 'retreat', 'Retreat', '${TZ}', 'active')`,
     ]) await db.prepare(statement).run()
     const access = { organizationId: 'org-stays', actorId: 'stays-owner', manage: true }
-    const home = await createProduct(db, { env, organizationId: 'org-stays', actor: { actorId: 'stays-owner' }, publication: { published: true }, product: {
+    const home = await createProduct(db, { env, organizationId: 'org-stays', actor: { actorId: 'stays-owner' }, publication: { published: false }, product: {
       kind: 'stay', name: 'Cabin', variants: [{ name: 'Cabin', prices: [{ unit_amount: 15000, currency: 'USD' }] }],
       stay: { location_id: 'loc-stays', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-stays-owner' },
     } })
+    await db.prepare("UPDATE product_publications SET published = 1 WHERE product_id = ?").bind(home.id).run()
     const today = localDateAt(new Date(), TZ)
     // The host adds a three-night stay; a guest buys two nights on the site; the host closes two more.
     await createStay(db, env, access, { product_id: home.id, idempotency_key: 'host-stay', check_in_date: addLocalDays(today, 5), check_out_date: addLocalDays(today, 8),

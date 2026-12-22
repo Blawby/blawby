@@ -14,7 +14,7 @@ import { platformText } from '~/shared/platform-locales'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { authorizePayments, PAYER_NAME_SQL, paymentTimezoneSql, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
+import { authorizePayments, PAYER_NAME_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
 
 /**
  * The Earnings screens as Airbnb draws them: a payment leads with the picture
@@ -96,7 +96,7 @@ export function preparePaymentPerformance(
   const orgParams = typeof organization === 'string' ? [organization] : []
   const payoutGuard = typeof payoutAccess === 'boolean' ? payoutAccess ? '1' : '0' : payoutAccess.sql
   const [monthYear, monthNumber] = month.split('-').map(Number)
-  // The month in each payment's own clock: SQL reads a day wider either side and `read` keeps the payments made in it there.
+  // The month in the business's reporting clock: SQL reads a day wider either side and `read` keeps the payments made in it there.
   const period = `FROM payments p ${paymentBookingJoin}
     WHERE p.organization_id = ${org} AND p.created_at >= ? AND p.created_at < ? AND p.captured_amount > 0`
   const periodParams = [...orgParams, new Date(Date.UTC(monthYear!, monthNumber! - 1, 0)).toISOString(), new Date(Date.UTC(monthYear!, monthNumber!, 2)).toISOString()]
@@ -104,7 +104,7 @@ export function preparePaymentPerformance(
     mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params: periodParams } })
   const queries = [...earningsYearQueries(organization, year),
   {
-    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount, p.tax_amount, p.created_at, p.currency, ${paymentTimezoneSql('p')} AS timezone,
+    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount, p.tax_amount, p.created_at, p.currency,
         b.id AS booking_id, ${paymentProductSql} AS product_id, ${PAYER_NAME_SQL} AS buyer_name ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
@@ -121,9 +121,9 @@ export function preparePaymentPerformance(
   function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
     const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null } | undefined
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
-    const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year)
+    const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
-      & { timezone: string; tax_amount: number; booking_id: string | null; product_id: string | null; buyer_name: string | null }>).filter(payment => bookingDay(payment.created_at, payment.timezone).startsWith(month))
+      & { tax_amount: number; booking_id: string | null; product_id: string | null; buyer_name: string | null }>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
     const productIds = payments.flatMap(payment => payment.product_id ? [payment.product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
     const products = ownerPicturesFromRows(organizationId, 'product', productIds, productMedia!.results, false)
@@ -157,14 +157,14 @@ export function preparePaymentPerformance(
     const currency = currencies[0] ?? account.default_currency
     const selected = earned.find(row => row.month === month)!
     const months = earned
-    const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1) : null
+    const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1, account.timezone) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
     return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null ? null : account.payouts_connected === 1, months,
       tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
       recent_payments: payments.slice(0, 3).map(payment => ({
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
           : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
-        created_at: payment.created_at, day: localDateAt(new Date(payment.created_at), payment.timezone), currency: payment.currency, captured_amount: payment.captured_amount, refunded_amount: payment.refunded_amount,
+        created_at: payment.created_at, day: localDateAt(new Date(payment.created_at), account.timezone), currency: payment.currency, captured_amount: payment.captured_amount, refunded_amount: payment.refunded_amount,
         booking_id: payment.booking_id, buyer_name: payment.buyer_name,
       })),
       breakdown: [
@@ -334,17 +334,17 @@ const quarterHourSql = (column: string) => `strftime('%Y-%m-%dT%H:', ${column}) 
 
 const HOUR = 3_600_000
 const shiftInstant = (day: string, hours: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + hours * HOUR).toISOString()
-type TransactionEntry = { source: 'payment' | 'offline'; id: string; sort_at: string; day: string | null; timezone: string | null; currency: string; paid: number; refunded: number; method: string | null
+type TransactionEntry = { source: 'payment' | 'offline'; id: string; sort_at: string; day: string | null; currency: string; paid: number; refunded: number; method: string | null
   location_id: string | null; price_snapshot_json: string | null; capture_balance_json: string | null; fee_returns_json: string | null }
 
 /**
- * The money of the days `from` through `through`, each payment's day in its place's clock (`paymentTimezoneSql`), newest first, a page at a time, and the whole period's totals: Blawby payments and the
+ * The money of the business's days `from` through `through`, newest first, a page at a time, and the whole period's totals: Blawby payments and the
  * payments a host recorded (by the day they were paid, with no time), as the Performance month counts them (`paymentMonthsQuery`).
  *
  * The statements are prepared before the business's clock is read. A local day starts between 14 hours before (UTC+14) and 12 hours after (UTC-12)
  * the same date's UTC midnight, so only a payment within those hours of either end of the period can fall outside it: the two edge bands. Every
  * other payment is inside it in any clock and is paged and summed in SQL. A recorded payment carries its own day and sorts at its UTC noon.
- * The newer band is read whole on the first page and kept by each payment's clock; the pages after it are full until the older band ends the period.
+ * The newer band is read whole on the first page and kept by the business's clock; the pages after it are full until the older band ends the period.
  * A period that depends on the clock (the last 12 months) names the days it can start on (`from` to `from_latest`) and end on (`through_earliest`
  * to `through`); the bands cover them all and `read` takes the one the clock decides.
  */
@@ -362,11 +362,11 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const newerStart = shiftInstant(addLocalDays(throughEarliest, 1), -14), newerEnd = shiftInstant(addLocalDays(input.through, 1), 12)
   const location = input.location_id ?? null, type = input.earnings_type ?? null
   // A payment that charged nothing is not a transaction when it is an order's or never became a booking or order; a booking's is listed in any state.
-  const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, ${paymentTimezoneSql('payments')} AS timezone, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json
+  const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json
       FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
         AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))
     UNION ALL
-    SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, NULL, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL, NULL, NULL
+    SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL, NULL, NULL
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
       WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on <= ?
         AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))`,
@@ -383,9 +383,9 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const cards = ids('payment'), recorded = ids('offline')
   const pictures = preparePaymentPictures(organization, { sql: `p.id IN (${cards.sql})`, params: cards.params }, true)
   const offline = prepareOfflinePictures(organization, recorded)
-  // Totals: the payments inside the period in any clock summed in SQL, those in the edge bands by quarter hour and clock for the read to place.
-  const totals: BatchQuery = { query: `SELECT currency, at, CASE WHEN at IS NOT NULL THEN timezone END AS timezone, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (SELECT currency, timezone, paid, refunded,
-      CASE WHEN source = 'payment' AND (sort_at < ? OR sort_at >= ?) THEN ${quarterHourSql('sort_at')} END AS at FROM (${entries.query})) GROUP BY 1, 2, 3`,
+  // Totals: the payments inside the period in any clock summed in SQL, those in the edge bands by quarter hour for the read to place.
+  const totals: BatchQuery = { query: `SELECT currency, at, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (SELECT currency, paid, refunded,
+      CASE WHEN source = 'payment' AND (sort_at < ? OR sort_at >= ?) THEN ${quarterHourSql('sort_at')} END AS at FROM (${entries.query})) GROUP BY 1, 2`,
   params: [olderEnd, newerStart, ...entries.params!] }
   const costs = { query: `SELECT payment_id,currency,SUM(amount) AS amount FROM payment_cost_snapshots
     WHERE payment_id IN (${cards.sql}) AND billing_basis_json IS NOT NULL GROUP BY payment_id,currency`, params: cards.params }
@@ -393,25 +393,22 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   return { queries, read(rows: D1Result[], organizationId: string, organizationSlug: string, days: { timezone: string; from: string; through: string }) {
     const { timezone } = days
     if (days.from < input.from || days.from > fromLatest || days.through < throughEarliest || days.through > input.through) throw new Error('The days read are not a period the statements cover')
-    const dayOf = (entry: Pick<TransactionEntry, 'day' | 'sort_at' | 'timezone'>) => entry.day ?? localDateAt(new Date(entry.sort_at), entry.timezone!)
-    const within = (entry: Pick<TransactionEntry, 'day' | 'sort_at' | 'timezone'>) => { const day = dayOf(entry); return day >= days.from && day <= days.through }
+    const dayOf = (entry: Pick<TransactionEntry, 'day' | 'sort_at'>) => entry.day ?? localDateAt(new Date(entry.sort_at), timezone)
+    const within = (entry: Pick<TransactionEntry, 'day' | 'sort_at'>) => { const day = dayOf(entry); return day >= days.from && day <= days.through }
     const [newerRows, restRows] = newer ? [rows[0]!.results as TransactionEntry[], rows[1]!.results as TransactionEntry[]] : [[], rows[0]!.results as TransactionEntry[]]
     const page = input.all ? restRows : restRows.slice(0, limit)
     const following = input.all ? undefined : restRows[limit]
     const listed = [...newerRows, ...page].filter(within)
     const last = page.at(-1)
-    const banded = rows.at(-1)!.results as Array<{ currency: string; at: string | null; timezone: string | null; paid: number; refunded: number }>
-    const inPeriod = (row: typeof banded[number]) => row.at === null || within({ day: null, sort_at: row.at, timezone: row.timezone })
-    // The next payment can be outside the period in its own clock while an older one, at a place further east, is still inside it.
-    const more = following && (within(following) || banded.some(row => row.at !== null && row.at <= following.sort_at && inPeriod(row)))
-    const next_cursor = more && last ? `${last.sort_at}~${last.id}` : null
+    const next_cursor = following && last && within(following) ? `${last.sort_at}~${last.id}` : null
     const at = shown.length
     const cardEntries = listed.filter(entry => entry.source === 'payment') as Array<TransactionEntry & { price_snapshot_json: string }>
     const cardPictures = pictures.read(cardEntries.map(entry => ({ id: entry.id, location_id: entry.location_id, price_snapshot_json: entry.price_snapshot_json })), rows.slice(at, at + pictures.queries.length), organizationId)
     const offlinePictures = offline.read(listed.filter(entry => entry.source === 'offline').map(entry => entry.id), rows.slice(at + pictures.queries.length, at + pictures.queries.length + offline.queries.length), organizationId)
     // What the period's rows add up to per currency: paid, refunded, and the net between them.
     const sums = new Map<string, { paid: number; refunded: number }>()
-    for (const row of banded.filter(inPeriod)) {
+    for (const row of rows.at(-1)!.results as Array<{ currency: string; at: string | null; paid: number; refunded: number }>) {
+      if (row.at !== null && !within({ day: null, sort_at: row.at })) continue
       const sum = sums.get(row.currency) ?? { paid: 0, refunded: 0 }
       sums.set(row.currency, { paid: sum.paid + Number(row.paid), refunded: sum.refunded + Number(row.refunded) })
     }
@@ -423,7 +420,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
       payments: listed.map((entry): TransactionRow => {
         const picture = entry.source === 'payment' ? cardPictures.get(entry.id) : offlinePictures.get(entry.id)
         if (!picture) throw new Error(`Transaction ${entry.id} is missing from its business`)
-        return { id: entry.id, kind: entry.source, day: dayOf(entry), created_at: entry.source === 'payment' ? entry.sort_at : null, method: entry.method,
+        return { id: entry.id, kind: entry.source, day: dayOf(entry), created_at: entry.sort_at, method: entry.method,
           currency: entry.currency, amount: entry.paid, captured_amount: entry.paid, refunded_amount: entry.refunded,
           capture_balance: entry.capture_balance_json ? JSON.parse(entry.capture_balance_json) : null,
           separately_billed_costs: billedCosts.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),
@@ -478,10 +475,10 @@ function paymentTransactionsFrom(organizationSlug: string, page: { payments: Vis
 }
 
 /** A Blawby payment's quarter hour, or a recorded offline payment's day: every UTC offset is a whole number of quarter hours, so either names its local month. */
-type ReceivedRow = { currency: string; paid: number; refunded: number } & ({ at: string; timezone: string; day: null } | { at: null; timezone: null; day: string })
+type ReceivedRow = { currency: string; paid: number; refunded: number } & ({ at: string; day: null } | { at: null; day: string })
 
-export function paymentMonths(result: D1Result, periodYear: number) {
-  const rows = (result.results as ReceivedRow[]).map(row => ({ ...row, month: (row.day ?? localDateAt(new Date(row.at!), row.timezone!)).slice(0, 7) })).filter(row => row.month.startsWith(`${periodYear}-`))
+export function paymentMonths(result: D1Result, periodYear: number, timezone: string) {
+  const rows = (result.results as ReceivedRow[]).map(row => ({ ...row, month: (row.day ?? localDateAt(new Date(row.at!), timezone)).slice(0, 7) })).filter(row => row.month.startsWith(`${periodYear}-`))
   const currencies = [...new Set(rows.map(row => row.currency))]
   if (currencies.length > 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Earnings in more than one currency cannot be charted together', data: { code: 'MULTIPLE_EARNINGS_CURRENCIES', field: 'currency' } })
   const months = Array.from({ length: 12 }, (_, index) => {
@@ -500,13 +497,13 @@ export function paymentMonths(result: D1Result, periodYear: number) {
 export function paymentMonthsQuery(organization: string | { sql: string }, year: number): BatchQuery {
   const org = typeof organization === 'string' ? '?' : organization.sql
   const orgParams = typeof organization === 'string' ? [organization] : []
-  return { query: `SELECT at, timezone, day, currency, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (
-      SELECT ${quarterHourSql('created_at')} AS at, ${paymentTimezoneSql('payments')} AS timezone, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded
+  return { query: `SELECT at, day, currency, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (
+      SELECT ${quarterHourSql('created_at')} AS at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded
         FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ?
       UNION ALL
-      SELECT NULL, NULL, paid_on, currency, MAX(amount_minor, 0), MAX(-amount_minor, 0)
+      SELECT NULL, paid_on, currency, MAX(amount_minor, 0), MAX(-amount_minor, 0)
         FROM offline_payments WHERE organization_id = ${org} AND purpose IN ('payment', 'deposit_withheld') AND paid_on >= ? AND paid_on < ?
-    ) GROUP BY 1, 2, 3, 4`,
+    ) GROUP BY 1, 2, 3`,
   params: [...orgParams, `${year - 1}-12-31T00:00:00.000Z`, `${year + 1}-01-02T00:00:00.000Z`, ...orgParams, `${year}-01-01`, `${year + 1}-01-01`] }
 }
 
@@ -520,8 +517,8 @@ export function earningsYearQueries(organization: string | { sql: string }, year
   return [paymentMonthsQuery(organization, year), channelReservationAmountQuery(organization, `${year}-01-01`, `${year + 1}-01-01`)]
 }
 
-export function earningsYear([payments, channels]: [D1Result, D1Result], year: number) {
-  const paid = paymentMonths(payments, year)
+export function earningsYear([payments, channels]: [D1Result, D1Result], year: number, timezone: string) {
+  const paid = paymentMonths(payments, year, timezone)
   const byMonth = channelReservationAmounts(channels, year)
   const currencies = [...new Set([...paid.currencies, ...Array.from(byMonth.values()).flatMap(rows => rows.map(row => row.currency))])]
   if (currencies.length > 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Earnings in more than one currency cannot be charted together', data: { code: 'MULTIPLE_EARNINGS_CURRENCIES', field: 'currency' } })

@@ -9,6 +9,7 @@ import { MAX_D1_BATCH_STATEMENTS, type BatchQuery } from '~/server/db'
 import { prepareProductPublication, productPublicationWriteError } from '~/server/utils/product-management'
 import { publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { activationTermsSchema } from '~/shared/catalog-screen'
+import { applicationLocale } from '~/server/utils/localization'
 import { MAX_HOMES_QUOTE, executeWithinCapacity, homeActivationTerms, homesQuote, prepareHomesQuote } from '~/server/utils/billing'
 
 /** Publish the named drafts using the same listing publication and Airbnb operations as their individual editors. */
@@ -40,7 +41,7 @@ export default defineHandler(async event => {
   const writes: BatchQuery[] = []
   for (const home of publications) {
     const publication = await prepareProductPublication(db, { organizationId: organization.id, productId: home.product_id,
-      published: true, actor: { actorId: userId }, env })
+      published: true, actor: { actorId: userId }, env, locale: applicationLocale(event) })
     if (!publication.writes.length) throw new HTTPError({ statusCode: 409, statusMessage: 'The listing changed. Refresh the catalog.' })
     writes.push(...publication.writes)
   }

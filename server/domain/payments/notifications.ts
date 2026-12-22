@@ -11,7 +11,7 @@ import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events
 import { dashboardOrigin, platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { readOrganizationSubscriptions } from '~/server/utils/billing-access'
 import type { StripePlanLoader } from '~/server/utils/better-auth-stripe'
-import { approvedStayBooking, type Payment } from './index'
+import { approvedStayBooking, paymentTimezoneSql, type Payment } from './index'
 import { buyerPaymentActivityPath } from './buyer'
 import { paymentTransactionPath } from '~/shared/payment-display'
 
@@ -41,8 +41,7 @@ export async function publishPaymentNotification(env: CloudflareEnv, payment: Pi
 }
 
 export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, env: CloudflareEnv, payment: Payment, input: PaymentFinancialEvent) {
-  const organization = await queryFirst<{ name: string; slug: string; contact_email: string | null; timezone: string }>(db, `SELECT name,slug,contact_email,COALESCE((SELECT l.timezone FROM payments p
-    JOIN business_locations l ON l.organization_id=p.organization_id AND l.id=p.location_id WHERE p.id=?),timezone) AS timezone FROM organization WHERE id=?`, [payment.id, payment.organization_id])
+  const organization = await queryFirst<{ name: string; slug: string; contact_email: string | null }>(db, 'SELECT name,slug,contact_email FROM organization WHERE id=?', [payment.organization_id])
   if (!organization && !await queryFirst(db, 'SELECT organization_id FROM payment_servicing_tenants WHERE organization_id=? AND stripe_account_id=? AND livemode=?', [payment.organization_id, payment.stripe_account_id, payment.livemode])) throw new Error('Payments notification has no tenant or retained servicing identity')
   // A booking or stay paid on the site is alerted to its owner and
   // confirmed to its guest by the visit notification, which states what was
@@ -102,19 +101,18 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   let receiptNumber: string | null = null
   let invoiceNumber: string | null = failedInvoice?.number ?? null
   let paymentMethod: string | null = null
+  // A deleted business's payment can have no booking or place left to read its day in: the message then names no day.
+  const paid = await queryFirst<{ timezone: string | null }>(db, `SELECT ${paymentTimezoneSql('p')} AS timezone FROM payments p WHERE p.id=?`, [payment.id])
+  const paidOn = (at: number | string) => paid?.timezone ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: paid.timezone }).format(new Date(at)) : null
   let paidAt: string | null = null
   if (charge) {
     receiptNumber = charge.receipt_number ?? null
     const rawCharge = charge as unknown as Record<string, unknown>
     if (typeof rawCharge.invoice === 'string') invoiceNumber = rawCharge.invoice
     paymentMethod = chargePaymentMethod(charge)
-    if (charge.created) {
-      paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: organization?.timezone }).format(new Date(charge.created * 1000))
-    }
+    if (charge.created) paidAt = paidOn(charge.created * 1000)
   }
-  if (!failedInvoice && !paidAt && payment.created_at) {
-    paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: organization?.timezone }).format(new Date(payment.created_at))
-  }
+  if (!failedInvoice && !paidAt && payment.created_at) paidAt = paidOn(payment.created_at)
   const eventKey = `payments:${payment.stripe_account_id}:${payment.livemode}:${input.nativeId}:${input.status}:${input.kind}`
   // Session and approved stay checkouts already have a guest conversation.
   const nights = Boolean(snapshot.stay)

@@ -79,6 +79,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { loadSettingsPayload, updateOrganizationSettingsFields } from '../../server/utils/organization-settings.ts'
 import { buyStay } from './support/stay-checkout.ts'
 import { captureEvents } from './support/events.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import { applySchema } from './support/schema.ts'
 
 /** The reader's Today or Upcoming feed, as the account's Today pane reads it. */
@@ -370,6 +371,7 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
     const rows = async (sql: string, ...params: unknown[]) => (await db.prepare(sql).bind(...params).all()).results
@@ -1123,6 +1125,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
     const signedDoor = (url: unknown) => typeof url === 'string' && url.includes(doorPhoto) && new URL(url).searchParams.size > 0
     await updateProduct(db, { env, organizationId: ORG, productId: cabin.id, actor: { actorId: OWNER }, patch: { details_mode: 'merge', details: { pets_allowed: false, stairs_required: true, stairs_required_details: 'Two steps at the entrance.' } } })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: OWNER, public_approved: true })
+    await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     // The guest bought the stay on the site while the home was published.
     const signIn = async () => {
@@ -1172,7 +1175,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
     const body = await own.json() as GuestStay & { manage_url: string }
     const { location: guestLocation, arrival_guide: arrivalGuide, house_rules: rules, safety, ...guestHome } = body.home
     assert.deepEqual({ organization_id: body.organization_id, id: body.stay.id, email: body.stay.guest_email, policy: body.stay.cancellation_policy, dates: [body.stay.check_in_date, body.stay.check_out_date], home: guestHome, cancellation: body.cancellation },
-      { organization_id: ORG, id: stay.id, email: 'ana@example.com', policy: 'moderate', dates: ['2026-11-01', '2026-11-04'], home: { name: 'Cabin', organization_name: 'Org', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', photo_urls: [], listing: null, contact_phone: null, host: { name: OWNER, photo_url: null, bio: null }, co_hosts: [] },
+      { organization_id: ORG, id: stay.id, email: 'ana@example.com', policy: 'moderate', dates: ['2026-11-01', '2026-11-04'], home: { name: 'Cabin', organization_name: 'Org', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', photo_urls: Array.from({ length: 5 }, (_, index) => `https://media.example.test/${cabin.id}-photo-${index}.jpg`), listing: null, contact_phone: null, host: { name: OWNER, photo_url: null, bio: null }, co_hosts: [] },
         cancellation: { policy: 'moderate', paid_minor: 45_000, refund_minor: 7_500, currency: 'USD' } })
     assert.equal(body.manage_url, `https://proof.example/dashboard/account/messages/${activityId}/reservation`)
     const { check_in_photo_urls: doorUrls, ...arrival } = arrivalGuide!
@@ -1426,6 +1429,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const instant = await home(db, env, { name: 'Lake House', location: 'lake-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'firm', long_term_cancellation_policy: 'firm' })
+    await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false, feeMode: 'separate' })
     await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'US', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
@@ -1561,6 +1565,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(cabinMode.confirmation_mode, 'review')
     assert.equal(instantMode.stay?.confirmation_mode, 'instant')
 
+    await addHomePhotos(db, ORG, instant.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: instant.id, published: true, actor: { actorId: OWNER } })
     const rules = { default_max_nights: 28, booking_lead_time: 168, max_days_notice: 60 }
     const saveRules = async (productId: string, calendar_rules: Record<string, unknown>) => {
@@ -1996,6 +2001,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: true })
+    await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false, feeMode: 'separate' })
     await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'US', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
@@ -2115,6 +2121,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site', member: `m-${CLEANER}` })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${CLEANER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { timezone: 'UTC', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
     const submit = async (key: string, offset: number) => {
@@ -2485,6 +2492,7 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { timezone: 'Asia/Bangkok', check_in_time: '00:00', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
 
     const password = 'LocalHostBookingProof123!'
@@ -2878,6 +2886,7 @@ test('an arrival is readied by the preceding confirmed stay’s clean while a re
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site', member: `m-${CLEANER}` })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${CLEANER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { timezone: 'UTC', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
     const left = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'left', check_in_date: date(3), check_out_date: date(5), ...guest })

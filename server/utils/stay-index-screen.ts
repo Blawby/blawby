@@ -1,4 +1,4 @@
-import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
+import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-setup'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
@@ -16,7 +16,7 @@ import { automaticMessagesLink } from '~/shared/inbox-screen'
 import { agreementLabel } from '~/shared/agreements'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
-import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { summarizeProductPrices } from '~/utils/product-money'
 import { formQuestionsSummary } from '~/server/utils/form-question-editing'
 import { formatPostalAddress } from '~/utils/postal-address'
@@ -134,7 +134,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     }
   }
 
-  const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
+  const photos = stayListingPhotos(product)
   const unscoped = [null, ...(locations ?? []).map(place => place.id)].map(location_id => ({ currency, location_id }))
   // Pricing reads as Airbnb's "$225 – $750 per night": the lowest to the highest nightly price, a weekend adjustment included.
   const prices = summarizeProductPrices(product.variants, unscoped, true)

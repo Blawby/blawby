@@ -1532,7 +1532,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     if (moved.status !== 200) locationFailure(moved)
   }
   if ('published' in body && body.published !== home.published) {
-    await setProductPublication(db, { organizationId: access.organizationId, productId, published: body.published as boolean, actor: { actorId: access.actorId }, env })
+    await setProductPublication(db, { organizationId: access.organizationId, productId, published: body.published as boolean, actor: { actorId: access.actorId }, env, locale })
   }
   const columns = Object.keys(arrival)
   const instructionsAt = columns.length || checkInPhotos ? new Date().toISOString() : null

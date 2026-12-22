@@ -18,6 +18,7 @@ import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { listingScreenEndpoint } from '../../shared/catalog-routes.ts'
 import type { CatalogScreenDocument } from '../../shared/catalog-screen.ts'
 import { captureEvents } from './support/events.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import { applySchema } from './support/schema.ts'
 
 // Billing by count: Growth and Business bill every live home. A home is a stay
@@ -109,12 +110,13 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     }), key)
     // Published as the dashboard publishes a home: hosted by the owner, then listed.
     const publish = async (organizationId: string, productId: string) => {
+      if (!await db.prepare("SELECT 1 FROM media_placements WHERE owner_type = 'product' AND owner_id = ?").bind(productId).first()) await addHomePhotos(db, organizationId, productId)
       await updateStayHome(env, db, manager(organizationId), productId, { assigned_member_id: `m-${organizationId}` })
       return (await updateStayHome(env, db, manager(organizationId), productId, { published: true })).home
     }
     const withdraw = async (organizationId: string, productId: string) => (await updateStayHome(env, db, manager(organizationId), productId, { published: false })).home
     const place = (organizationId: string, title: string) => createLocation(env, db, organizationId, { title, timezone: 'America/Denver' }, OWNER)
-    const homeAt = (organizationId: string, locationId: string, name: string, published = false) => createProduct(db, { env, organizationId, actor, ...(published ? { publication: { published: true } } : {}), product: {
+    const homeAt = (organizationId: string, locationId: string, name: string) => createProduct(db, { env, organizationId, actor, product: {
       kind: 'stay', name, variants: [{ name, prices: [{ unit_amount: 150_00, currency: 'USD' }] }],
       stay: { location_id: locationId, check_in_time: '15:00', check_out_time: '11:00', max_guests: 2, min_nights: 1, assigned_member_id: `m-${organizationId}` },
     } })
@@ -155,6 +157,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     // MCP cannot make even a legacy-priced home live. The same
     // atomic guard refuses before subscription reads, meter reporting or commit.
     await updateStayHome(env, db, manager('inn'), villas[0]!.product_id, { assigned_member_id: 'm-inn' })
+    await addHomePhotos(db, 'inn', villas[0]!.product_id)
     const beforePublication = await Promise.all(activationBoundaryTables.map(table => db.prepare(`SELECT * FROM ${table} WHERE organization_id = 'inn' ORDER BY rowid`).all().then(result => result.results)))
     const stripeBeforePublication = stripeRequests.slice()
     await assert.rejects(setProductPublication(db, { env, organizationId: 'inn', productId: villas[0]!.product_id, published: true, actor, allowHomeActivation: false }), dashboardRequired)
@@ -267,6 +270,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     })
     const drafts: string[] = []
     for (const key of ['g-2', 'g-3', 'g-4']) drafts.push((await home('grower', key)).product_id)
+    for (const id of drafts) await addHomePhotos(db, 'grower', id)
     const app = new H3()
     app.get('/api/organizations/:organization_id/billing/homes', quoteRoute)
     app.get('/api/dashboard/catalog', catalogRoute)
@@ -367,9 +371,9 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     await assert.rejects(publish('starter', starterHomes[1]!.product_id), homeLimit)
     assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM product_publications WHERE product_id = ? AND published = 1').bind(starterHomes[1]!.product_id).first('n'), 0)
     assert.equal((await readStayHome(db, manager('starter'), starterHomes[1]!.product_id)).live, false)
-    // A stay product made published at one of the plain locations would be a second live home too; made as a draft it is not refused.
+    // A stay product at one of the plain locations would be a second live home too once published; as a draft it is not refused.
     const one = (await db.prepare("SELECT id FROM business_locations WHERE organization_id = 'starter' AND title = 'One'").first('id')) as string
-    await assert.rejects(homeAt('starter', one, 'Attic', true), homeLimit)
+    await assert.rejects(publish('starter', (await homeAt('starter', one, 'Attic')).id), homeLimit)
     // Withdrawing it frees its place for another.
     await withdraw('starter', starterHomes[0]!.product_id)
     await publish('starter', starterHomes[1]!.product_id)

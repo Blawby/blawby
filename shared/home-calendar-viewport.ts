@@ -16,7 +16,7 @@ const calendarOperation = z.object({
   endpoint: path, anchor: calendarDate, max_days: positive,
 })
 
-export const nightSheetWordsSchema = z.object({ title: z.string(), price: z.string(), minimum: z.string(), dates: z.string(), availability: z.string(), custom: z.string() })
+export const nightSheetWordsSchema = z.object({ title: z.string() })
 export type NightSheetWords = z.infer<typeof nightSheetWordsSchema>
 
 export const homeCalendarViewportSchema = z.object({

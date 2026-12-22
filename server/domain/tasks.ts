@@ -548,6 +548,59 @@ interface TaskPhoto { id: string; url: string; thumbnail_url: string; preview_ur
  * A task as its API, MCP, its alert and its job posts read it, every string
  * formatted here. Today draws its own cards (shared/dashboard-today.ts).
  */
+/** What a card about a task says to do next, on Today and in Tasks alike. */
+export interface TaskNextStep { title: string; detail: string }
+type TaskNextStepFacts = { manage: boolean; assignee: { name: string | null; you: boolean } | null; service: boolean } & (
+  | { kind: 'turnover'; claimable: boolean; offered: boolean; confirmed: boolean; /** The card opens the job's conversation, not its record. */ conversation: boolean; upcoming: boolean }
+  | { kind: 'custom'; claimable: boolean; closable: boolean; notes: string | null }
+  | { kind: 'maintenance'; notes: string | null }
+  | { kind: 'booking_review' }
+  | { kind: 'booking_change'; proposal: 'waiting' | 'expired' | null; conversation: boolean }
+  | { kind: 'message_delivery'; guest: string | null; guest_unreachable: boolean; conversation: boolean }
+  | { kind: 'order_fulfillment'; pickup: boolean })
+
+export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextStep {
+  const tx = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.today.${key}`, values)
+  const ct = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  const other = task.assignee && !task.assignee.you ? task.assignee.name?.trim().split(/\s+/)[0] || tx('a_teammate') : null
+  const opens = (conversation: boolean) => conversation ? ct('open_conversation') : tx('open_booking')
+  switch (task.kind) {
+    case 'turnover':
+      if (task.claimable) return { title: tx('available_to_accept'), detail: tx('the_first_cleaner_to_accept_has_it') }
+      if (other && !task.offered) return { title: ct(task.confirmed ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: other }), detail: tx('open_the_job') }
+      if (!task.manage && !task.confirmed) return { title: tx('accept_or_hand_it_back'), detail: tx('open_the_job_to_confirm_you_can_clean') }
+      // The host's own job has nobody to message: it opens the job, where its Done is.
+      return task.manage || !task.conversation ? { title: tx('open_the_job'), detail: tx('tap_done_when_it_s_finished') }
+        : { title: tx('message_the_host'), detail: tx(task.upcoming ? 'ask_anything_before_the_day' : 'send_photos_when_you_re_done') }
+    case 'custom':
+      if (task.claimable) return { title: tx('available_to_claim'), detail: '' }
+      if (other) return { title: tx('name_has_it', { name: other }), detail: '' }
+      return task.closable ? { title: tx('mark_as_done'), detail: task.notes ?? tx('one_tap_when_it_s_finished') } : { title: ct('details'), detail: '' }
+    case 'maintenance':
+      return other ? { title: tx('name_has_it', { name: other }), detail: tx('open_the_job') }
+        : { title: tx('mark_as_done'), detail: task.notes ?? tx('add_a_note_and_photos_in_the_job_s_conversation') }
+    case 'booking_review': return { title: tx('review_the_request'), detail: tx('accept_or_decline') }
+    // The business has nothing to answer in a change it proposed itself.
+    case 'booking_change': return task.proposal ? { title: changeStatus(task.proposal, task.service, locale), detail: opens(task.conversation) }
+      : { title: tx('review_the_change'), detail: tx('accept_or_decline') }
+    case 'message_delivery': return task.guest_unreachable ? { title: opens(task.conversation), detail: ct(SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE) }
+      : { title: tx('send_it_yourself'), detail: task.conversation ? tx('open_guest_s_conversation', { guest: task.guest ?? tx('the_guest') }) : tx('open_the_reservation') }
+    case 'order_fulfillment': return { title: tx('open_order'), detail: tx(task.pickup ? 'mark_as_collected_when_it_is_picked_up' : 'mark_as_shipped_with_its_tracking') }
+  }
+}
+
+/** A change task that has a start is the business's own proposal, which lapses then; one the guest asked for has none. */
+export const changeProposal = (startsAt: string | null, now: Date) => startsAt === null ? null : startsAt > now.toISOString() ? 'waiting' as const : 'expired' as const
+
+const changeStatus = (proposal: 'waiting' | 'expired' | null, service: boolean, locale: string) => platformText(locale,
+  proposal === null ? 'cms.task_change_requested' : proposal === 'expired' ? 'cms.task_change_proposal_expired' : service ? 'cms.task_change_proposal_waiting_client' : 'cms.task_change_proposal_waiting')
+
+/** The sentence naming a change: who asked for it, or whom the business proposed it to. `group` is `guestGroup`'s. */
+export function changeTitle(group: string, { proposed, service, nights }: { proposed: boolean; service: boolean; nights: boolean }, locale: string): string {
+  return platformText(locale, `cms_metadata.today.${proposed ? 'change_proposed_to_group' : service ? 'group_asked_to_change_their_consultation' : nights ? 'group_asked_to_change_their_stay' : 'group_asked_to_change_their_booking'}`,
+    { group: proposed ? group : group.charAt(0).toUpperCase() + group.slice(1) })
+}
+
 export interface TaskView {
   id: string
   kind: TaskKind
@@ -570,6 +623,8 @@ export interface TaskView {
   overdue: string | null
   /** One sentence of context. */
   detail: string | null
+  /** Its card's action, and what stands beside the place: "Confirmed by you", "Maintenance", "Ship to Thailand", "Assigned to Sam". Null once closed. */
+  card: TaskNextStep & { state: string | null } | null
   /** What our record says went wrong: "Check-in instructions didn’t send". */
   error: string | null
   note: string | null
@@ -841,8 +896,9 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const tx = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms_metadata.today.${key}`, values)
   const ct = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+  const asking = (name: string | null, participant: string | null, party: number) => name ? guestGroup(name, party, locale) : participant ?? guestGroup(null, party, locale)
   // A person's request, as Today's card names it: "Parity’s group of 2 wants to book".
-  const group = (name: string | null, participant: string | null, party: number) => capital(name ? guestGroup(name, party, locale) : participant ?? guestGroup(null, party, locale))
+  const group = (name: string | null, participant: string | null, party: number) => capital(asking(name, participant, party))
   const today = localDateAt(now, zone)
   const time = (instant: string) => formatTimestamp(instant, locale, zone, { hour: 'numeric', minute: '2-digit' })
   const day = (instant: string) => formatTimestamp(instant, locale, zone, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -872,6 +928,8 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   let avatar: TaskView['avatar'] = null
   let checklist: TaskChecklist | null = null
   let workDay: string | null = null
+  // What only some kinds' next step depends on.
+  let guest: string | null = null, guest_unreachable = false, service = false
   switch (row.kind) {
     case 'turnover': {
       const stay = context.stay(row.subject_id!)
@@ -905,6 +963,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       if (!message) throw new Error(`Delivery task ${row.id} has no scheduled message`)
       conversation_id = message.conversation_id
       booking_id = message.booking_id
+      guest_unreachable = message.guest_unreachable === 1
       // Only what our own record knows: the message, and that it did not send.
       error = ct('task_message_didn_t_send', { message: message.template_title })
       // An unreachable guest reads as the conversation's sentence for that failure.
@@ -914,6 +973,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       let subject = who(null)
       if (stay) {
         subject = who(stay.guest_name)
+        guest = stay.guest_name ? firstName(stay.guest_name) : null
         const arrival = stay.check_in_date > today
           ? ct('arriving_value_1', { value_1: stay.check_in_date === addLocalDays(today, 1) ? tx('tomorrow') : calendarDay(stay.check_in_date) })
           : stay.check_in_date === today ? ct('arriving_value_1', { value_1: tx('today') }) : stay.check_out_date > today ? ct('task_staying_now') : ct('task_checked_out_date', { date: calendarDay(stay.check_out_date) })
@@ -927,7 +987,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
         const record = context.records.get(message.booking_id)
         if (!record) throw new Error(`Delivery task ${row.id} has no booking`)
         const request = record.conversation_id ? context.requests.get(record.conversation_id) : undefined
-        const guest = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? null
+        guest = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? null
         subject = guest ?? subject
         title = tx('message_to_guest_didn_t_send', { message: message.template_title, guest: guest ?? tx('the_guest') })
         avatar = guest ? { initial: initialOf(guest), tone: 'cool' } : null
@@ -964,11 +1024,9 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       const request = conversation_id ? context.requests.get(conversation_id) : undefined
       if (!conversation_id || !request) throw new Error(`Change task ${row.id} has no booking conversation`)
       booking_id = stay?.id ?? (record ? row.subject_id : null)
-      const asking = group(request.guest_name, request.participant, stay ? stay.adults + stay.children : record!.party_size)
-      title = stay ? tx('group_asked_to_change_their_stay', { group: asking }) : record!.product_kind === 'service' ? tx('group_asked_to_change_their_consultation', { group: asking }) : tx('group_asked_to_change_their_booking', { group: asking })
-      const status = row.starts_at === null ? ct('task_change_requested')
-        : row.starts_at > now.toISOString() ? ct('task_change_proposal_waiting') : ct('task_change_proposal_expired')
-      status_line = status
+      service = record?.product_kind === 'service'
+      title = changeTitle(asking(request.guest_name, request.participant, stay ? stay.adults + stay.children : record!.party_size), { proposed: row.starts_at !== null, service, nights: stay !== null }, locale)
+      status_line = changeStatus(changeProposal(row.starts_at, now), service, locale)
       detail = record ? `${day(record.starts_at)}, ${time(record.starts_at)}` : `${calendarDay(stay!.check_in_date)} – ${calendarDay(stay!.check_out_date)}`
       path = booking_id ? bookingPath(booking_id) : null
       // A change closes when it is answered or proposed again.
@@ -1059,6 +1117,25 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     assign: viewer.manage && row.status === 'open',
     edit: viewer.manage && row.status === 'open',
   }
+  const person = member ? { name: member.name, you: mine } : null
+  const facts = { manage: viewer.manage, assignee: person, service }
+  const step = (): TaskNextStep => {
+    switch (row.kind) {
+      case 'turnover': return taskNextStep({ ...facts, kind: row.kind, claimable: available, offered, confirmed, conversation: false, upcoming: false }, locale)
+      case 'custom': return taskNextStep({ ...facts, kind: row.kind, claimable: available, closable: can.complete, notes: row.notes }, locale)
+      case 'maintenance': return taskNextStep({ ...facts, kind: row.kind, notes: row.notes }, locale)
+      case 'booking_review': return taskNextStep({ ...facts, kind: row.kind }, locale)
+      case 'booking_change': return taskNextStep({ ...facts, kind: row.kind, proposal: changeProposal(row.starts_at, now), conversation: conversation_id !== null }, locale)
+      case 'message_delivery': return taskNextStep({ ...facts, kind: row.kind, guest, guest_unreachable, conversation: conversation_id !== null }, locale)
+      case 'order_fulfillment': return taskNextStep({ ...facts, kind: row.kind, pickup: context.orders.get(row.subject_id!)!.delivery_method === 'pickup' }, locale)
+    }
+  }
+  // What the action does not say: a clean the reader accepted or that is on offer, a repair's kind, how an order goes, and whose the rest is.
+  const standing = row.kind === 'turnover' ? confirmation && !available && (offered || confirmed && mine) ? confirmation.label : null
+    : row.kind === 'maintenance' ? status_line
+      : row.kind === 'custom' ? null
+        : [row.kind === 'order_fulfillment' ? status_line : null, person && !mine ? ct('assigned_to_value_1', { value_1: firstName(person.name) }) : null].filter(Boolean).join(' · ') || null
+  const card = row.status === 'open' ? { ...step(), state: standing } : null
   if (row.status !== 'open') action = can.reopen ? { type: 'reopen', label: row.status === 'done' ? 'Undo Done' : 'Undo' } : null
   else if (action?.type === 'complete' && !can.complete) action = null
   const authored = context.outcomes.get(row.id)
@@ -1066,7 +1143,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   return {
     id: row.id, kind: row.kind, status: row.status, version: row.version,
     face, tag: row.status !== 'open' ? null : row.kind === 'turnover' ? 'Turnover' : row.kind === 'maintenance' ? 'Maintenance' : row.kind === 'order_fulfillment' ? 'Order' : null, avatar,
-    image_url: image, status_line, title, place, when, overdue, detail, error, note: outcome?.note ? `“${outcome.note}”` : null,
+    image_url: image, status_line, title, place, when, overdue, detail, card, error, note: outcome?.note ? `“${outcome.note}”` : null,
     person: row.status === 'open' ? assignee : closer, assignee, action, sheet: { ...sheet, checkout: checkoutSide, checkin: checkinSide },
     ...(available ? { claim: { label: 'Claim', path: taskUpdatePath(row.organization_id, row.id), version: row.version } } : {}),
     starts_at: row.starts_at, due_at: row.due_at, timezone: zone, notes: available ? null : row.notes,

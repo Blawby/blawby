@@ -38,12 +38,11 @@ function taskWhen(task: Task, today = false): string | null {
   return [task.overdue ?? (today && task.when ? null : task.sheet.date), task.when].filter(Boolean).join(' · ') || null
 }
 
-/** Where the task stands, as one sentence, when nothing the reader can press says it: "Done Tue, Dec 22", "Casey accepted", "Waiting for Casey to accept". */
-function taskState(task: Task, t: Text): string | null {
-  if (task.status !== 'open') return task.status_line
-  const { confirmation, assignee } = task
-  if (!confirmation || confirmation.state === 'offered') return confirmation && !task.claim ? confirmation.label : null
-  return assignee && !assignee.you ? t(confirmation.state === 'confirmed' ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: firstName(assignee.name) }) : null
+/** Where the task stands, as one sentence, when nothing the reader can press says it: "Done Tue, Dec 22", "Casey accepted", "Waiting for Casey to accept", "Confirmed by you". */
+function taskState(task: Task): string | null {
+  if (!task.card) return task.status_line
+  if (!task.confirmation || task.claim) return null
+  return task.confirmation.state !== 'offered' && task.assignee && !task.assignee.you ? task.card.title : task.card.state
 }
 type TaskList = Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>
 
@@ -124,27 +123,12 @@ function taskList(event: H3Event, slug: string, organizationId: string, list: Ta
     empty: t('no_tasks_here') })
 
   function taskCard(task: Task, today = false): TodayItem {
-    const card = { id: `task:${task.id}`, when: task.status === 'open' ? taskWhen(task, today) : task.status_line, image_url: task.image_url, icon: KIND_ICONS[task.kind], headline: task.title, line: task.place,
-      to: `${base}/${encodeURIComponent(task.id)}${suffix}`, destination: null, draft: null, done: null }
-    const tx: Text = (key, values) => platformText(locale, `cms_metadata.today.${key}`, values)
-    const own = !task.assignee || task.assignee.you
-    if (task.status !== 'open') return { ...card, action: { title: task.outcome?.closed_by ? t('closed_by_value_1', { value_1: task.outcome.closed_by }) : t('details'), detail: '' } }
-    if (task.claim) {
-      const clean = task.kind === 'turnover'
-      return { ...card, claim: { path: task.claim.path, version: task.claim.version, label: clean ? t('accept') : tx('claim') }, action: { title: tx('available_to_accept'), detail: clean ? tx('the_first_cleaner_to_accept_has_it') : '' } }
-    }
-    const state = taskState(task, t)
-    if (state || !own) return { ...card, action: { title: state ?? tx('name_has_it', { name: firstName(task.assignee!.name) }), detail: tx('open_the_job') } }
-    if (task.can.accept) return { ...card, action: { title: tx('accept_or_hand_it_back'), detail: tx('open_the_job_to_confirm_you_can_clean') } }
-    switch (task.kind) {
-      case 'turnover': return { ...card, action: { title: tx('open_the_job'), detail: tx('tap_done_when_it_s_finished') } }
-      case 'booking_review': return { ...card, action: { title: tx('review_the_request'), detail: tx('accept_or_decline') } }
-      case 'booking_change': return { ...card, action: { title: tx('review_the_change'), detail: tx('accept_or_decline') } }
-      case 'message_delivery': return { ...card, action: { title: tx('send_it_yourself'), detail: task.detail ?? '' } }
-      case 'order_fulfillment': return { ...card, action: { title: tx('open_order'), detail: task.detail ?? '' } }
-    }
-    return task.can.complete ? { ...card, done: { path: `${taskCollectionPath(organizationId)}/${encodeURIComponent(task.id)}/complete` }, action: { title: tx('mark_as_done'), detail: task.notes ?? tx('one_tap_when_it_s_finished') } }
-      : { ...card, action: { title: tx('open_the_job'), detail: '' } }
+    const mine = !task.assignee || task.assignee.you
+    return { id: `task:${task.id}`, when: task.status === 'open' ? taskWhen(task, today) : task.status_line, image_url: task.image_url, icon: KIND_ICONS[task.kind], headline: task.title,
+      line: [task.place, task.card?.state].filter(Boolean).join(' · ') || null, to: `${base}/${encodeURIComponent(task.id)}${suffix}`, destination: null, draft: null,
+      action: task.card ? { title: task.card.title, detail: task.card.detail } : { title: task.outcome?.closed_by ? t('closed_by_value_1', { value_1: task.outcome.closed_by }) : t('details'), detail: '' },
+      done: task.card && mine && task.can.complete && (task.kind === 'custom' || task.kind === 'maintenance') ? { path: `${taskCollectionPath(organizationId)}/${encodeURIComponent(task.id)}/complete` } : null,
+      ...task.claim ? { claim: { path: task.claim.path, version: task.claim.version, label: task.kind === 'turnover' ? t('accept') : platformText(locale, 'cms_metadata.today.claim') } } : {} }
   }
 }
 
@@ -200,7 +184,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
 
   // The record reads as a reservation does: the job, its day and its place, then checkout beside check-in, who has it and what they were told.
   const when = taskWhen(task)
-  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: task.title, summary: [when, task.place, taskState(task, t)].filter(Boolean).join('\n') }]
+  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: task.title, summary: [when, task.place, taskState(task)].filter(Boolean).join('\n') }]
   const { checkout, checkin } = task.sheet
   if (checkout) {
     const sameDay = task.starts_at !== null && task.due_at !== null && localDateAt(new Date(task.starts_at), task.timezone) === localDateAt(new Date(task.due_at), task.timezone)
@@ -223,7 +207,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
 
   // The one thing to do next is the button; what the task is about opens from the pills under it, each named for what it opens.
   const opensConversation = task.conversation_id !== null && task.path === guestConversationPath(slug, task.conversation_id)
-  const opens = task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
+  const opens = task.kind === 'booking_change' && task.starts_at !== null ? platformText(locale, 'cms_metadata.today.open_booking') : task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
     : opensConversation ? t('open_conversation') : platformText(locale, 'cms_metadata.today.open_the_reservation')
   if (task.path) items.push({ id: 'record', label: opens, to: task.path, ...task.action?.type === 'open' ? { group: 'next', button: 'primary' as const }
     : { group: 'links', pill_action: true as const, icon: task.kind === 'order_fulfillment' ? 'i-lucide-package' : opensConversation ? 'i-lucide-message-circle' : 'i-lucide-calendar' } })

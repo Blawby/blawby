@@ -1,5 +1,4 @@
 import { calendarDayOffset } from '~/shared/calendar-date'
-import { SCHEDULED_FAILURE_REASONS } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { staffListingsQuery } from '~/server/domain/listing-access'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
@@ -7,7 +6,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { changeProposal, changeTitle, prepareTaskList, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -205,7 +204,7 @@ async function presentToday(
       // A request waits for a decision whenever it is for; Today shows it until it is answered.
       if (range === 'today') add({ ...base, id: `booking:${record.id}`, noun: 'request', draft: null,
         order: [2, record.starts_at], when: record.unit === 'nights' ? nights(record) : dayTime(record.starts_at, zone), headline: platformText(locale, 'cms_metadata.today.group_wants_to_book', { group: Group }),
-        action: { title: platformText(locale, 'cms_metadata.today.review_the_request'), detail: platformText(locale, 'cms_metadata.today.accept_or_decline') } })
+        action: taskNextStep({ kind: 'booking_review', manage, assignee: null, service: record.product_kind === 'service' }, locale) })
       continue
     }
     if (record.unit === 'nights') {
@@ -311,6 +310,7 @@ async function presentToday(
     const guest = first(work.guest_name)
     const group = work.party_size === null ? platformText(locale, 'cms_metadata.today.a_guest') : guestGroup(work.guest_name, work.party_size, locale)
     const to = work.booking_id ? recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated) : null
+    const facts = { manage, service: work.product_kind === 'service', assignee: work.assigned_member_id === null ? null : { name: work.assignee_name, you: work.assigned_to_viewer === 1 } }
     if (work.kind === 'custom') {
       // A task someone added: the viewer's, or nobody's for an owner or admin; closed in one tap from its card.
       const available = !manage && work.claim_role !== null && work.assigned_member_id === null
@@ -322,7 +322,7 @@ async function presentToday(
         when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }) : at ? visitWhen(at, work.timezone) : null,
         image_url: picture('product', work.product_id), icon: 'i-lucide-list-checks', headline: work.title,
         line: available ? work.product_name : work.created_by_viewer ? platformText(locale, 'cms_metadata.today.added_by_you') : work.creator_name ? platformText(locale, 'cms_metadata.today.added_by_name', { name: first(work.creator_name)! }) : null,
-        action: available ? { title: platformText(locale, 'cms_metadata.today.available_to_claim'), detail: '' } : { title: platformText(locale, 'cms_metadata.today.mark_as_done'), detail: work.notes ?? platformText(locale, 'cms_metadata.today.one_tap_when_it_s_finished') }, to: null, draft: null,
+        action: taskNextStep({ ...facts, kind: work.kind, claimable: available, closable: true, notes: work.notes }, locale), to: null, draft: null,
         ...(available ? { claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms_metadata.today.claim') } } : {}),
         done: available ? null : { path: `/api/organizations/${encodeURIComponent(viewer.organization_id)}/tasks/${encodeURIComponent(work.id)}/complete` } })
       continue
@@ -339,7 +339,7 @@ async function presentToday(
         when: pickup ? platformText(locale, 'cms.pickup') : shipBy, image_url: null, icon: 'i-lucide-list-checks',
         // The place is said only where it matters: where a pickup is collected.
         headline: pickup ? platformText(locale, 'cms_metadata.today.order_number_for_pickup_by_buyer', { number: work.order_number, buyer }) : platformText(locale, 'cms_metadata.today.ship_order_number_to_buyer', { number: work.order_number, buyer }), line: pickup ? work.location_title : null,
-        action: { title: platformText(locale, 'cms_metadata.today.open_order'), detail: pickup ? platformText(locale, 'cms_metadata.today.mark_as_collected_when_it_is_picked_up') : platformText(locale, 'cms_metadata.today.mark_as_shipped_with_its_tracking') },
+        action: taskNextStep({ ...facts, kind: work.kind, pickup }, locale),
         to: guestConversationPath(viewer.slug, work.order_conversation_id), draft: null })
       continue
     }
@@ -358,8 +358,7 @@ async function presentToday(
         image_url: work.product_id ? picture('product', work.product_id) : picture('business_location', work.location_id),
         icon: work.product_kind ? todayIcon(work.product_kind) : 'i-lucide-list-checks', headline: work.title, line: work.product_name ?? work.location_title,
         // The job's conversation is where its note and photos go; the card's strip closes it.
-        action: work.assigned_to_viewer ? { title: platformText(locale, 'cms_metadata.today.mark_as_done'), detail: work.notes ?? platformText(locale, 'cms_metadata.today.add_a_note_and_photos_in_the_job_s_conversation') }
-          : { title: platformText(locale, 'cms_metadata.today.name_has_it', { name: first(work.assignee_name) ?? platformText(locale, 'cms_metadata.today.a_teammate') }), detail: platformText(locale, 'cms_metadata.today.open_the_job') },
+        action: taskNextStep({ ...facts, kind: work.kind, notes: work.notes }, locale),
         to: team ? guestConversationPath(viewer.slug, team) : null, draft: null,
         done: work.assigned_to_viewer ? { path: `${taskUpdatePath(viewer.organization_id, work.id)}/complete` } : null })
       continue
@@ -374,13 +373,11 @@ async function presentToday(
       if (work.kind === 'message_delivery') {
         if (!work.message_title) throw new Error(`Delivery task ${work.id} has no scheduled message`)
         add({ id: `task:${work.id}`, noun: 'message', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to, draft: null,
-          headline: platformText(locale, 'cms_metadata.today.message_to_guest_didn_t_send', { message: work.message_title, guest: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }), action: work.guest_unreachable
-            ? { title: opens ? platformText(locale, 'cms.open_conversation') : platformText(locale, 'cms_metadata.today.open_booking'), detail: platformText(locale, `cms.${SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE}`) }
-            : { title: platformText(locale, 'cms_metadata.today.send_it_yourself'), detail: opens ? platformText(locale, 'cms_metadata.today.open_guest_s_conversation', { guest: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }) : platformText(locale, 'cms_metadata.today.open_the_reservation') } })
+          headline: platformText(locale, 'cms_metadata.today.message_to_guest_didn_t_send', { message: work.message_title, guest: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }), action: taskNextStep({ ...facts, kind: work.kind, guest, guest_unreachable: work.guest_unreachable === 1, conversation: opens }, locale) })
       } else {
-        const Group = group.charAt(0).toUpperCase() + group.slice(1)
         add({ id: `task:${work.id}`, noun: 'change', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to, draft: null,
-          headline: work.product_kind === 'service' ? platformText(locale, 'cms_metadata.today.group_asked_to_change_their_consultation', { group: Group }) : work.booking_unit === 'nights' ? platformText(locale, 'cms_metadata.today.group_asked_to_change_their_stay', { group: Group }) : platformText(locale, 'cms_metadata.today.group_asked_to_change_their_booking', { group: Group }), action: { title: platformText(locale, 'cms_metadata.today.review_the_change'), detail: platformText(locale, 'cms_metadata.today.accept_or_decline') } })
+          headline: changeTitle(group, { proposed: work.starts_at !== null, service: facts.service, nights: work.booking_unit === 'nights' }, locale),
+          action: taskNextStep({ ...facts, kind: work.kind, proposal: changeProposal(work.starts_at, now), conversation: opens }, locale) })
       }
       continue
     }
@@ -389,6 +386,7 @@ async function presentToday(
     // the viewer's own job is its own card, which opens the job's conversation, where its Done is.
     const confirmed = work.accepted_member_id !== null && work.accepted_member_id === work.assigned_member_id
     const offered = work.kind === 'turnover' && work.claim_role !== null && !confirmed
+    const clean = (claimable: boolean) => taskNextStep({ ...facts, kind: 'turnover', claimable, offered, confirmed, conversation: true, upcoming: range === 'upcoming' }, locale)
     if (input.document && manage && shows(day, work.timezone) && range === 'today' && work.kind === 'turnover' && work.show_cleaning_assignment) {
       if (!work.product_name || !work.assignee_name || !work.assigned_member_id) throw new Error(`Turnover ${work.id} is missing its home or assignee`)
       const key = offered ? 'available' : work.assigned_member_id
@@ -407,7 +405,7 @@ async function presentToday(
     if (offered && work.can_claim) {
       add({ id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
         image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
-        action: { title: platformText(locale, 'cms_metadata.today.available_to_accept'), detail: platformText(locale, 'cms_metadata.today.the_first_cleaner_to_accept_has_it') }, to: null, draft: null,
+        action: clean(true), to: null, draft: null,
         claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
       continue
     }
@@ -423,10 +421,7 @@ async function presentToday(
       id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
       image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: headline.charAt(0).toUpperCase() + headline.slice(1),
       line: work.booking_unit === 'nights' ? work.product_name : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title,
-      // The host's own job has nobody to message: it opens the job, where its Done is.
-      action: work.kind === 'turnover' && !confirmed && !manage ? { title: platformText(locale, 'cms_metadata.today.accept_or_hand_it_back'), detail: platformText(locale, 'cms_metadata.today.open_the_job_to_confirm_you_can_clean') }
-        : manage ? { title: platformText(locale, 'cms_metadata.today.open_the_job'), detail: platformText(locale, 'cms_metadata.today.tap_done_when_it_s_finished') }
-        : { title: platformText(locale, 'cms_metadata.today.message_the_host'), detail: range === 'today' ? platformText(locale, 'cms_metadata.today.send_photos_when_you_re_done') : platformText(locale, 'cms_metadata.today.ask_anything_before_the_day') },
+      action: clean(false),
       // The job's conversation is written with the job; a job read before it exists is not linked anywhere else.
       to: team ? guestConversationPath(viewer.slug, team) : null, draft: null,
     })

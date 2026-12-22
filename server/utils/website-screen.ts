@@ -237,7 +237,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
             confirm: { title: platformText(locale, 'cms.delete_the_redirect_from_value_1', { value_1: row.from_path }), detail: t('visitors_to_the_old_path_will_no_longer_be_sent_on'), confirm_label: t('delete_redirect'), cancel_label: t('keep_redirect') } } })) }
       }
       case 'preferences/domains': {
-        const payload = await organizationDomainsDashboardPayload(domainsPlan!.domains.read(extraRows), organization, env, domainsPlan!.plan.read(extraRows.at(-1)!, organization.id))
+        const payload = await organizationDomainsDashboardPayload(domainsPlan!.domains.read(extraRows), organization, env, domainsPlan!.plan.read(extraRows.at(-1)!, organization.id), locale)
         const base = `/api/organizations/${encodeURIComponent(settings.id)}/domains`
         const state = (status: string) => t(status === 'pending' ? 'dns_required' : status === 'verifying' ? 'checking_domain' : status)
         const groups = [{ id: 'address', label: '' }, { id: 'custom', label: t('custom_domain') }, ...payload.domain_groups.map(group => ({ id: `domain-${group.id}`, label: group.domain }))]

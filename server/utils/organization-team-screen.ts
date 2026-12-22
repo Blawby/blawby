@@ -148,7 +148,7 @@ function teamIndexDocument(locale: string, slug: string, organization: Dashboard
   }))
   const invitations = data.invitations.map((invitation): CatalogRow => ({
     id: invitation.id, group: 'invitations', label: invitation.email, label_lines: 1, status: invitation.delivery.failed ? 'error' : 'neutral',
-    summary: t('value_1_expires_value_2', { value_1: invitation.roleLabel, value_2: formatTimestamp(invitation.expiresAt, locale, organization.timezone, { dateStyle: 'medium' }) }),
+    summary: t('value_1_expires_value_2', { value_1: [invitation.roleLabel, invitation.delivery.sent_at && t('sent_value_1', { value_1: formatTimestamp(invitation.delivery.sent_at, locale, organization.timezone, { dateStyle: 'medium' }) })].filter(Boolean).join(' · '), value_2: formatTimestamp(invitation.expiresAt, locale, organization.timezone, { dateStyle: 'medium' }) }),
     lines: invitation.delivery.sent_at ? [] : [t('invitation_not_sent')],
     // What is done to an invitation is in its own •••: send it again, or take it back.
     ...invitation.canResend || invitation.canCancel ? { menu_label: t('options_for_value_1', { value_1: invitation.email }), menu: [

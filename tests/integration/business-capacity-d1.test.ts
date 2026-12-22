@@ -290,7 +290,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.equal(stripeRequests.length, beforeChecklist)
     const publishEditor = await readPublication('grower', drafts[0]!, 'publication/visibility')
     assert.equal(publishEditor.title, 'Publish listing')
-    const invoiceDate = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(growerPeriodEnd * 1000))
+    const invoiceDate = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'America/Denver' }).format(new Date(growerPeriodEnd * 1000))
     const planLink = { label: 'Plan and billing', to: '/dashboard/grower/billing' }
     assert.deepEqual(publishEditor.fields[0]!.per_choice!.values.listed, {
       note: `Published, this home adds one home to your plan's per home per month charge, billed on your next invoice on ${invoiceDate}.`,

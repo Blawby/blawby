@@ -338,7 +338,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const kitTask = (await taskRow(`turnover:${kit.id}`))!
     const kitPosts = await automatic(kitThread.id)
     assert.deepEqual([kitPosts.length, kitPosts.at(-1)?.key.startsWith(`${jobKey({ id: kitTask.id, product_id: studio.id })}:after:`), kitPosts.at(-1)?.body],
-      [2, true, 'Clean Studio after Kit checks out, Wed, Jan 6, 10:00 AM.'])
+      [2, true, `Clean Studio after Kit checks out, ${new Date(day(16)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}, 10:00 AM.`])
     assert.equal(await isUnread(db, owner, kitThread.id), false)
     assert.equal(await isUnread(db, cook, kitThread.id), true)
     const repair = { kind: 'maintenance', title: 'AC not cooling', product_id: cabin.id, location_id: 'cabin-site', source_message_id: 'ac-report', due_at: at(day(5), '17:00').toISOString() }

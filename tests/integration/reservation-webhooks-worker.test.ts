@@ -68,6 +68,9 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
     const alpha = await insertStay('alpha')
     const bravo = await insertStay('bravo')
     await db.batch([
+      db.prepare(`INSERT INTO activity_entries (id, organization_id, event_name, actor_kind, payload_json, occurred_at, created_at, dedupe_key)
+        VALUES ('prior-activity', 'alpha', 'reservation.created', 'system', '{"booking_id":"alpha-booking"}',
+          '2026-07-19T02:52:25.230Z', '2026-07-19T02:52:25.230Z', 'prior-activity')`),
       db.prepare("UPDATE bookings SET starts_at = '2099-12-21', version = 2 WHERE id = 'alpha-booking'"),
       db.prepare("UPDATE bookings SET status = 'cancelled', version = 3 WHERE id = 'alpha-booking'"),
     ])

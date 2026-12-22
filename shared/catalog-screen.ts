@@ -309,8 +309,8 @@ const catalogFieldSchema = z.object({
     price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.optional(z.record(z.string(), z.string())) }))),
-  /** Each rule another field must meet for this one to show: one of `values` chosen there, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
-  visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) })]))),
+  /** Each rule another field must meet for this one to show: one of `values` chosen there, anything written there (`filled`), or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
+  visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) }), z.object({ field: z.string(), filled: z.literal(true) })]))),
   /** The body key the value is sent under, where it is not the field's own key; `local_end_of_day` sends a date as the end of that day on the reader's device. */
   submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day', 'integer_list']), copy: z.optional(z.record(z.string(), z.string())) })),
   values: z.optional(z.array(z.string())), min_items: z.optional(z.int().check(z.positive())), max_items: z.optional(z.int().check(z.positive())),
@@ -641,7 +641,8 @@ const catalogScreenSchema = z.object({
     failed_label: z.string(), retry_label: z.string(), loading_label: z.string(),
     counts: z.optional(z.record(z.string(), z.int().check(z.gte(0)))),
   })),
-  search: z.optional(z.object({ label: z.string(), empty_label: z.string() })),
+  /** `close_label`: the box is shut until the header's Search opens it at `?search=1`, and this names the control that shuts it again. */
+  search: z.optional(z.object({ label: z.string(), empty_label: z.string(), close_label: z.optional(z.string()) })),
   /** The search palette opened over the dashboard: the business's records read from `results_path`, then this document's rows, filtered by what is typed. */
   palette: z.optional(z.object({ title: z.string(), placeholder: z.string(), results_path: z.optional(z.string()), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() })),
   rows: z.array(catalogRowSchema), cards: z.optional(z.array(catalogRowSchema)), fields: z.array(catalogFieldSchema),
@@ -699,6 +700,7 @@ const catalogScreenSchema = z.object({
     prompt: z.string(), review: z.string(), assistants: z.array(z.object({ label: z.string(), chat: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() })),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
+  /** With a commit that names a `step_key` each step is sent to be checked before the next; without one the form keeps its steps itself and sends everything once, from the last. */
   steps: z.optional(catalogStepsSchema),
   setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
   setup_progress_label: z.optional(z.string()),

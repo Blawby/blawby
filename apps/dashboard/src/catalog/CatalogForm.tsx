@@ -448,7 +448,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   useEffect(() => { if (!touched.current.size) resetDateFields(doc) }, [doc])
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
   const shown = (field: CatalogField, values = draft, choices = lists) => field.visible_when?.every(rule => 'min_count' in rule ? (choices[rule.field] ?? []).length >= rule.min_count
-    : (choices[rule.field] ?? [values[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
+    : 'filled' in rule ? Boolean(values[rule.field]?.trim())
+      : (choices[rule.field] ?? [values[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
   const toggles = step?.controls ? [] : formFields.filter(field => field.kind === 'toggle' && !field.inline_toggle && here(field))
@@ -608,6 +609,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       if (!leaving && (!filled || !activeFields.every(field => fieldValid(field, draft, lists)))) {
         check(...activeFields.map(field => field.key))
         return false
+      }
+      if (step && steps && !lastStep && !leaving && commit.kind === 'submit_request' && !commit.step_key) {
+        setVisited(current => [...current, step.id])
+        setStepId(steps[stepIndex + 1]!.id)
+        return true
       }
       const insertion = commit.kind === 'submit_request' ? commit.section_insert : undefined
       const photoParts = commit.kind === 'submit_request' ? commit.photo_parts : undefined

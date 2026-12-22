@@ -27,6 +27,13 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
       transform: [{ rotate }], boxShadow: [{ offsetX: 0, offsetY: 4, blurRadius: 6, spreadDistance: -1, color: alpha(ink.shadow, 0.1) }] }
     return <Image accessibilityIgnoresInvertColors source={{ uri: new URL(uri, origin).href }} resizeMode="cover" style={style} />
   }
+  const pill = badge ? <Text style={{ position: 'absolute', top: 10, left: 10, color: ink.text, fontSize: 12, lineHeight: 16, fontWeight: '600' as const, backgroundColor: ink.card,
+    borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' }}>{badge}</Text> : null
+  // One picture has nothing to fan: it leads the card at the card's width.
+  if (centre && photos.length === 1) return <View aria-hidden style={{ width: '100%', aspectRatio: 3 / 2, marginTop: 12, borderRadius: 16, overflow: 'hidden', backgroundColor: ink.muted }}>
+    <Image accessibilityIgnoresInvertColors source={{ uri: new URL(centre, origin).href }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
+    {pill}
+  </View>
   return <View aria-hidden onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height, marginVertical: 12 }}>
     {left ? tilted(left, -1.15 * side.width, '-6deg') : null}
     {right ? tilted(right, 0.15 * side.width, '6deg') : null}
@@ -34,8 +41,7 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
       alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted, borderWidth: 1, borderColor: ink.border,
       boxShadow: [{ offsetX: 0, offsetY: 20, blurRadius: 25, spreadDistance: -5, color: alpha(ink.shadow, 0.1) }] }}>
       {centre ? <Image accessibilityIgnoresInvertColors source={{ uri: new URL(centre, origin).href }} resizeMode="cover" style={middle} /> : <ImageIcon size={narrow ? 40 : 48} color={ink.border} />}
-      {badge ? <Text style={{ position: 'absolute', top: 10, left: 10, color: ink.text, fontSize: 12, lineHeight: 16, fontWeight: '600' as const, backgroundColor: ink.card,
-        borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' }}>{badge}</Text> : null}
+      {pill}
     </View>
   </View>
 }

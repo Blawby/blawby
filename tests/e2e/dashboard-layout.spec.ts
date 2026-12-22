@@ -2618,6 +2618,7 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
       const url = new URL(response.url())
       return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'
     })
+    await page.getByRole('link', { name: 'Search offerings', exact: true }).click()
     await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('ESTATE PLANNING')
     const matching = await lookup
     expect(matching.status(), await matching.text()).toBe(200)
@@ -4260,14 +4261,17 @@ test.describe('dashboard pane hierarchy', () => {
       await expectPanes(page, ['catalog'])
       expect(initialReads).toEqual([])
       page.off('request', watchInitialRead)
-      await page.locator('#dashboard-panel-catalog').getByTestId('catalog-add').click()
+      await page.locator('#dashboard-panel-catalog').getByTestId('dashboard-action-add').click()
       // A law firm adds only practice areas, so Add opens that form with no kind to choose.
       await expect(page).toHaveURL(`${services}/products/new?kind=service`)
       const kind = page.locator('#dashboard-panel-product')
-      // The name and introduction are written together before the one commit.
+      // The name has a step of its own; the introduction follows it, and one commit writes both.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
       const createPracticeArea = kind.getByRole('button', { name: 'Create practice area', exact: true })
-      await expect(createPracticeArea).toBeDisabled()
+      const next = kind.getByRole('button', { name: 'Next', exact: true })
+      await expect(next).toBeDisabled()
+      await expect(createPracticeArea).toHaveCount(0)
+      await expect(kind.getByRole('textbox', { name: 'Short description', exact: true })).toHaveCount(0)
       await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
       await page.setViewportSize({ width: 375, height: 844 })
       await page.screenshot({ path: info.outputPath('menu-parity-practice-area-pristine-375.png'), animations: 'disabled' })
@@ -4275,6 +4279,7 @@ test.describe('dashboard pane hierarchy', () => {
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
+      await next.click()
       await kind.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
       const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products` && response.request().method() === 'POST')
       await expect(createPracticeArea).toBeEnabled()

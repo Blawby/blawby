@@ -81,7 +81,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     setBusy(false)
     return () => { activeAction.current = undefined; queued.current = undefined }
   }, [endpoint])
-  const [query, setQuery] = useState('')
+  const [typed, setQuery] = useState('')
+  // A shut search box narrows nothing; opened again, it holds what was typed.
+  const searching = !raw?.search?.close_label || new URLSearchParams((route ?? '').split('?')[1]).has('search')
+  const query = searching ? typed : ''
   const cardPage = raw?.card_page
   const term = query.trim()
   const [cardReads, setCardReads] = useState<{ raw: CatalogScreenDocument; term: string; cards: CatalogRow[]; next: string | null }>()
@@ -243,7 +246,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const account = () => host.account!
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   // Picking is a mode of the screen in its URL: leaving it takes that screen's place in history.
-  const unpick = () => { search.delete('select'); const rest = search.toString(); return host.openRoute({ to: `${(route ?? '').split('?')[0]}${rest ? `?${rest}` : ''}`, presentation: 'page', replace: true }) }
+  const leaveMode = (key: 'select' | 'search') => { search.delete(key); const rest = search.toString(); return host.openRoute({ to: `${(route ?? '').split('?')[0]}${rest ? `?${rest}` : ''}`, presentation: 'page', replace: true }) }
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
@@ -397,11 +400,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       </View> : null}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
-      {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} headless={headless} />}
+      {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} press={row => void press(row)} headless={headless} />}
       <Gallery doc={doc} ink={ink} />
       <Artwork doc={doc} />
       {!((doc.date_grid || doc.year_grid) && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />}
-      <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
+      {searching ? <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} close={() => { setQuery(''); void leaveMode('search').catch(cause => setFailure(say(cause))) }} /> : null}
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
         title: cardPage.failed_label, message: failedCards.message, retry_label: cardPage.retry_label, image: doc.empty_illustration,
@@ -453,7 +456,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {confirmation && <Confirmation key={confirmation.kind} action={confirmation} host={host} ink={ink} cancel={() => setConfirmation(undefined)} />}
       <TargetPicker action={targets} host={host} ink={ink} cancel={() => setTargets(undefined)} saved={saved} />
       {asking.dialog}
-      {doc.bulk_edit && search.get('select') === '1' ? <BulkEdit doc={doc} bulk={doc.bulk_edit} host={host} ink={ink} saved={saved} close={unpick} announce={announce} /> : null}
+      {doc.bulk_edit && search.get('select') === '1' ? <BulkEdit doc={doc} bulk={doc.bulk_edit} host={host} ink={ink} saved={saved} close={() => leaveMode('select')} announce={announce} /> : null}
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)

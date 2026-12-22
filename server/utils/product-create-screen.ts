@@ -89,7 +89,7 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
       text('stay.internal_name', t('internal_name'), { hint: t('a_short_name_for_your_team'), max_length: PRODUCT_LIMITS.name }),
     ] : []),
     { key: 'placement.image_asset_id', label: t('add_a_photo'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload },
-    text('name', fixed === 'stay' ? t('listing_title') : t('name'), { max_length: PRODUCT_LIMITS.name }),
+    text('name', fixed === 'stay' ? t('listing_title') : t('name'), { max_length: PRODUCT_LIMITS.name, ...(fixed === 'service' ? { text_editor: {} } : {}) }),
     { key: 'description', label: descriptionLabel(fixed), kind: 'textarea', value: '', optional: true, trim: true, max_length: PRODUCT_LIMITS.description, hint: t('optional') },
     ...(fixed === 'stay' ? [] : [price('unit_amount', t(fixed === 'service' ? 'consultation_price' : 'price'), 'placement.location_id')]),
     ...(fixed === 'stay' ? [
@@ -102,7 +102,12 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
       { key: 'stay.min_nights', label: t('default_minimum_nights'), kind: 'number', value: '', min: 1, max: MAX_STAY_NIGHTS } satisfies CatalogField,
     ] : []),
   ]
-  return { title, presentation: dashboardPresentation, rows: [], fields, save_label, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
+  // A practice area is named on a step of its own, as Airbnb's title; its photo, description and price follow, and Create saves them together.
+  const steps: CatalogScreenDocument['steps'] = fixed === 'service' ? [
+    { id: 'name', title, progress: '', next_label: t('next'), fields: ['name'] },
+    { id: 'details', title: t('details'), progress: '', fields: fields.flatMap(field => field.key === 'name' ? [] : [field.key]) },
+  ] : undefined
+  return { title, presentation: dashboardPresentation, rows: [], fields, ...(steps ? { steps, back_step_label: t('back') } : {}), save_label, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${org}/products`, method: 'POST', idempotency_key: 'idempotency_key', return_to: `${base}/{id}${placeId ? `?location_id=${encodeURIComponent(placeId)}` : ''}`,
       base: { kind: fixed, ...(fixed === 'service' ? { active: false } : {}),
         placement: { location_id: placeId, ...(collectionId ? { collection_id: collectionId } : {}) },

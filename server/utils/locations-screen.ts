@@ -13,6 +13,7 @@ import { photoUpload, uploadLimit, MAX_IMAGE_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { photoCategories } from '~/utils/product-presentation'
 import { parseSpecialHours } from '~/shared/reservation-hours'
+import { SUBLOCALITY_REGIONS } from '~/utils/postal-address'
 import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
 import { listPhoneCountries } from '~/utils/phone'
 import { isLegalPractice } from '~/utils/site-routing'
@@ -158,10 +159,12 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
       // As Airbnb's: a new address starts from search; a saved one is confirmed in its fields, with search after them to replace it.
       const fields = ([
         { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) },
-        // Every stored line, then one empty line to add another: an address has as many lines as it needs.
+        // Every stored line, then one empty line to add another once the line before it is written: an address has as many lines as it needs.
         ...Array.from({ length: Math.max(2, lines.length) + 1 }, (_, at) => text(`address.addressLines.${at}`,
-          at === 0 ? t('street_address') : at === 1 ? t('apt_suite_unit') : t('address_line_value_1', { value_1: at + 1 }), lines[at] ?? '', at ? { optional: true } : {})),
-        text('address.sublocality', t('neighbourhood'), a?.sublocality ?? '', { optional: true }),
+          at === 0 ? t('street_address') : at === 1 ? t('apt_suite_unit') : t('address_line_value_1', { value_1: at + 1 }), lines[at] ?? '',
+          { ...at ? { optional: true } : {}, ...at > 1 && !lines[at] ? { visible_when: [{ field: `address.addressLines.${at - 1}`, filled: true as const }] } : {} })),
+        // Only where addresses are written with one, or one is saved.
+        text('address.sublocality', t('neighbourhood'), a?.sublocality ?? '', { optional: true, ...a?.sublocality ? {} : { visible_when: [{ field: 'address.regionCode', values: SUBLOCALITY_REGIONS }] } }),
         text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
         text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
@@ -231,7 +234,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
             records: { item_label: t('period_value_1', { value_1: '{value_1}' }), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
               { key: 'open_time', label: t('opens_at'), kind: 'time' }, { key: 'close_time', label: t('closes_at'), kind: 'time' }, { key: 'close_day_offset', label: t('closes_next_day'), kind: 'flag', optional: true }] } }, note]
       const target = `/api/dashboard/locations/${encodeURIComponent(loc.id)}/exceptions/${creating ? 'new' : param}${org}`
-      return screen(entry ? exceptionLabel(entry) : kind === 'closure' ? t('add_closure') : t('add_date_hours'), { back_to: exceptionsBase, fields, save_label: t('save'), require_valid_save: true,
+      return screen(entry ? exceptionLabel(entry) : kind === 'closure' ? t('add_closure') : t('add_date_hours'), { back_to: exceptionsBase, fields, save_label: t('save'), cancel_label: t('cancel'), require_valid_save: true,
         commit: { kind: 'submit_request', path: target, method: 'PUT', base: { kind, updated_at: loc.updated_at }, return_to: exceptionsBase },
         rows: entry ? [{ id: 'remove', label: t('remove_exception'), action: { kind: 'request', label: t('remove_exception'), return_to: exceptionsBase, requests: [{ path: target, method: 'DELETE' }] } }] : [] })
     }

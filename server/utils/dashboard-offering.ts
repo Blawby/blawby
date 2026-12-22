@@ -309,7 +309,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ] : []),
       ...(!dish && !item && (!service || booking) ? [
         ...(booking ? [leaf('assignment', copy.assigneeLabel, assigned ?? t('unassigned'), { web: 'booking/assignment', readonly: !manages })] : []),
-        leaf('booking', bookingLabel, !booking ? t('no_booking_calendar') : booking.duration_minutes === null ? undefined : t('value_1_minutes', { value_1: booking.duration_minutes })),
+        leaf('booking', bookingLabel, !booking ? t('no_booking_calendar') : booking.duration_minutes === null ? t('no_length_set') : t('value_1_minutes', { value_1: booking.duration_minutes })),
         ...(booking ? [leaf('agreement', agreementLabel(product.kind), product.agreement_template ? t('your_template') : product.agreement?.file_name ?? t('none')),
           { id: 'questions', label: t('questions'), summary: formQuestionsSummary(booking.questions, locale), to: `${web}/questions`,
             document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(organization.slug, 'questions', { owner: 'booking', product_id: productId }) } }] : []),
@@ -321,11 +321,11 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         return { ...leaf(definition.key, definition.name, summary || undefined, { view: 'attribute', web: `attributes/${definition.id}`, query: { field: definition.key, value_type: definition.value_type } }),
           ...(summary ? {} : { optional_detail: true }) }
       }),
-      ...(wide ? [{ ...leaf('collections', t(dish ? 'menu_sections' : 'collections'), sectionsSummary()),
+      ...(wide ? [{ ...leaf('collections', t(dish ? 'menu_sections' : 'collections'), sectionsSummary() || (dish ? t('not_in_a_menu_section') : undefined)),
         optional_detail: !dish && !product.collections.length }] : []),
-      ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? [t('online')] : [])].join(', '))] : []),
+      ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? [t('online')] : [])].join(', ') || t(service ? 'no_offices_set' : 'no_locations_set'))] : []),
       { ...leaf('publication', t('website_visibility'), t(published ? 'published' : 'hidden')), status: published ? 'success' : 'neutral' },
-      leaf('order-url', orderUrlLabel, product.order_url ?? undefined),
+      { ...leaf('order-url', orderUrlLabel, product.order_url ?? undefined), ...(product.order_url ? {} : { optional_detail: true }) },
       ...(manages ? [leaf('kind', t('type'), productKindLabels(locale)[product.kind])] : []),
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')
         ? [leaf('team', t('team'))] : []),

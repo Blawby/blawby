@@ -478,7 +478,13 @@ test('Catalog searches beyond the first page and opens the matching listing', as
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const root = `/dashboard/${tenant.slug}/products`
   await page.goto(root)
-  await expect(visibleRow(page, 'add-home')).toHaveAttribute('href', `${root}/new?kind=stay&setup=guided`)
+  // The header's one Add offers a home beside every other offering, and Search opens the box.
+  await expect(page.getByRole('heading', { name: 'Your listings', exact: true })).toBeVisible()
+  await page.getByTestId('dashboard-action-add').filter({ visible: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Add home', exact: true })).toHaveAttribute('href', `${root}/new?kind=stay&setup=guided`)
+  await expect(page.getByRole('menuitem', { name: 'Add offering', exact: true })).toHaveAttribute('href', `${root}/new`)
+  await page.getByTestId('dashboard-action-add').filter({ visible: true }).click()
+  await page.getByRole('link', { name: 'Search listings', exact: true }).click()
   await page.getByRole('searchbox', { name: 'Search listings', exact: true }).fill('Cabin 64')
   const result = page.getByTestId(`selector-item-${tenant.products['cabin-64']!.id}`).filter({ visible: true })
   await expect(result).toBeVisible()
@@ -506,9 +512,10 @@ test('the listing scroll clears View and other Catalog filters expose their tool
   for (const [kind, add, search] of [['experience', 'Add experience', 'Search experiences'], ['item', 'Add product', 'Search products']]) {
     await page.goto(`${root}?kind=${kind}`)
     // The header's Add, not the empty state's action that goes to the same place.
-    const addLink = page.getByTestId('catalog-add').filter({ visible: true })
+    const addLink = page.getByTestId('dashboard-action-add').filter({ visible: true })
     await expect(addLink).toHaveAccessibleName(add)
     await expect(addLink).toHaveAttribute('href', `${root}/new?kind=${kind}`)
+    await page.getByRole('link', { name: search, exact: true }).click()
     await expect(page.getByRole('searchbox', { name: search, exact: true })).toBeVisible()
     await picture(page, info, `catalog-${kind}`)
   }

@@ -2433,6 +2433,8 @@
   "cms.no_posts_yet": "Aucune publication pour le moment",
   "cms.no_price": "Aucun prix",
   "cms.no_price_set": "Aucun prix défini",
+  "cms.no_offices_set": "Aucun cabinet défini",
+  "cms.no_length_set": "Aucune durée définie",
   "cms.no_private_attached_bathroom": "Pas de salle de bains privée attenante",
   "cms.no_q_a_yet": "Aucune question et réponse pour le moment",
   "cms.no_questions_yet": "Aucune question pour le moment",

@@ -2468,6 +2468,8 @@
   "cms.no_posts_yet": "ยังไม่มีโพสต์",
   "cms.no_price": "ไม่มีราคา",
   "cms.no_price_set": "ยังไม่ได้ตั้งราคา",
+  "cms.no_offices_set": "ยังไม่ได้ตั้งสำนักงาน",
+  "cms.no_length_set": "ยังไม่ได้ตั้งระยะเวลา",
   "cms.no_private_attached_bathroom": "ไม่มีห้องน้ำส่วนตัวในตัว",
   "cms.no_q_a_yet": "ยังไม่มีคำถามและคำตอบ",
   "cms.no_questions_yet": "ยังไม่มีคำถาม",

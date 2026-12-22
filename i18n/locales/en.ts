@@ -4435,6 +4435,8 @@ export default {
     "items": "Items",
     "remove_from_value_1": "Remove from {value_1}",
     "no_price_set": "No price set",
+    "no_offices_set": "No offices set",
+    "no_length_set": "No length set",
     "no_photo": "· No photo",
     "add_dishes": "Add dishes",
     "add_items": "Add items",

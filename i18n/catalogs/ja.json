@@ -2468,6 +2468,8 @@
   "cms.no_posts_yet": "投稿はまだありません",
   "cms.no_price": "価格なし",
   "cms.no_price_set": "価格未設定",
+  "cms.no_offices_set": "法律事務所が未設定",
+  "cms.no_length_set": "所要時間未設定",
   "cms.no_private_attached_bathroom": "寝室に隣接する専用バスルームなし",
   "cms.no_q_a_yet": "質問と回答はまだありません",
   "cms.no_questions_yet": "質問はまだありません",

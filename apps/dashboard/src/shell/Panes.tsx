@@ -309,7 +309,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const placed = (compact: boolean, id: string, element: ReactNode) => compact && movedIds.has(id) ? <View key={id} style={{ display: at('md', 'none', 'flex') }}>{element}</View> : element
   const translateButton = translateTo ? <Round ink={ink} label={head!.translate!} testID="dashboard-translate" to={translateTo} onPress={() => open(translateTo)}><Languages size={20} color={ink.text} /></Round> : null
   const translate = (compact: boolean) => translateButton && placed(compact, 'translate', translateButton)
-  // Beside a large title an action is a filled pill with its label; in a compact header it is its round picture, or its label where it has none.
+  // Beside a large title one action is a filled pill with its label; several, and any in a compact header, are their round pictures, or a label where one has none.
   const headerActions = (pill: boolean) => [...(head?.header_actions ?? []).map(action => placed(!pill, action.id, headerAction(pill, action))), more(!pill)]
   const headerAction = (pill: boolean, action: CatalogRow) => {
     const target = action.to ?? action.external_url
@@ -398,7 +398,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { fontSize: large, lineHeight: at('lg', 32, 40) }, oneLine.style]}>{head?.title ?? ''}</Text>
           </View>
-          {actions(true)}
+          {actions(shownBelowMd.length < 2)}
         </View>
   // A catalog takes its inset as a number: its save bar reaches the pane's edges by it.
   const inside = level.screen === 'catalog' && !fill

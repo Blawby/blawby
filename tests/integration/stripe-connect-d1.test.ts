@@ -224,7 +224,7 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       ] as const) {
         const refused = await call('', app_, { country: 'US', return_to: 'app', ...selection })
         assert.equal(refused.status, 422)
-        assert.deepEqual(refused.body.data, { field })
+        assert.deepEqual(refused.body.data, { code: 'VALIDATION_ERROR', field })
       }
       assert.equal(created, false)
       const accepted = { fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }

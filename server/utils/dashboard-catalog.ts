@@ -157,7 +157,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'booking_new' ? bookingNewPane(event, slug, query)
     : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? organizationTeamPane(event, slug, query.leaf as TeamLeaf, query)
     : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
-    : query.view === 'payments' && PAYMENTS_LEAVES.some(leaf => leaf === query.leaf) ? paymentsScreenPane(event, slug, query.leaf as PaymentsLeaf)
+    : query.view === 'payments' && PAYMENTS_LEAVES.some(leaf => leaf === query.leaf) ? paymentsScreenPane(event, slug, query.leaf as PaymentsLeaf, query)
     : query.view === 'earnings' && EARNINGS_LEAVES.some(leaf => leaf === query.leaf) ? earningsScreenPane(event, slug, query.leaf as EarningsLeaf)
     : query.view === 'shipping' && SHIPPING_LEAVES.some(leaf => leaf === query.leaf) ? shippingScreenPane(event, slug, query.leaf as ShippingLeaf)
     : query.view === 'tasks' ? tasksScreenPane(event, slug, query)
@@ -248,7 +248,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   }
   const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
-    assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query)
+    assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query, applicationLocale(event))
   let organization: DashboardOrganizationRow
   let data: ReturnType<typeof plan.read>
   if (preloaded) {
@@ -502,13 +502,13 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   const resume = listings?.resume_home_setup
-  const resumeRow = resume && { ...addHome, label: t('continue_your_listing'), summary: resume.place || t('pick_up_where_you_left_off'), to: resume.to,
+  const resumeRow = resume && { ...addHome, label: resume.label, summary: resume.detail, to: resume.to,
     menu_label: t('more_options'), menu: [{ id: 'remove-listing', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: removeUnfinishedListing(locale, slug) }] }
   if (listings && setup) {
-    document.intro = { title: t('how_would_you_like_to_add_a_home'), rows: [
-      resumeRow || { ...addHome, label: t('add_your_first_home'), summary: t('start_with_the_location_and_listing_details'), to: setup.manual_to },
-      { id: 'airbnb', label: t('import_from_airbnb'), summary: t(setup.can_connect ? 'choose_the_listings_to_bring_over' : 'choose_the_listings_to_bring_over_airbnb_sync_requires_business'), icon: 'i-simple-icons-airbnb', symbol: 'house',
-        to: setup.can_connect ? setup.airbnb_to : dashboard + '/billing', native: setup.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
+    document.intro = { title: setup.title, rows: [
+      resumeRow || { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
+      { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
+        to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
   } else if (!location && resumeRow) {
     document.intro = { rows: [...required.slice(0, 1), resumeRow] }
@@ -710,7 +710,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   return { screen, document, filters, kind, can_create, has_stays: offers('stay'), settings, layout, listing_context }
 }
 
-export function prepareDashboardCatalog(scope: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope }, query: Record<string, unknown>) {
+export function prepareDashboardCatalog(scope: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope }, query: Record<string, unknown>, locale: string) {
   const kind = query.kind === undefined || query.kind === 'all' ? 'all' : kinds.find(item => item.value === query.kind)?.value
   if (!kind) throw new HTTPError({ statusCode: 400, message: 'Choose a valid catalog kind', data: { code: 'INVALID_CATALOG_FILTER', field: 'kind' } })
   const isMenu = query.view === 'menu' || query.view === 'section'
@@ -741,7 +741,7 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const locationQueries = locationRead.queries.map(statement => locationGate
     ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
   const selected = typeof query.location_id === 'string' ? query.location_id : undefined
-  const homes = prepareDashboardCatalogHomes(query.document === 'true', page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
+  const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
   const firstPage = page && query.cursor === undefined
   const counts = page ? {
     query: `SELECT p.kind, count(*) AS total FROM products p WHERE ${productsInScope}

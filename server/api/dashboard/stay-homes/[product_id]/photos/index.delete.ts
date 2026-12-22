@@ -1,3 +1,4 @@
+import { dashboardStayHome } from '~/shared/bookings'
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
@@ -13,5 +14,5 @@ export default defineHandler(async (event) => {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const home = await removeStayHomePhotos(db, env, access, principal, getRouterParam(event, 'product_id') ?? '', body.photo_ids)
   // Photos are Airbnb's to hold: a home syncing with Airbnb names where to change them there too.
-  return jsonResponse({ home, airbnb_unsynced: await airbnbUnsynced(env, home, ['photos']) })
+  return jsonResponse({ home: dashboardStayHome(home), airbnb_unsynced: await airbnbUnsynced(env, home, ['photos']) })
 })

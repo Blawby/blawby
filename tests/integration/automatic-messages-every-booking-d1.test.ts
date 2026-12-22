@@ -15,7 +15,7 @@ import scheduledRoute from '../../server/api/dashboard/scheduled-guest-messages/
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
 import type { DashboardLayoutNode, LayoutScreen } from '../../shared/dashboard-layout.ts'
-import { guestThreadMessagingContext, listMessageOfferings, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
+import { guestThreadMessagingContext, messageOfferingsQuery, readMessageOfferings, saveMessageTemplate, type MessageOfferingRow } from '../../server/domain/guest-messaging.ts'
 import { memberAccessPrincipal, resolveMembership } from '../../server/utils/member-access.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { createProductBooking, preparePublicTimedQuote } from '../../server/domain/product-bookings.ts'
@@ -111,9 +111,13 @@ test('consultations, classes and table bookings are sent their automatic message
       durationMinutes: 120, seats: 10, open: '17:00', lastSeating: '21:00' })
 
     // The editor offers each business exactly its own bookable offerings.
-    assert.deepEqual((await listMessageOfferings(db, law)).offerings.map(offering => offering.id), [consultation])
-    assert.deepEqual((await listMessageOfferings(db, studio)).offerings.map(offering => offering.id), [wheel])
-    assert.deepEqual((await listMessageOfferings(db, bistro)).offerings.map(offering => offering.id), [tables.id])
+    const offeringsOf = async (organizationId: string) => {
+      const { query, params } = messageOfferingsQuery(organizationId)
+      return readMessageOfferings((await db.prepare(query).bind(...params).all<MessageOfferingRow>()).results).offerings
+    }
+    assert.deepEqual((await offeringsOf(law.organizationId)).map(offering => offering.id), [consultation])
+    assert.deepEqual((await offeringsOf(studio.organizationId)).map(offering => offering.id), [wheel])
+    assert.deepEqual((await offeringsOf(bistro.organizationId)).map(offering => offering.id), [tables.id])
     // Saved before anything is booked: what each business sends, in its own words.
     const received = await saveMessageTemplate(db, env, law, null, { title: 'Request received', body: 'We have your consultation request.',
       schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [consultation] } })

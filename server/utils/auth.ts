@@ -1218,6 +1218,16 @@ function buildAuth(env: CloudflareEnv) {
   return instance
 }
 
+/** A link that opens one dashboard page signed in as this request's user, for the browser sheet an app shows it in. */
+export async function dashboardAuthorizationUrl(env: CloudflareEnv, requestHeaders: Headers, path: string): Promise<string> {
+  const headers = new Headers(requestHeaders)
+  headers.set(NATIVE_TOKEN_PURPOSE_HEADER, 'dashboard')
+  const { token } = await createAuth(env).api.generateOneTimeToken({ headers })
+  const url = new URL('/api/dashboard/web-authorization', env.BETTER_AUTH_URL)
+  url.search = new URLSearchParams({ path, token }).toString()
+  return url.href
+}
+
 export async function findVerifiedAuthUserByPhone(
   env: CloudflareEnv,
   phoneNumber: string,

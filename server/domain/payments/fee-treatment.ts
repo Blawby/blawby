@@ -1,13 +1,17 @@
 import type Stripe from 'stripe'
 import { isCurrencyCode } from '~/shared/currencies'
-import type { CaptureBalance } from '~/shared/earnings-display'
-import { isPaymentsFeeMode, PAYMENTS_FEE_RATE, type PaymentsFeeMode } from '~/shared/billing-model'
+import type { CaptureBalance, PaymentFeeCredit } from '~/shared/earnings-display'
+import { isPaymentsFeeMode, PAYMENTS_FEE_RATE, PAYMENTS_FEE_REFUND_TERMS_VERSION, type PaymentsFeeMode } from '~/shared/billing-model'
 
 /** Purchases before fee selection used the existing Separate billing contract. */
 export function paymentFeeMode(snapshot: Record<string, unknown>): PaymentsFeeMode {
   if (snapshot.fee_mode === undefined) return 'separate'
   if (!isPaymentsFeeMode(snapshot.fee_mode)) throw new Error('Invalid payment fee mode')
   return snapshot.fee_mode
+}
+
+export function refundsPaymentFee(snapshot: Record<string, unknown>): boolean {
+  return snapshot.fee_terms_version === PAYMENTS_FEE_REFUND_TERMS_VERSION
 }
 
 /** Round each Standard charge half up in its presentment currency's minor unit. */
@@ -26,4 +30,8 @@ export function captureBalanceJson(charge: Stripe.Charge): string | null {
   return JSON.stringify({
     currency, amount: balance.amount, deducted_fee_amount: balance.fee, net: balance.net,
   } satisfies CaptureBalance)
+}
+
+export function readFeeReturns(value: string | null | undefined): PaymentFeeCredit[] | undefined {
+  return value ? (JSON.parse(value) as { amounts: PaymentFeeCredit[] }).amounts : undefined
 }

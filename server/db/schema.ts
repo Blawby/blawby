@@ -3170,6 +3170,8 @@ export const payments = sqliteTable("payments", {
  currency: text().notNull(),
  amount: integer().notNull(),
  capture_balance_json: text(),
+ /** Net Stripe fee returns by settlement currency, for the payment's financial reports. */
+ fee_returns_json: text(),
  price_snapshot_json: text().notNull(),
  tax_amount: integer().default(0).notNull(),
  /** The credit-card surcharge Stripe applied, read from the PaymentIntent at settlement. */
@@ -3325,6 +3327,8 @@ export const payment_refunds = sqliteTable("payment_refunds", {
  reason: text().notNull(),
  /** What the business told the buyer when it sent the money, as Airbnb's refund carries a message. */
  note: text(),
+ /** Whether a signed Stripe event or a Blawby request identifies a voluntary refund. */
+ voluntary_refund: integer({ mode: 'boolean' }).notNull().default(false),
  status: text().notNull(),
  error: text(),
  attempted_at: text(),

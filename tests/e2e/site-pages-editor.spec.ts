@@ -260,9 +260,9 @@ test('Redirects shows its empty state and lists the 301 made through its form', 
   const api = `/api/editor/organizations/${tenant.organizationId}/redirects`
   const fromPath = `/old-${crypto.randomUUID()}`
   const read = async () => {
-    const response = await page.request.get(api)
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_redirects', args: { organization_id: tenant.organizationId } })
     expect(response.status()).toBe(200)
-    return (await response.json()).redirects as Array<{ id: string; from_path: string; to_path: string; status_code: number }>
+    return mcpData<{ redirects: Array<{ id: string; from_path: string; to_path: string; status_code: number }> }>(await response.json()).redirects
   }
   expect(await read()).toEqual([])
   const response = await page.goto(`/dashboard/${tenant.slug}/website/preferences/redirects`)

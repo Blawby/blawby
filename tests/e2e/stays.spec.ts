@@ -430,7 +430,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const resumedNative = await request.get(`${baseURL}${productEndpoint}`)
   await expectStatus(resumedNative, 200)
   expect((await resumedNative.json()).product).toMatchObject({ id: productId, active: true })
-  const locationEndpoint = `${baseURL}/api/organizations/${organizationId}/locations/${location.id}`
+  const locationEndpoint = `${baseURL}/api/dashboard/locations/${location.id}?org=${slug}`
   const pauseLocation = await request.patch(locationEndpoint, { headers, data: { status: 'inactive' } })
   await expectStatus(pauseLocation, 200)
   const inactiveLocationRead = await request.get(locationEndpoint)

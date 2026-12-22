@@ -211,12 +211,12 @@ test('Swift AutomaticMessageOptions and MessageTemplate: the offerings a message
   assert.equal(options.can_manage, true)
   assert.ok(options.scope_label && Number.isInteger(options.max_offerings))
   const created = await call('POST', `/api/dashboard/message-templates?org=${ORG}`, { title: 'Welcome', body: 'Hello', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } }, 201)
-  // The dashboard set a later delay than the app can show; a save from the app keeps it.
-  await db.prepare("UPDATE message_templates SET schedule_json = json_set(schedule_json, '$.delay_minutes', 45) WHERE id = ?").bind(created.template.id).run()
+  // The dashboard set a delay the app cannot show; a save from the app keeps it.
+  await db.prepare("UPDATE message_templates SET schedule_json = json_set(schedule_json, '$.delay_minutes', 1) WHERE id = ?").bind(created.template.id).run()
   const read = await call('GET', `/api/dashboard/message-templates/${created.template.id}?org=${ORG}`)
-  assert.equal(read.template.schedule.delay_minutes, 45)
+  assert.equal(read.template.schedule.delay_minutes, 1)
   const saved = await call('PUT', `/api/dashboard/message-templates/${created.template.id}?org=${ORG}`, { title: 'Welcome', body: 'Hello again', version: read.template.version, schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } })
-  assert.deepEqual([saved.template.body, saved.template.schedule.delay_minutes], ['Hello again', 45])
+  assert.deepEqual([saved.template.body, saved.template.schedule.delay_minutes], ['Hello again', 1])
   const list = await call('GET', `/api/dashboard/message-templates?org=${ORG}`)
   assert.equal(list.can_manage, true)
   assert.deepEqual(Object.keys(list.pagination).sort(), ['has_more', 'limit', 'next_offset', 'offset'])
@@ -224,7 +224,7 @@ test('Swift AutomaticMessageOptions and MessageTemplate: the offerings a message
 })
 
 test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes to book, a weekend price and rows the app can open', { timeout: 120_000 }, async (t) => {
-  const { call, home } = await boot(t)
+  const { call, home, db, env } = await boot(t)
   const setup = await call('GET', `/api/dashboard/stay-homes?org=${ORG}`)
   assert.deepEqual(setup.homes, [])
   assert.deepEqual([Object.keys(setup.first_home_setup).sort(), Object.keys(setup.first_home_setup.manual).sort(), Object.keys(setup.first_home_setup.airbnb).sort()],
@@ -243,9 +243,12 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   // 0.01% of this base is more than the amount's last digits: the save answers with what was entered, not the percent's rounding.
   const saved = await call('PATCH', `/api/dashboard/stay-homes/${cabin.id}?org=${ORG}`, { base_price_minor: 15_000, calendar_rules: { weekend_price_minor: 19_950 } })
   assert.equal(saved.home.calendar_rules.weekend_price_minor, 19_950)
-  const product = await call('GET', `/api/editor/organizations/${ORG}/products/${cabin.id}?editor=1`)
+  const tour = await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: { kind: 'experience', name: 'Bay tour', variants: [{ name: 'Standard', prices: [{ unit_amount: 5_000, currency: 'USD', type: 'one_time' }] }] } })
+  const product = await call('GET', `/api/editor/organizations/${ORG}/products/${tour.id}?editor=1`)
+  // The screens the app has for an offering's rows.
+  const destinations = ['name', 'description', 'order-url', 'price', 'kind', 'attribute', 'publication', 'locations', 'booking', 'assignment', 'photo', 'collections', 'agreement', 'page', 'create-page', 'members', 'options', 'shipping']
   assert.ok(product.offering.rows.length)
-  assert.deepEqual(product.offering.rows.filter((row: { to?: string; native?: string; id: string }) => row.id === 'questions' || row.id === 'team'), [])
+  assert.deepEqual(product.offering.rows.filter((row: { to?: string; native?: string }) => row.to && !destinations.includes(row.native!)), [])
   const grid = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=all_homes&from=2026-12-01&to=2026-12-31`)
   assert.ok(JSON.stringify(grid).includes(cabin.id))
 })
@@ -263,9 +266,10 @@ test('Swift PayoutStatus, EarningsOverview and InvitationSummary: the bank on fi
   assert.equal(overview.payouts.configured, true)
   assert.deepEqual(overview.payouts.payouts.map((payout: { id: string; amount: number }) => [payout.id, payout.amount]), [['po_1', 12_500]])
   assert.equal(overview.performance.months.length, 12)
+  await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
   const { connections } = await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`)
   for (const row of connections) assert.ok(row.summary && row.note === undefined, row.id)
-  assert.equal(connections.find((row: { id: string }) => row.id === 'google-maps').status, 'neutral')
+  assert.equal(connections.find((row: { id: string }) => row.id === 'airbnb').status, 'neutral')
   await run("INSERT INTO invitation (id, organizationId, email, role, status, expiresAt, createdAt, inviterId) VALUES ('invite', ?, 'new@proof.example', 'member', 'pending', ?, ?, ?)", ORG, Math.floor(Date.now() / 1000) + 86_400, Math.floor(Date.now() / 1000), OWNER)
   const members = await call('GET', `/api/dashboard/members?org=${ORG}`)
   assert.deepEqual(members.invitations[0].delivery, { sent: false, failed: false, sent_at: null, message: 'Invitation saved. Email delivery is unconfirmed.' })

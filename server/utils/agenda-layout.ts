@@ -1,4 +1,4 @@
-import { dashboardStayHome } from '~/server/utils/dashboard-stay-homes'
+import { dashboardStayHome } from '~/shared/bookings'
 import { platformText } from '~/shared/platform-locales'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'

@@ -172,7 +172,7 @@ test('the migration route reads Hostaway only for an owner of the selected organ
   context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
   const fetches = hostaway(context)
   const hostawayReads = () => fetches.mock.calls.filter(call => String(call.arguments[0] instanceof Request ? call.arguments[0].url : call.arguments[0]).startsWith('https://api.hostaway.com/')).length
-  const { runtime, db, env } = await boot()
+  const { runtime, db, env, home } = await boot()
   try {
     const password = 'MigrationProof123!'
     for (const id of [OWNER, 'migration-member']) await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, 0, 0)").bind(`account-${id}`, id, id, await hashPassword(password)).run()
@@ -192,8 +192,13 @@ test('the migration route reads Hostaway only for an owner of the selected organ
     assert.equal(invalid.status, 422)
     assert.partialDeepStrictEqual(await invalid.json(), { message: 'Choose a readable CSV file under 1 MB.', data: { code: 'HOSTAWAY_EXPORT_INVALID' } })
     assert.equal(hostawayReads(), 0)
-    const response = await request(owner)
+    const file = { csv: 'Reservation ID,Listing ID,Guest Name,Arrival Date,Departure Date,Channel,Status,Total Price,Currency,Adults\n1,101,Dylan from 1A,2026-12-01,2026-12-24,direct,new,3700,USD,1', paused: true }
+    const upload = await (await request(owner, 'migration-org', { ...file, step: 'upload' })).json() as Awaited<ReturnType<typeof advanceHostawayScreen>>
+    const columns = Object.fromEntries(upload.steps.find(step => step.id === 'columns')!.controls!
+      .filter(field => field.key.startsWith('columns.')).map(field => [field.key.split('.')[1], field.value]))
+    const response = await request(owner, 'migration-org', { ...file, columns, date_format: 'iso', decimal_format: 'dot', listing_0: home.id, checked_blocks: true, ...credentials, step: 'homes' })
     assert.equal(response.status, 200, await response.clone().text())
-    assert.equal(((await response.json()) as { listings: unknown[] }).listings.length, 1)
+    assert.equal(((await response.json()) as { next: string }).next, 'review')
+    assert.ok(hostawayReads() > 0)
   } finally { await runtime.dispose() }
 })

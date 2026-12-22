@@ -1,5 +1,5 @@
 import type { CurrencyCode } from '~/shared/currencies'
-import { stayWeekendAdjustment, stayWeekendPrice, type StayCalendarRules } from '~/shared/bookings'
+import { dashboardStayHome } from '~/shared/bookings'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
@@ -17,19 +17,6 @@ import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { productEditorPath } from '~/server/utils/dashboard-links'
 import { prepareStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
-
-/**
- * Released Swift home documents display the former amount in their pricing editor. A save answers with the amount it `submitted` when that is the
- * amount the stored percent was made from: the app compares the two and calls the save failed when they differ by the percent's rounding.
- */
-export function dashboardStayHome<T extends { calendar_rules: StayCalendarRules | null; base_price_minor: number | null; currency: CurrencyCode }>(home: T, submitted?: unknown) {
-  const adjustment = home.calendar_rules?.weekend_adjustment_percent
-  if (adjustment === undefined) return home
-  const kept = typeof submitted === 'number' && home.base_price_minor && stayWeekendAdjustment(home.base_price_minor, submitted) === adjustment
-  return {
-    ...home, calendar_rules: { ...home.calendar_rules, weekend_price_minor: kept ? submitted : stayWeekendPrice(home.base_price_minor, adjustment, home.currency) },
-  }
-}
 
 // The places to stay this caller may see, with their stay rules and base price.
 export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, calendar = false) {

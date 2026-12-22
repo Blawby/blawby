@@ -1,4 +1,4 @@
-import { dashboardStayHome } from '~/server/utils/dashboard-stay-homes'
+import { dashboardStayHome } from '~/shared/bookings'
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'

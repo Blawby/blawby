@@ -191,7 +191,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const headerCount = Math.max(headerParty ?? 1, 1)
   const headerLabel = !headerName ? title : legal ? [headerName, ...headerCount > 1 ? [bookingWords!.formatCount(headerCount)] : []].join(' · ') : guestGroup(headerName, headerCount, locale)
   // A stay the business manages names its dates and home on their own row under the party, beside the home's photo, as Airbnb's reservation.
-  add({ id: 'summary', group: 'summary', heading: true, portrait: true, label: headerLabel, summary: managed ? phase : [when, headerName ? title : null, statusLabel].filter(Boolean).join('\n'),
+  add({ id: 'summary', group: 'summary', heading: true, portrait: true, label: headerLabel, summary: managed ? phase : [when, headerName ? title : null].filter(Boolean).join('\n'), ...(!phase && statusLabel ? { lines: [statusLabel] } : {}),
     ...(headerName ? { avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
       spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}) })
   // The read of a stay the business manages always carries its home, so the dates and home are never dropped from the record.

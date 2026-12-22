@@ -1,13 +1,15 @@
 import { execFileSync } from 'node:child_process'
 import { seededTenant } from './seed/manifest'
-import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { SeedClient } from './seed/client'
+import { subscribe } from './seed/seed'
+import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
-import { listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
+import { catalogScreenDocumentSchema, listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import { publicArea } from '../../shared/public-area'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
@@ -1104,6 +1106,75 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await confirm.getByRole('button', { name: 'Remove listing', exact: true }).click()
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
   expect((await read()).draft).toBeNull()
+})
+
+test('a manager turns on every draft from Catalog after reviewing what they add to the plan', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(180_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
+  const { request, headers, slug, organizationId, location, productId: cabin, ownerMemberId } = await createStayHome(page, baseURL!)
+  const owner = await SeedClient.signedIn(baseURL!, findE2eAuthFixture('user-e2e-lodging-host').email, E2E_PASSWORD)
+  try {
+    await owner.auth('organization/set-active', { organizationId })
+    await subscribe(baseURL!, owner, organizationId, 'growth')
+  } finally { await owner.dispose() }
+  await publishOwnHostProfile(request, baseURL!, organizationId, 'Cliff Cabin host')
+  const added = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
+    kind: 'stay', name: 'Lake House', active: true, idempotency_key: `${slug}-lake`, stay: { internal_name: 'Lake House', location_id: location.id, assigned_member_id: ownerMemberId,
+      check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
+  } })
+  await expectStatus(added, 201)
+  const lake = (await added.json() as { product: { id: string } }).product.id
+  for (const id of [cabin, lake]) await expectStatus(await request.patch(`/api/dashboard/stay-homes/${id}?org=${slug}`, { headers, data: { base_price_minor: 150_00 } }), 200)
+  // Each read goes through its own path: the product, the list's document and the plan's count of homes.
+  const read = async () => {
+    const listed = await Promise.all([cabin, lake].map(async id => {
+      const response = await request.get(`/api/editor/organizations/${organizationId}/products/${id}`)
+      await expectStatus(response, 200)
+      const { product } = await response.json() as { product: Product }
+      return { published: product.publications.find(item => item.organization_id === organizationId)!.published, live: product.stay!.live }
+    }))
+    const screen = await request.get('/api/dashboard/catalog', { params: { org: slug, document: 'true', pagination: 'grid' } })
+    await expectStatus(screen, 200)
+    const document = catalogScreenDocumentSchema.parse(await screen.json())
+    const billing = await request.get(`/api/organizations/${organizationId}/billing/homes?adding=2`)
+    await expectStatus(billing, 200)
+    const quote = await billing.json() as { plan: string; homes: { used: number; drafts: number }; adding: Record<string, unknown>; billing: { period_end: string; trial_end: string | null } }
+    return { listed, badges: document.cards!.map(card => [card.label, card.badge?.label]).sort(), actions: document.toolbar?.filter(item => item.id === 'activate-drafts').map(item => item.label), homes: { used: quote.homes.used, drafts: quote.homes.drafts }, quote }
+  }
+  const before = await read()
+  expect(before).toMatchObject({
+    listed: [{ published: false, live: false }, { published: false, live: false }], badges: [['Cliff Cabin', 'Draft'], ['Lake House', 'Draft']], actions: ['Turn on 2 drafts'],
+    homes: { used: 0, drafts: 2 }, quote: { plan: 'growth', adding: { count: 2, additional_homes: 2, amount_minor: 800, allowed: true }, billing: { trial_end: null } },
+  })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await page.goto(`/dashboard/${slug}/products`)
+  await page.getByRole('button', { name: 'Turn on 2 drafts', exact: true }).click()
+  const review = page.getByRole('group', { name: 'Turn on 2 homes?', exact: true })
+  const invoice = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(before.quote.billing.period_end))
+  await expect(review.getByText(`2 × $4.00 per home per month, $8.00 per month in total, billed on your next invoice on ${invoice}.`, { exact: true })).toBeInViewport()
+  await expect(review.getByText('• Cliff Cabin', { exact: true })).toBeVisible()
+  await expect(review.getByText('• Lake House', { exact: true })).toBeVisible()
+  const confirm = review.getByRole('button', { name: 'Turn on 2 homes', exact: true })
+  await expect(confirm).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: testInfo.outputPath('menu-parity-turn-on-drafts-review-375.png'), animations: 'disabled' })
+  // Cancel leaves the drafts as they were.
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(review).toHaveCount(0)
+  expect(await read()).toEqual(before)
+  await page.getByRole('button', { name: 'Turn on 2 drafts', exact: true }).click()
+  const activated = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/stay-homes/activate')
+  await confirm.click()
+  await expectStatus(await activated, 200)
+  await expect(review).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Turn on 2 drafts', exact: true })).toHaveCount(0)
+  for (const id of [cabin, lake]) await expect(page.getByTestId(`selector-item-${id}`).filter({ visible: true }).getByText('Listed', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('menu-parity-turn-on-drafts-listed-375.png'), animations: 'disabled' })
+  const after = await read()
+  expect({ ...after, quote: undefined }).toEqual({
+    listed: [{ published: true, live: true }, { published: true, live: true }], badges: [['Cliff Cabin', 'Listed'], ['Lake House', 'Listed']], actions: [],
+    homes: { used: 2, drafts: 0 }, quote: undefined,
+  })
 })
 
 test('homes that share availability close each other\'s nights in both calendars at 375 px', async ({ page, baseURL }, testInfo) => {

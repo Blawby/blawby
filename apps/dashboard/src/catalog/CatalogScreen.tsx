@@ -420,6 +420,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} press={row => void press(row)} headless={headless} />}
+      {/* The review opens under the button that asks for it, above the listings. */}
+      {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
+        done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
       <Gallery doc={doc} ink={ink} />
       <Artwork doc={doc} />
       {!((doc.date_grid || doc.year_grid) && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />}
@@ -459,8 +462,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} header={!headless} />
       <LogoEditor key={doc.logo_edit ? doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos) : ''} doc={doc} host={host} ink={ink} saved={saved} />
       <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
-      {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
-        done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
       {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => void act(async () => {
           const done = await host.request(setup.complete_path, 'POST', { product_id: setup.product_id })

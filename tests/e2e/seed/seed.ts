@@ -57,7 +57,7 @@ interface TenantPlan {
  * checkout.session.completed reaches Better Auth's webhook, signed with the
  * local webhook secret, so Better Auth itself records the active plan.
  */
-async function subscribe(baseURL: string, owner: SeedClient, organizationId: string, plan: 'growth' | 'business') {
+export async function subscribe(baseURL: string, owner: Pick<SeedClient, 'auth'>, organizationId: string, plan: 'growth' | 'business') {
   const secretKey = process.env.STRIPE_SECRET_KEY
   if (!secretKey?.startsWith('sk_test_') && !secretKey?.startsWith('rk_test_')) throw new Error('The E2E seed needs a Stripe test-mode STRIPE_SECRET_KEY')
   const { default: Stripe } = await import('stripe')

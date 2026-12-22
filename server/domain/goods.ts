@@ -93,11 +93,6 @@ export interface ShippingRate { id: string; name: string; currency: string; amou
 /** `updated_at` is the zone's revision: a replacement names the one it was edited from. */
 export interface ShippingZone { id: string; location_id: string; name: string; countries: string[]; updated_at: string; rates: ShippingRate[] }
 
-/** Where the business ships from and to, and where buyers can collect: one batch. */
-export async function readShippingSettings(db: DbClient, organizationId: string) {
-  return shippingSettingsFrom(await executeBatch(db, shippingSettingsQueries(organizationId), { operation: 'Read shipping settings' }))
-}
-
 /** The zones, their rates and the active locations, as statements a screen's batch carries. */
 export function shippingSettingsQueries(organizationId: string | { sql: string }): BatchQuery[] {
   const [org, params] = typeof organizationId === 'string' ? ['?', [organizationId]] : [organizationId.sql, []]
@@ -119,7 +114,7 @@ export function shippingSettingsFrom([zoneRows, rateRows, locationRows]: D1Resul
 }
 
 export async function listShippingZones(db: DbClient, organizationId: string): Promise<ShippingZone[]> {
-  return (await readShippingSettings(db, organizationId)).zones
+  return shippingSettingsFrom(await executeBatch(db, shippingSettingsQueries(organizationId), { operation: 'Read shipping settings' })).zones
 }
 
 export interface ShippingZoneInput {

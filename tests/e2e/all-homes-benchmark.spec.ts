@@ -156,10 +156,12 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   if (currentOperation?.kind !== 'inventory' || !currentOperation.scope) throw new Error('The current fixture calendar is missing')
   const currentInventory = currentOperation.scope.all_homes_window
   const cabin = currentInventory.homes[0]!
-  const night = cabin.nights.find(day => day.date >= anchor && day.available && !day.closed && !day.booking_id)
+  // A run can cross midnight in the reader's zone, and the grid then opens a day later: the night and the stay it measures are on both.
+  const nextAnchor = addLocalDays(anchor, 1)
+  const night = cabin.nights.find(day => day.date >= nextAnchor && day.available && !day.closed && !day.booking_id)
   if (!night) throw new Error('The first fixture row needs an available night')
   const cellId = `night-${cabin.home.product_id}-${night.date}`
-  const stay = currentInventory.bookings.find(stay => stay.to && stay.check_in_date <= anchor && stay.check_out_date > anchor)
+  const stay = currentInventory.bookings.find(stay => stay.to && stay.check_in_date <= anchor && stay.check_out_date > nextAnchor)
   if (!stay?.to || !stay.guest_name) throw new Error('The fixture requires a visible reservation with a guest')
   const reservePane = resolveDashboardLevels(stay.to).at(-1)!.id
   const storageState = await request.storageState()

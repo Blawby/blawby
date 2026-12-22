@@ -1,3 +1,4 @@
+import { releasedApp } from '~/server/utils/app-version'
 import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { readProductScreen } from '~/server/utils/product-screen-pane'
@@ -30,7 +31,9 @@ export default defineHandler(async (event) => {
     const result = await loadDashboardProduct(event, organizationId, query.location_id as string | undefined ?? null, productId, {
       editor: query.editor === '1', calendar, template: query.include === 'agreement_template',
     })
-    return jsonResponse(result, { headers: { 'cache-control': 'private, no-store' } })
+    // The released app refuses an offering whose rows open screens it does not have.
+    const offering = result.offering && releasedApp(event) ? { ...result.offering, rows: result.offering.rows.filter(row => row.id !== 'questions' && row.id !== 'team') } : result.offering
+    return jsonResponse({ ...result, offering }, { headers: { 'cache-control': 'private, no-store' } })
   } catch (error) {
     rethrowHttpError(error)
     return jsonResponse({ error: 'Failed to load Product' }, { status: 500 })

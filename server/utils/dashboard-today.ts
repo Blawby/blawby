@@ -1,3 +1,4 @@
+import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -47,7 +48,7 @@ export async function readDashboardToday(event: H3Event, orgSlug?: string, rende
   const now = new Date()
   const presentation = { env, event, notificationOffers: true }
   const prepare = (user: string | BatchQuery) => prepareToday({ slug, membership: membershipBySlugQuery(slug, user), range, now, locale,
-    staffAccessWrites: staffAccessWritesEnabled(env), native, presentation, document })
+    staffAccessWrites: staffAccessWritesEnabled(env), native, presentation, document, stayEditorHomes: document && releasedApp(event) })
   let plan: ReturnType<typeof prepare> | undefined
   const auth: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
   const session = await getDashboardSession(event, env, auth)

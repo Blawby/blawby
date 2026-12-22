@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import test from 'node:test'
 import { captureEvents } from './support/events.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
@@ -261,6 +262,9 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     await db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_bio, public_approved, updated_at, updated_by)
       VALUES ('m-helper', ?, 'America/Denver', '[]', '[]', 'Helper Host', NULL, 1, '2026-10-15T00:00:00.000Z', 'owner')`).bind(ORG).run()
     assert.equal((await edit(owner, { assigned_member_id: 'm-helper' })).status, 200)
+    // Airbnb lists no home with fewer than five photos, and neither does Blawby, whichever surface asks.
+    assert.deepEqual(refusal(await edit(owner, { published: true })), { status: 409, code: 'STAY_PHOTOS_REQUIRED', field: 'photos', minimum: 5, photos: 0 })
+    await addHomePhotos(db, ORG, made.product_id)
     assert.equal((await edit(owner, { published: true })).status, 200)
     assert.equal(((await call(owner, 'GET')).body.homes as Array<{ product_id: string; published: boolean }>).find(home => home.product_id === made.product_id)!.published, true)
     assert.deepEqual(await db.prepare('SELECT published FROM product_publications WHERE product_id = ?').bind(made.product_id).all().then(result => result.results), [{ published: 1 }])

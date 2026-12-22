@@ -277,7 +277,7 @@ function categoriesPane(event: H3Event, slug: string, leaf: ContentLeaf, query: 
         empty_title: t('no_categories_yet'), empty_illustration: '/images/empty-states/collections.webp',
         header_actions: [{ id: 'add', label: t('add_a_category'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'category', { category_id: 'new' }) }],
         rows: categories.map((row): CatalogRow => ({ id: row.id, group: 'main', label: `${'\u2003'.repeat(depth(row.parent_id))}${row.name}`,
-          ...(row.updated_at ? { summary: t('updated_value_1', { value_1: formatTimestamp(row.updated_at, locale, 'UTC', { month: 'short', day: 'numeric', year: 'numeric' }) }) } : {}),
+          ...(row.updated_at ? { summary: t('updated_value_1', { value_1: formatTimestamp(row.updated_at, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric' }) }) } : {}),
           ...link(`${base}/${encodeURIComponent(row.id)}${tail}`, 'category', { category_id: row.id }) })) }
     }
 
@@ -337,7 +337,7 @@ function postsPane(event: H3Event, slug: string, query: Record<string, unknown>)
     const params = (extra: Record<string, string> = {}) => ({ ...(locationId ? { location_id: locationId } : {}), ...extra })
     const tail = (extra: Record<string, string> = {}) => { const search = new URLSearchParams(params(extra)); return search.size ? `?${search}` : '' }
     const screen = (extra: Record<string, string> = {}) => ({ kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'posts', params(extra)) })
-    const date = (iso: string) => formatTimestamp(iso, locale, 'UTC', { dateStyle: 'medium' })
+    const date = (iso: string) => formatTimestamp(iso, locale, organization.timezone, { dateStyle: 'medium' })
     const channelName = (channel: string) => t(channel === 'facebook' ? 'facebook' : 'instagram')
     const filters = [['', t('all')], ['published', t('live')], ['draft', t('drafts')]].map(([value, label]) => ({ value: value || 'all', label: label!, to: `${base}${tail(value ? { status: value } : {})}`, document: screen(value ? { status: value } : {}) }))
     const empty = !page.posts.length

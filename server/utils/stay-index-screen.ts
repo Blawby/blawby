@@ -1,3 +1,4 @@
+import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-setup'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
@@ -15,7 +16,7 @@ import { automaticMessagesLink } from '~/shared/inbox-screen'
 import { agreementLabel } from '~/shared/agreements'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
-import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { summarizeProductPrices } from '~/utils/product-money'
 import { formQuestionsSummary } from '~/server/utils/form-question-editing'
 import { formatPostalAddress } from '~/utils/postal-address'
@@ -133,7 +134,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     }
   }
 
-  const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
+  const photos = stayListingPhotos(product)
   const unscoped = [null, ...(locations ?? []).map(place => place.id)].map(location_id => ({ currency, location_id }))
   // Pricing reads as Airbnb's "$225 – $750 per night": the lowest to the highest nightly price, a weekend adjustment included.
   const prices = summarizeProductPrices(product.variants, unscoped, true)
@@ -191,7 +192,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const rank = (id: string) => { const at = order.indexOf(id); return at === -1 ? order.length : at }
   const rows = [
     { ...row('publication', draft ? t('complete_steps_to_publish') : t(state),
-      draft ? (hasPrice ? host_profile_published ? t('review_and_publish_your_listing') : t('publish_your_host_profile') : t('add_a_nightly_price')) : published ? (product.active ? t('your_listing_is_visible_on_your_website') : t('your_listing_is_visible_bookings_are_paused')) : t('your_listing_is_hidden_from_your_website_publish_it_when_you_re')),
+      draft ? (hasPrice ? photos.length < STAY_SETUP_MIN_PHOTOS ? t('add_count_photos', { count: STAY_SETUP_MIN_PHOTOS }) : host_profile_published ? t('review_and_publish_your_listing') : t('publish_your_host_profile') : t('add_a_nightly_price')) : published ? (product.active ? t('your_listing_is_visible_on_your_website') : t('your_listing_is_visible_bookings_are_paused')) : t('your_listing_is_hidden_from_your_website_publish_it_when_you_re')),
     ...(draft ? { icon: 'i-lucide-list-checks' } : { status: state === 'listed' ? 'success' as const : 'neutral' as const }) },
     { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, 'value_1_photo', 'value_1_photos') : t('add_your_first_photo'), {
       placeholder: !photos.length, photo_summary: rooms, ...(photoTasks ? { note: { status: 'warning', label: photoTasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: photoTasks }) } } : {}),

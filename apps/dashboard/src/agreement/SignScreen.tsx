@@ -33,7 +33,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const source = useMemo(() => ({ url: agreement.url }), [agreement.url])
-  const day = (instant: Date | string) => new Intl.DateTimeFormat(screen.locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(instant))
+  const day = (instant: Date | string) => new Intl.DateTimeFormat(screen.locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: agreement.timezone }).format(new Date(instant))
   const signer = (key: string) => agreement.signers.find(entry => entry.key === key)
   const typed = name.trim()
   const ready = consent && typed.length >= 2

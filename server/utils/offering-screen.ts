@@ -9,7 +9,7 @@ import { stayAccessFor } from '~/server/domain/stays'
 import { authorizePayments } from '~/server/domain/payments'
 import { prepareOrganizationMemberships, readPaidMembers } from '~/server/domain/memberships'
 import { offeredPrice, MEMBERSHIP_KINDS, billingCadence } from '~/shared/memberships'
-import { formatCalendarDate } from '~/utils/timezone'
+import { formatTimestamp } from '~/utils/timezone'
 import { formatMinorAmount, selectPrice, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
@@ -158,12 +158,11 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
     await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
     if (!rows[0]!.results.length) throw new HTTPError({ statusCode: 404, message: 'Offering not found', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
     const members = readPaidMembers(rows[1]!)
-    const day = (at: string) => formatCalendarDate(at.slice(0, 10), locale, { month: 'short', day: 'numeric', year: 'numeric' })
     return { title: t('members'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
       ...(members.length ? {} : { empty_title: t('no_members_yet'), empty_illustration: '/images/empty-states/memberships.webp', lead: t('members_appear_here_once_stripe_takes_their_first_payment') }),
       // What each member last paid and the period it covers; the payment's own page opens the subscription in Stripe.
       rows: members.map(member => ({ id: member.id, label: member.member_name, icon: 'i-lucide-user',
-        summary: `${formatMinorAmount(member.amount, member.currency)} · ${t('access_until')} ${day(member.paid_through)}`,
+        summary: `${formatMinorAmount(member.amount, member.currency)} · ${t('access_until')} ${formatTimestamp(member.paid_through, locale, member.timezone, { month: 'short', day: 'numeric', year: 'numeric' })}`,
         to: `/dashboard/${encodeURIComponent(slug)}/bookings/payment/${encodeURIComponent(member.payment_id)}` })) }
   } }
 }

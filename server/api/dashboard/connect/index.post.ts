@@ -36,7 +36,7 @@ export default defineHandler(async (event) => {
   }
   const existing = await getStripeConnectedAccount(db, organization.id)
   // Released iPhone builds (contract/1.9.6-74) ask for no fee method or terms: they open the payout page that does, which continues to Stripe.
-  if (!existing && body?.return_to === 'app' && !body.fee_mode) {
+  if (!existing && body?.return_to === 'app' && body.fee_mode === undefined && body.accept_fee_terms === undefined) {
     const setup = new URL(`/dashboard/${encodeURIComponent(organization.slug)}/payments/payout-method`, platformOrigin(env))
     return jsonResponse({ success: true, account: null, onboarding_url: setup.href })
   }

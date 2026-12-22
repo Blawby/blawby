@@ -1154,7 +1154,12 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const reservationAhead = catalogScreenDocumentSchema.parse(await reservationResponse.json()).read_ahead ?? []
       expect(reservationAhead.map(to => to.split('?')[0]!.slice(declared[0]!.length)).sort()).toEqual(['/dates', '/manage'])
       // On a wide screen the reservation already sits beside the thread, so the screens it declares are background reads too.
-      const ahead = [...declared, ...width === 375 ? [] : reservationAhead].map(to => resolveDashboardRoute(to)!.documentPath)
+      // The conversation list is a pane beside it too, and names the conversations it reads ahead.
+      const list = await page.request.get(resolveDashboardLevels(thread!)[0]!.documentPath)
+      expect(list.status()).toBe(200)
+      const listAhead = ((await list.json()).screen.read_ahead as string[]).filter(to => to.startsWith(`${root}/messages/`))
+      expect(listAhead.length).toBeGreaterThan(0)
+      const ahead = [...declared, ...width === 375 ? [] : [...reservationAhead, ...listAhead]].map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {

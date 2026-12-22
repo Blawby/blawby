@@ -2477,12 +2477,15 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const paidOn = { year: NOW.slice(0, 4), month: NOW.slice(0, 7) }
     const landing = (await screen(earningsScreenEndpoint(ORG, 'index', paidOn))).rows.filter(row => row.group === 'activity' && row.label === 'Grace Becker')
     assert.deepEqual(landing.map(row => row.summary).sort(), [month(second, third), month(third, end)].sort())
-    // Every figure is net of refunds: a payment given back whole is not counted, averaged or listed.
+    // Card and recorded payments are one month's money, net of refunds: one given back whole, either way it was paid, is not counted, averaged or listed.
     await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, captured_amount, refunded_amount, price_snapshot_json, created_at, updated_at)
       VALUES ('given-back', ?, 'acct_seller', 0, 'booking', 'USD', 30000, 30000, 30000, '{"title":"Boat trip"}', ?, ?)`).bind(ORG, NOW, NOW).run()
+    for (const [id, amount] of [['cash-in', 5000], ['cash-back', -5000]] as const) await db.prepare(`INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, idempotency_key, created_by)
+      VALUES (?, ?, ?, ?, 'USD', 'cash', ?, 'payment', ?, ?)`).bind(id, ORG, saved.booking_id, amount, NOW.slice(0, 10), id, OWNER).run()
     const performance = await screen(earningsScreenEndpoint(ORG, 'performance', paidOn))
-    assert.deepEqual(performance.rows.filter(row => row.group === 'stats').map(row => [row.label, row.value]), [['Payments', '3'], ['Average payment', '$1,316.67']])
-    assert.deepEqual(performance.rows.filter(row => row.group === 'items').map(row => [row.label, row.value, row.value_detail]), [['Villa', '$3,500.00', '88.6%'], ['Lodge', '$450.00', '11.4%']])
+    assert.deepEqual(performance.rows.filter(row => row.group === 'stats').map(row => [row.label, row.value]), [['Payments', '4'], ['Average payment', '$1,437.50']])
+    assert.deepEqual(performance.rows.filter(row => row.group === 'items').map(row => [row.label, row.value, row.value_detail]), [['Villa', '$5,300.00', '92.2%'], ['Lodge', '$450.00', '7.8%']])
+    assert.deepEqual(performance.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$5,750.00'], ['Total', '$5,750.00']])
     // A month recorded as paid is still that month after the stay is shortened to end before it, and ends at a checkout inside it. The host's own name for the home is not the one shown.
     const annex = await home(db, env, { name: 'Annex', location: 'lake-site' })
     await db.prepare("UPDATE product_stay_configs SET internal_name = 'Unit 7' WHERE product_id = ?").bind(annex.id).run()

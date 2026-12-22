@@ -113,8 +113,12 @@ export function preparePaymentPerformance(
   const period = `FROM payments p ${paymentBookingJoin}
     WHERE p.organization_id = ${org} AND p.created_at >= ? AND p.created_at < ? AND p.captured_amount > 0`
   const periodParams = [...orgParams, new Date(Date.UTC(monthYear!, monthNumber! - 1, 0)).toISOString(), new Date(Date.UTC(monthYear!, monthNumber!, 2)).toISOString()]
-  const imagesFor = (ownerType: 'product' | 'business_location', selection: string) =>
-    mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params: periodParams } })
+  // What the host recorded in the month, by the day it was paid, as the month's paid amount counts it (`paymentMonthsQuery`).
+  const recorded = `FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
+    WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on < ?`
+  const recordedParams = [...orgParams, `${month}-01`, new Date(Date.UTC(monthYear!, monthNumber!, 1)).toISOString().slice(0, 10)]
+  const imagesFor = (ownerType: 'product' | 'business_location', selection: string, params = periodParams) =>
+    mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params } })
   const queries = [...earningsYearQueries(organization, year),
   {
     query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount, p.tax_amount, p.created_at, p.currency,
@@ -125,19 +129,24 @@ export function preparePaymentPerformance(
       SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready'
     ) END AS payouts_connected FROM organization o WHERE o.id = ${org}`, params: orgParams
   },
-  imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL`),
+  imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL UNION SELECT b.product_id ${recorded}`, [...periodParams, ...recordedParams]),
   imagesFor('business_location', `SELECT p.location_id ${period} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`),
+  {
+    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_FOR_SQL}, SUM(op.amount_minor) AS paid, SUM(op.amount_minor > 0) AS count ${recorded} GROUP BY b.id`, params: recordedParams
+  },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]
   return { queries, read }
 
-  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
+  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, recordedResult, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
     const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null } | undefined
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
       & { tax_amount: number; booking_id: string | null; product_id: string | null; buyer_name: string | null } & PaidFor>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
-    const productIds = payments.flatMap(payment => payment.product_id ? [payment.product_id] : [])
+    // A recorded refund is its own row against the booking, so a booking's recorded money is netted together.
+    const recordedBookings = recordedResult!.results as Array<{ booking_id: string; product_id: string; booked_name: string | null; paid: number; count: number }>
+    const productIds = [...payments, ...recordedBookings].flatMap(({ product_id }) => product_id ? [product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
     const products = ownerPicturesFromRows(organizationId, 'product', productIds, productMedia!.results, false)
     const locations = ownerPicturesFromRows(organizationId, 'business_location', locationIds, locationMedia!.results, false)
@@ -171,13 +180,22 @@ export function preparePaymentPerformance(
       entry.count += 1
       byTitle.set(title, entry)
     }
+    for (const { booking_id, product_id, booked_name, paid, count } of recordedBookings) {
+      if (!booked_name) throw new Error(`Recorded payments for booking ${booking_id} have no offering`)
+      const entry = byTitle.get(booked_name) ?? { title: booked_name, image_url: products.get(product_id)?.imageUrl ?? null, paid: 0, count: 0 }
+      entry.paid += paid
+      entry.count += paid > 0 ? count : 0
+      byTitle.set(booked_name, entry)
+    }
+    const items = [...byTitle.values()].filter(item => item.paid !== 0).sort((a, b) => b.paid - a.paid)
+    const count = kept.length + recordedBookings.reduce((sum, booking) => sum + (booking.paid > 0 ? booking.count : 0), 0)
     const currency = currencies[0] ?? account.default_currency
     const selected = earned.find(row => row.month === month)!
     const months = earned
     const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1, account.timezone) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
     return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null ? null : account.payouts_connected === 1, months,
-      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items: [...byTitle.values()].filter(item => item.paid > 0).sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
+      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items, channel_reservations: selected.channel_reservations,
       recent_payments: payments.slice(0, 3).map(payment => ({
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
           : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
@@ -192,8 +210,8 @@ export function preparePaymentPerformance(
         { key: 'net', label: `${platformText(locale, 'cms.total')} (${currency})`, display: paymentMoney(selected.total - selected.upcoming, currency, locale) },
       ],
       statistics: [
-        { key: 'payments', label: platformText(locale, 'cms.payments'), display: new Intl.NumberFormat(locale).format(kept.length) },
-        { key: 'average_payment', label: platformText(locale, 'cms.average_payment'), display: kept.length ? paymentMoney(Math.round(kept.reduce((sum, payment) => sum + payment.captured_amount - payment.refunded_amount, 0) / kept.length), currency, locale) : '—' },
+        { key: 'payments', label: platformText(locale, 'cms.payments'), display: new Intl.NumberFormat(locale).format(count) },
+        { key: 'average_payment', label: platformText(locale, 'cms.average_payment'), display: count ? paymentMoney(Math.round((selected.paid - selected.refunded) / count), currency, locale) : '—' },
       ],
     }
   }

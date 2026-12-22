@@ -179,8 +179,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const sources = (row: EarningsMonth) => [{ key: 'paid', amount: row.paid - row.refunded }, ...earningsParts(row, future).filter(part => part.key !== 'paid')].map(part => ({ ...part, label: label(part.key) }))
     const value = (amount: number | null, currency: string) => amount === null ? t('cms.not_yet_reported') : money(amount, currency)
     const visit = (params: Record<string, string | undefined>) => route('performance', { ...params, future: future ? 'true' : undefined })
-    const total = data.items.reduce((sum, item) => sum + item.paid, 0)
-    const share = (paid: number) => total ? Math.round((paid / total) * 1000) / 10 : 0
+    // An offering that gave back more than it took is no part of what the month earned.
+    const earned = data.items.reduce((sum, item) => sum + Math.max(item.paid, 0), 0)
+    const share = (paid: number) => Math.round((paid / earned) * 1000) / 10
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
       cards: [{ id: 'year', label: t('cms.earnings_by_month'), card_style: 'report',
         chart: monthsChart(data.months.map(row => ({ month: row.month, parts: later(row) ? null : earningsParts(row, future), ...(later(row) ? {} : { total: shown(row)! }) })), { locale, current, currency: data.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
@@ -218,7 +219,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         { id: 'month-transactions', group: 'month', label: t('cms.transactions'), ...route('transactions', monthDays(month)) },
         ...data.statistics.map(row => ({ id: `stat-${row.key}`, group: 'stats', label: row.label, value: row.display })),
         // Each offering's part of the month, in words at the row's end and as a bar under its amount, as Vue's.
-        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), value_detail: `${share(item.paid)}%`, share: share(item.paid) })),
+        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), ...(item.paid > 0 ? { value_detail: `${share(item.paid)}%`, share: share(item.paid) } : {}) })),
         ...data.channel_reservations.map(row => future ? row : { ...row, amount: row.amount - row.upcoming, count: row.count - row.upcoming_count }).filter(row => row.count > 0).map(row => ({ id: `channel-${row.channel}-${row.currency}`, group: 'channels',
           label: t(channelReservationLabelKey(row.channel)), swatch: earningsSourceColor(row.channel),
           value: money(row.amount, row.currency), summary: `${new Intl.NumberFormat(locale).format(row.count)} ${t(row.count === 1 ? 'cms.reservation' : 'cms.reservations')}` })),

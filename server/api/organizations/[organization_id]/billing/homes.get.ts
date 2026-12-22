@@ -25,16 +25,15 @@ export default defineHandler(async (event) => {
   const amount = (cents: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: quote.currency }).format(cents / 100)
   const date = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso))
   let detail: string
-  if (!quote.adding.allowed) detail = t('basic_includes_value_1_live_value_2_choose_a_plan_to_turn_on_these_listings', { value_1: quote.homes.included, value_2: t(quote.homes.included === 1 ? 'home_4ea140' : 'homes_cd6688') })
+  if (!quote.adding.allowed) detail = t('your_plan_includes_live_homes_review_it_before_turning_on_these_listings', { count: quote.homes.included })
   else if (!quote.adding.amount_minor) detail = t('these_listings_add_no_charge_to_your_subscription')
   else {
-    const billed = quote.billing.trial_end ?? quote.billing.period_end
-    if (!billed) throw new Error('A billed home has no billing period')
-    detail = t(quote.billing.trial_end ? 'value_1_once_your_free_trial_ends_on_value_2_it_is' : 'value_1_billed_on_your_next_invoice_on_value_2', {
-      value_1: t('value_1_homes_at_value_2_per_month_value_3_in_total', { value_1: quote.adding.additional_homes, value_2: amount(quote.homes.additional_price_minor), value_3: amount(quote.adding.amount_minor) }),
-      value_2: date(billed),
-    })
+    const { trial_end, period_end } = quote.billing
+    const end = trial_end ?? period_end
+    if (!end) throw new Error('A billed home has no billing period')
+    detail = t(trial_end ? 'homes_charge_billing_starts_when_your_free_trial_ends' : 'homes_charge_billed_on_your_next_invoice_for_the_period_ending',
+      { value_1: quote.adding.additional_homes, value_2: amount(quote.homes.additional_price_minor), value_3: amount(quote.adding.amount_minor), value_4: date(end) })
   }
-  return jsonResponse({ ...quote, review: { title: t('turn_on_value_1_homes_question', { value_1: adding }), detail, cancel_label: t('cancel'),
-    submit_label: quote.adding.allowed ? t('turn_on_value_1_homes', { value_1: adding }) : null, billing_label: quote.adding.allowed ? null : t('plan_and_billing'), terms: homeActivationTerms(quote) } })
+  return jsonResponse({ ...quote, review: { title: t('turn_on_homes_question', { count: adding }), detail, cancel_label: t('cancel'),
+    submit_label: quote.adding.allowed ? t('turn_on_homes', { count: adding }) : null, billing_label: quote.adding.allowed ? null : t('see_plan_and_billing'), terms: homeActivationTerms(quote) } })
 })

@@ -471,28 +471,29 @@ export const BATCH_VIEWER: ViewerTerms = {
   member: '(SELECT member_id FROM viewer)', role: '(SELECT role FROM viewer)', organizationWide: '(SELECT organization_wide FROM viewer)',
 }
 
-export const DASHBOARD_ORGANIZATION_COLUMNS = `o.theme_id, o.vertical, o.subdomain,
-  (SELECT domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active' AND type = 'custom') AS custom_domain,
-  (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url,
-  o.status, o.onboarding_status, o.default_currency, o.timezone`
+/** A membership as its own statement, and `viewer`: the row a statement beside it reads, without the business's addresses, which no such statement reads. */
+export type MembershipQuery = BatchQuery & { viewer?: BatchQuery }
 
-function membershipQuery(field: 'slug' | 'id', value: string | BatchQuery, userId: string | BatchQuery): BatchQuery {
+function membershipQuery(field: 'slug' | 'id', value: string | BatchQuery, userId: string | BatchQuery): MembershipQuery {
   const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
   const target = typeof value === 'string' ? { query: '?', params: [value] } : value
-  return {
+  const read = (addresses: string): BatchQuery => ({
     query: `SELECT o.id AS organization_id, o.name, o.slug, m.id AS member_id, m.userId AS user_id, m.role,
-        ${roleMatchesSql('m.role', workspaceOperationsRoles)} AS organization_wide, ${DASHBOARD_ORGANIZATION_COLUMNS}
+        ${roleMatchesSql('m.role', workspaceOperationsRoles)} AS organization_wide, o.theme_id, o.vertical, o.subdomain, ${addresses}
+        o.status, o.onboarding_status, o.default_currency, o.timezone
       FROM organization o JOIN member m ON m.organizationId = o.id AND m.userId = ${user.query} WHERE o.${field} = ${target.query}`,
     params: [...user.params ?? [], ...target.params ?? []],
-  }
+  })
+  return { ...read(`(SELECT domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active' AND type = 'custom') AS custom_domain,
+        (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url,`), viewer: read('') }
 }
 
 /** The viewer's current Better Auth membership and the tenant it names. */
-export function membershipBySlugQuery(slug: string, userId: string | BatchQuery): BatchQuery {
+export function membershipBySlugQuery(slug: string, userId: string | BatchQuery): MembershipQuery {
   return membershipQuery('slug', slug, userId)
 }
 
-export function membershipByIdQuery(id: string | BatchQuery, userId: string | BatchQuery): BatchQuery {
+export function membershipByIdQuery(id: string | BatchQuery, userId: string | BatchQuery): MembershipQuery {
   return membershipQuery('id', id, userId)
 }
 
@@ -502,8 +503,8 @@ export function joinedMembership(row: { organization_id: string; member_id: stri
 
 /** A statement that reads BATCH_VIEWER, with the membership row it reads in front: materialized, so it is read once rather than planned again at
  * every reference to it. */
-export function withViewer(membership: BatchQuery, statement: BatchQuery): BatchQuery {
-  return withCte('viewer', membership, statement, true)
+export function withViewer(membership: MembershipQuery, statement: BatchQuery): BatchQuery {
+  return withCte('viewer', membership.viewer ?? membership, statement, true)
 }
 
 export function assignedMemberSql(alias: string, userSql = '?'): string {

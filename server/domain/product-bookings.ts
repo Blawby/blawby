@@ -876,7 +876,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         JOIN bookings b ON b.organization_id = moved_night.organization_id AND b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
         WHERE ${live}
       ), grid_bookings AS MATERIALIZED (
-        SELECT b.id, b.product_id, b.booked_product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
+        SELECT b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
           b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency,
           json_extract(b.rent_settings_json, '$.rent_due_day') AS rent_due_day,
           json_extract(b.rent_settings_json, '$.rent_schedule') AS rent_schedule_json,

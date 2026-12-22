@@ -117,7 +117,6 @@
 </template>
 
 <script setup lang="ts">
-import type { BlogEditorBlock } from '~/lib/components/workspace/blog/types'
 import ContentAiAssistanceSection from '~/components/content/ContentAiAssistanceSection.vue'
 import TenantSubscribeBlock from '~/components/tenant/TenantSubscribeBlock.vue'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
@@ -128,6 +127,18 @@ import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { formatTimestamp } from '~/utils/timezone'
 import { transcriptLabel, tenantPageBlockRegistry, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+
+interface BlogEditorBlock {
+  id?: string
+  type: string
+  position?: number
+  level?: number | null
+  parent_block_id?: string | null
+  data: Record<string, unknown>
+  media?: Array<{ asset_id: string; slot: string; sort_order?: number; public_url?: string | null; thumbnail_url?: string | null; kind?: string | null; alt_text?: string | null; caption?: string | null }>
+  updated_at?: string
+}
+
 const { t, locale: registryLocale, localePath } = useI18n()
 const blockRegistry = computed(() => tenantPageBlockRegistry(registryLocale.value))
 

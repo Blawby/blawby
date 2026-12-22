@@ -15,10 +15,10 @@ test('a bar gives up its guest count, amount, channel mark and name in that orde
     const { alone, ...items } = barAnatomy(width, { channel: true, name: 'Marcus', guests: 6, amount: '$2,480 due' }, scale)
     return [...Object.entries(items).filter(([, value]) => value).map(([item, value]) => item === 'name' ? value : item), ...alone ? ['alone'] : []]
   }
-  assert.deepEqual([214, 213, 182, 181, 109, 108, 87, 86, 58, 57].map(width => [width, shown(width)]), [
+  assert.deepEqual([214, 213, 183, 182, 109, 108, 87, 86, 58, 57].map(width => [width, shown(width)]), [
     [214, ['mark', 'name', 'guests', 'status', 'amount']],
-    [213, ['mark', 'name', 'status', 'amount']], [182, ['mark', 'name', 'status', 'amount']],
-    [181, ['mark', 'name', 'status']], [109, ['mark', 'name', 'status']],
+    [213, ['mark', 'name', 'status', 'amount']], [183, ['mark', 'name', 'status', 'amount']],
+    [182, ['mark', 'name', 'status']], [109, ['mark', 'name', 'status']],
     [108, ['name', 'status']], [87, ['name', 'status']],
     [86, ['initial', 'status']], [58, ['initial', 'status']],
     [57, ['status', 'alone']],

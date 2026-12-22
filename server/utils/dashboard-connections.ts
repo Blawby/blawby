@@ -64,7 +64,7 @@ export async function connectionRows(
   })
   if (await roleAllows({ ...organization, permissions: { settings: ['update'] } })) {
     rows.push({ id: 'webhooks', label: 'Reservation webhooks', group: 'connection', plan: null,
-      to: `${base}/webhooks`, selected_marker: true, icon: 'i-lucide-webhook' })
+      to: `${base}/webhooks`, icon: 'i-lucide-webhook' })
   }
   if (features.includes('stays') && await roleAllows({ ...organization, permissions: { operations: ['update'] } })) {
     rows.push({

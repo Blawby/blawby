@@ -490,7 +490,7 @@ test('Catalog searches beyond the first page and opens the matching listing', as
   await expect(result).toBeVisible()
   await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
   await picture(page, info, 'catalog-stays')
-  // The search is still there on the way back from a result, by the header's Back and by the browser's, at both widths.
+  // The search is still there on the way back from a result, by the header's Back and by the browser's, and under another filter, at both widths.
   for (const size of [{ width: 375, height: 844 }, { width: 1280, height: 900 }]) {
     await page.setViewportSize(size)
     for (const back of [() => page.getByTestId('dashboard-navbar-back').filter({ visible: true }).click(), () => page.goBack()]) {
@@ -500,6 +500,12 @@ test('Catalog searches beyond the first page and opens the matching listing', as
       await expect(page.getByRole('searchbox', { name: 'Search listings', exact: true })).toHaveValue('Cabin 64')
       await expect(result).toBeVisible()
       await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
+      for (const [filter, address] of [['Places to stay', `${root}?kind=stay`], ['All', root]] as const) {
+        await page.getByRole('tab', { name: filter, exact: true }).filter({ visible: true }).click()
+        await expect(page).toHaveURL(address)
+        await expect(page.getByRole('searchbox', { name: 'Search listings', exact: true })).toHaveValue('Cabin 64')
+        await expect(result).toBeVisible()
+      }
     }
   }
   await page.getByRole('button', { name: 'Close search', exact: true }).click()

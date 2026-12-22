@@ -170,8 +170,9 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
       ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const,
         // A changed address no longer places the pin, except the unit line, which does not move it. Where there is a pin, the host is told at the
-        // change that saving removes it from every home's map, and the search below places it again.
-        ...field.key === 'address.addressLines.1' ? {} : { clears: ['latitude', 'longitude'], ...loc.latitude !== null ? { clears_note: t('address_change_removes_map_pin') } : {} } }))
+        // change that saving removes it from every home's map, and the search below places it again. A neighbourhood belongs to its country, so
+        // choosing another empties it.
+        ...field.key === 'address.addressLines.1' ? {} : { clears: ['latitude', 'longitude', ...field.key === 'address.regionCode' ? ['address.sublocality'] : []], ...loc.latitude !== null ? { clears_note: t('address_change_removes_map_pin') } : {} } }))
       const shared = sharedLocationLine(overview.counts.homes, loc.title, locale)
       return form(t('address'), a ? [...fields, search] : [search, ...fields],
       // The language the address is written in is no field of the form, so it is sent back as it was, unless the search replaces the address.

@@ -50,6 +50,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const destination = (to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview', pendingDocument?: CatalogScreenDocument) =>
     ({ to, presentation: to.startsWith('https://') ? 'external' as const : 'page' as const, replace, pendingDocument })
 
+/** Whether an address asks for the search box, and the address without it. */
+const searchOf = (route = '') => {
+  const [path, query] = route.split('?')
+  const rest = new URLSearchParams(query)
+  const asked = rest.has('search')
+  rest.delete('search')
+  return { asked, address: `${path}?${rest}` }
+}
+
 type CatalogViewProps = Pick<CatalogDocumentProps, 'host' | 'endpoint' | 'unreadable'> & {
   route?: string; colorScheme?: 'light' | 'dark'; headless?: boolean
 }
@@ -82,12 +91,13 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     return () => { activeAction.current = undefined; queued.current = undefined }
   }, [endpoint])
   const [typed, setQuery] = useState('')
-  // The header's Search opens the box at `?search`. It stays open, with what was typed, while a result is open over the list and on the way back, whose
-  // address does not name it; it shuts when the list's own address drops it. A shut box narrows nothing.
-  const [here = '', asked = ''] = (route ?? '').split('?')
-  const opens = new URLSearchParams(asked).has('search')
-  const [box, setBox] = useState({ route, here, list: here, open: opens })
-  if (box.route !== route) setBox({ route, here, list: opens ? here : box.list, open: opens || box.open && !(here === box.list && box.here === here) })
+  // The header's Search opens the box at `?search`. It stays open, with what was typed, while a result is open over the list, on the way back and under
+  // another filter, none of which name it; it shuts when the address drops it and nothing else, as the browser's Back does. A shut box narrows nothing.
+  const [box, setBox] = useState({ route, open: searchOf(route).asked })
+  if (box.route !== route) {
+    const before = searchOf(box.route), now = searchOf(route)
+    setBox({ route, open: now.asked || box.open && !(before.asked && before.address === now.address) })
+  }
   const searching = !raw?.search?.close_label || box.open
   const query = searching ? typed : ''
   const cardPage = raw?.card_page

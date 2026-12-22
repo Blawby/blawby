@@ -546,7 +546,6 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     // An address chosen in the search replaces the whole of the saved one: its language comes with it, and the old building line goes.
     const replacement = { regionCode: 'TH', languageCode: 'th', addressLines: ['88 ถนนมหาราช'], sublocality: 'ปากน้ำ', locality: 'เมืองกระบี่', administrativeArea: 'กระบี่', postalCode: '81000' }
     await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'maharat-88', name: '88 ถนนมหาราช', address_label: 'กระบี่' }] } }))
-    await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: replacement } }))
     await open(page, `${listing}/location/address/${place.slug}`)
     const addressSearch = page.getByRole('textbox', { name: 'Search for an address' })
     const found = page.getByRole('button', { name: '88 ถนนมหาราช กระบี่', exact: true })
@@ -564,18 +563,24 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     const keptLocation = await page.request.get(locationApi, { params })
     expect(keptLocation.status()).toBe(200)
     expect((await keptLocation.json()).location.address).toEqual({ ...address, addressLines: [`${streetAddress} East`, 'Unit 3', buildingLine] })
-    await open(page, `${listing}/location/address/${place.slug}`)
-    await expect(building).toHaveValue(buildingLine)
-    await addressSearch.fill('ถนนมหาราช')
-    await found.click()
-    await expect(street).toHaveValue('88 ถนนมหาราช')
-    await expect(neighbourhood).toHaveValue('ปากน้ำ')
-    const replaced = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
-    await page.getByTestId('catalog-save').click()
-    expect((await replaced).status()).toBe(200)
-    const replacedLocation = await page.request.get(locationApi, { params })
-    expect(replacedLocation.status()).toBe(200)
-    expect((await replacedLocation.json()).location.address).toEqual(replacement)
+    // It is saved whole, its neighbourhood included where the country's form does not ask for one.
+    const borough = { regionCode: 'US', languageCode: 'en', addressLines: ['120 Atlantic Avenue'], sublocality: 'Brooklyn', locality: 'New York', administrativeArea: 'NY', postalCode: '11201' }
+    for (const chosen of [borough, replacement]) {
+      const [line] = chosen.addressLines
+      await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'chosen', name: line, address_label: chosen.locality }] } }))
+      await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: chosen } }))
+      await open(page, `${listing}/location/address/${place.slug}`)
+      await addressSearch.fill(line!)
+      await page.getByRole('button', { name: `${line} ${chosen.locality}`, exact: true }).click()
+      await expect(street).toHaveValue(line!)
+      await expect(neighbourhood).toHaveValue(chosen.sublocality)
+      const replaced = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
+      await page.getByTestId('catalog-save').click()
+      expect((await replaced).status()).toBe(200)
+      const replacedLocation = await page.request.get(locationApi, { params })
+      expect(replacedLocation.status()).toBe(200)
+      expect((await replacedLocation.json()).location.address).toEqual(chosen)
+    }
 
     originalBeds = previous.beds
     expect(previous.beds).toBeNull()
@@ -4344,6 +4349,7 @@ test.describe('dashboard pane hierarchy', () => {
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
       // A double tap on Next only opens the next step, and one on its Back only returns: neither creates the practice area nor leaves the form.
+      // The header's Close is what leaves it, from any step, and creates nothing.
       await next.dblclick()
       const introduction = kind.getByRole('textbox', { name: 'Short description', exact: true })
       await expect(introduction).toBeVisible()
@@ -4351,11 +4357,16 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(name)
       await next.dblclick()
       await expect(introduction).toBeVisible()
-      await expect(kind.getByTestId('dashboard-navbar-close')).toBeVisible()
       await expect(createPracticeArea).toBeEnabled()
+      await kind.getByRole('link', { name: 'Close', exact: true }).click()
+      await expect(page).toHaveURL(`${services}/products`)
+      await expect(kind).toHaveCount(0)
       const untouched = await page.request.get(`/api/dashboard/catalog?${new URLSearchParams({ org: legal.slug, document: 'true', pagination: 'grid', kind: 'service', q: name })}`)
       expect(untouched.status()).toBe(200)
       expect(catalogScreenDocumentSchema.parse(await untouched.json()).cards).toEqual([])
+      await page.locator('#dashboard-panel-catalog').getByTestId('dashboard-action-add').click()
+      await page.getByRole('textbox', { name: 'Name' }).fill(name)
+      await next.click()
       await kind.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
       const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products` && response.request().method() === 'POST')
       await expect(createPracticeArea).toBeEnabled()

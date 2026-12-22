@@ -139,6 +139,10 @@ const cleanGuestSql = (thread: string) => `(SELECT json_extract(stay.payload_jso
 /** What the post of every clean says after the guest's first name, whoever leaves and whichever home (cleaner-jobs.ts posts it in English), as the index folds it. */
 const CLEAN_POST_WORDS = foldSearchText(platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim())
 const [NAME, COUNT] = ['\uE000', '\uE001']
+/** A keyboard types ' where a title has ’. One character for one, so a position in the text holds. */
+const straightQuotes = (text: string) => text.replaceAll('’', "'")
+/** Scripts written without spaces, where two characters already say as much as three letters. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u
 type CleanTitleForm = { named: number; many: number; tokens: string[][] }
 const cleanTitleForms = new Map<string, CleanTitleForm[]>()
 /** The forms a clean's title takes in a language ("Clean up after a guest", "… Omar’s group of 2"), each word split around the name and the number. */
@@ -150,7 +154,7 @@ function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
       { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count: COUNT }) },
       { named: 1, many: 0, group: NAME },
       { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: NAME, count: COUNT }) },
-    ].map(({ group, ...form }) => ({ ...form, tokens: foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)) }))
+    ].map(({ group, ...form }) => ({ ...form, tokens: straightQuotes(foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }))).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)) }))
     cleanTitleForms.set(locale, forms)
   }
   return forms
@@ -167,30 +171,36 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const forms = cleanTitleFormsIn(locale)
   const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
   const anyOf = (texts: string[]) => `(?:${texts.map(escaped).join('|')})`
-  type Answer = { named: number; many: number; word: number; party: string | null; name: string | null }
-  const answers: Answer[] = forms.flatMap(({ named, many, tokens }) => tokens.flatMap(parts => words.flatMap((text, word): Answer[] => {
-    const answer = { named, many, word, party: null, name: null }
-    if (parts.some(part => part !== NAME && part !== COUNT && part.includes(text))) return [answer]
+  type Answer = { named: number; many: number; word: number; party: string | null; name: string | null; /** Said in full, or the word being typed. */ whole: boolean }
+  const answers: Answer[] = forms.flatMap(({ named, many, tokens }) => tokens.flatMap(parts => words.flatMap((typed, word): Answer[] => {
+    const text = straightQuotes(typed)
+    const typing = word === words.length - 1 && Array.from(text).length >= (UNSPACED.test(text) ? 2 : 3)
+    const answer = { named, many, word, party: null, name: null, whole: true }
+    const said = parts.filter(part => part !== NAME && part !== COUNT && part.includes(text))
+    if (said.length) return [{ ...answer, whole: said.some(part => part === text || typing && part.startsWith(text)) }]
     if (parts.includes(COUNT) && /^\d+$/.test(text)) return [{ ...answer, party: `*${text}*` }]
     // A word across the name or number and the words around them, wherever it starts and ends: "omar's", "deeさんのグループ2名". A language written
     // without spaces lets it be read several ways; the post settles which name is the guest's.
     const readings: Answer[] = []
     for (let from = 0; from < parts.length; from++) for (let to = from + 1; to < parts.length; to++) {
       const pattern = parts.slice(from, to + 1).map((part, at) => part === NAME ? '(?<name>.+?)' : part === COUNT ? '(?<count>\\d+)'
-        : at === 0 ? anyOf(Array.from(part, (_, start) => part.slice(start))) : from + at === to ? anyOf(Array.from(part, (_, end) => part.slice(0, part.length - end))) : escaped(part)).join('')
-      const found = new RegExp(`^${pattern}$`, 'u').exec(text)?.groups
-      if (found) readings.push({ ...answer, name: found.name ?? null, party: found.count === undefined ? null : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` })
+        : at === 0 ? `(?<start>${anyOf(Array.from(part, (_, start) => part.slice(start)))})` : from + at === to ? `(?<end>${anyOf(Array.from(part, (_, end) => part.slice(0, part.length - end)))})` : escaped(part)).join('')
+      const match = new RegExp(`^${pattern}$`, 'du').exec(text)
+      if (!match) continue
+      const found = match.groups!, name = match.indices!.groups!.name
+      readings.push({ ...answer, name: name ? typed.slice(...name) : null, whole: (found.start ?? parts[from]) === parts[from] && (typing || (found.end ?? parts[to]) === parts[to]), party: found.count === undefined ? null : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` })
     }
     return readings
   })))
   if (!answers.length) return null
-  // The index finds the candidates by the words only it can answer, else by the name inside a word, else by what every clean's post says.
+  // The index finds the candidates by the words only it can answer, else by the name inside a word, else, when the title's words are said in
+  // full or being typed, by what every clean's post says.
   const indexed = words.flatMap((_, word) => answers.some(answer => answer.word === word) ? [] : [word])
   const names = [...new Set(answers.flatMap(answer => answer.name ?? []))]
-  const everyClean = !indexed.length && forms.some(form => words.every((_, word) => answers.some(answer => answer.word === word && answer.name === null && answer.named === form.named && answer.many === form.many)))
+  const everyClean = !indexed.length && forms.some(form => words.every((_, word) => answers.some(answer => answer.word === word && answer.whole && answer.name === null && answer.named === form.named && answer.many === form.many)))
   const terms = [...names.map(name => `${name} ${CLEAN_POST_WORDS}`), ...everyClean ? [CLEAN_POST_WORDS] : []]
   const candidates = indexed.length ? `SELECT id FROM matched WHERE word IN (${indexed.join()}) GROUP BY id HAVING count(DISTINCT word) = ${indexed.length}` : `SELECT DISTINCT id FROM matched WHERE word >= ${words.length}`
-  return { terms, params: [JSON.stringify(answers.map(answer => [answer.named, answer.many, answer.word, answer.party, answer.name === null ? null : words.length + names.indexOf(answer.name)]))], sql: `SELECT id, word FROM (
+  return { terms, params: [`[${[...new Set(answers.map(answer => JSON.stringify([answer.named, answer.many, answer.word, answer.party, answer.name === null ? null : words.length + names.indexOf(answer.name)])))].join()}]`], sql: `SELECT id, word FROM (
       WITH candidate AS MATERIALIZED (${candidates}), clean AS MATERIALIZED (
         SELECT thread.rowid AS id, thread.id AS thread_id, thread.organization_id, thread.booking_id, EXISTS (SELECT 1 FROM ${postedJobsSql('thread')} AND ${jobVisibleSql('t', user)}) AS visible
         FROM candidate CROSS JOIN conversations thread ON thread.rowid = candidate.id WHERE thread.kind = 'team' AND thread.booking_id IS NOT NULL AND thread.name IS NULL
@@ -364,7 +374,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       LIMIT ? OFFSET ?
     ), listed AS (
     SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
-      o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title, 
+      o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title,
       -- A job's times are its home's: a clean's conversation names no location.
       COALESCE(job_task.timezone, bl.timezone, o.timezone) AS time_zone,
       ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,

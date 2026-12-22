@@ -499,4 +499,6 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   }
   const title = 'Clean up after Omar’s group of 3'
   assert.deepEqual([await found('clean cabin 7 after omar checks out'), await found('omar’s'), await found('mar’s group'), await found('clean up'), await found('7’s group'), await found('omar’s group of 2')], [[title], [title], [title], [title], [], []])
+  // A keyboard's straight apostrophe is the title's. A title's word counts in full, or from three letters while it is the one being typed.
+  assert.deepEqual([await found("omar's group"), await found('up group'), await found('up gro'), await found('gr'), await found('roup'), await found('gro up')], [[title], [title], [title], [], [], []])
 })

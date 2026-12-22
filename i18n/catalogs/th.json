@@ -2983,6 +2983,8 @@
   "cms.stay_setup_amenities": "บอกผู้เข้าพักว่าที่พักมีสิ่งอำนวยความสะดวกอะไรบ้าง",
   "cms.stay_setup_photos": "เพิ่มรูปที่พัก",
   "cms.stay_setup_photos_detail": "ต้องมีรูป {count} รูปจึงจะไปต่อได้ คุณเพิ่มหรือเปลี่ยนรูปได้ภายหลัง",
+  "cms.homes_need_photos": "เพิ่มรูปอย่างน้อย {count} รูปเพื่อเผยแพร่: {homes}",
+  "cms.homes_need_nightly_price": "ตั้งราคาต่อคืนเพื่อเผยแพร่: {homes}",
   "cms.stay_setup_title": "ตั้งชื่อประกาศที่พัก",
   "cms.stay_setup_title_detail": "ใช้ชื่อสั้น ๆ ที่ช่วยให้ผู้เข้าพักจดจำที่พักได้",
   "cms.stay_setup_highlights": "ที่พักของคุณโดดเด่นอย่างไร",

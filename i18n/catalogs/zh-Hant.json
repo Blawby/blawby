@@ -2948,6 +2948,8 @@
   "cms.stay_setup_amenities": "告訴房客你的房源提供哪些設備",
   "cms.stay_setup_photos": "新增房源照片",
   "cms.stay_setup_photos_detail": "需要 {count} 張照片才能繼續。之後可以新增更多或變更。",
+  "cms.homes_need_photos": "發布前請至少新增 {count} 張照片：{homes}",
+  "cms.homes_need_nightly_price": "發布前請設定每晚價格：{homes}",
   "cms.stay_setup_title": "為房源取個標題",
   "cms.stay_setup_title_detail": "選擇簡短的標題，方便房客辨識你的房源。",
   "cms.stay_setup_highlights": "你的房源有什麼亮點？",

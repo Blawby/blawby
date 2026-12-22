@@ -2948,6 +2948,8 @@
   "cms.stay_setup_amenities": "Zeige Gästen, was deine Unterkunft bietet",
   "cms.stay_setup_photos": "Fotos deiner Unterkunft hinzufügen",
   "cms.stay_setup_photos_detail": "Du brauchst {count} Fotos, um fortzufahren. Du kannst später weitere hinzufügen oder sie ändern.",
+  "cms.homes_need_photos": "Füge zum Veröffentlichen mindestens {count} Fotos hinzu: {homes}.",
+  "cms.homes_need_nightly_price": "Lege zum Veröffentlichen einen Preis pro Nacht fest: {homes}.",
   "cms.stay_setup_title": "Gib deinem Inserat einen Titel",
   "cms.stay_setup_title_detail": "Wähle einen kurzen Titel, an dem Gäste deine Unterkunft erkennen.",
   "cms.stay_setup_highlights": "Was zeichnet deine Unterkunft aus?",

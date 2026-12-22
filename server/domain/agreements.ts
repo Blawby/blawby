@@ -30,6 +30,8 @@ const sentSchema = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), signer
 const signedSchema = z.object({
   request_id: z.string().nullable(), signer_key: z.string(), typed_name: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/),
   ip: z.string().nullable(), user_agent: z.string().nullable(),
+  /** The clock the signed copy's days are printed in; one drawn before it was recorded printed UTC days. */
+  timezone: z.string().optional(),
 })
 const cancelledSchema = z.object({ request_id: z.string() })
 
@@ -249,7 +251,7 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
     const signedCopy = complete ? state.signers.map(signer => signer.signature).find(signature => signature?.asset_id) : null
     if (complete && !signedCopy) throw new Error(`The signed ${base.label.toLowerCase()} ${document.id} has no signed copy`)
     return {
-      ...base, source: state.request ? 'booking' : 'listing', file_name: document.file_name ?? 'Agreement.pdf',
+      ...base, ...signedCopy ? { timezone: signedSchema.parse(payload(signedCopy)).timezone ?? 'UTC' } : {}, source: state.request ? 'booking' : 'listing', file_name: document.file_name ?? 'Agreement.pdf',
       url: await documentLink(env, document, MESSAGE_DOCUMENT),
       signed_url: signedCopy ? await documentLink(env, signedCopy, MESSAGE_DOCUMENT) : null,
       status: complete ? 'signed' : 'signing', completed_at: completedAt, signers,
@@ -484,7 +486,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   if (state.request && fingerprint !== sentSchema.parse(payload(state.request)).sha256) throw new Error(`The ${label} changed in storage after it was sent`)
   const requestId = state.request?.id ?? null
   const occurredAt = new Date().toISOString()
-  const signed = { request_id: requestId, signer_key: signerKey, typed_name: typedName, sha256: fingerprint, ip: input.ip, user_agent: input.userAgent }
+  const signed = { request_id: requestId, signer_key: signerKey, typed_name: typedName, sha256: fingerprint, ip: input.ip, user_agent: input.userAgent, timezone: booking.timezone }
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: `Signed the ${label}`,
     payload: signed, occurredAt,

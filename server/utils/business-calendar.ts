@@ -401,8 +401,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     }),
   })
   const control: BusinessCalendarScreen = {
-    // A month or year beside an open day rings that day: the route reads it as the month's `date`.
-    organization_id: organization.id, view, month, date: anchor, timezone, day: day ?? (window.grids.length ? params.date : undefined), operation,
+    // A month or year beside an open day rings that day: the route reads it as the month's `date`. A home's nights open as a selection, never as a day.
+    organization_id: organization.id, view, month, date: anchor, timezone, day: day ?? (window.grids.length && product?.kind !== 'stay' ? params.date : undefined), operation,
     // A phone's header names a month in its short form ("Dec 2026"), whole beside the five header buttons; a week or a year is already short.
     ...(!day ? { header: { period: periodTitle, short_period: weekLabel || stepsByYear ? periodTitle : formatCalendarDate(month + '-01', locale, { month: 'short', year: 'numeric' }), locale, filters_label: text('filters'), close_label: text('close'),
       previous_year: text('previous_year'), next_year: text('next_year') } } : {}),

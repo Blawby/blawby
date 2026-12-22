@@ -51,9 +51,9 @@ test('transactions are the money of the business\'s own days, as its months coun
     for (const [id, at] of [['a-before', '2026-03-31T16:50:00.000Z'], ['a-first', '2026-03-31T17:10:00.000Z'], ['a-morning', '2026-04-01T03:00:00.000Z'], ['a-tenth', '2026-04-10T05:00:00.000Z'],
       ['a-twentieth', '2026-04-20T05:00:00.000Z'], ['a-last', '2026-04-30T13:00:00.000Z'], ['a-after', '2026-04-30T17:20:00.000Z']] as const) await pay(id, 1000, at)
     await record('cash-april', 2000, '2026-04-15')
-    // Paid at a place in Honolulu at 23:30 on 31 May there, which is 1 June in Bangkok: every screen files it on the place's day.
-    await run("INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('far-place', 'org-a', 'far-place', 'Far place', 'Pacific/Honolulu', 'active')")
-    await pay('far', 7000, '2026-06-01T09:30:00.000Z')
+    // Paid at a place in Auckland at 00:30 on 1 June there, 19:30 on 31 May in Bangkok: money reports file it on the business's day and month.
+    await run("INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('far-place', 'org-a', 'far-place', 'Far place', 'Pacific/Auckland', 'active')")
+    await pay('far', 7000, '2026-05-31T12:30:00.000Z')
     await run("UPDATE payments SET location_id = 'far-place' WHERE id = 'far'")
 
     const app = new H3()
@@ -97,9 +97,21 @@ test('transactions are the money of the business\'s own days, as its months coun
     assert.deepEqual((await transactions('2026-02-01', '2026-02-28')).rows, [['pay-february', 'Paid · Feb 28', 'THB 450.00'], ['cash-back', 'Cash · Feb 20', '-THB 50.00']])
 
     assert.deepEqual(await transactions('2026-05-02', '2026-05-31'), { rows: [['far', 'Paid · May 31', 'THB 70.00']], total: 'THB 70.00', heading: 'Total', exported: 'export' })
+    // Through the business's own today, it is listed though the place's date is already tomorrow.
+    assert.deepEqual((await transactions('2026-05-31', '2026-05-31')).rows, [['far', 'Paid · May 31', 'THB 70.00']])
     assert.deepEqual((await transactions('2026-06-01', '2026-06-30')).rows, [])
     const may = await (await get('/api/dashboard/payments?org=org-a&view=performance&year=2026&month=2026-05')).json() as { months: Array<{ month: string; total: number }>; recent_payments: Array<{ id: string; day: string }> }
     assert.deepEqual([may.months.find(month => month.month === '2026-05')?.total, may.months.find(month => month.month === '2026-06')?.total, may.recent_payments[0]?.day], [8000, 0, '2026-05-31'])
+
+    const farCsv = await (await get('/api/dashboard/payments?org=org-a&view=transactions_export&from=2026-05-02&through=2026-05-31')).text()
+    assert.deepEqual(farCsv.split('\n').slice(1).map(line => line.split(',').slice(0, 2).join(',')), ['"2026-05-31","Paid"'])
+    assert.equal((await (await get('/api/dashboard/payments?org=org-a&view=transactions_export&from=2026-06-01&through=2026-06-30')).text()).split('\n').length, 1)
+
+    // The released Android app names the period by the UTC midnights its days start on, the last one past it, dates each line by created_at, and refuses the
+    // page if a line's refund is more than its payment. It lists Blawby payments alone: not the cash recorded in March or given back in February.
+    const released = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-02-01T00:00:00Z&to=2026-04-01T00:00:00Z')).json() as { payments: Array<{ id: string; created_at: string; captured_amount: number; refunded_amount: number }> }
+    assert.deepEqual(released.payments.map(row => [row.id, row.created_at.slice(0, 10)]), [['a-before', '2026-03-31'], ['pay-march', '2026-02-28'], ['pay-february', '2026-02-28']])
+    assert.ok(released.payments.every(row => row.captured_amount >= row.refunded_amount && row.refunded_amount >= 0))
 
     // The export dates each line by the business's day.
     const csv = await (await get('/api/dashboard/payments?org=org-a&view=transactions_export&from=2026-03-01&through=2026-03-31')).text()

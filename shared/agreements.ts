@@ -58,7 +58,7 @@ export interface BookingAgreement {
   label: string
   /** The document as it stands now; a signer sends it back so they sign the one they read. */
   document_id: string
-  /** The booking's own clock, which its signed and completed days are read in. */
+  /** The clock its signed and completed days are read in: the booking's, or the one its signed copy was printed in. */
   timezone: string
   /** The listing's agreement every booking signs, or a document for this booking alone. */
   source: 'listing' | 'booking'

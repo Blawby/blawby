@@ -2983,6 +2983,8 @@
   "cms.stay_setup_amenities": "宿泊先の設備をゲストに知らせる",
   "cms.stay_setup_photos": "宿泊先の写真を追加",
   "cms.stay_setup_photos_detail": "続けるには写真が{count}枚必要です。後から追加や変更ができます。",
+  "cms.homes_need_photos": "公開するには写真を{count}枚以上追加してください：{homes}",
+  "cms.homes_need_nightly_price": "公開するには1泊の料金を設定してください：{homes}",
   "cms.stay_setup_title": "リスティングのタイトルを付ける",
   "cms.stay_setup_title_detail": "宿泊先がわかりやすい短いタイトルを付けましょう。",
   "cms.stay_setup_highlights": "宿泊先の魅力は何ですか？",

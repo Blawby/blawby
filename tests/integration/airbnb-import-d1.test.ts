@@ -23,6 +23,7 @@ import { returnExtrasToDraftsForPlanEnd } from '../../server/utils/billing-plan-
 import syncPostRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/sync.post.ts'
 import syncGetRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/sync.get.ts'
 import { captureEvents } from './support/events.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import type { AirbnbSyncMessage } from '../../server/events.ts'
 
 // Channex rolls its date at 02:00 in the home's timezone, and readback waits for 02:02 there. A run
@@ -805,6 +806,7 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
       VALUES ('m-owner', ?, ?, '[]', '[]', 'Owner Host', NULL, 1, '2026-10-15T00:00:00.000Z', ?)`).bind(ORG, TZ, OWNER).run()
     for (const name of ['Dune Hut', 'Reef Hut']) {
       const made = await createStayHome(env, db, manager, stayHomeInput({ name, timezone: TZ, address: `1 ${name} Rd`, city: 'Moab', country: 'US', check_in_time: '15:00', check_out_time: '11:00', max_guests: 2, min_nights: 1, base_price_minor: 100_00, assigned_member_id: 'm-owner' }), name)
+      await addHomePhotos(db, ORG, made.product_id)
       assert.equal((await updateStayHome(env, db, manager, made.product_id, { published: true })).home.live, true)
     }
     t.mock.timers.tick(1000) // The import must be newer than both manually published homes.

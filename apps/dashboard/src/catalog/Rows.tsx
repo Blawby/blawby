@@ -61,7 +61,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         {row.avatars_more ? <View accessibilityLabel={row.avatars_more.spoken} style={{ width: rest, height: rest, borderRadius: rest / 2, marginLeft: -16, borderWidth: 3, borderColor: ink.background, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
           <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' as const }}>{row.avatars_more.label}</Text></View> : null}
       </View>)}
-      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: 32, lineHeight: 40, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
+      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: wide ? 32 : 28, lineHeight: wide ? 40 : 36, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
       {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textAlign: 'center' }}>{row.summary}</Text> : null}
       {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     </View>

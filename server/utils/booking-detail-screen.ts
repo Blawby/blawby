@@ -160,7 +160,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const pending = (managed?.status ?? timed?.status) === 'pending'
   const statusLabel = managed ? managed.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : managed.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval') : managed.status === 'cancelled' ? t('cancelled') : pending ? t('awaiting_review') : null
     : timed ? timed.status === 'cancelled' ? t('cancelled') : pending ? t('awaiting_review') : null : null
-  // The header leads with who is coming, as Airbnb's: their picture and the rest of the party, the group's name, then when and what was booked.
+  // The header leads with who is coming, as Airbnb's: their picture and the rest of the party, the group's name, then where the stay stands, or when and what was booked.
   const headerParty = managed?.party_size ?? timed?.party_size ?? stayParty
   const headerImage = timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null)
   const checkoutDay = managed?.actual_check_out_date ?? stay?.check_out_date
@@ -191,7 +191,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const headerCount = Math.max(headerParty ?? 1, 1)
   const headerLabel = !headerName ? title : legal ? [headerName, ...headerCount > 1 ? [bookingWords!.formatCount(headerCount)] : []].join(' · ') : guestGroup(headerName, headerCount, locale)
   // A stay the business manages names its dates and home on their own row under the party, beside the home's photo, as Airbnb's reservation.
-  add({ id: 'summary', group: 'summary', heading: true, portrait: true, label: headerLabel, ...managed ? {} : { summary: [when, headerName ? title : null].filter(Boolean).join('\n') },
+  add({ id: 'summary', group: 'summary', heading: true, portrait: true, label: headerLabel, summary: managed ? phase : [when, headerName ? title : null].filter(Boolean).join('\n'),
     ...(headerName ? { avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
       spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}),
     ...(!phase && statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
@@ -421,7 +421,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? legal ? t('booking_attorney') : t('hosted_by_value_1', { value_1: host.name }) : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
   const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
   const contact = rows.filter(row => row.group === 'contact')
-  return { title: phase ?? (legal ? bookingWords!.label : t('reservation_b456e6')), presentation: dashboardPresentation, fields: [], rows,
+  return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     read_ahead: [...new Set(rows.flatMap(row => row.to && (row.to === dates || row.id === 'manage') ? [row.to] : []))],
     ...(guestReview?.guest_review_claimed_at && !guestReview.guest_review_submitted_at ? { refresh_interval_seconds: 15 } : {}),
     ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),

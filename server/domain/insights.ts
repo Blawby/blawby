@@ -17,8 +17,8 @@ import { loadGoogleAdsInsights } from '~/server/utils/google-ads-insights'
 import { channelReport, youtubeAccess } from '~/server/utils/youtube'
 import { bookingDay } from '~/server/domain/requests'
 import { cfImageVariant } from '~/utils/cf-image'
-import { ownerPicturesFromRows } from '~/server/notifications/hero'
-import { mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
+import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { setupQueries, setupViews } from '~/server/domain/opportunities'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { conversionSnapshotAttribution, type ConversionOriginSnapshot } from '~/server/utils/organization-conversions'
@@ -820,7 +820,7 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
           line: [text(row.subject), formatCalendarDate(date, locale)].filter(Boolean).join(' · '),
           categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${exact.format(score.rating)}`).join(' · ') || null,
           title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback),
-          ...(overview ? { image: row.product_id ? ownerPicturesFromRows(reader.organizationId, 'product', [String(row.product_id)], JSON.parse(String(row.pictures)) as unknown[], false).get(String(row.product_id))?.imageUrl ?? null : null } : {}),
+          ...(overview ? { image: mediaStillUrl(groupMediaPlacements(JSON.parse(String(row.pictures)) as unknown[]).get(String(row.product_id))?.[0]) } : {}),
           ...(category === null ? {} : { category_rating: exact.format(num(row.category_rating)) }),
         }
         return [{ review, scores }]

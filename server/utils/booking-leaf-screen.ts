@@ -611,7 +611,7 @@ export function refundScreen(locale: string, slug: string, back: string, payment
   if (!isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
   const org = encodeURIComponent(slug)
   return { title: t('send_a_refund'), presentation: dashboardPresentation, rows: [], save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
-    lead: `${subject.filter(Boolean).join(' · ')}\n${t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) })}`,
+    lead: `${subject.filter(Boolean).join(' · ')}\n\n${t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) })}`,
     fields: [
       { key: 'amount', label: t('amount'), kind: 'money', suffix: payment.currency, value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
       { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: payer?.trim() ? t('value_1_paid_this_and_will_see_this', { value_1: payer.trim() }) : t('the_person_who_paid_will_see_this') },

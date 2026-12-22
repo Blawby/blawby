@@ -31,7 +31,6 @@ import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareSta
 import { isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
 import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
-import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { productPhotosFromPlacements } from '~/server/utils/media-placement'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt, formatCalendarDate } from '~/utils/timezone'
@@ -406,7 +405,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
     const { items, pagination } = messageListPage(result.results as Array<BookedRecordInRange & { product_pictures: string }>, { limit, offset })
     return {
       bookings: items.map(({ product_pictures, ...record }) => ({
-        image_url: ownerPicturesFromRows(input.organizationId, 'product', [record.product_id], JSON.parse(product_pictures) as unknown[], false).get(record.product_id)?.imageUrl ?? null,
+        image_url: mediaStillUrl(groupMediaPlacements(JSON.parse(product_pictures) as unknown[]).get(record.product_id)?.[0]),
         booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
         status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
         to: calendarReservationPath(input.slug, record.id),

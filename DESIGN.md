@@ -683,9 +683,10 @@ overlapping its lower edge. An absent photo stays absent; organization artwork
 never stands in. A group's primary avatar is 84px on mobile and 112px on
 desktop, beside a raised circle with the remaining guest count; a single guest
 is 108/144px. Use the Better Auth portrait, otherwise the first initial; never
-invent portraits. The 32px title is the first name, or "Ana's group of 2", then
-dates, nights and the resource name. A stay's header title is where it stands
-("Currently hosting · 2 days left"), written once.
+invent portraits. The title, 28px on mobile and 32px on
+desktop, is the first name, or "Ana's group of 2", then
+dates, nights and the resource name. Under the name, a stay
+says where it stands ("Currently hosting · 2 days left").
 
 Arrival facts come first, then private team notes (the ledger composer inline),
 guests and cancellation, total, payment and booking metadata. A stay's request

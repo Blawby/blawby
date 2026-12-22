@@ -2068,7 +2068,7 @@ function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery, driv
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar(
   input: Parameters<typeof stayCalendarHomeIds>[0] & { from: string; to: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean
-    /** False for a screen that draws the homes' nights and not their stays: the bookings are not read. */
+    /** False for a screen that draws the homes' nights and neither their stays nor their photos: neither is read, and each home lists none. */
     stays?: false },
 ) {
   const memberFields = (alias: string) => ({
@@ -2093,7 +2093,7 @@ export function prepareStayCalendar(
   const photoOwners = input.coverPhotoOnly ? stayCoverPlacementIds(organization, shown, Boolean(input.page)) : { sql: shown.query, params: shown.params }
   const homeQueries = [
     ...stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar', Boolean(input.page), undefined, viewer),
-    mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners }),
+    ...input.stays === false ? [] : [mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners })],
   ]
   const merged = mergeStatements(set, [...input.stays === false ? [] : [bookings], ...homeQueries, ...(input.page ? [...nightQueries, { query: 'SELECT json_array_length(merged_set.ids) AS home_count' }] : [])])
   return {
@@ -2104,7 +2104,7 @@ export function prepareStayCalendar(
       const rows = parts
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
       const mapped = input.page ? new Map((nightData[2]!.results as Array<{ product_id: string; channel_enabled: number; channel_stage: string }>).map(row => [row.product_id, row])) : null
-      const listed = homesWithPhotosFrom(rows, (home, row) => {
+      const listed = homesWithPhotosFrom(input.stays === false ? [rows[0]!, rows[1]!, { ...rows[1]!, results: [] }] : rows, (home, row) => {
         const channel = mapped ? mapped.get(home.product_id) : row
         const status = stayHomeStatus(stayHomeCardState({
           ...row,

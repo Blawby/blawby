@@ -40,9 +40,14 @@ useSeoMeta({ title: 'Reservation webhooks | Blawby', robots: 'noindex, nofollow'
 const { organizationId } = inject(integrationsKey)!
 const api = useDashboardApi()
 const path = `/api/organizations/${encodeURIComponent(organizationId)}/integrations/webhooks`
+interface Endpoint { id: string; url: string; created_at: string }
+const isEndpoint = (value: unknown): value is Endpoint =>
+  isRecord(value) && typeof value.id === 'string' && typeof value.url === 'string' && typeof value.created_at === 'string'
 const { data, error: loadError, pending, refresh } = await useAsyncData(
   `reservation-webhooks:${organizationId}`,
-  () => api<{ endpoints: { id: string; url: string; created_at: string }[] }>(path),
+  () => api(path, { validate: (value): value is { endpoints: Endpoint[] } =>
+    isRecord(value) && Array.isArray(value.endpoints) && value.endpoints.every(isEndpoint) }),
+  { server: false },
 )
 const url = ref('')
 const signingSecret = ref('')
@@ -55,7 +60,10 @@ async function add() {
   saving.value = true
   failure.value = ''
   try {
-    const endpoint = await api<{ signing_secret: string }>(path, { method: 'POST', body: { url: url.value.trim() } })
+    const endpoint = await api(path, {
+      method: 'POST', body: { url: url.value.trim() },
+      validate: (value): value is { signing_secret: string } => isRecord(value) && typeof value.signing_secret === 'string',
+    })
     signingSecret.value = endpoint.signing_secret
     url.value = ''
     await refresh()
@@ -71,7 +79,7 @@ async function remove(id: string) {
   removing.value = id
   failure.value = ''
   try {
-    await api(`${path}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    await api(`${path}/${encodeURIComponent(id)}`, { method: 'DELETE', validate: (value): value is null | undefined => value == null })
     signingSecret.value = ''
     await refresh()
   } catch (error) {

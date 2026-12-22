@@ -316,25 +316,33 @@ function PairControl({ field, value, disabled, problem, choose, ink }: { field: 
   </View>
 }
 
+/** A picture tile's name, and the border and padding on each side of it. */
+const tileLabel = { fontSize: 13, lineHeight: 18, fontWeight: '600' as const }
+const TILE_EDGE = 12
+
 /**
  * Choices sorted under headings, as a booking's open times under each day: each heading's choices are pills that wrap, and with nothing to choose the
- * field says so with its `empty_label`. Choices with pictures are tiles, three across, as Airbnb's property types.
+ * field says so with its `empty_label`. Choices with pictures are tiles, as Airbnb's property types:
+ * three across, or fewer where the longest word in the reader's language needs a wider tile.
  */
 function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field: CatalogField; value: string; disabled: boolean; problem: Problem | undefined; choose(value: string): void; ink: CatalogInk }) {
   const choices = field.choices ?? []
+  const [width, setWidth] = useState(0), [word, setWord] = useState(0)
   if (!choices.length) return <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24 }}>{field.empty_label}</Text>
   const groups = [...new Set(choices.map(choice => choice.group ?? ''))]
-  return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} style={{ gap: 20 }}>
+  const columns = Math.max(1, Math.min(3, Math.floor((width + 8) / (word + 2 * TILE_EDGE + 8))))
+  return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ gap: 20 }}>
+    {choices.some(choice => choice.icon) ? <Text aria-hidden onLayout={event => setWord(Math.ceil(event.nativeEvent.layout.width))} style={{ ...tileLabel, position: 'absolute', opacity: 0 }}>{choices.flatMap(choice => choice.label.match(/[^\s/-]+[/-]?/g) ?? []).join('\n')}</Text> : null}
     {groups.map(group => <View key={group} role="group" aria-label={group || field.label} style={{ gap: 10 }}>
       {group ? <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600' as const }}>{group}</Text> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {choices.filter(choice => (choice.group ?? '') === group).map(choice => { const on = value === choice.value
           return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={group ? `${choice.label}, ${group}` : choice.label} aria-checked={on} disabled={disabled} onPress={() => choose(choice.value)}
             {...spacePresses(() => choose(choice.value), disabled)}
-            style={choice.icon ? { flexBasis: '29%', flexGrow: 1, maxWidth: '32%', minHeight: 92, gap: 8, padding: 12, borderRadius: 12, borderWidth: 2, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.muted : ink.background }
+            style={choice.icon ? { width: Math.floor((width - 8 * (columns - 1)) / columns), minHeight: 92, gap: 8, paddingVertical: 12, paddingHorizontal: TILE_EDGE - 2, borderRadius: 12, borderWidth: 2, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.muted : ink.background }
               : { height: 40, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.text : undefined }}>
             {choice.icon ? <Picture name={choice.icon} size={26} color={ink.text} /> : null}
-            <Text style={{ color: on && !choice.icon ? ink.background : ink.text, fontSize: choice.icon ? 13 : 14, lineHeight: choice.icon ? 18 : 20, fontWeight: choice.icon ? '600' as const : '500' as const }}>{choice.label}</Text></Pressable> })}
+            <Text style={choice.icon ? { ...tileLabel, color: ink.text } : { color: on ? ink.background : ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{choice.label}</Text></Pressable> })}
       </View>
     </View>)}
   </View>

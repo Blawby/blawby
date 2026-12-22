@@ -53,8 +53,6 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
         map = instance
         // A choice made while the map loaded is where it opens.
         instance.on('load', () => { const now = view.current; if (now.pin && (now.approximate !== start.approximate || now.pin.latitude !== start.pin?.latitude || now.pin.longitude !== start.pin?.longitude)) instance.jumpTo({ center: [now.pin.longitude, now.pin.latitude], zoom: now.zoom }); shown.current = instance; setFailure(current => current === config.failed_label ? '' : current); setReady(true) })
-        // On a phone MapLibre opens its credits over two lines of the map until it is dragged: they start as its ⓘ, which opens them.
-        instance.on('load', () => { container.current?.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show') })
         instance.on('error', () => { if (!instance.loaded()) setFailure(config.failed_label) })
         if (config.interactive) {
           instance.addControl(new maplibregl.NavigationControl({ showCompass: false }))

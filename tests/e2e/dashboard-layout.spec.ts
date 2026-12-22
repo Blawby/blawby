@@ -212,7 +212,9 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     expect(new URL(oldLink.headers().location!, baseURL).pathname).toBe(`/stays/${slug}`)
     await page.screenshot({ path: testInfo.outputPath('listing-editor-custom-link-reloaded-375.png') })
 
-    await open(page, `${listing}/property-type`)
+    // Opened from the listing, so the app reads and parses the sheet's document itself.
+    await open(page, listing)
+    await page.getByTestId('catalog-property-type').click()
     // One picker in Airbnb's order: each kind of place, then the types within it.
     const propertyTypes = page.getByRole('radiogroup', { name: 'Which is most like your place?', exact: true })
     await expect(page.getByRole('radiogroup', { name: 'Property type', exact: true })).toHaveCount(0)

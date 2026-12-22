@@ -377,7 +377,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       // A count not given yet is an empty stepper at 0, as Airbnb's.
       const count = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}) => number(key, label, value, min, max, { optional: true, placeholder: '0', ...extra })
       return form(t('property_type'), base, [
-        { key: 'stay.property_type', label: t('which_is_most_like_your_place'), kind: 'radio', value: chosen, optional: true,
+        { key: 'stay.property_type', label: t('which_is_most_like_your_place'), kind: 'radio', value: chosen, optional: true, empty_label: t('nothing_to_choose'),
           choices: groups.flatMap(([group, entry]) => entry.types.map(type => ({ value: `${group}/${type}`, label: types[type].label, icon: types[type].icon, group: entry.label, body: { property_type_group: group, property_type: type } }))) },
         { key: 'stay.listing_type', label: t('listing_type'), kind: 'radio', choice_layout: 'cards', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
           choices: Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description })) },

@@ -147,7 +147,6 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const base = `/dashboard/${encodeURIComponent(slug)}/website/reviews`
     const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
     const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)
-    const tone = (status: ReviewRow['status']) => status === 'approved' ? 'success' as const : status === 'pending' ? 'warning' as const : 'neutral' as const
     const unnamed = platformText(locale, unnamedReviewerKey(organization.vertical))
     const stars = (row: ReviewRow) => t('value_1_stars', { value_1: row.rating })
 

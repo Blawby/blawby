@@ -18,7 +18,7 @@ const period = {
 const nullableString = { type: ['string', 'null'] }
 const integer = { type: 'integer' }
 const amount = { type: 'object', properties: { currency: string, amount: integer }, required: ['currency', 'amount'] }
-const payment = { type: 'object', properties: { id: string, created_at: string, currency: string, amount: integer, captured_amount: integer, refunded_amount: integer, title: string, image_url: nullableString, buyer_name: nullableString, starts_at: nullableString, ends_at: nullableString, timezone: nullableString, to: string }, required: ['id', 'currency', 'amount', 'captured_amount', 'refunded_amount', 'title', 'to'], additionalProperties: false }
+const payment = { type: 'object', properties: { id: string, created_at: string, currency: string, amount: integer, captured_amount: integer, refunded_amount: integer, fee_credits: { type: 'array', items: amount }, title: string, image_url: nullableString, buyer_name: nullableString, starts_at: nullableString, ends_at: nullableString, timezone: nullableString, to: string }, required: ['id', 'currency', 'amount', 'captured_amount', 'refunded_amount', 'title', 'to'], additionalProperties: false }
 const readInfo = { organization_id: string, source: string, refreshed_at: nullableString, dashboard_url: string }
 const summaryResult = { type: 'object', properties: { ...readInfo, timezone: { const: 'UTC' }, from: string, to: string, usage_status: string,
   amounts: { type: 'array', items: { type: 'object', properties: { currency: string, captured_amount: integer, refunded_amount: integer, disputed_amount: integer }, required: ['currency', 'captured_amount', 'refunded_amount', 'disputed_amount'] } },
@@ -88,7 +88,7 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
         purchase: { title: snapshot.title, quantity: snapshot.quantity, product_id: snapshot.product_id ?? null, variant_id: snapshot.variant_id ?? null, session_id: snapshot.session_id ?? null,
           ...(isRecord(snapshot.price) ? { price: { currency: snapshot.price.currency, unit_amount: snapshot.price.unit_amount, type: snapshot.price.type, tax_behavior: snapshot.price.tax_behavior } } : {}),
         },
-        refunds: detail.refunds.map(refund => ({ id: refund.id, amount: refund.amount, status: refund.status })),
+        refunds: detail.refunds.map(({ id, amount, status }) => ({ id, amount, status })),
         disputes: detail.disputes.map(dispute => {
           if (!isRecord(dispute)) throw new Error('Payment dispute details are invalid')
           return { id: dispute.id, amount: dispute.amount, currency: dispute.currency, reason: dispute.reason, status: dispute.status, evidence_due_at: dispute.evidence_due_at, updated_at: dispute.updated_at }

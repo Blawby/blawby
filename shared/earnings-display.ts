@@ -57,7 +57,8 @@ export interface PayoutDetail { created:number; id:string; amount:number; curren
  * paid, or `withheld` for a deposit kept; no time). `day` is the business's own date for either.
  */
 export interface CaptureBalance { currency: CurrencyCode; amount: number; deducted_fee_amount: number; net: number }
-export interface TransactionRow { id:string; kind:'payment'|'offline'; day:string; created_at:string|null; method:string|null; currency:string; amount:number; captured_amount:number; refunded_amount:number; capture_balance?: CaptureBalance | null; separately_billed_costs?: Array<{ currency: CurrencyCode; amount: number }>; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
+export interface PaymentFeeCredit { amount: number; currency: CurrencyCode }
+export interface TransactionRow { id:string; kind:'payment'|'offline'; day:string; created_at:string|null; method:string|null; currency:string; amount:number; captured_amount:number; refunded_amount:number; capture_balance?: CaptureBalance | null; separately_billed_costs?: Array<{ currency: CurrencyCode; amount: number }>; fee_credits?: PaymentFeeCredit[]; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
 /** What happened to a line's money: a Blawby payment's state, how a recorded payment was paid, or a deposit kept. */
 export function transactionStateLabel(row: Pick<TransactionRow, 'kind' | 'method' | 'captured_amount' | 'refunded_amount'>, locale = 'en') {
   if (row.kind === 'payment') return paymentStateLabel(row, locale)

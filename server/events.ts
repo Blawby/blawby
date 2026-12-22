@@ -49,7 +49,7 @@ export type DomainEvent =
   | { type: 'stay.checkout_expired'; organization_id: string; kind: 'request'; id: string }
   | { type: 'stay.channel_revision'; organization_id: string; booking_id: string; revision_id: string; previous: ChannelStayTerms | null; terms: ChannelStayTerms }
   | { type: 'stay.guide_changed'; organization_id: string; product_id: string }
-  | { type: 'payment.financial'; organization_id: string; payment_id: string; notice: PaymentFinancialEvent }
+  | { type: 'payment.financial'; organization_id: string; payment_id: string; notice?: PaymentFinancialEvent }
   | { type: 'payment.checkout_started'; organization_id: string; payment_id: string; saved_cards_offered: number | null }
   | {
       type: 'payment.captured'; organization_id: string; payment_id: string; notice: PaymentFinancialEvent

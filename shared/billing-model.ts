@@ -67,7 +67,8 @@ export const PAYMENTS_FEE_RATE = 0.014
 
 export const PAYMENTS_FEE_MODES = ['standard', 'separate'] as const
 export type PaymentsFeeMode = typeof PAYMENTS_FEE_MODES[number]
-export const PAYMENTS_FEE_TERMS_VERSION = '2026-12-21'
+export const PAYMENTS_FEE_REFUND_TERMS_VERSION = '2026-12-21.2'
+export const PAYMENTS_FEE_TERMS_VERSION = PAYMENTS_FEE_REFUND_TERMS_VERSION
 export const PAYMENTS_FEE_TERMS_PATH = '/policies/terms'
 export const PAYMENTS_FEE_TERMS_ANCHOR = 'blawby-payments-terms'
 export const PAYMENTS_PRICING_ANCHOR = 'blawby-payments'

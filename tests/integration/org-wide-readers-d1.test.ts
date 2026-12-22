@@ -16,6 +16,7 @@ import discardDraftRoute from '../../server/api/dashboard/onboarding/drafts/acti
 import { applySchema } from './support/schema.ts'
 import { OPEN_TERMS_JSON } from './support/booking-terms.ts'
 import { formatCalendarRange } from '../../utils/timezone.ts'
+import { PAYMENTS_FEE_TERMS_VERSION } from '../../shared/billing-model.ts'
 
 const BASE = 'https://proof.example'
 const PASSWORD = 'org-wide-readers-proof-password'
@@ -214,16 +215,25 @@ test('a member whose role reaches only their own work is refused the workspace-w
       await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('payer', 'Dana Payer', 'payer@proof.example', 1, 0, 0)")
       for (const [id, captured, refunded, at] of [['pay-2', 20000, 0, '2026-12-03T00:00:00.000Z'], ['pay-3', 15000, 5000, '2026-12-04T00:00:00.000Z']] as const) {
         await run("INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, buyer_user_id, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at) VALUES (?, 'org-a', 'acct_proof', 0, 'booking', 'owed-stay', 'payer', 'USD', ?, ?, ?, ?, ?, ?)",
-          id, captured, JSON.stringify({ title: 'Garden house' }), captured, refunded, at, at)
+          id, captured, JSON.stringify({ title: 'Garden house', fee_terms_version: id === 'pay-3' ? PAYMENTS_FEE_TERMS_VERSION : '2026-12-21' }), captured, refunded, at, at)
       }
-      await run("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES ('auth-2', 'org-a', 'owner', 'pay-2', 'refund', NULL, '2999-01-01T00:00:00.000Z'), ('auth-3', 'org-a', 'owner', 'pay-2', 'cancel_booking', NULL, '2999-01-01T00:00:00.000Z')")
+      await run(`INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES
+        ('auth-2', 'org-a', 'owner', 'pay-2', 'refund', NULL, '2999-01-01T00:00:00.000Z'),
+        ('auth-3', 'org-a', 'owner', 'pay-2', 'cancel_booking', NULL, '2999-01-01T00:00:00.000Z'),
+        ('auth-4', 'org-a', 'owner', 'pay-3', 'refund', 10000, '2999-01-01T00:00:00.000Z')`)
       const authorization = async (id: string) => (await app.request(Object.assign(new Request(`${BASE}/api/dashboard/payments/authorization?org=org-a&id=${id}`, { headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))).json()
       const booked = { note: null, payment_id: 'pay-2', expires_at: '2999-01-01T00:00:00.000Z', currency: 'USD', subject_type: 'booking', subject_id: 'owed-stay',
         title: 'Garden house', buyer_name: 'Dana Payer', starts_at: stay!.starts_at, ends_at: stay!.ends_at, timezone: 'UTC' }
       assert.deepEqual(await authorization('auth-2'), { id: 'auth-2', action: 'refund', amount: 20000, ...booked, payments: [{ id: 'pay-2', amount: 20000, created_at: '2026-12-03T00:00:00.000Z' }] })
       assert.deepEqual(await authorization('auth-3'), { id: 'auth-3', action: 'cancel_booking', amount: 30000, ...booked,
         payments: [{ id: 'pay-2', amount: 20000, created_at: '2026-12-03T00:00:00.000Z' }, { id: 'pay-3', amount: 10000, created_at: '2026-12-04T00:00:00.000Z' }] })
-      const sheet = (await read(catalog('view=earnings&leaf=refund-approval&id=auth-3'), owner)).body as { lead: string; rows: Array<{ id: string; label: string; value?: string }>; cancel_label: string }
+      const refundSheet = async (id: string) => (await read(catalog(`view=earnings&leaf=refund-approval&id=${id}`), owner)).body as { lead: string; rows: Array<{ id: string; label: string; value?: string }>; cancel_label: string }
+      const [oldPayment, sheet, revisedPayment] = await Promise.all([refundSheet('auth-2'), refundSheet('auth-3'), refundSheet('auth-4')])
+      const feeDisclosure = (document: Awaited<ReturnType<typeof refundSheet>>) => document.rows.find(row => row.id === 'balance')?.label
+      assert.equal(feeDisclosure(oldPayment), 'The refund comes from your Stripe balance. Blawby Payments fees aren’t returned after a refund or dispute.')
+      for (const document of [sheet, revisedPayment]) {
+        assert.equal(feeDisclosure(document), 'The refunds come from your Stripe balance. Blawby returns its proportional fee on payments covered by the revised payment terms.')
+      }
       assert.equal(sheet.lead, 'Cancel the booking and refund $300.00?')
       assert.deepEqual(sheet.rows.filter(row => row.id !== 'balance' && !row.id.startsWith('help')).map(row => [row.label, row.value]), [
         ['To', 'Dana Payer'], ['For', `Garden house · ${formatCalendarRange(stay!.starts_at.slice(0, 10), stay!.ends_at.slice(0, 10), 'en')}`], ['Dec 3, 2026', '$200.00'], ['Dec 4, 2026', '$100.00']])

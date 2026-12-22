@@ -3367,6 +3367,8 @@
   "cms.the_places_to_stay_could_not_be_loaded": "숙소를 불러오지 못했습니다",
   "cms.the_price_is_paid": "가격 결제 기준",
   "cms.the_product_this_page_shows": "이 페이지에 표시되는 상품",
+  "cms.blawby_payment_fee_returned": "Blawby 결제 수수료 반환",
+  "cms.refund_returns_blawby_fee_on_eligible_payments": "환불은 Stripe 잔액에서 처리됩니다. 개정 결제 약관이 적용되는 결제의 경우 Blawby가 수수료를 비례하여 반환합니다.",
   "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "환불 금액은 Stripe 잔액에서 차감됩니다. 환불 또는 결제 이의 제기 후에는 Blawby Payments 수수료가 반환되지 않습니다.",
   "cms.the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part": "새 숙박마다 요청하는 환불 가능한 보증금입니다. 숙박별로 받고 일부를 보유하거나 돌려주며 임대료에 포함되지 않습니다.",
   "cms.the_reply_could_not_be_sent_again": "답장을 다시 보내지 못했습니다",

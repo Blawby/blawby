@@ -1,7 +1,6 @@
 import React, { memo, useContext, useEffect, useRef, useState } from 'react'
 import { Image, Pressable, useWindowDimensions, View } from 'react-native'
 import { SheetCover } from '../SaveBar'
-import { stayCaption } from '../../../../shared/all-homes-layout'
 import { markedToday, yearColumns, yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '../../../../shared/year-calendar'
 import { Figure, Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -16,17 +15,16 @@ const chipName = { fontSize: 11, fontWeight: '600' as const }
 const chipPadding = 6
 
 /**
- * A stretch of a stay's bar in one week: the guest's first name at its start, clipped by the bar, with the portrait from three days (the shared rule);
+ * A stretch of a stay's bar in one week: the guest's first name at its start, clipped by the bar, with the portrait from three days;
  * the portrait or initial alone only where the stretch cannot hold three characters of the name.
  */
 function StayChip({ stay, ink, days, width }: { stay: Stay; ink: CatalogInk; days: number; width: number }) {
   const name = width - 2 * chipPadding >= 3 * chipName.fontSize * 0.6
-  const { mark } = stayCaption(days)
   const portrait = stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
     : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
       <Text style={{ color: ink.text, fontSize: 9, fontWeight: '600' as const }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>
   return <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', columnGap: 5, paddingHorizontal: name ? chipPadding : 2, justifyContent: name ? 'flex-start' : 'center', overflow: 'hidden' }}>
-    {mark ? portrait : null}
+    {Math.round(days * 100) / 100 >= 3 ? portrait : null}
     {name ? <Text numberOfLines={1} style={{ ...chipName, flexShrink: 1, lineHeight: 24, color: ink.background }}>{stay.label}</Text> : portrait}
   </View>
 }

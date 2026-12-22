@@ -52,6 +52,7 @@ export function businessTodayScreen(
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
   sections: ReadonlyArray<{ id: string; title: string | null; count: number }>,
   refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS,
+  released = false,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -89,7 +90,7 @@ export function businessTodayScreen(
     ]))
   } else if (data.cards.length || cleaning.length) {
     // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
-    const list = (id: string, cards: TodayItem[]): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale))), role: 'list' })
+    const list = (id: string, cards: TodayItem[]): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale, released))), role: 'list' })
     content.push(title)
     let offset = 0
     sections.forEach((section, index) => {
@@ -178,7 +179,7 @@ function agendaStyles(): DashboardLayout['styles'] {
   return styles
 }
 
-function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
+function agendaCard(card: TodayItem, locale: string, released: boolean): DashboardLayoutNode {
   const failure = { title: platformText(locale, 'cms.the_task_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') }
   const children: Node[] = []
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
@@ -216,8 +217,8 @@ function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
     const id = (card.claim ? 'today-item-claim:' : card.done ? 'today-item-done:' : 'action:') + card.id
     const row = group('row', id, 'action_row', [group('column', 'action-copy:' + card.id, 'labels', labels),
       update ? glyph('action-icon:' + card.id, 'i-lucide-circle-check', 'checkmark.circle')
-        // A card that opens a conversation says so, as Airbnb's message strip.
-        : card.to && /^\/dashboard\/[^/]+\/messages\//.test(card.to) ? glyph('action-icon:' + card.id, 'i-lucide-message-square', 'bubble.left')
+        // A card that opens a conversation says so, as Airbnb's message strip. The renderer in released iPhone builds (contract/1.9.6-74) draws no such icon.
+        : !released && card.to && /^\/dashboard\/[^/]+\/messages\//.test(card.to) ? glyph('action-icon:' + card.id, 'i-lucide-message-square', 'bubble.left')
           : glyph('action-icon:' + card.id, 'i-lucide-chevron-right', 'chevron.right')])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }

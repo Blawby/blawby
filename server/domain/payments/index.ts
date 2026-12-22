@@ -124,6 +124,9 @@ export const PAYMENT_GUEST_SQL = (field: 'name' | 'email') => `(SELECT json_extr
       WHEN 'membership' THEN (SELECT json_extract(pf.price_snapshot_json, '$.membership.conversation_id') FROM payments pf WHERE pf.organization_id = p.organization_id
         AND pf.subject_type = 'membership' AND pf.subject_id = p.subject_id AND json_type(pf.price_snapshot_json, '$.membership.conversation_id') = 'text' LIMIT 1) END))`
 
+/** A lease whose rent has no last month, until its guest checks out: `b` is its booking. */
+export const ONGOING_RENT_SQL = "(b.actual_check_out_date IS NULL AND json_type(b.rent_settings_json, '$.rent_schedule.last_due_on') IS 'null')"
+
 /**
  * The person named on the payment `p`: the paying account when it has a name; otherwise the guest its reservation, order or membership carries.
  * PAYER_EMAIL_SQL and PAYER_IMAGE_SQL are always that same person's. Transactions, a payment's detail and receipts, the refund form and its approval, and the payment
@@ -309,6 +312,8 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
  // A partial refund was approved at one amount; a full-remaining one takes whatever Stripe returned.
  if(matched&&matched.amount!==null&&matched.amount!==refund.amount)throw new Error('Native refund amount changed from authorized intent')
  const id=matched?.id??crypto.randomUUID(),now=new Date().toISOString()
+ // A refund made in Stripe is of the day Stripe made it; one asked for here keeps the day it was asked.
+ const made=matched?now:new Date(refund.created*1000).toISOString()
  // A stay's payment given back is owed again: its month, or the rest of the stay.
  const stay=payment.subject_type==='booking'&&payment.subject_id?await readStayMoney(db,payment.organization_id,payment.subject_id):null
  const owedAgain=stay?await (async()=>{
@@ -319,7 +324,7 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
   return [receiptsAre(payment.organization_id,stay.id,JSON.parse(stay.offline_payments_json)),...stayMoneyTaskQueries(payment.organization_id,{...stay,online_payments_json:JSON.stringify(online)},now)]
  })():[]
  const written=await executeBatch(db,[
-  {query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,stripe_refund_id,amount,reason,status,voluntary_refund,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stripe_refund_id=excluded.stripe_refund_id,amount=excluded.amount,status=excluded.status,voluntary_refund=MAX(payment_refunds.voluntary_refund,excluded.voluntary_refund),error=NULL,updated_at=excluded.updated_at`,params:[id,payment.id,`provider:${payment.stripe_account_id}:${payment.livemode}:${refund.id}`,refund.id,refund.amount,refund.reason??'provider',refund.status,Number(eligible),now,now]},
+  {query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,stripe_refund_id,amount,reason,status,voluntary_refund,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stripe_refund_id=excluded.stripe_refund_id,amount=excluded.amount,status=excluded.status,voluntary_refund=MAX(payment_refunds.voluntary_refund,excluded.voluntary_refund),error=NULL,updated_at=excluded.updated_at`,params:[id,payment.id,`provider:${payment.stripe_account_id}:${payment.livemode}:${refund.id}`,refund.id,refund.amount,refund.reason??'provider',refund.status,Number(eligible),made,now]},
   {query:"UPDATE payments SET refunded_amount=(SELECT COALESCE(SUM(amount),0) FROM payment_refunds WHERE payment_id=? AND status='succeeded'),updated_at=? WHERE id=?",params:[payment.id,now,payment.id]},
   // An order refunded in full is cancelled, as Shopify's is, and nothing is left to ship.
   // An order refunded in full before it ships is cancelled, as Shopify's is: its stock back, its task closed.

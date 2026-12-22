@@ -7,7 +7,7 @@ import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
-import { OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { d1JsonStringSet, execute, executeBatch, mergeStatements, presentProductSql, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
@@ -17,8 +17,7 @@ import { firstName } from '~/server/domain/guest-threads/presentation'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePhotoPlacements, messagePhotoRowsSql, MessagePhotoRejection, uploadMessagePhotos, type MessagePhoto, type MessagePhotoRow } from '~/server/domain/guest-threads/attachments'
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
-import { ownerPicture } from '~/server/notifications/hero'
-import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { BOOKING_RECORDS_SQL, bookingDay, type BookedRecord } from '~/server/domain/requests'
@@ -708,8 +707,9 @@ function taskContextParts(org: string): BatchQuery[] {
   const bookingIds = '(SELECT value FROM json_each(booking_set.ids))'
   const productIds = 'SELECT value FROM json_each(product_set.ids)'
   const subjects = (type: string) => `(SELECT subject_id FROM listed WHERE subject_type = '${type}')`
-  // Only the slot a card's picture comes from: a home's gallery is hundreds of rows the card never shows.
-  const pictures = mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: { sql: productIds }, slot: OWNER_PICTURE_SLOT.product })
+  // Only the photo a card shows, as Today's: the cover, or the first of the gallery.
+  const pictures = mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product',
+    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.value')} FROM json_each(product_set.ids) shown` } })
   const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
       CROSS JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       CROSS JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
@@ -803,7 +803,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
       const product = offerings.get(id)
       if (!product) return null
       if (!product.name?.trim()) throw new Error(`Product ${product.id} has no name for this task`)
-      return { name: product.name, kind: product.kind, imageUrl: ownerPicture('product', placements.get(id) ?? [], [])?.imageUrl ?? null,
+      return { name: product.name, kind: product.kind, imageUrl: mediaStillUrl(placements.get(id)?.[0]) ?? null,
         checklist: checklists.get(product.id) ?? [] }
     },
     locations: new Map(locations.map(location => [location.id, location.title])),

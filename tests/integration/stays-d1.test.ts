@@ -5,7 +5,8 @@ import { createReplayableReservationCancelToken } from '~/server/utils/reservati
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { prepareBookingValueReport } from '../../server/domain/payments/earnings.ts'
+import { paymentDestinationQuery, prepareBookingValueReport, type PaymentDestinationRow } from '../../server/domain/payments/earnings.ts'
+import { bookedDays } from '../../server/utils/earnings-screen.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import { accountTodayPane, listAgenda } from '../../server/utils/dashboard-agenda.ts'
 import type { AccountSession } from '../../server/utils/dashboard-context.ts'
@@ -48,7 +49,7 @@ import stayNightsRoute from '../../server/api/dashboard/stay-homes/nights.get.ts
 import saveStayNightsRoute from '../../server/api/dashboard/stay-homes/nights.post.ts'
 import selectStayNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/dates.post.ts'
 import { catalogListField, catalogRequestBody } from '../../shared/catalog-form-request.ts'
-import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen.ts'
+import { bookingScreenEndpoint, catalogScreenDocumentSchema, purchaseScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentReviewRoute from '../../server/api/public/payments/[payment_id]/review.post.ts'
@@ -289,6 +290,9 @@ test('a lease keeps its billed nights on the calendar until a refund cuts into a
       .bind(ORG, OWNER, stay.id, NOW, NOW).run()
     const refunded = (amount: number) => db.prepare("UPDATE payments SET refunded_amount = ? WHERE id = 'october'").bind(amount).run()
     assert.deepEqual(await billed(), ['paid', '2026-10-01'])
+    // Its rent has no last month, so what a payment was for names the day it began and no checkout.
+    const paidFor = paymentDestinationQuery(ORG, 'october')
+    assert.equal(bookedDays((await db.prepare(paidFor.query).bind(...paidFor.params!).first<PaymentDestinationRow>())!, 'en'), 'Oct 1')
     // The surcharge given back leaves the month paid; a cent of its rent does not.
     await refunded(5_400)
     assert.deepEqual(await billed(), ['paid', '2026-10-01'])
@@ -2198,7 +2202,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
   const { runtime, db, env: bindings, queue } = await boot()
   try {
     const env = {
-      ...bindings, ...JOB_ALERT_ENV, NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_SECRET: 'local-stay-reply', EMAIL_DELIVERY_MODE: 'log_only',
+      ...bindings, ...JOB_ALERT_ENV, NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help', EMAIL_REPLY_SECRET: 'local-stay-reply', EMAIL_DELIVERY_MODE: 'log_only',
     }
     await db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG).run()
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site', member: `m-${CLEANER}` })
@@ -2422,6 +2426,29 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     }
     assert.deepEqual(await getStay(db, manager, saved.booking_id), changed)
     assert.equal(await claims(saved.booking_id), 2)
+
+    // An infant is not counted in the party, for the host or for the person who cleans the home, as Airbnb counts guests.
+    const lodge = await home(db, env, { name: 'Lodge', location: 'lake-site', member: `m-${CLEANER}` })
+    const family = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'family', check_in_date: date(40), check_out_date: date(42), ...guest, guest_name: 'Priya Nair', children: 1, infants: 1 })
+    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES(?,?,'credential',?,?)").bind(CLEANER, CLEANER, CLEANER, await hashPassword(password)).run()
+    const cleanerToken = (await createAuth(env).api.signInEmail({ body: { email: `${CLEANER}@example.test`, password }, asResponse: true })).headers.get('set-auth-token')!
+    const screen = async (path: string, as = token) => {
+      const response = await dashboard.request(Object.assign(new Request(`https://proof.example${path}`, { headers: { authorization: `Bearer ${as}`, 'accept-language': 'en' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      return catalogScreenDocumentSchema.parse(await response.json())
+    }
+    for (const as of [token, cleanerToken]) {
+      const record = await screen(bookingScreenEndpoint(ORG, family.id, 'detail'), as)
+      assert.equal(record.rows.find(row => row.id === 'summary')?.avatars_more?.label, '+2')
+      assert.equal(record.rows.find(row => row.id === 'party')?.label, '3 guests')
+    }
+    // A refund names the home the guest was moved to, whatever the payment was made for.
+    await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, price_snapshot_json, created_at, updated_at)
+      VALUES ('family-paid', ?, 'acct_seller', 0, 'booking', ?, 'USD', 45000, 45000, '{"title":"Cabin"}', ?, ?)`).bind(ORG, family.id, NOW, NOW).run()
+    const subject = async () => (await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'refund', { payment: 'family-paid' }))).lead!.split('\n')[0]!.split(' · ').slice(0, 2)
+    assert.deepEqual(await subject(), ['Priya Nair', 'Cabin'])
+    await moveStay(db, env, manager, family.id, { version: family.version, product_id: lodge.id }, 'en')
+    assert.deepEqual(await subject(), ['Priya Nair', 'Lodge'])
 
     const [created, edited] = await Promise.all([
       hostRequest('POST', '/api/dashboard/bookings', {

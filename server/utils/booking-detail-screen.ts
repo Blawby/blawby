@@ -133,7 +133,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const timed = record.unit === 'slot' ? record : null
   const place = managedRead?.home ?? null
   if (!stay && !timed) throw new Error('The reservation has no screen')
-  const stayParty = stay ? stay.adults + stay.children + ('infants' in stay ? stay.infants : 0) : 0
+  const stayParty = stay ? stay.adults + stay.children : 0
   const currency = managed?.currency ?? (timed?.type === 'booking' ? timed.balance?.currency : null)
   const money = (minor: number) => {
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: String(currency) }))
@@ -164,7 +164,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const headerParty = managed?.party_size ?? timed?.party_size ?? stayParty
   const headerImage = timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null)
   const checkoutDay = managed?.actual_check_out_date ?? stay?.check_out_date
-  const ongoing = managed?.ongoing_rent === true
+  const ongoing = managed?.ongoing_rent === true && !managed.actual_check_out_date
   const nights = stay && checkoutDay ? calendarDayOffset(stay.check_in_date, checkoutDay) : 0
   let phase: string | undefined
   if (ongoing && managed?.status === 'confirmed') phase = t('rent_month_to_month')

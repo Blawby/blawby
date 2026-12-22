@@ -99,7 +99,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     labels.host = hostName ? t('hosted_by_value_1', { value_1: hostName }) : ''
     // The title says who hosts, as the host section's heading does, and shows who is coming: the guest's picture, then how many more.
     const summary = rows.find(row => row.id === 'summary')
-    if (summary && labels.host) summary.summary = labels.host
+    if (summary && labels.host) summary.summary = [labels.host, summary.summary].filter(Boolean).join('\n')
     const guest = rows.find(row => row.id === 'guest')
     if (summary && guest) Object.assign(summary, { avatars: [{ label: guest.label, image: guest.image ?? null }], ...(party && party.count > 1 ? { avatars_more: { label: `+${party.count - 1}`, spoken: party.label } } : {}) })
     // Shortcuts under the dates to each section the reservation has, as Vue's: each scrolls to its section.
@@ -124,7 +124,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     const guide = home.arrival_guide
     const status = processing ? tx('payment.processing') : stay.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : stay.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval')
       : stay.status === 'cancelled' ? t('cancelled') : stay.status === 'pending' ? t('awaiting_review') : stay.ongoing_rent ? t('rent_month_to_month') : null
-    add({ id: 'summary', group: 'summary', heading: true, label: home.name, ...(status ? { badge: { label: status, tone: stay.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
+    add({ id: 'summary', group: 'summary', heading: true, label: home.name, ...(status ? { summary: status } : {}) })
     if (home.host) add({ id: 'host', group: 'host', label: home.host.name, avatar: true, image: home.host.photo_url })
     if (stay.guest_name) add({ id: 'guest', group: 'party', label: stay.guest_name, image: stay.guest_image_url, avatar: true })
     if (actions.includes('pay') || actions.includes('view_payment')) {
@@ -192,8 +192,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
       add({ id: 'balance', group: 'payments', label: t('balance'), value: money(stay.balance_minor) })
     }
     for (const period of stay.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
-      lines: [t('due_value_1', { value_1: day(period.due_on) })], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
-      badge: { label: t(period.status), tone: period.status === 'paid' ? 'success' : period.status === 'partial' ? 'warning' : period.status === 'overdue' ? 'error' : 'neutral' } })
+      lines: [`${t('due_value_1', { value_1: day(period.due_on) })} · ${t(period.status)}`], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor) })
     for (const online of stay.online_payments.filter(entry => entry.receipt_url)) add({ id: online.payment_id, group: 'payments', label: t('receipt_value_1', { value_1: formatTimestamp(online.created_at, locale, stay.timezone, { dateStyle: 'medium' }) }), icon: 'i-lucide-receipt-text', external_url: online.receipt_url })
     return finish(home.photo_urls, stay.status === 'confirmed' && stay.owner === 'app' && !stay.ongoing_rent ? stayItinerary(stay, home, stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase()) : null, { count: guests, label: partyLabel }, home.contact_phone)
   }
@@ -203,7 +202,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
   const noun = resolveBookingPresentation(record.product_kind, record.vertical, locale).noun
   const actions = record.available_actions
   const status = record.status === 'cancelled' ? t('cancelled') : record.status === 'pending' ? t('awaiting_review') : null
-  add({ id: 'summary', group: 'summary', heading: true, label: record.product_kind === 'table' ? record.location_title : record.name, ...(status ? { badge: { label: status, tone: record.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
+  add({ id: 'summary', group: 'summary', heading: true, label: record.product_kind === 'table' ? record.location_title : record.name, ...(status ? { summary: status } : {}) })
   if (record.host) add({ id: 'host', group: 'host', label: record.host.name, avatar: true, image: record.host.photo_url })
   if (record.guest_name) add({ id: 'guest', group: 'party', label: record.guest_name, image: record.guest_image_url, avatar: true })
   if (record.pending_change && record.conversation_id) {

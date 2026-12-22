@@ -14,7 +14,9 @@ import { getTask, taskViewer } from '../../server/domain/tasks.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { captureEvents } from './support/events.ts'
-import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
+import { addLocalDays, formatCalendarRange, localDateAt } from '../../utils/timezone.ts'
+import { paymentDestinationQuery, type PaymentDestinationRow } from '../../server/domain/payments/earnings.ts'
+import { bookedDays } from '../../server/utils/earnings-screen.ts'
 import { applySchema } from './support/schema.ts'
 
 // Channex rolls its date at 02:00 in the home's timezone, and readback waits for 02:02 there;
@@ -503,6 +505,11 @@ test('early Airbnb checkout releases room availability and keeps the provider st
     await queue.drain(env, 'stay.changed')
     const saved = await getStay(db, access, landed.booking_id)
     assert.deepEqual([saved.check_out_date, saved.actual_check_out_date, saved.status, saved.total_minor], [departure, today, 'confirmed', 60_000])
+    // What a payment for it was for ends on the day the guest left.
+    await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, price_snapshot_json, created_at, updated_at)
+      VALUES ('released', ?, 'acct_seller', 0, 'booking', ?, 'USD', 5000, 5000, '{"title":"Pet fee"}', ?, ?)`).bind(ORG, landed.booking_id, saved.created_at, saved.created_at).run()
+    const paidFor = paymentDestinationQuery(ORG, 'released')
+    assert.equal(bookedDays((await db.prepare(paidFor.query).bind(...paidFor.params!).first<PaymentDestinationRow>())!, 'en'), formatCalendarRange(arrival, today, 'en'))
     assert.deepEqual(await nights(db, landed.booking_id), [arrival, addLocalDays(today, -1)])
     assert.ok(channex.availability.some(entry => entry.date_from === today && entry.date_to === addLocalDays(today, 1) && entry.availability === 1))
     channex.revise('release-modified', { ...booking, status: 'modified', amount: '610.00' }, '2026-10-15T01:01:00Z')

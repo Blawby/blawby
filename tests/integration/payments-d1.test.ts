@@ -234,6 +234,8 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   await update('separate-a', 're_automatic', 1, 'canceled')
   await update('separate-a', 're_a', 30, 'succeeded')
   await update('separate-b', 're_b', 50, 'succeeded')
+  // A refund made in Stripe is of the moment Stripe made it, not the one its event was read.
+  assert.equal(await db.prepare("SELECT created_at FROM payment_refunds WHERE stripe_refund_id='re_b'").first('created_at'), new Date(refunds.get('re_b')!.created * 1000).toISOString())
   assert.equal(billingCredits.length, 0)
   while (events.take('payment.financial')) { /* The successful refund was already recorded. */ }
   finalized = true
@@ -1803,7 +1805,7 @@ test('a Standard installment uses finalized Stripe Tax, then its payment closes 
    }
    if (url.pathname === '/v1/payment_intents/pi_february') return Response.json({ id: 'pi_february', object: 'payment_intent', livemode: false, created, currency: 'usd', amount: 106625, amount_received: 106625, status: 'succeeded',
     latest_charge: { id: 'ch_february', object: 'charge', amount: 106625, amount_captured: 106625, application_fee_amount: 1493, created, receipt_url: 'https://pay.stripe.com/receipts/february', billing_details: { email: null } }, metadata: {} })
-   if (url.pathname === '/v1/refunds/re_february') return Response.json({ id: 're_february', object: 'refund', amount: 106625, currency: 'usd', status: 'succeeded', payment_intent: 'pi_february', reason: 'requested_by_customer', metadata: {} })
+   if (url.pathname === '/v1/refunds/re_february') return Response.json({ id: 're_february', object: 'refund', created: Math.floor(Date.now() / 1000), amount: 106625, currency: 'usd', status: 'succeeded', payment_intent: 'pi_february', reason: 'requested_by_customer', metadata: {} })
    if (url.pathname === '/v1/invoice_payments') {
     assert.equal(url.searchParams.get('payment[payment_intent]'), 'pi_february')
     assert.equal(url.searchParams.get('expand[0]'), 'data.invoice')
@@ -2726,7 +2728,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   await events.drain(env, 'payment.captured')
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 0)
   const refundedPayment = await requirePayment(db, ORG, refundedCheckout.payment_id)
-  await reconcileRefundState(db, getStripe(env), refundedPayment, { id: `re_${refundedCheckout.payment_id}`, object: 'refund', amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: `pi_${refundedCheckout.payment_id}`, reason: 'requested_by_customer', metadata: {} } as unknown as Stripe.Refund, env)
+  await reconcileRefundState(db, getStripe(env), refundedPayment, { id: `re_${refundedCheckout.payment_id}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: `pi_${refundedCheckout.payment_id}`, reason: 'requested_by_customer', metadata: {} } as unknown as Stripe.Refund, env)
   assert.equal(await db.prepare('SELECT status FROM orders WHERE id = ?').bind(refundedPayment.subject_id).first('status'), 'cancelled')
   await assert.rejects(() => readyAction(refundedPayment.subject_id!), orderError(409, 'ORDER_NOT_PAID'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 1)

@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises'
-import { addLocalDays, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, formatCalendarRange, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '../../shared/prices'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { paymentDestinationQuery, prepareBookingValueReport, type PaymentDestinationRow } from '../../server/domain/payments/earnings.ts'
-import { bookedDays } from '../../server/utils/earnings-screen.ts'
+import { bookedDays, paidDays } from '../../server/utils/earnings-screen.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import { accountTodayPane, listAgenda } from '../../server/utils/dashboard-agenda.ts'
 import type { AccountSession } from '../../server/utils/dashboard-context.ts'
@@ -283,16 +283,14 @@ test('a lease keeps its billed nights on the calendar until a refund cuts into a
       const row = (await calendarPage(db, { from: '2026-10-01', to: '2027-02-01', productId: loft.id, page: { size: 1 } })).stays.find(entry => entry.booking_id === stay.id)!
       return [row.payment_status, row.billed_nights?.from]
     }
-    // October by card: its rent, and a surcharge above it.
-    await db.prepare(`INSERT INTO payments (id, organization_id, buyer_user_id, stripe_account_id, livemode, subject_type, subject_id, location_id,
+    const paidByCard = (id: string, period_start: string, period_end: string) => db.prepare(`INSERT INTO payments (id, organization_id, buyer_user_id, stripe_account_id, livemode, subject_type, subject_id, location_id,
       currency, amount, captured_amount, surcharge_amount, stripe_payment_intent_id, price_snapshot_json, created_at, updated_at)
-      VALUES ('october', ?, ?, 'acct_seller', 0, 'booking', ?, 'cabin-site', 'USD', 180000, 185400, 5400, 'pi_october', '{"installment":{"period_start":"2026-10-01"}}', ?, ?)`)
-      .bind(ORG, OWNER, stay.id, NOW, NOW).run()
+      VALUES (?, ?, ?, 'acct_seller', 0, 'booking', ?, 'cabin-site', 'USD', 180000, 185400, 5400, ?, ?, ?, ?)`)
+      .bind(id, ORG, OWNER, stay.id, `pi_${id}`, JSON.stringify({ title: `Rent · ${period_start} to ${period_end}`, installment: { period_start, period_end } }), NOW, NOW).run()
+    // October by card: its rent, and a surcharge above it.
+    await paidByCard('october', '2026-10-01', '2026-11-01')
     const refunded = (amount: number) => db.prepare("UPDATE payments SET refunded_amount = ? WHERE id = 'october'").bind(amount).run()
     assert.deepEqual(await billed(), ['paid', '2026-10-01'])
-    // Its rent has no last month, so what a payment was for names the day it began and no checkout.
-    const paidFor = paymentDestinationQuery(ORG, 'october')
-    assert.equal(bookedDays((await db.prepare(paidFor.query).bind(...paidFor.params!).first<PaymentDestinationRow>())!, 'en'), 'Oct 1')
     // The surcharge given back leaves the month paid; a cent of its rent does not.
     await refunded(5_400)
     assert.deepEqual(await billed(), ['paid', '2026-10-01'])
@@ -304,6 +302,14 @@ test('a lease keeps its billed nights on the calendar until a refund cuts into a
     assert.deepEqual(await billed(), ['paid', '2026-10-01'])
     await recordStayPayment(db, env, manager, stay.id, { idempotency_key: 'november-refund', amount_minor: -5_000, period_start: '2026-11-01', method: 'cash', paid_on: '2026-10-14' })
     assert.deepEqual(await billed(), ['paid', undefined])
+    // Each month's payment names the home and its own month; the lease itself has no last month, so it names the day it began and no checkout.
+    await paidByCard('december', '2026-12-01', '2027-01-01')
+    const paidFor = async (id: string) => {
+      const plan = paymentDestinationQuery(ORG, id), row = (await db.prepare(plan.query).bind(...plan.params!).first<PaymentDestinationRow>())!
+      return [row.booked_name, paidDays(row, 'en'), bookedDays(row, 'en')]
+    }
+    assert.deepEqual(await paidFor('october'), ['Loft', formatCalendarRange('2026-10-01', '2026-10-31', 'en'), 'Oct 1'])
+    assert.deepEqual(await paidFor('december'), ['Loft', formatCalendarRange('2026-12-01', '2026-12-31', 'en'), 'Oct 1'])
   } finally {
     await runtime.dispose()
   }

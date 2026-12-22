@@ -8,7 +8,7 @@ import { preparePurchaseDetails } from '~/server/utils/dashboard-booking-details
 import { orderActionCapabilities, orderReceiptAccess, orderRecordFromRow, orderRecordQuery } from '~/server/domain/goods'
 import { membershipPaymentsQuery, recordedMembership } from '~/server/domain/memberships'
 import { refundScreen } from '~/server/utils/booking-leaf-screen'
-import { bookedDays, DISPUTE_STATUS } from '~/server/utils/earnings-screen'
+import { bookedDays, DISPUTE_STATUS, paidDays } from '~/server/utils/earnings-screen'
 import { stripeDashboardRow } from '~/server/utils/payments-screen'
 import { paymentDestinationFrom, paymentDestinationQuery, type PaymentDestinationRow } from '~/server/domain/payments/earnings'
 import { platformText } from '~/shared/platform-locales'
@@ -79,7 +79,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   if (leaf === 'refund') {
     const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
     if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
-    return refundScreen(locale, slug, base, paid.payment, paid.payer_name, [booked.guest_name, booked.name ?? purchase.name, bookedDays(booked, locale)])
+    return refundScreen(locale, slug, base, paid.payment, paid.payer_name, [booked.guest_name, booked.booked_name ?? purchase.name, paidDays(booked, locale)])
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })

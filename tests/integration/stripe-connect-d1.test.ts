@@ -188,7 +188,7 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
         if (url.pathname === '/v1/payouts/po_auto') return Response.json(automatic)
         if (url.pathname === '/v1/balance_transactions') {
           assert.equal(url.searchParams.get('payout'), automatic.id)
-          return Response.json({ object: 'list', data: [], has_more: false })
+          return Response.json({ object: 'list', data: [{ id: 'txn_rent', object: 'balance_transaction', amount: 5000, fee: 200, net: 4800, currency: 'usd', type: 'charge', source: 'ch_rent' }], has_more: false })
         }
         return Response.json({ id: 'ba_paid', object: 'bank_account', bank_name: 'Fixture Bank', last4: '9021' })
       }
@@ -292,9 +292,19 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.deepEqual(payouts.payouts, [automatic, manual])
       assert.deepEqual(payoutCalls.splice(0).sort(), ['/v1/balance', '/v1/payouts'])
 
+      // A released app decodes a booking's first day, last day and time zone together, so month-to-month rent keeps all three as stored.
+      const lease = { starts_at: '2026-01-01T15:00:00.000Z', ends_at: '2026-07-01T11:00:00.000Z', timezone: 'UTC' }
+      await db.batch([
+        db.prepare(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, status, policy_json, total_minor, currency, rent_settings_json)
+          VALUES ('lease', 'org', ?, ?, 'loc', ?, ?, ?, 1, 'confirmed', '{}', 30000, 'USD', '{"rent_schedule":{"last_due_on":null}}')`).bind(paid.id, paid.variants[0]!.id, lease.starts_at, lease.ends_at, lease.timezone),
+        db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, stripe_charge_id, price_snapshot_json, created_at, updated_at)
+          VALUES ('rent', 'org', 'acct_payouts', 0, 'booking', 'lease', 'USD', 5000, 5000, 'ch_rent', ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`)
+          .bind(JSON.stringify({ title: 'Rent · 2026-01-01 to 2026-02-01', installment: { period_start: '2026-01-01', period_end: '2026-02-01' } })),
+      ])
       assert.deepEqual(await earnings('view=payout&payout_id=po_auto'), {
         id: automatic.id, amount: 4800, currency: 'USD', status: 'paid', created: automatic.created, arrival_date: automatic.arrival_date,
-        bank: { bank_name: 'Fixture Bank', last4: '9021' }, items: [],
+        bank: { bank_name: 'Fixture Bank', last4: '9021' },
+        items: [{ payment_id: 'rent', title: 'Rent · 2026-01-01 to 2026-02-01', name: 'Wheel Class', image_url: null, buyer_name: null, gross_amount: 5000, fee_amount: 200, amount: 4800, currency: 'USD', ...lease }],
         failure_code: null, failure_message: null,
       })
       assert.deepEqual(payoutCalls.sort(), ['/v1/accounts/acct_payouts/external_accounts/ba_paid', '/v1/balance_transactions', '/v1/payouts/po_auto'])

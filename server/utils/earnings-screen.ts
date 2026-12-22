@@ -15,7 +15,7 @@ import { platformText } from '~/shared/platform-locales'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, isValidCalendarDate } from '~/utils/timezone'
 import { bookingDay } from '~/server/domain/requests'
 import { unpaidBookings, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
-import { businessMonth } from '~/server/domain/payments/earnings'
+import { businessMonth, type PaidFor } from '~/server/domain/payments/earnings'
 import type { StayChannel } from '~/shared/stay-channels'
 import type { UnpaidBooking } from '~/shared/unpaid'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
@@ -25,9 +25,9 @@ import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
 
 type Refund = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
-  title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null; created_at?: string; business_timezone: string }
+  title: string; buyer_name: string | null; created_at?: string; business_timezone: string } & PaidFor
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
-  title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null
+  title: string; buyer_name: string | null; paid_for: PaidFor
   fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
@@ -96,13 +96,16 @@ function transactionsPeriod(event: H3Event) {
   return { locationId, type, from, through, view }
 }
 
-type BookedDays = { starts_at: string | null; ends_at: string | null; timezone: string | null }
-/** The days of the booking a payment is for, in the booking's own clock: a boundary is a calendar date or an instant, as the booking stores it. */
-export function bookedDays(row: BookedDays, locale: string): string | null {
-  if (!row.starts_at || !row.timezone) return null
-  const first = bookingDay(row.starts_at, row.timezone), last = row.ends_at ? bookingDay(row.ends_at, row.timezone) : first
-  return formatCalendarRange(first, last, locale)
+/** The days a booking runs, in its own clock: a boundary is a calendar date or an instant, as the booking stores it. */
+function daysBetween(from: string | null, until: string | null, timezone: string | null, locale: string): string | null {
+  if (!from || !timezone) return null
+  const first = bookingDay(from, timezone)
+  return formatCalendarRange(first, until ? bookingDay(until, timezone) : first, locale)
 }
+export const bookedDays = (row: PaidFor, locale: string) => daysBetween(row.booked_from, row.booked_until, row.timezone, locale)
+/** The days a payment is for: its month of a stay paid monthly, first to last night, or the whole booking. */
+export const paidDays = (row: PaidFor, locale: string) => row.period_start && row.period_end
+  ? formatCalendarRange(row.period_start, addLocalDays(row.period_end, -1), locale) : bookedDays(row, locale)
 
 /** `views` answers the screen's one view, from the rows its pane read in the page's batch. */
 /** `current` is the business's month now, in its own clock. */
@@ -129,7 +132,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   /** As Stripe's Payments list: a payment's figure is what the buyer paid, and its state says Refunded, or Partially refunded and by how much. */
   const paymentState = (row: { captured_amount: number; refunded_amount: number; currency: string }, otherwise: string) => row.captured_amount > 0 && row.refunded_amount >= row.captured_amount ? t('cms.refunded')
     : row.refunded_amount > 0 ? t('cms.partially_refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : otherwise
-  const when = (row: { title: string } & BookedDays) => [row.title, bookedDays(row, locale)].filter(Boolean).join(' · ')
+  const titled = (...parts: Array<string | null>) => parts.filter(Boolean).join(' · ')
 
   if (leaf === 'index') {
     const { performance, month } = await view<EarningsOverview>()
@@ -260,8 +263,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     type Page = { rows: Refund[]; next_cursor: string | null }
     const [refunds, disputes] = await view<[Page, Page]>()
     // Each names the buyer, then what was paid for with its booking's dates, its state in Stripe's words with the day a refund was made, and its amount: negative while the money is the buyer's again.
-    const entry = (row: Refund, group: 'refunds' | 'disputes', words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? when(row),
-      ...(row.buyer_name ? { summary: when(row) } : {}), lines: [[words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...row.created_at ? [formatCalendarDate(bookingDay(row.created_at, row.business_timezone), locale, { dateStyle: 'medium' })] : []].join(' · '), ...(readFeeReturns(row.fee_returns_json) ?? []).map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`)],
+    const paidFor = (row: Refund) => titled(row.booked_name ?? row.title, paidDays(row, locale))
+    const entry = (row: Refund, group: 'refunds' | 'disputes', words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? paidFor(row),
+      ...(row.buyer_name ? { summary: paidFor(row) } : {}), lines: [[words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...row.created_at ? [formatCalendarDate(bookingDay(row.created_at, row.business_timezone), locale, { dateStyle: 'medium' })] : []].join(' · '), ...(readFeeReturns(row.fee_returns_json) ?? []).map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`)],
       value_align: 'end' as const, value: row.amount === null ? t('cms.everything_still_held_for_this_payment') : money(RETURNED[group].includes(row.status) ? -row.amount : row.amount, row.currency),
       // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
       to: paymentTransactionPath(slug, row.payment_id, row.subject_type === 'booking' ? row.subject_id : null) })
@@ -283,8 +287,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       // Who receives the money and what it paid for, as the refunds list names them, before the reason they will read.
       // A declined or cancelled booking refunds every payment it holds money on: each is named by the day it was paid, with what it gets back.
-      rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name }] : [], { id: 'subject', label: t('cms.for'), value: when(approval) },
-        ...approval.payments.length > 1 ? approval.payments.map(entry => ({ id: `payment-${entry.id}`, label: formatCalendarDate(bookingDay(entry.created_at, approval.timezone!), locale, { dateStyle: 'medium' }), value: money(entry.amount, approval.currency) })) : [],
+      rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name }] : [], { id: 'subject', label: t('cms.for'), value: titled(approval.paid_for.booked_name ?? approval.title, (approval.action === 'refund' ? paidDays : bookedDays)(approval.paid_for, locale)) },
+        ...approval.payments.length > 1 ? approval.payments.map(entry => ({ id: `payment-${entry.id}`, label: formatCalendarDate(bookingDay(entry.created_at, approval.paid_for.timezone!), locale, { dateStyle: 'medium' }), value: money(entry.amount, approval.currency) })) : [],
         ...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t(approval.fee_returns ? 'cms.refund_returns_blawby_fee_on_eligible_payments' : 'cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
       save_label: t(button), save_destructive: true, cancel_label: t('cms.cancel'), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }
@@ -301,6 +305,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   }))
   const periodChoice = monthChoices.find(choice => choice.to === route('transactions', filters).to)
   const date = (value: string) => formatCalendarDate(value, locale, { dateStyle: 'medium' })
+  const when = (row: TransactionsScreen['payments'][number]) => titled(row.title, daysBetween(row.starts_at, row.ends_at, row.timezone, locale))
   return withHelp({ title: t('cms.transactions'),
     filter_menus: [
       { id: 'month', label: t('cms.dates'), value: periodChoice?.value ?? (from || through ? 'range' : ''), choices: [

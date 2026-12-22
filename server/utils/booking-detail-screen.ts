@@ -53,7 +53,7 @@ export function bookingColumns(row: Omit<CatalogRow, 'label'> & { columns: NonNu
 /** What a confirmed stay prints on its travel itinerary. */
 export function stayItinerary(stay: { check_in_date: string; check_out_date: string; adults: number; children: number; infants: number; paid_minor: number; currency: string }, home: Pick<StayReservationHome, 'name' | 'organization_name' | 'location' | 'photo_urls' | 'host' | 'check_in_time' | 'check_out_time' | 'arrival_guide' | 'house_rules'>, code: string): CatalogItinerary {
   return { title: home.name, organization_name: home.organization_name, address: home.location?.address ? formatPostalAddress(home.location.address) : null, photo_url: home.photo_urls[0] ?? null,
-    host_name: home.host?.name ?? null, party_size: stay.adults + stay.children + stay.infants, confirmation_code: code, paid: [{ amount: stay.paid_minor, currency: stay.currency }],
+    host_name: home.host?.name ?? null, party_size: stay.adults + stay.children, confirmation_code: code, paid: [{ amount: stay.paid_minor, currency: stay.currency }],
     schedule: { unit: 'nights', check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, check_in_time: home.check_in_time, check_out_time: home.check_out_time },
     house_manual: home.arrival_guide?.house_manual ?? null, house_rules: home.house_rules }
 }

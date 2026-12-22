@@ -151,7 +151,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const [job] = await automatic(thread.id)
     assert.equal(job!.key, jobKey(turnover))
     // The job post is Blawby's own notice: its row's preview is not headed by a sender.
-    assert.equal((await listConversations(db, owner.organizationId, { userId: owner.userId, kind: 'job' })).find(row => row.id === thread.id)?.preview_notice, true)
+    // The row is titled by the work, at the home, and its preview says the checkout rather than either again.
+    const jobRow = async (id: string) => { const row = (await listConversations(db, ORG, { userId: 'owner', kind: 'job' })).find(item => item.id === id); return [row?.title, row?.home, row?.preview, row?.preview_notice, row?.job_icon] }
+    const checkoutTime = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(turnover.starts_at!))
+    assert.deepEqual(await jobRow(thread.id), ['Clean up after Dee', 'Cabin', `Checkout: ${checkoutTime}`, true, 'i-lucide-house'])
     const messages = (await conversationPageFor(db, env, cleaner, thread.id)).entries.filter(entry => entry.type === 'message').reverse()
     assert.deepEqual([messages[0]!.automatic, messages[0]!.author_user_id], [true, null])
     // The hosts read along, and it is unread for them too until they do.
@@ -369,6 +372,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert(post?.type === 'message')
     assert.equal(post.body, `Maintenance at Cabin: AC not cooling.\nDue ${ac.sheet.date}\nDee wrote: “The AC is blowing warm air.”`)
     assert.equal(post.photos.length, 1)
+    assert.deepEqual(await jobRow(repairThread!.id), ['AC not cooling', 'Cabin', 'Today: maintenance at Cabin: AC not cooling.', true, 'i-lucide-house'])
     // Its Done is on the post, for Fran.
     assert.deepEqual(repairPage.job_actions, { [post.id]: ac.id })
     // The cleaner, who looks after the cabin, does not see repair work; Fran sees only her own.

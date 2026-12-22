@@ -1,5 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
+import { guestGroup, todayIcon, type TodayIcon } from '~/shared/dashboard-today'
 import { isPlatformMessageAuthor } from '~/shared/messages-contract'
 import { HTTPError } from 'nitro'
 import { BOOKING_ENDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
@@ -106,7 +107,12 @@ function threadTypeWhere(type: GuestThreadSubmissionType): string {
 }
 
 /** A job's conversation is the team conversation Blawby posted the job in: a clean, or a repair (cleaner-jobs.ts `postJobs`, keyed by tasks.ts `jobKey`): one seek per team conversation in the unique index of `messages.dedupe_key`, written by team-messages.ts `teamMessageKey`. */
-const JOB_CONVERSATION_SQL = `EXISTS (SELECT 1 FROM messages job WHERE job.dedupe_key > 'team:' || gt.id || ':job:' AND job.dedupe_key < 'team:' || gt.id || ':job;')`
+const JOB_POST_SQL = `job.dedupe_key > 'team:' || gt.id || ':job:' AND job.dedupe_key < 'team:' || gt.id || ':job;'`
+const JOB_CONVERSATION_SQL = `EXISTS (SELECT 1 FROM messages job WHERE ${JOB_POST_SQL})`
+/** The job posted last in a team conversation, named by its post's key `job:<task>:<product>`: a stay's clean, or the newest repair at its place. */
+const jobTaskSql = `
+    LEFT JOIN tasks job_task ON gt.kind = 'team' AND job_task.organization_id = gt.organization_id AND job_task.id = (
+      SELECT substr(post.key, 1, instr(post.key, ':') - 1) FROM (SELECT substr(job.dedupe_key, length('team:' || gt.id || ':job:') + 1) AS key FROM messages job WHERE ${JOB_POST_SQL} ORDER BY job.sequence DESC LIMIT 1) post)`
 
 /** The list kinds: a guest's conversation, an Airbnb Support case, a job's, or the team's own about anything else. */
 function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {
@@ -208,6 +214,11 @@ type ListRow = {
   latest_photos: number
   /** A team conversation's members, in seat order, as JSON. */
   team_people: string | null
+  /** The job a team conversation was last posted, whose guest checks out before a clean. */
+  job_kind: string | null
+  job_title: string | null
+  job_starts_at: string | null
+  job_guest_name: string | null
 }
 
 /**
@@ -257,21 +268,24 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,
       COALESCE(op.timezone, ps.timezone) AS record_timezone,
       (SELECT COALESCE(sc.internal_name, p.name) FROM products p LEFT JOIN product_stay_configs sc ON sc.organization_id = p.organization_id AND sc.product_id = p.id
-        WHERE p.organization_id = gt.organization_id AND p.id = COALESCE(op.product_id, ps.product_id)) AS record_title,
+        WHERE p.organization_id = gt.organization_id AND p.id = COALESCE(op.product_id, ps.product_id, job_task.product_id)) AS record_title,
       -- A buyer's order conversation is about its order, not the branch it ships from.
       (SELECT ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_number,
       booked_product.kind AS product_kind, o.vertical,
+      job_task.kind AS job_kind, job_task.title AS job_title, job_task.starts_at AS job_starts_at,
+      (SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay WHERE job_task.kind = 'turnover' AND stay.organization_id = gt.organization_id
+        AND stay.booking_id = gt.booking_id AND stay.kind = 'booking') AS job_guest_name,
       -- The listing's cover, as Airbnb's inbox shows it beside each conversation.
       (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id
-        WHERE mp.id = ${productCoverPlacementIdSql('gt.organization_id', `COALESCE(op.product_id, ps.product_id,
+        WHERE mp.id = ${productCoverPlacementIdSql('gt.organization_id', `COALESCE(op.product_id, ps.product_id, job_task.product_id,
           (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))`)}) AS record_image_url,
       (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1) AS latest_message_id,
       ${unread.sql} AS unread
-    FROM page CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}
+    FROM page CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}${jobTaskSql}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
-    LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(op.product_id, ps.product_id)
+    LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(op.product_id, ps.product_id, job_task.product_id)
     )
     SELECT listed.*, e.author_kind AS latest_author_kind, e.author_user_id AS latest_author_user_id,
       -- A host message typed on Airbnb names its sender in the provider's meta.
@@ -328,11 +342,13 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     if (row.kind === 'team') {
       if (row.team_people === null) throw new Error(`The members of team conversation ${row.id} could not be read`)
       const others = (JSON.parse(row.team_people) as { user_id: string; name: string }[]).filter(person => person.user_id !== opts.userId).map(person => person.name)
-      const title = row.name ?? row.record_title ?? (others.length ? new Intl.ListFormat(locale, { type: 'conjunction' }).format(others) : platformText(locale, 'cms.you_08b041'))
+      const work = row.job_kind === null ? null : jobRow(row, message?.text ?? null, locale)
+      const title = row.name ?? work?.title ?? row.record_title ?? (others.length ? new Intl.ListFormat(locale, { type: 'conjunction' }).format(others) : platformText(locale, 'cms.you_08b041'))
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'team', title, avatar_initial: initial(title), image_url: row.record_image_url, channel: 'direct',
-        home: row.record_unit === 'nights' ? row.record_title : row.location_title, when,
-        preview: message ? messagePreview(message.text, message.photos, locale) : '',
+        home: row.record_unit === 'nights' ? row.record_title : work ? row.record_title ?? row.location_title : row.location_title, when,
+        ...work && { job_icon: work.icon },
+        preview: work?.preview ?? (message ? messagePreview(message.text, message.photos, locale) : ''),
         preview_from: message ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null, preview_notice: notice,
         time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
@@ -370,6 +386,23 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
     } satisfies InboxRow
   })
+}
+
+/**
+ * A job's row: the work as its title, as Today's card names it, and the kind's picture for a home with none. While its post, or a clean's
+ * reminder, is the last message, the preview is what the title and home do not say: a clean's checkout, then the post's lines after its first,
+ * which names the job and the home.
+ */
+function jobRow(row: ListRow, text: string | null, locale: string): { title: string; icon: TodayIcon; preview?: string } {
+  const clean = row.job_kind === 'turnover'
+  const title = clean ? platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: guestGroup(row.job_guest_name, 1, locale) }) : row.job_title
+  if (title === null) throw new Error(`The job of conversation ${row.id} has no title`)
+  const icon = row.product_kind ? todayIcon(row.product_kind) : 'i-lucide-list-checks'
+  const key = (JSON.parse(row.latest_payload_json) as { key?: unknown }).key
+  const post = typeof key === 'string' && key.startsWith('job:')
+  if (text === null || !post && !(clean && typeof key === 'string' && key.startsWith('reminder:'))) return { title, icon }
+  const checkout = clean && row.job_starts_at ? platformText(locale, 'cms.checkout_value_1', { value_1: `${calendarDate(localDateKey(row.job_starts_at, row.time_zone), locale)}, ${clockTime(row.job_starts_at, row.time_zone, locale)}` }) : null
+  return { title, icon, preview: [checkout, ...post ? text.split('\n').slice(1) : []].filter(Boolean).join('\n') }
 }
 
 type LatestMessage = { authorKind: MessageRow['author_kind']; actorUserId: string | null; actorName: string | null; eventName: string | null; text: string | null; photos: number; sentAt: string }

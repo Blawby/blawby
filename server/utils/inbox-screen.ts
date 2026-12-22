@@ -25,6 +25,7 @@ import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
+import { todayIllustration } from '~/server/utils/today-illustration'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { threadScreenPane } from '~/server/utils/thread-screen'
 import { dateTimeFormat, formatTimestampWithZone } from '~/utils/timezone'
@@ -139,6 +140,7 @@ const styles: DashboardLayout['styles'] = {
     list: { fill_width: true, align: 'stretch' }, thread: { grow: true, min_height: 68, padding_y: 8, gap: p.gap, align: 'center' },
     // A home's photo is a rounded square, as Airbnb's; a person's initial stays a circle.
     photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
+    job_art: { width: 56, height: 56, image_fit: 'contain' },
     avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border' },
     avatarLetter: { text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
@@ -255,6 +257,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     ])
     const portrait: Node = thread.image_url
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo', children: [initial] }
+      : thread.job_icon ? { kind: 'image', id: 'inbox-photo:' + id, url: todayIllustration[thread.job_icon], accessibility_label: thread.home ?? thread.title, style: 'job_art' }
       : initial
     // Where a guest wrote from: Airbnb's or Blawby's mark on the avatar's corner, as Vue's InboxAvatar; Instagram and Facebook are named under the name.
     const marked = thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')

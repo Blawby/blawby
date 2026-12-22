@@ -1,4 +1,5 @@
 import type { GuestRequest } from '~/server/domain/requests'
+import type { TodayIcon } from '~/shared/dashboard-today'
 import type { GuestThreadMailbox } from './mailbox'
 import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind } from '../../../shared/messages-contract'
 
@@ -59,6 +60,8 @@ export interface InboxRow {
   avatar_initial: string
   /** The listing's cover photo; null when the conversation is about no listing or it has none. */
   image_url: string | null
+  /** For a job's conversation: the picture Today's card draws for its kind of work when the home has none. */
+  job_icon?: TodayIcon
   channel: InboxChannel
   /** The home or location the conversation is about; null for one with the business itself. */
   home: string | null

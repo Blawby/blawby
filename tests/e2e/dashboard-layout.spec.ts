@@ -846,8 +846,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await edit.click()
   await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
   await expect(selected.getByText('Cabin 01', { exact: false }).first()).toBeVisible()
-  // While the nights are read the sheet names the home and the date, and offers no control the read could take away.
-  await expect(selected.locator('[data-testid^="dashboard-menu-"], [role="link"], [role="switch"]')).toHaveCount(0)
+  // While the nights are read the sheet names the home and the date; Close is its only control, so the read takes none away.
+  await expect(selected.locator('[data-testid^="dashboard-menu-"], [role="link"]:not([data-testid="dashboard-navbar-close"]), [role="switch"]')).toHaveCount(0)
   expect(responseReleased).toBe(false)
   const selectedRead = await requested
   expect(selectedRead.status()).toBe(200)

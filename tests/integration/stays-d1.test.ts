@@ -1859,7 +1859,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await saveRules(instant.id, { ...rules, allow_rtb_below_booking_lead_time: true })
     const shortNotice = await submit(instant.slug, 'review', 5, 7, 'instant-short-notice')
     assert.equal(shortNotice.status, 201, await shortNotice.clone().text())
-    assert.deepEqual(await db.prepare('SELECT status, request_status FROM bookings WHERE id = ?').bind((await shortNotice.json()).booking_id).first(), { status: 'pending', request_status: 'awaiting_approval' })
+    assert.partialDeepStrictEqual(await getStay(db, manager, (await shortNotice.json()).booking_id), { status: 'pending', request_status: 'awaiting_approval' })
     assert.equal(intentCount, 0)
     await saveRules(instant.id, { turnover_days: 2 })
 

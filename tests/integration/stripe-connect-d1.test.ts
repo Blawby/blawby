@@ -307,6 +307,9 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
         items: [{ payment_id: 'rent', title: 'Rent · 2026-01-01 to 2026-02-01', name: 'Wheel Class', image_url: null, buyer_name: null, gross_amount: 5000, fee_amount: 200, amount: 4800, currency: 'USD', ...lease }],
         failure_code: null, failure_message: null,
       })
+      const { payments: transactions } = await earnings('view=transactions&from=2026-01-01&through=2026-01-31') as { payments: Array<Record<string, unknown>> }
+      assert.deepEqual(transactions.map(({ id, title, starts_at, ends_at, timezone, paid_for }) => ({ id, title, starts_at, ends_at, timezone, paid_for })),
+        [{ id: 'rent', title: 'Rent · 2026-01-01 to 2026-02-01', ...lease, paid_for: undefined }])
       assert.deepEqual(payoutCalls.sort(), ['/v1/accounts/acct_payouts/external_accounts/ba_paid', '/v1/balance_transactions', '/v1/payouts/po_auto'])
       for (const page of ['first', 'later'] as const) {
         exportFailure = page

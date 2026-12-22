@@ -1,7 +1,7 @@
 import { refundsPaymentFee } from '~/server/domain/payments/fee-treatment'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { PAID_FOR_SQL, type PaidFor, businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { PAID_FOR_SQL, businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 import { authorizePayments, PAYER_NAME_SQL, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
 import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
@@ -9,7 +9,7 @@ import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardConte
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
-import type { EarningsOverview, TransactionRow } from '~/shared/earnings-display'
+import type { EarningsOverview, PaidFor, TransactionRow } from '~/shared/earnings-display'
 import { transactionStateLabel } from '~/shared/earnings-display'
 import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
@@ -18,7 +18,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { localDateAt } from '~/utils/timezone'
 
 /** A period's payments as a spreadsheet, every one of them, with the screen's columns in the reader's language. A buyer writes their own name, so text a spreadsheet would run as a formula is kept as text. */
-function transactionsCsv(rows: TransactionRow[], locale: string) {
+function transactionsCsv(rows: Omit<TransactionRow, 'paid_for'>[], locale: string) {
   const t = (key: string) => platformText(locale, key)
   const cell = (value: string | number) => `"${(typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !/^-\d+(?:\.\d+)?$/.test(value) ? `'${value}` : String(value)).replace(/"/g, '""')}"`
   return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id'), t('cms.payment_fees_deducted'), t('cms.payment_net_credited'), t('cms.settlement_currency'), t('cms.processing_fees_billed_separately'), t('cms.blawby_payment_fee_returned')],
@@ -110,7 +110,8 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const plan = prepareDashboardTransactions(event, query)
-  return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+  const { payments, ...page } = await plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+  return { ...page, payments: payments.map(({ paid_for: _paidFor, ...payment }) => payment) }
 }
 
 /**

@@ -49,7 +49,7 @@ import stayNightsRoute from '../../server/api/dashboard/stay-homes/nights.get.ts
 import saveStayNightsRoute from '../../server/api/dashboard/stay-homes/nights.post.ts'
 import selectStayNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/dates.post.ts'
 import { catalogListField, catalogRequestBody } from '../../shared/catalog-form-request.ts'
-import { bookingScreenEndpoint, catalogScreenDocumentSchema, purchaseScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen.ts'
+import { bookingScreenEndpoint, catalogScreenDocumentSchema, earningsScreenEndpoint, purchaseScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentReviewRoute from '../../server/api/public/payments/[payment_id]/review.post.ts'
@@ -2455,6 +2455,27 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.deepEqual(await subject(), ['Priya Nair', 'Cabin'])
     await moveStay(db, env, manager, family.id, { version: family.version, product_id: lodge.id }, 'en')
     assert.deepEqual(await subject(), ['Priya Nair', 'Lodge'])
+    // Two months of rent on one lease with no last month read as two different payments wherever money is listed or given back.
+    const villa = await home(db, env, { name: 'Villa', location: 'lake-site' })
+    const [first, second, third, end] = [1, 2, 3, 4].map(ahead => { const day = new Date(`${date(0).slice(0, 7)}-01T00:00:00Z`); day.setUTCMonth(day.getUTCMonth() + ahead); return day.toISOString().slice(0, 10) }) as [string, string, string, string]
+    const month = (from: string, next: string) => `Villa · ${formatCalendarRange(from, addLocalDays(next, -1), 'en')}`
+    const lease = await createStay(db, env, manager, { product_id: villa.id, idempotency_key: 'rent-months', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Grace Becker' })
+    await updateStay(db, env, manager, lease.id, { version: lease.version, monthly_rate_minor: 180_000, rent_due_day: 1, rent_full_installments: true, rent_ongoing: true, rent_first_due_on: first }, 'en')
+    for (const [id, period_start, period_end] of [['rent-second', second, third], ['rent-third', third, end]] as const) {
+      await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, refunded_amount, price_snapshot_json, created_at, updated_at)
+        VALUES (?, ?, 'acct_seller', 0, 'booking', ?, 'USD', 180000, 180000, 5000, ?, ?, ?)`)
+        .bind(id, ORG, lease.id, JSON.stringify({ title: `Rent · ${period_start} to ${period_end}`, installment: { period_start, period_end } }), NOW, NOW).run()
+      await db.prepare("INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES (?, ?, ?, 5000, 'requested_by_customer', 'succeeded', ?, ?)").bind(`refund-${id}`, id, id, NOW, NOW).run()
+    }
+    await recordStayPayment(db, env, manager, lease.id, { idempotency_key: 'rent-first', amount_minor: 180_000, period_start: first, method: 'cash', paid_on: NOW.slice(0, 10) })
+    for (const action of ['refund', 'cancel_booking']) await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES (?, ?, ?, 'rent-second', ?, NULL, '2999-01-01T00:00:00.000Z')").bind(`approve-${action}`, ORG, OWNER, action).run()
+    const rent = async (leaf: 'refunds' | 'transactions', period = {}) => (await screen(earningsScreenEndpoint(ORG, leaf, period))).rows.filter(row => row.label === 'Grace Becker').map(row => row.summary).sort()
+    assert.deepEqual(await rent('refunds'), [month(second, third), month(third, end)].sort())
+    assert.deepEqual(await rent('transactions', { from: addLocalDays(NOW.slice(0, 10), -1), through: NOW.slice(0, 10) }), [month(first, second), month(second, third), month(third, end)].sort())
+    const approvalFor = async (action: string) => (await screen(earningsScreenEndpoint(ORG, 'refund-approval', { id: `approve-${action}` }))).rows.find(row => row.id === 'subject')?.value
+    assert.equal(await approvalFor('refund'), month(second, third))
+    // Cancelling gives back every month, so it names the lease: the day it began and no checkout.
+    assert.equal(await approvalFor('cancel_booking'), `Villa · ${formatCalendarRange(first, first, 'en')}`)
 
     const [created, edited] = await Promise.all([
       hostRequest('POST', '/api/dashboard/bookings', {

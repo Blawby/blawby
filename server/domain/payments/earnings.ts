@@ -1,7 +1,7 @@
 import { readFeeReturns } from './fee-treatment'
 import { bookingDay } from '~/server/domain/requests'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { channelReservationLabelKey, type EarningsPerformance, type PayoutDetail, type PayoutItem, type BookingValueReport, type TransactionRow } from '~/shared/earnings-display'
+import { channelReservationLabelKey, type EarningsPerformance, type PaidFor, type PayoutDetail, type PayoutItem, type BookingValueReport, type TransactionRow } from '~/shared/earnings-display'
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -12,6 +12,7 @@ import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
+import { rentPeriodEnd } from '~/shared/stay-installments'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { authorizePayments, ONGOING_RENT_SQL, PAYER_NAME_SQL, PAYMENT_GUEST_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
@@ -25,10 +26,10 @@ import { authorizePayments, ONGOING_RENT_SQL, PAYER_NAME_SQL, PAYMENT_GUEST_SQL,
 
 interface PaymentPicture {
   title: string; image_url: string | null; name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null
-  booking_id: string | null; buyer_name: string | null
+  booking_id: string | null; buyer_name: string | null; paid_for: PaidFor
 }
 
-type PaymentSubject = Omit<PaymentPicture, 'title' | 'image_url'> & { id: string; product_id: string | null }
+type PaymentSubject = Omit<PaymentPicture, 'title' | 'image_url' | 'paid_for'> & PaidFor & { id: string; product_id: string | null }
 const paymentProductSql = "COALESCE(b.product_id, json_extract(p.price_snapshot_json, '$.product_id'), json_extract(p.price_snapshot_json, '$.membership.product_id'))"
 const paymentBookingJoin = "LEFT JOIN bookings b ON p.subject_type = 'booking' AND b.id = p.subject_id AND b.organization_id = p.organization_id"
 
@@ -37,11 +38,11 @@ const paymentBookingJoin = "LEFT JOIN bookings b ON p.subject_type = 'booking' A
  * left, with no last day while its rent has none, and for a month of a stay paid monthly, the month that payment covers.
  */
 const paidPeriodSql = (key: string) => `COALESCE(json_extract(p.price_snapshot_json, '$.installment.${key}'), json_extract(p.price_snapshot_json, '$.installments[0].${key}')) AS ${key}`
+const BOOKED_FOR_SQL = `b.starts_at AS booked_from, CASE WHEN NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone`
 export const PAID_FOR_SQL = `(SELECT CASE booked.kind WHEN 'table' THEN (SELECT l.title FROM business_locations l WHERE l.organization_id = b.organization_id AND l.id = b.location_id) ELSE booked.name END
   FROM products booked WHERE booked.organization_id = b.organization_id AND booked.id = b.product_id) AS booked_name,
-  b.starts_at AS booked_from, CASE WHEN NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone,
+  ${BOOKED_FOR_SQL},
   ${paidPeriodSql('period_start')}, ${paidPeriodSql('period_end')}`
-export type PaidFor = { booked_name: string | null; booked_from: string | null; booked_until: string | null; timezone: string | null; period_start: string | null; period_end: string | null }
 
 function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {
   const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
@@ -53,7 +54,7 @@ function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {
 function preparePaymentPictures(organizationId: string | { sql: string }, selection: { sql: string; params: unknown[] }, includeBuyer: boolean) {
   const subjects: BatchQuery = {
     query: `
-    SELECT p.id, b.id AS booking_id, ${paymentProductSql} AS product_id, pr.name, b.starts_at, b.ends_at, b.timezone,
+    SELECT p.id, b.id AS booking_id, ${paymentProductSql} AS product_id, pr.name, b.starts_at, b.ends_at, ${PAID_FOR_SQL},
       ${includeBuyer ? PAYER_NAME_SQL : 'NULL'} AS buyer_name
       FROM payments p
       ${paymentBookingJoin}
@@ -83,9 +84,10 @@ function preparePaymentPictures(organizationId: string | { sql: string }, select
       const products = ownerPicturesFromRows(id, 'product', productIds, productMedia!.results, false)
       const locations = ownerPicturesFromRows(id, 'business_location', locationIds, locationMedia!.results, false)
       return new Map(entries.map(({ id, title, subject, locationId }) => {
-        const { product_id, booking_id, buyer_name, name, starts_at, ends_at, timezone } = subject
+        const { product_id, booking_id, buyer_name, name, starts_at, ends_at, timezone, booked_name, booked_from, booked_until, period_start, period_end } = subject
         const image = product_id ? products.get(product_id) : locationId ? locations.get(locationId) : null
-        return [id, { title, image_url: image?.imageUrl ?? null, booking_id, buyer_name, name, starts_at, ends_at, timezone }]
+        return [id, { title, image_url: image?.imageUrl ?? null, booking_id, buyer_name, name, starts_at, ends_at, timezone,
+          paid_for: { booked_name, booked_from, booked_until, timezone, period_start, period_end } }]
       }))
     }
   }
@@ -437,7 +439,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
           capture_balance: entry.capture_balance_json ? JSON.parse(entry.capture_balance_json) : null,
           separately_billed_costs: billedCosts.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),
           fee_credits: readFeeReturns(entry.fee_returns_json),
-          title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name, starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone,
+          title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name, starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone, paid_for: picture.paid_for,
           to: paymentTransactionPath(organizationSlug, entry.id, picture.booking_id) }
       }),
     }
@@ -450,14 +452,14 @@ function prepareOfflinePictures(organization: string | { sql: string }, selectio
   const orgParams = typeof organization === 'string' ? [organization] : []
   const selected = `FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
     WHERE op.organization_id = ${org} AND op.id IN (${selection.sql})`
-  const subjects: BatchQuery = { query: `SELECT op.id, b.id AS booking_id, b.product_id, COALESCE(home.internal_name, pr.name) AS name, b.starts_at, b.ends_at, b.timezone,
+  const subjects: BatchQuery = { query: `SELECT op.id, b.id AS booking_id, b.product_id, COALESCE(home.internal_name, pr.name) AS name, b.starts_at, b.ends_at, ${BOOKED_FOR_SQL}, op.period_start, json_extract(b.rent_settings_json, '$.rent_schedule.second_due_day') AS second_due_day,
       (SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking') AS buyer_name
       ${selected.replace('WHERE', `LEFT JOIN products pr ON pr.id = b.product_id AND pr.organization_id = b.organization_id
       LEFT JOIN product_stay_configs home ON home.product_id = b.product_id AND home.organization_id = b.organization_id WHERE`)}`, params: [...orgParams, ...selection.params] }
   const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product', includeOrganizationFallback: false,
     owners: { sql: `SELECT b.product_id ${selected}`, params: [...orgParams, ...selection.params] } })
   return { queries: [subjects, media], read(ids: string[], [subjectRows, productMedia]: D1Result[], organizationId: string) {
-    const rows = subjectRows!.results as Array<{ id: string; booking_id: string; product_id: string; name: string | null; starts_at: string; ends_at: string; timezone: string; buyer_name: string | null }>
+    const rows = subjectRows!.results as Array<{ id: string; booking_id: string; product_id: string; name: string | null; starts_at: string; ends_at: string; timezone: string; buyer_name: string | null; booked_from: string; booked_until: string | null; period_start: string | null; second_due_day: number | null }>
     const products = ownerPicturesFromRows(organizationId, 'product', rows.map(row => row.product_id), productMedia!.results, false)
     const byId = new Map(rows.map(row => [row.id, row]))
     return new Map(ids.map(id => {
@@ -465,7 +467,9 @@ function prepareOfflinePictures(organization: string | { sql: string }, selectio
       if (!row) throw new Error(`Recorded payment ${id} is missing from its business`)
       if (!row.name) throw new Error(`Recorded payment ${id} has no offering`)
       return [id, { title: row.name, image_url: products.get(row.product_id)?.imageUrl ?? null, booking_id: row.booking_id, buyer_name: row.buyer_name, name: row.name,
-        starts_at: row.starts_at, ends_at: row.ends_at, timezone: row.timezone } satisfies PaymentPicture]
+        starts_at: row.starts_at, ends_at: row.ends_at, timezone: row.timezone,
+        paid_for: { booked_name: row.name, booked_from: row.booked_from, booked_until: row.booked_until, timezone: row.timezone, period_start: row.period_start,
+          period_end: row.period_start && rentPeriodEnd(row.period_start, row.booked_until && bookingDay(row.ends_at, row.timezone), row.second_due_day) } } satisfies PaymentPicture]
     }))
   } }
 }

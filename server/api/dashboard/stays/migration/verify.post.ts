@@ -4,11 +4,11 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { stayAccessFor } from '~/server/domain/stays'
-import { verifyStayMigration } from '~/server/domain/stay-migration'
+import { verifyStayMigrationReview } from '~/server/domain/stay-migration-review'
 
 export default defineHandler(async (event) => {
   const { db, env, organization, session } = await readDashboardMemberResources(event)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   access.audit = organizationEventContext(event, 'dashboard', session.user.id, session.session)
-  return jsonResponse(await verifyStayMigration(db, env, access, await readRequiredBody(event)))
+  return jsonResponse(await verifyStayMigrationReview(db, env, access, await readRequiredBody(event)))
 })

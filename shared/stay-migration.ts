@@ -28,6 +28,8 @@ export interface MigrationStay {
   state: 'ready' | 'existing' | 'needs_attention'
   issue: string | null
   booking_id: string | null
+  /** The stay was brought by an earlier move, not found by its channel's code. */
+  imported_source: boolean
 }
 
 /** One Hostaway listing and everything it brings: rules, the host's own dated minimums, blocked dates and stays. */
@@ -53,7 +55,7 @@ export interface MigrationPreview {
 }
 
 export interface MigrationVerification {
-  homes: Array<{ product_id: string; name: string; state: 'verified' | 'needs_attention' | 'not_connected'; mismatches: string[]; unverified_dates: string[]; detail: string | null }>
+  homes: Array<{ product_id: string; name: string; state: 'verified' | 'needs_attention' | 'not_connected'; mismatches: string[]; checked_dates: string[]; unverified_dates: string[]; detail: string | null }>
 }
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)

@@ -1,3 +1,4 @@
+import type { H3Event } from 'nitro'
 export const ANDROID_PACKAGE_NAME = 'com.blawby.app'
 
 // The Blawby iOS app's version, as it sends it in X-Blawby-App-Version:
@@ -15,3 +16,6 @@ export function compareAppVersions(a: number[], b: number[]): number {
   for (let index = 0; index < 6; index++) if (a[index] !== b[index]) return a[index]! - b[index]!
   return 0
 }
+
+/** Whether a released iPhone build is asking (contract/1.9.6-74): it names its version on every request, and its own screens read a few answers in their earlier shape. */
+export const releasedApp = (event: H3Event) => event.context.iosAppVersion !== undefined

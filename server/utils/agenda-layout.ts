@@ -1,3 +1,4 @@
+import { dashboardStayHome } from '~/shared/bookings'
 import { platformText } from '~/shared/platform-locales'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
@@ -62,7 +63,8 @@ export function businessTodayScreen(
     action: { kind: 'route', to: base + (range === 'today' ? '?create=task' : '?create=task&range=upcoming'),
       presentation: 'dialog', return_to: taskFormReturnPath(slug, range), document: taskFormReference(organizationId, range) } })
   if (data.actions.add_stay) operations.push({ label: platformText(locale, 'cms.add_stay'), icon: 'i-lucide-bed-double', symbol: 'calendar.badge.plus',
-    action: route(base + '/bookings/stay/new', 'create_stay') })
+    action: { ...route(base + '/bookings/stay/new', 'create_stay'),
+      ...(data.home_context ? { context: { homes: data.home_context.homes.map(home => ({ ...dashboardStayHome(home) })) } } : {}) } })
   if (operations.length) {
     const only = operations.length === 1 ? operations[0] : undefined
     const trigger = group('row', only?.action.kind === 'route' && only.action.presentation === 'dialog' ? 'today-add-task' : 'today-add', 'launcher', [glyph('today-add-icon', 'i-lucide-plus', 'plus')])

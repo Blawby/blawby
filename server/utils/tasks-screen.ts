@@ -41,7 +41,7 @@ function taskWhen(task: Task, today = false): string | null {
 function taskState(task: Task): string | null {
   if (!task.card) return task.status_line
   if (!task.confirmation || task.claim) return null
-  return task.confirmation.state !== 'offered' && task.assignee && !task.assignee.you ? task.card.title : task.card.state
+  return task.confirmation.state === 'offered' || task.assignee && !task.assignee.you ? task.card.title : task.card.state
 }
 type TaskList = Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>
 
@@ -206,8 +206,9 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
 
   // The one thing to do next is the button; what the task is about opens from the pills under it, each named for what it opens.
   const opensConversation = task.conversation_id !== null && task.path === guestConversationPath(slug, task.conversation_id)
-  const opens = task.kind === 'booking_change' && task.starts_at !== null ? platformText(locale, 'cms_metadata.today.open_booking') : task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
-    : opensConversation ? t('open_conversation') : platformText(locale, 'cms_metadata.today.open_the_reservation')
+  const openBooking = (key: 'open_booking' | 'open_the_reservation') => platformText(locale, `cms_metadata.today.${organization.vertical === 'service' ? 'open_the_consultation' : key}`)
+  const opens = task.kind === 'booking_change' && task.starts_at !== null ? openBooking('open_booking') : task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
+    : opensConversation ? t('open_conversation') : openBooking('open_the_reservation')
   if (task.path) items.push({ id: 'record', label: opens, to: task.path, ...task.action?.type === 'open' ? { group: 'next', button: 'primary' as const }
     : { group: 'links', pill_action: true as const, icon: task.kind === 'order_fulfillment' ? 'i-lucide-package' : opensConversation ? 'i-lucide-message-circle' : 'i-lucide-calendar' } })
   if (conversation && conversation !== task.path) items.push({ id: 'conversation', label: t('open_conversation'), group: 'links', to: conversation, pill_action: true, icon: 'i-lucide-message-circle' })

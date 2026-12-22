@@ -1,5 +1,5 @@
 import { memberAccessPrincipal } from '~/server/utils/member-access'
-import { closeTask, createTask, getTask, listTaskAssignees, listTasks, parseTaskListQuery, taskViewer, updateTask, TASK_KINDS } from '~/server/domain/tasks'
+import { closeTask, createTask, getTask, listTaskAssignees, listTasks, parseTaskListQuery, taskViewer, updateTask, TASK_KINDS, type TaskView } from '~/server/domain/tasks'
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist } from '~/server/domain/home-checklists'
 import { readHomeTeam, setHomeCleaning } from '~/server/domain/home-cleaning'
 import { setListingAccess } from '~/server/domain/conversation-participants'
@@ -58,6 +58,8 @@ const task = { type: 'object', properties: {
     declined: { type: 'array', items: { type: 'object', properties: { name: text, reason: nullableText }, required: ['name', 'reason'] }, description: 'Who could not do this clean and why, in order.' } }, required: ['state', 'label', 'declined'] }, { type: 'null' }],
     description: 'An open clean: whether its cleaner has accepted it. Null for any other task.' },
 }, required: ['id', 'kind', 'status', 'version', 'image_url', 'status_line', 'title', 'place', 'when', 'detail', 'error', 'person', 'assignee', 'sheet', 'starts_at', 'due_at', 'timezone', 'notes', 'action', 'path', 'product_id', 'location_id', 'booking_id', 'conversation_id', 'can'] }
+/** A task as MCP answers it: the fields its schema declares. How the dashboard and the apps draw a card is not among them. */
+const taskFields = (view: TaskView) => Object.fromEntries(Object.entries(view).filter(([key]) => key in task.properties))
 const taskResult = { type: 'object', properties: { task }, required: ['task'] }
 const homeTeam = { type: 'object', properties: { product_id: text, host: { type: 'object', properties: { member_id: text, name: text }, required: ['member_id', 'name'] },
   members: { type: 'array', items: { type: 'object', properties: { member_id: text, name: text, role: text, access: text, cleaner: { type: 'boolean' } }, required: ['member_id', 'name', 'role', 'access', 'cleaner'] } },
@@ -145,19 +147,19 @@ export async function handleTaskTools(ctx: McpExecutorContext): Promise<unknown>
       const viewer = await taskViewer(principal)
       const query = parseTaskListQuery(args)
       const [list, assignees] = await Promise.all([listTasks(db, viewer, query), listTaskAssignees(db, viewer)])
-      return { ...list, assignees }
+      return { ...list, sections: list.sections.map(section => ({ ...section, tasks: section.tasks.map(taskFields) })), assignees }
     }
     case 'create_task': {
       const result = await createTask(db, await taskViewer(principal), args)
-      return { task: result.task }
+      return { task: taskFields(result.task) }
     }
     case 'update_task': {
       const { task_id: _taskId, organization_id: _organizationId, ...patch } = args
-      return { task: await updateTask(db, await taskViewer(principal), requiredString(args, 'task_id'), patch) }
+      return { task: taskFields(await updateTask(db, await taskViewer(principal), requiredString(args, 'task_id'), patch)) }
     }
     case 'complete_task':
     case 'skip_task':
-      return { task: await closeTask(db, await taskViewer(principal), requiredString(args, 'task_id'), { status: toolName === 'complete_task' ? 'done' : 'skipped', env }) }
+      return { task: taskFields(await closeTask(db, await taskViewer(principal), requiredString(args, 'task_id'), { status: toolName === 'complete_task' ? 'done' : 'skipped', env })) }
     case 'get_home_turnover_checklist':
       return { checklist: await readHomeChecklist(db, env, await stayAccessFor(principal), requiredString(args, 'product_id')) }
     case 'set_home_turnover_checklist':

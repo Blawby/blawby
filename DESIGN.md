@@ -150,7 +150,7 @@ claim, requests or changes awaiting a decision, failed messages, paid orders
 to fulfill, and payments to collect. Owners and admins can see the workspace's
 bookings and unassigned work. Staff see work within their role and assignments.
 Scheduled bookings and jobs lead the list in time order. Where a job belongs
-with a booking, the booking can carry its status, such as “Casey is cleaning.”
+with a booking, the booking can carry its status, such as “Casey accepted.”
 Setup suggestions belong in Opportunities.
 
 The heading counts the work in the list using the business's terms. Each card

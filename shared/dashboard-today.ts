@@ -41,10 +41,10 @@ export type TodayIcon = 'i-lucide-house' | 'i-lucide-ticket' | 'i-lucide-scale' 
 const PRODUCT_TODAY_ICONS: Record<string, TodayIcon> = { stay: 'i-lucide-house', experience: 'i-lucide-ticket', service: 'i-lucide-scale', table: 'i-lucide-utensils', dish: 'i-lucide-utensils' }
 export const todayIcon = (kind: string | null): TodayIcon => (kind && PRODUCT_TODAY_ICONS[kind]) || 'i-lucide-calendar-check'
 
-/** Who and how many, as a card names them: "Eva’s group of 4", "Ana", "a group of 2". */
-export function guestGroup(name: string | null, party: number, locale: string = 'en'): string {
+/** Who and how many, as a card names them: "Eva’s group of 4", "Ana", "a group of 2", "a guest"; at a law firm, "a client". */
+export function guestGroup(name: string | null, party: number, locale: string = 'en', legal = false): string {
   const first = name?.trim().split(/\s+/)[0] || null
-  if (!first) return party === 1 ? platformText(locale, 'cms_metadata.today.a_guest') : platformText(locale, 'cms_metadata.today.a_group_of_count', { count: party })
+  if (!first) return party === 1 ? platformText(locale, legal ? 'cms_metadata.today.a_client' : 'cms_metadata.today.a_guest') : platformText(locale, 'cms_metadata.today.a_group_of_count', { count: party })
   return party > 1 ? platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: first, count: party }) : first
 }
 

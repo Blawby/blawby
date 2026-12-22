@@ -84,7 +84,9 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     }
     const day = (at: Date) => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'America/Denver' }).format(at)
     const expires = day(new Date(String(resent.body.expiresAt)))
-    assert.deepEqual(await row(INVITEE), { summary: `Member · Sent ${day(new Date())} · Expires ${expires}`, lines: [] })
+    const sentAt = await db.prepare(`SELECT max(d.created_at) AS sent_at FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id
+      WHERE a.dedupe_key = ? AND a.organization_id = ?`).bind(`organization-invitation:${invitationId}`, ORG).first<string>('sent_at')
+    assert.deepEqual(await row(INVITEE), { summary: `Member · Sent ${day(new Date(sentAt!))} · Expires ${expires}`, lines: [] })
     // Where email is real, an address on a reserved domain is refused and the refusal is recorded.
     env.EMAIL_DELIVERY_MODE = 'provider'
     const unsent = await invite('unsent@invitation-proof.example')

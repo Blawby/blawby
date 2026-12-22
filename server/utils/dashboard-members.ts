@@ -44,7 +44,7 @@ const invitationDeliveriesFrom = (result: D1Result) =>
   new Map((result.results as Array<InvitationDelivery & { invitationId: string }>).map(({ invitationId, ...delivery }) => [invitationId, delivery]))
 
 /** The members list of a business, read by the dashboard's batch or this request's own. */
-export async function getOrganizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, locale: string) {
+export async function getOrganizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null; timezone: string }, userId: string, locale: string) {
   const plan = prepareOrganizationMembersData({ query: '?', params: [organization.id] })
   return plan.read(env, organization, userId, await executeBatch(env.DB, plan.queries, { operation: 'Read the team' }), locale)
 }
@@ -60,14 +60,14 @@ export function prepareOrganizationMembersData(organization: BatchQuery) {
     organizationMembersQuery(organization),
     { query: `SELECT id, email, role, expiresAt, createdAt FROM invitation WHERE id IN (${pending.query})`, params },
     invitationDeliveriesQuery(organization, pending),
-  ], read: (env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, [members, invited, receipts]: D1Result[], locale: string) =>
+  ], read: (env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null; timezone: string }, userId: string, [members, invited, receipts]: D1Result[], locale: string) =>
     organizationMembersData(env, organization, userId, locale, organizationMembersFrom(members!),
     (invited!.results as Array<{ id: string; email: string; role: string; expiresAt: number; createdAt: number }>)
       .map(invitation => ({ ...invitation, expiresAt: new Date(invitation.expiresAt * 1000), createdAt: new Date(invitation.createdAt * 1000) })), invitationDeliveriesFrom(receipts!)) }
 }
 
 /** Roles and states are named in `locale`, in the workspace's vertical's words, as the Team screen names them. */
-async function organizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, locale: string,
+async function organizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null; timezone: string }, userId: string, locale: string,
   memberRows: Array<{ id: string; userId: string; role: string; user: { name: string; email: string; image: string | null } }>,
   pendingRows: Array<{ id: string; email: string; role: string; expiresAt: Date; createdAt: Date }>, deliveries: Map<string, InvitationDelivery>) {
   const principal = { organizationId: organization.id, role: organization.role }
@@ -125,7 +125,7 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
           sent_at: delivery !== null && isDeliverySent(delivery) ? delivery.created_at : null,
           // Released iPhone builds (contract/1.9.6-74) show this sentence under the invitation.
           message: delivery !== null && isDeliverySent(delivery)
-            ? platformText(locale, 'cms.sent_value_1', { value_1: formatTimestamp(delivery.created_at, locale, 'UTC', { dateStyle: 'medium' }) })
+            ? platformText(locale, 'cms.sent_value_1', { value_1: formatTimestamp(delivery.created_at, locale, organization.timezone, { dateStyle: 'medium' }) })
             : platformText(locale, delivery?.status === 'failed' ? 'cms.invitation_not_sent' : 'cms.invitation_saved_email_delivery_is_unconfirmed'),
         },
       }

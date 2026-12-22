@@ -20,7 +20,7 @@ import { changeBooking } from '../../server/domain/guest-threads/booking-changes
 import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
-import { handleTaskTools } from '../../server/utils/mcp-tools/tasks.ts'
+import { handleTaskTools, TASK_TOOLS } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
 import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
@@ -562,6 +562,12 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     const proposed = (await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)
     assert.deepEqual([proposed?.headline, proposed?.action], ['Change proposed to Eva', { title: 'Change proposal waiting on the client', detail: 'Open conversation' }])
 
+    // A consultation whose name was left blank is still about a client and a consultation.
+    await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.name', '') WHERE organization_id = 'law' AND booking_id = ?").bind(evaId).run()
+    assert.equal((await card('law', proposal, token!, 'upcoming'))[0], 'Change proposed to a client')
+    assert.equal((await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)?.headline, 'Change proposed to a client')
+    assert.deepEqual((await today('law', 'upcoming')).cards.find(item => item.id === `booking:${evaId}`)?.action, { title: 'Open the consultation', detail: 'No client name was recorded' })
+
     // A request Sam looks after is still the owner's to review.
     const review = await offering(db, env, 'law', { kind: 'service', name: 'Initial Case Review', day })
     await db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, timezone, weekly_json, time_off_json, updated_at, updated_by)
@@ -600,5 +606,13 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       { version: await db.prepare('SELECT version FROM tasks WHERE id = ?').bind(clean).first('version') })
     assert.deepEqual(await card('inn', clean, miaToken, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage · Confirmed by you', 'Open the job', 'Tap Done when it’s finished'])
     assert.deepEqual(await card('inn', clean, token!, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Mia accepted', 'Open the job'])
+
+    // MCP answers the same clean with the fields its schema declares, and none of how a card draws it.
+    const membership = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
+    const listed = await handleTaskTools({ toolName: 'list_tasks', args: { range: 'upcoming' },
+      organization: { env, db, membership: membership!, organizationId: 'inn', userId: OWNER, role: 'owner', isPlatformAdmin: false, scopes: [] } }) as { sections: Array<{ tasks: Array<Record<string, unknown>> }> }
+    const answered = listed.sections.flatMap(section => section.tasks).find(item => item.id === clean)
+    const declared = (TASK_TOOLS.find(tool => tool.name === 'complete_task')!.outputSchema as unknown as { properties: { task: { properties: Record<string, unknown> } } }).properties.task.properties
+    assert.deepEqual([answered?.title, answered?.status_line !== undefined, Object.keys(answered!).filter(key => !(key in declared))], ['Clean up after Diana’s group of 2', true, []])
   } finally { await runtime.dispose() }
 })

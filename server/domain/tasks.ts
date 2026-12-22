@@ -563,11 +563,13 @@ export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextS
   const tx = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.today.${key}`, values)
   const ct = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   const other = task.assignee && !task.assignee.you ? task.assignee.name?.trim().split(/\s+/)[0] || tx('a_teammate') : null
-  const opens = (conversation: boolean) => conversation ? ct('open_conversation') : tx('open_booking')
+  const opens = (conversation: boolean) => conversation ? ct('open_conversation') : tx(task.service ? 'open_the_consultation' : 'open_booking')
   switch (task.kind) {
     case 'turnover':
       if (task.claimable) return { title: tx('available_to_accept'), detail: tx('the_first_cleaner_to_accept_has_it') }
-      if (other && !task.offered) return { title: ct(task.confirmed ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: other }), detail: tx('open_the_job') }
+      // Nobody holds it yet, so there is nothing for a reader who cannot take it to finish.
+      if (task.offered) return { title: ct('task_offered_to_the_home_s_cleaners'), detail: tx('open_the_job') }
+      if (other) return { title: ct(task.confirmed ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: other }), detail: tx('open_the_job') }
       if (!task.manage && !task.confirmed) return { title: tx('accept_or_hand_it_back'), detail: tx('open_the_job_to_confirm_you_can_clean') }
       // The host's own job has nobody to message: it opens the job, where its Done is.
       return task.manage || !task.conversation ? { title: tx('open_the_job'), detail: tx('tap_done_when_it_s_finished') }
@@ -584,7 +586,7 @@ export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextS
     case 'booking_change': return task.proposal ? { title: changeStatus(task.proposal, task.service, locale), detail: opens(task.conversation) }
       : { title: tx('review_the_change'), detail: tx('accept_or_decline') }
     case 'message_delivery': return task.guest_unreachable ? { title: opens(task.conversation), detail: ct(SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE) }
-      : { title: tx('send_it_yourself'), detail: task.conversation ? tx('open_guest_s_conversation', { guest: task.guest ?? tx('the_guest') }) : tx('open_the_reservation') }
+      : { title: tx('send_it_yourself'), detail: task.conversation ? tx('open_guest_s_conversation', { guest: task.guest ?? tx(task.service ? 'the_client' : 'the_guest') }) : tx(task.service ? 'open_the_consultation' : 'open_the_reservation') }
     case 'order_fulfillment': return { title: tx('open_order'), detail: tx(task.pickup ? 'mark_as_collected_when_it_is_picked_up' : 'mark_as_shipped_with_its_tracking') }
   }
 }
@@ -896,7 +898,9 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const tx = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms_metadata.today.${key}`, values)
   const ct = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-  const asking = (name: string | null, participant: string | null, party: number) => name ? guestGroup(name, party, locale) : participant ?? guestGroup(null, party, locale)
+  // A law firm's work is about a client and a consultation, everyone else's about a guest and a reservation.
+  const service = context.vertical === 'service'
+  const asking = (name: string | null, participant: string | null, party: number) => name ? guestGroup(name, party, locale) : participant ?? guestGroup(null, party, locale, service)
   // A person's request, as Today's card names it: "Parity’s group of 2 wants to book".
   const group = (name: string | null, participant: string | null, party: number) => capital(asking(name, participant, party))
   const today = localDateAt(now, zone)
@@ -916,7 +920,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const closer: TaskPerson | null = closerName === null ? null : { type: 'member', id: row.closed_by_user_id!, name: closerName, initial: initialOf(closedByViewer ? context.users.get(row.closed_by_user_id!) ?? closerName : closerName), you: closedByViewer }
   const conversation = (conversation_id: string | null) => conversation_id ? guestConversationPath(context.slug, conversation_id) : null
   const bookingPath = (bookingId: string) => bookingEditorPath(context.slug, bookingId)
-  const who = (name: string | null) => name ? firstName(name) : ct('guest')
+  const who = (name: string | null) => name ? firstName(name) : service ? platformText(locale, 'cms_metadata.stay.client') : ct('guest')
   let status_line: string | null = null, title = '', when: string | null = null, detail: string | null = null, error: string | null = null, path: string | null = null
   let booking_id = row.subject_type === 'booking' ? row.subject_id : null
   let conversation_id: string | null = null
@@ -929,7 +933,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   let checklist: TaskChecklist | null = null
   let workDay: string | null = null
   // What only some kinds' next step depends on.
-  let guest: string | null = null, guest_unreachable = false, service = false
+  let guest: string | null = null, guest_unreachable = false
   switch (row.kind) {
     case 'turnover': {
       const stay = context.stay(row.subject_id!)
@@ -989,7 +993,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
         const request = record.conversation_id ? context.requests.get(record.conversation_id) : undefined
         guest = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? null
         subject = guest ?? subject
-        title = tx('message_to_guest_didn_t_send', { message: message.template_title, guest: guest ?? tx('the_guest') })
+        title = tx('message_to_guest_didn_t_send', { message: message.template_title, guest: guest ?? tx(service ? 'the_client' : 'the_guest') })
         avatar = guest ? { initial: initialOf(guest), tone: 'cool' } : null
         status_line = `${day(record.starts_at)}, ${time(record.starts_at)}`
         path = conversation(message.conversation_id)
@@ -1024,7 +1028,6 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       const request = conversation_id ? context.requests.get(conversation_id) : undefined
       if (!conversation_id || !request) throw new Error(`Change task ${row.id} has no booking conversation`)
       booking_id = stay?.id ?? (record ? row.subject_id : null)
-      service = record?.product_kind === 'service'
       title = changeTitle(asking(request.guest_name, request.participant, stay ? stay.adults + stay.children : record!.party_size), { proposed: row.starts_at !== null, service, nights: stay !== null }, locale)
       status_line = changeStatus(changeProposal(row.starts_at, now), service, locale)
       detail = record ? `${day(record.starts_at)}, ${time(record.starts_at)}` : `${calendarDay(stay!.check_in_date)} – ${calendarDay(stay!.check_out_date)}`
@@ -1044,7 +1047,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       // What the guest said, by first name: the job's people read it without the guest's conversation.
       if (report?.body) {
         const words = report.body.length > REPORT_QUOTE_MAX ? `${report.body.slice(0, REPORT_QUOTE_MAX - 1).trimEnd()}…` : report.body
-        detail = ct('task_name_wrote_words', { name: report.guest_name ? firstName(report.guest_name) : report.participant ?? capital(tx('the_guest')), words })
+        detail = ct('task_name_wrote_words', { name: report.guest_name ? firstName(report.guest_name) : report.participant ?? capital(tx(service ? 'the_client' : 'the_guest')), words })
       }
       // The guest's conversation opens for the people who manage the business.
       conversation_id = viewer.manage && report ? report.conversation_id : null
@@ -1130,8 +1133,8 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       case 'order_fulfillment': return taskNextStep({ ...facts, kind: row.kind, pickup: context.orders.get(row.subject_id!)!.delivery_method === 'pickup' }, locale)
     }
   }
-  // What the action does not say: a clean the reader accepted or that is on offer, a repair's kind, how an order goes, and whose the rest is.
-  const standing = row.kind === 'turnover' ? confirmation && !available && (offered || confirmed && mine) ? confirmation.label : null
+  // What the action does not say: a clean the reader accepted, a repair's kind, how an order goes, and whose the rest is.
+  const standing = row.kind === 'turnover' ? confirmed && mine && confirmation ? confirmation.label : null
     : row.kind === 'maintenance' ? status_line
       : row.kind === 'custom' ? null
         : [row.kind === 'order_fulfillment' ? status_line : null, person && !mine ? ct('assigned_to_value_1', { value_1: firstName(person.name) }) : null].filter(Boolean).join(' · ') || null

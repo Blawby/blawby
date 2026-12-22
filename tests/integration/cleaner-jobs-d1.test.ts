@@ -647,11 +647,20 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal((await getTask(db, managerCleaner, halClean.id)).can.accept, true)
     await setHomeCleaning(db, env, manager, cabin.id, { cleaner_ids: ['m-dot', 'm-cara'] })
     assert.equal((await getTask(db, managerCleaner, halClean.id)).confirmation?.state, 'offered')
+    // Hal's booking says on Today what the clean's own card says in Tasks: that it is on offer, then who has it.
+    const halDeparture = async () => (await readHalToday('owner')).cards.find(card => card.id === `departure:${hal.id}`)
+    const halWords = async () => [(await halDeparture())?.action.title, (await getTask(db, ownerViewer, halClean.id)).card?.title]
+    assert.deepEqual(await halWords(), ['Offered to the home’s cleaners', 'Offered to the home’s cleaners'])
+    assert.ok(!(await halDeparture())?.line?.includes('Clean scheduled'), 'nobody has the clean yet')
+    const onOffer = (await getTask(db, ownerViewer, halClean.id)).card
+    assert.deepEqual([onOffer?.detail, onOffer?.state], ['Open the job', null])
     await acceptTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
     assert.equal((await getTask(db, ownerViewer, halClean.id)).confirmation?.label, 'Confirmed by Dot')
+    assert.deepEqual(await halWords(), ['Dot accepted', 'Dot accepted'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:35'))
     await declineTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
     const heldByHost = await getTask(db, ownerViewer, halClean.id)
+    assert.deepEqual(await halWords(), ['Waiting for Cam to accept', 'Waiting for Cam to accept'])
     assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
       ['Cam Cook', 'not_confirmed', ['Cara', 'Dot']])
   } finally {

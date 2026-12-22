@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test, { type TestContext } from 'node:test'
 import { hashPassword } from 'better-auth/crypto'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
+import { createTenantPage } from '../../server/utils/content/pages.ts'
+import { addLocalDays } from '../../shared/calendar-date.ts'
+import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import connectRoute from '../../server/api/dashboard/connect/index.get.ts'
 import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
-import membershipRoute from '../../server/api/dashboard/memberships/[subscription_id]/index.get.ts'
 import membersRoute from '../../server/api/dashboard/members.get.ts'
+import membershipRoute from '../../server/api/dashboard/memberships/[subscription_id]/index.get.ts'
 import templateRoute from '../../server/api/dashboard/message-templates/[template_id].get.ts'
 import templateSaveRoute from '../../server/api/dashboard/message-templates/[template_id].put.ts'
 import templatesRoute from '../../server/api/dashboard/message-templates/index.get.ts'
@@ -25,6 +30,7 @@ import migrationImportRoute from '../../server/api/dashboard/stays/migration/imp
 import migrationPreviewRoute from '../../server/api/dashboard/stays/migration/preview.post.ts'
 import migrationVerifyRoute from '../../server/api/dashboard/stays/migration/verify.post.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import webAuthorizationRoute from '../../server/api/dashboard/web-authorization.ts'
 import productRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].get.ts'
 import discordRoute from '../../server/api/organizations/[organization_id]/integrations/discord/channels.get.ts'
 import facebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/pages.get.ts'
@@ -63,10 +69,6 @@ const providers: Record<string, unknown> = {
   'discord.com/api/v10/guilds/900/channels': [{ id: '901', guild_id: '900', name: 'news', type: 0 }],
   'api.stripe.com/v1/subscriptions/sub_member': { id: 'sub_member', object: 'subscription', status: 'active', cancel_at_period_end: false, cancel_at: null, start_date: 1_793_000_000, ended_at: null, metadata: { blawby_guest_name: 'Sam Guest', blawby_guest_email: 'sam@proof.example' },
     items: { data: [{ current_period_end: 1_795_600_000, price: { currency: 'usd', unit_amount: 4_000, recurring: { interval: 'month', interval_count: 1 } } }] } },
-  'api.stripe.com/v1/accounts/acct_inn': { id: 'acct_inn', object: 'account', default_currency: 'usd', settings: { payouts: { schedule: { interval: 'daily', delay_days: 2 } } } },
-  'api.stripe.com/v1/accounts/acct_inn/external_accounts': { object: 'list', has_more: false, data: [{ id: 'ba_1', object: 'bank_account', bank_name: 'Proof Bank', last4: '6789', currency: 'usd', default_for_currency: true }] },
-  'api.stripe.com/v1/balance': { object: 'balance', livemode: false, available: [], pending: [] },
-  'api.stripe.com/v1/payouts': { object: 'list', has_more: false, data: [{ id: 'po_1', object: 'payout', amount: 12_500, currency: 'usd', status: 'paid', created: 1_793_000_000, arrival_date: 1_793_100_000, livemode: false, automatic: true }] },
 }
 
 async function boot(t: TestContext) {
@@ -111,6 +113,7 @@ async function boot(t: TestContext) {
   app.use(appVersion)
   app.get('/api/account/screen', accountScreenRoute)
   app.get('/api/dashboard/bookings/calendar', calendarRoute)
+  app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/dashboard/connect', connectRoute)
   app.post('/api/dashboard/connect', connectStartRoute)
   app.get('/api/dashboard/members', membersRoute)
@@ -131,6 +134,7 @@ async function boot(t: TestContext) {
   app.post('/api/dashboard/stays/migration/import', migrationImportRoute)
   app.post('/api/dashboard/stays/migration/verify', migrationVerifyRoute)
   app.get('/api/dashboard/today', todayRoute)
+  app.get('/api/dashboard/web-authorization', webAuthorizationRoute)
   app.get('/api/editor/organizations/:organization_id/products/:product_id', productRoute)
   app.get('/api/organizations/:organization_id/integrations/discord/channels', discordRoute)
   app.get('/api/organizations/:organization_id/integrations/facebook/pages', facebookRoute)
@@ -139,17 +143,18 @@ async function boot(t: TestContext) {
   app.get('/api/organizations/:organization_id/integrations/google-analytics/properties', analyticsRoute)
   app.get('/api/organizations/:organization_id/integrations/google-search-console/sites', sitesRoute)
   app.get('/api/organizations/:organization_id/integrations/youtube/channels', youtubeRoute)
-  /** A request as the released app sends it: a bearer token and its version, which names no platform. */
+  const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), { method, headers: { 'content-type': 'application/json', ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+  /** A request as the released app sends it, a bearer token and its version, which names no platform; the dashboard names no version. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each response is asserted field by field
-  const call = async (method: string, path: string, body?: unknown, status = 200): Promise<any> => {
-    const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, { method, headers: { authorization: `Bearer ${token}`, 'x-blawby-app-version': '1.9.6 (74)', 'content-type': 'application/json' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+  const call = async (method: string, path: string, body?: unknown, status = 200, from: 'app' | 'dashboard' = 'app'): Promise<any> => {
+    const response = await send(method, path, { authorization: `Bearer ${token}`, ...(from === 'app' ? { 'x-blawby-app-version': '1.9.6 (74)' } : {}) }, body)
     assert.equal(response.status, status, `${method} ${path}: ${await response.clone().text()}`)
     return await response.json()
   }
   const home = (name: string) => createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: { kind: 'stay', name, variants: [{ name, prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
     stay: { location_id: 'cabin', check_in_time: '16:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-owner' } } })
-  return { db, env, run, call, home }
+  return { db, env, run, call, send, home }
 }
 
 test('Swift ChoicesRead: a linked Google account’s properties, sites and channels', { timeout: 120_000 }, async (t) => {
@@ -242,6 +247,46 @@ test('Swift HostawayMigrationContext, Preview, Receipt and Verification: a revie
   assert.equal((await call('GET', `${path}?org=${ORG}`)).recent_import.receipt.imported, 1)
 })
 
+test('Swift HostawayMigrationPreview: every row the import would refuse is named first, and one move counts once', { timeout: 120_000 }, async (t) => {
+  const { call, home, db } = await boot(t)
+  const [cabin, loft] = [await home('Garden studio'), await home('Loft')]
+  const path = '/api/dashboard/stays/migration'
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(new Date())
+  const day = (offset: number) => addLocalDays(today, offset)
+  const headers = ['Id', 'Listing', 'Guest', 'Arrival', 'Departure', 'Adults', 'Total', 'Currency', 'Status', 'Channel', 'Payment Status', 'Paid', 'Paid on', 'Method', 'Phone']
+  const csv = [headers.join(','),
+    `site,101,Dylan,${day(3)},${day(5)},2,450.00,USD,new,Website,Paid,450.00,${day(-1)},cash,`,
+    `leaving,101,Morgan,${day(-2)},${today},1,300.00,USD,new,direct,Unpaid,,,,`,
+    `phone,101,Robin,${day(7)},${day(9)},1,300.00,USD,new,direct,Unpaid,,,,081 234 5678`,
+    ...Array.from({ length: 8 }, (_, index) => `later-${index},101,Sam,${day(20 + index * 3)},${day(22 + index * 3)},1,300.00,USD,new,direct,Unpaid,,,,`),
+    `owner,202,,${day(3)},${day(6)},1,0,USD,ownerstay,direct,Unpaid,,,,`].join('\n')
+  const input = { csv, columns: { source_id: 'Id', source_listing: 'Listing', guest_name: 'Guest', check_in_date: 'Arrival', check_out_date: 'Departure', adults: 'Adults', total: 'Total', currency: 'Currency', status: 'Status', channel: 'Channel', payment_status: 'Payment Status', paid_amount: 'Paid', paid_on: 'Paid on', payment_method: 'Method', guest_phone: 'Phone' },
+    date_format: 'iso', decimal_format: 'dot', homes: { 101: cabin.id }, overrides: {}, blocks: [{ product_id: loft.id, from: day(10), to: day(10), note: 'Painting' }], blocks_reviewed: [cabin.id, loft.id] }
+  const refused = await call('POST', `${path}/preview?org=${ORG}`, input)
+  assert.equal(refused.can_import, false)
+  assert.equal(refused.issues.length, 1)
+  assert.deepEqual(refused.source_listings, ['101', '202'])
+  assert.deepEqual(refused.rows.filter((row: { state: string }) => row.state === 'needs_attention').map((row: { source_id: string; issues: string[] }) => [row.source_id, row.issues.length]), [['phone', 1], ['owner', 1]])
+  assert.deepEqual(refused.rows[0].stay.payment, { amount_minor: 45_000, paid_on: day(-1), method: 'cash' })
+  assert.equal(refused.rows[1].state, 'ready')
+
+  const answered = { ...input, homes: { 101: cabin.id, 202: loft.id }, overrides: { phone: { guest_phone: '+66 81 234 5678' } }, blocks: [{ product_id: loft.id, from: day(-4), to: day(2), note: 'Painting' }] }
+  const preview = await call('POST', `${path}/preview?org=${ORG}`, answered)
+  assert.deepEqual([preview.issues, preview.can_import, preview.source_listings], [[], true, ['101', '202']])
+  let receipt = await call('POST', `${path}/import?org=${ORG}`, { ...answered, fingerprint: preview.fingerprint })
+  const counted = [receipt.imported]
+  assert.equal(receipt.has_more, true)
+  while (receipt.has_more) counted.push((receipt = await call('POST', `${path}/import?org=${ORG}`, { ...answered, fingerprint: preview.fingerprint })).imported)
+  assert.equal(counted.reduce((sum, count) => sum + count, 0), 11)
+  const { recent_import } = await call('GET', `${path}?org=${ORG}`)
+  assert.deepEqual([recent_import.receipt.imported, recent_import.receipt.existing], [11, 0])
+  assert.equal(receipt.blocks[0].note, 'Painting')
+  const paid = await db.prepare("SELECT amount_minor FROM offline_payments WHERE organization_id = ?").bind(ORG).all<{ amount_minor: number }>()
+  assert.deepEqual(paid.results, [{ amount_minor: 45_000 }])
+  const closed = await db.prepare('SELECT date FROM product_nights WHERE product_id = ? AND closed = 1 ORDER BY date').bind(loft.id).all<{ date: string }>()
+  assert.deepEqual(closed.results.map(row => row.date), [today, day(1), day(3), day(4), day(5)])
+})
+
 test('Swift AutomaticMessageOptions and MessageTemplate: the offerings a message applies to, and a schedule the editor can read back', { timeout: 120_000 }, async (t) => {
   const { call, home, db } = await boot(t)
   const cabin = await home('Garden studio')
@@ -262,6 +307,23 @@ test('Swift AutomaticMessageOptions and MessageTemplate: the offerings a message
   assert.equal(list.can_manage, true)
   assert.deepEqual(Object.keys(list.pagination).sort(), ['has_more', 'limit', 'next_offset', 'offset'])
   assert.ok(list.templates[0].schedule_label)
+  // The dashboard's own editor shows every schedule, so what it sends is what is saved.
+  const template = `/api/dashboard/message-templates/${created.template.id}?org=${ORG}`
+  const stored = async (from: 'app' | 'dashboard') => (await call('GET', `/api/dashboard/message-templates?org=${ORG}&limit=100&offset=0`, undefined, 200, from)).templates[0]
+  const write = async (schedule: Record<string, unknown>, from: 'app' | 'dashboard') => call('PUT', template, { title: 'Welcome', body: 'Hello again', version: (await stored(from)).version, schedule: { product_ids: [cabin.id], ...schedule } }, 200, from)
+  await write({ trigger: 'booking_received', delay_minutes: 0 }, 'dashboard')
+  assert.equal((await stored('dashboard')).schedule.delay_minutes, 0)
+  const week = { trigger: 'check_in', offset_days: -7, channels: ['direct'], send_if_booked_late: true }
+  await write(week, 'dashboard')
+  assert.deepEqual((await stored('dashboard')).schedule, { ...week, product_ids: [cabin.id] })
+  await write({ trigger: 'check_in', offset_hours: -24 }, 'dashboard')
+  assert.equal((await stored('dashboard')).schedule.offset_hours, -24)
+  // A week before arrival is a choice in the app's own list, and its save leaves the channels and late bookings as they were.
+  await write(week, 'dashboard')
+  const shown = (await stored('app')).schedule.offset_hours
+  assert.ok(options.offset_hours.some((offset: { value: number }) => offset.value === shown))
+  await write({ trigger: 'check_in', offset_hours: shown }, 'app')
+  assert.deepEqual((await stored('dashboard')).schedule, { ...week, product_ids: [cabin.id] })
 })
 
 test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes to book, a weekend price and rows the app can open', { timeout: 120_000 }, async (t) => {
@@ -294,18 +356,30 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   assert.ok(JSON.stringify(grid).includes(cabin.id))
 })
 
-test('Swift PayoutStatus, EarningsOverview and InvitationSummary: the bank on file, recent payouts, connection states and an invitation’s delivery', { timeout: 120_000 }, async (t) => {
-  const { call, run } = await boot(t)
+test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready account and earnings without a Stripe request, connection states and an invitation’s delivery', { timeout: 120_000 }, async (t) => {
+  const { call, send, run, db, env } = await boot(t)
+  await run("INSERT INTO organization (id, name, slug, theme_id, status, onboarding_status, vertical, default_currency, timezone) VALUES ('platform', 'Blawby', 'platform', 'blawby-theme-v1', 'active', 'active', 'service', 'USD', 'UTC')")
+  await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('platform-en', 'platform', 'en', 1, 'published')")
+  await createTenantPage(db, { organizationId: 'platform', userId: null, env, data: { path: '/policies/terms', title: 'Terms of Service', page_type: 'legal', locale: 'en',
+    blocks: [{ type: 'markdown', data: { markdown: readFileSync(new URL('../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' } }] } })
   const begun = await call('POST', `/api/dashboard/connect?org=${ORG}`, { country: 'US', return_to: 'app' })
-  assert.equal(begun.onboarding_url, `https://proof.example/dashboard/${ORG}/payments/payout-method`)
+  // The app's browser sheet has no session: the link signs it in to the payout page, whose Stripe setup returns to the app.
+  const opened = await send('GET', begun.onboarding_url, {})
+  assert.equal(opened.status, 303)
+  assert.equal(opened.headers.get('location'), `/dashboard/${ORG}/payments/payout-method?return_to=app`)
+  const level = resolveDashboardRoute(opened.headers.get('location')!)!
+  const cookie = opened.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+  const setup = await send('GET', level.documentPath!, { cookie })
+  assert.equal(setup.status, 200, await setup.clone().text())
+  assert.equal((await setup.json() as { commit: { base: Record<string, unknown> } }).commit.base.return_to, 'app')
   assert.equal((await call('GET', `/api/dashboard/connect?org=${ORG}`)).payout, null)
   await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'ready', ?, ?)", ORG, NOW, NOW)
   const connect = await call('GET', `/api/dashboard/connect?org=${ORG}`)
-  assert.deepEqual(connect.payout, { bank_name: 'Proof Bank', last4: '6789', currency: 'USD', schedule: { interval: 'daily', delay_days: 2 } })
+  // The app's decoders take null for both; the bank and payouts are in Stripe's own dashboard.
+  assert.equal(connect.payout, null)
   assert.equal(connect.account.status, 'ready')
   const overview = await call('GET', `/api/dashboard/payments?org=${ORG}&view=overview`)
-  assert.equal(overview.payouts.configured, true)
-  assert.deepEqual(overview.payouts.payouts.map((payout: { id: string; amount: number }) => [payout.id, payout.amount]), [['po_1', 12_500]])
+  assert.equal(overview.payouts, null)
   assert.equal(overview.performance.months.length, 12)
   await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
   const { connections } = await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`)

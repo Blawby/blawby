@@ -16,7 +16,7 @@ export default defineHandler(async (event) => {
   if (view === undefined) {
     const { db, env, organization } = await readDashboardMemberResources(event)
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-    return jsonResponse({ template: nativeMessageTemplate(messageTemplate(await getMessageTemplate(db, access.organizationId, templateId))) })
+    return jsonResponse({ template: nativeMessageTemplate(event, messageTemplate(await getMessageTemplate(db, access.organizationId, templateId))) })
   }
   if ((view !== 'screen' && view !== 'form') || typeof org !== 'string' || !org.trim() || (productId !== undefined && (typeof productId !== 'string' || !productId.trim()))
     || (conversationId !== undefined && (typeof conversationId !== 'string' || !conversationId.trim() || view !== 'form'))

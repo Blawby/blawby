@@ -28,6 +28,6 @@ export default defineHandler(async (event) => {
   return jsonResponse({
     ...page,
     can_manage: access.manage,
-    templates: page.templates.map(template => ({ ...nativeMessageTemplate(template), schedule_label: template.schedule ? messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)) : null })),
+    templates: page.templates.map(template => ({ ...nativeMessageTemplate(event, template), schedule_label: template.schedule ? messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)) : null })),
   })
 })

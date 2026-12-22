@@ -33,7 +33,7 @@ export default defineHandler(async (event) => {
   const body = await readRequiredBody(event)
   const locale = applicationLocale(event)
   try {
-    if (!isRecord(body) || typeof body.step !== 'string') return jsonResponse(await reviewStayMigration(db, access, body))
+    if (!isRecord(body) || typeof body.step !== 'string') return jsonResponse(await reviewStayMigration(db, env, access, body))
     access.audit = organizationEventContext(event, 'dashboard', session.user.id, session.session)
     return jsonResponse(await advanceHostawayScreen(db, env, access, locale, body))
   } catch (cause) {

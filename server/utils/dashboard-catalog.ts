@@ -157,7 +157,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'booking_new' ? bookingNewPane(event, slug, query)
     : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? organizationTeamPane(event, slug, query.leaf as TeamLeaf, query)
     : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
-    : query.view === 'payments' && PAYMENTS_LEAVES.some(leaf => leaf === query.leaf) ? paymentsScreenPane(event, slug, query.leaf as PaymentsLeaf)
+    : query.view === 'payments' && PAYMENTS_LEAVES.some(leaf => leaf === query.leaf) ? paymentsScreenPane(event, slug, query.leaf as PaymentsLeaf, query.return_to)
     : query.view === 'earnings' && EARNINGS_LEAVES.some(leaf => leaf === query.leaf) ? earningsScreenPane(event, slug, query.leaf as EarningsLeaf)
     : query.view === 'shipping' && SHIPPING_LEAVES.some(leaf => leaf === query.leaf) ? shippingScreenPane(event, slug, query.leaf as ShippingLeaf)
     : query.view === 'tasks' ? tasksScreenPane(event, slug, query)

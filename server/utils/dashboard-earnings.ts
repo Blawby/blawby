@@ -1,12 +1,12 @@
 import { refundsPaymentFee } from '~/server/domain/payments/fee-treatment'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, readStripePayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 import { authorizePayments, PAYER_NAME_SQL, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
 import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext, type MemberResources } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
+import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
 import type { EarningsOverview, TransactionRow } from '~/shared/earnings-display'
@@ -69,26 +69,18 @@ export function prepareDashboardEarnings(query: { year?: unknown; month?: unknow
     })
 }
 
-/** The released iPhone app's Earnings landing page (contract/1.9.6-74): the month's summary and, for who may see them, Stripe's recent payouts. */
+/** The Earnings landing page: the month's summary. Payouts are Stripe's, shown in its Express Dashboard; released iPhone builds (through 1.9.4) still decode the `payouts` key. */
 export async function readDashboardEarningsOverview(event: H3Event, query: { year?: unknown; month?: unknown }, orgSlug?: string): Promise<EarningsOverview> {
-  const slug = orgSlug ?? dashboardOrgQueryParam(event)
-  if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const plan = prepareDashboardEarnings({ year: query.year, month: query.month }, applicationLocale(event))
-  const resources = await readDashboardMemberResources(event, { slug }, [...plan.queries, payoutAccountQuery()])
-  const performance = await plan.read({ ...resources, rows: resources.rows.slice(0, plan.queries.length) })
-  const { env, organization, rows } = resources
-  const payouts = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['payouts'] } })
-    ? await readStripePayouts(env, organization.id, stripeConnectedAccountFromRow(rows[plan.queries.length]!.results[0])) : null
-  return { presentation: dashboardPresentation, month: performance.month, performance, payouts }
+  const performance = await readDashboardEarnings(event, { year: query.year, month: query.month }, orgSlug)
+  return { presentation: dashboardPresentation, month: performance.month, performance, payouts: null }
 }
-
-/** The connected account, read only for a role that may see its payouts. */
-const payoutAccountQuery = () => stripeConnectedAccountQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))} THEN ${BATCH_VIEWER.organization} END` })
 
 export async function readDashboardPayoutAccount(event: H3Event) {
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const context = await readDashboardMemberResources(event, { slug }, [payoutAccountQuery()])
+  const allowed = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
+  const query = stripeConnectedAccountQuery({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` })
+  const context = await readDashboardMemberResources(event, { slug }, [query])
   const principal = { organizationId: context.organization.id, userId: context.userId, role: context.organization.role }
   await authorizePayments(principal, 'read')
   await authorizePayments(principal, 'payouts')

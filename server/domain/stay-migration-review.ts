@@ -1,11 +1,12 @@
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type DbClient } from '~/server/db'
-import { importStayMigration, previewStayMigration, verifyStayMigration } from '~/server/domain/stay-migration'
+import { channelOf, importStayMigration, previewStayMigration, today, verifyStayMigration } from '~/server/domain/stay-migration'
 import { listStayHomes, requireManager, type StayAccess, type StayHome } from '~/server/domain/stays'
 import { HOSTAWAY_EXPORT_REQUIRED, hostawayExportReservations, readHostawayExport, type ExportReservation, type HostawayExportField } from '~/server/integrations/hostaway'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { isRecord } from '~/server/utils/type-guards'
-import { STAY_PAYMENT_METHODS, type StayPaymentMethod } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS, STAY_PAYMENT_METHODS, type StayPaymentMethod } from '~/shared/bookings'
+import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import type { MigrationListing, MigrationPreview } from '~/shared/stay-migration'
 
@@ -27,6 +28,7 @@ const normalized = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, 
 const isPaymentMethod = (value: string | undefined): value is StayPaymentMethod => STAY_PAYMENT_METHODS.some(method => method === value)
 
 type Env = Parameters<typeof importStayMigration>[1]
+interface ReviewBlock { product_id: string; from: string; to: string; note: string | null }
 interface Row {
   row_number: number
   source_id: string
@@ -60,7 +62,7 @@ function payment(source: Record<string, string>, reservation: ExportReservation)
     if (paid) throw new Error('An unpaid stay cannot also have money recorded as paid')
     return {}
   }
-  if (normalized(reservation.channelName) !== 'direct' && !normalized(reservation.channelName).startsWith('hostaway')) return {}
+  if (channelOf(reservation.channelName) !== 'direct') return {}
   if (!paid || total === null || (status === 'paid' && paid !== total) || (status === 'partial' && paid >= total) || (status === 'overpaid' && paid <= total)) throw new Error('The recorded payment amount does not agree with the payment status and total')
   if (!isPaymentMethod(source.payment_method)) throw new Error(`Supply the actual payment method: ${STAY_PAYMENT_METHODS.join(', ')}`)
   return { paidAmount: paid, paidDate, paidMethod: source.payment_method }
@@ -89,7 +91,7 @@ async function fingerprintOf(access: StayAccess, input: unknown) {
 async function readReview(db: DbClient, access: StayAccess, body: unknown) {
   requireManager(access)
   if (!isRecord(body)) return fail(422, 'MIGRATION_INPUT_REQUIRED', 'Upload an export')
-  const { csv, date_format, decimal_format, blocks = [] } = body
+  const { csv, date_format, decimal_format, blocks: entered = [] } = body
   const columns = strings(body.columns), matched = strings(body.homes)
   if (body.overrides !== undefined && !isRecord(body.overrides)) return fail(422, 'MIGRATION_OVERRIDES_INVALID', 'Corrections must name source fields')
   const overrides = Object.fromEntries(Object.entries(body.overrides ?? {}).map(([id, cells]) => [id, strings(cells)]))
@@ -106,8 +108,18 @@ async function readReview(db: DbClient, access: StayAccess, body: unknown) {
   if (decimal_format !== 'dot' && decimal_format !== 'comma') issues.push('Choose the decimal format used in the export')
   const targets = Object.values(matched).filter(Boolean)
   if (new Set(targets).size !== targets.length) issues.push('Two Hostaway properties are matched to the same Blawby home; give each its own home')
-  const blockHomes = Array.isArray(blocks) ? blocks.map(block => isRecord(block) ? String(block.product_id) : '') : []
-  const productIds = [...new Set([...targets, ...reviewed, ...blockHomes])].sort()
+  const from = homes.length ? today(homes[0]!.timezone) : ''
+  const blocks = (Array.isArray(entered) ? entered : []).flatMap((block, index): ReviewBlock[] => {
+    const { product_id, from: start, to, note } = isRecord(block) ? block : {}
+    const home = homes.find(home => home.product_id === product_id)
+    if (!home || !isValidCalendarDate(start) || !isValidCalendarDate(to) || start >= to || to > addLocalDays(from, STAY_CALENDAR_DAYS) || note !== undefined && note !== null && (typeof note !== 'string' || note.length > 1000)) {
+      issues.push(`Blocked range ${index + 1} needs one of your homes, a last date after its first within the next ${STAY_CALENDAR_DAYS} days, and a note of at most 1,000 characters`)
+      return []
+    }
+    // A range that has begun blocks the nights still ahead; one that has ended blocks nothing.
+    return to <= from ? [] : [{ product_id: home.product_id, from: start < from ? from : start, to, note: typeof note === 'string' && note.trim() ? note.trim() : null }]
+  })
+  const productIds = [...new Set([...targets, ...reviewed, ...blocks.map(block => block.product_id)])].sort()
   if (productIds.some(id => !homes.some(home => home.product_id === id))) return fail(422, 'MIGRATION_MAPPING_INVALID', 'A property match names a home outside this business')
   for (const id of productIds) if (!reviewed.includes(id)) issues.push(`Check manual blocked dates for ${homes.find(home => home.product_id === id)!.internal_name}`)
 
@@ -143,7 +155,7 @@ async function readReview(db: DbClient, access: StayAccess, body: unknown) {
   ].filter(([, header]) => header)) as Record<string, string>
   return {
     homes, headers, suggestedColumns, rows, reservations, issues, productIds,
-    fingerprint: await fingerprintOf(access, { csv, columns, date_format, decimal_format, homes: matched, overrides, blocks, blocks_reviewed: reviewed }),
+    fingerprint: await fingerprintOf(access, { csv, columns, date_format, decimal_format, homes: matched, overrides, blocks: entered, blocks_reviewed: reviewed }),
     // A home checked for blocked dates belongs to the move even when nothing in the file is matched to it.
     input: { csv, blocks, homes: { ...Object.fromEntries(Object.entries(matched).filter(([, id]) => id)), ...Object.fromEntries(productIds.filter(id => !targets.includes(id)).map(id => [`block:${id}`, ''])) } },
     draft: { homes, reservations: [...reservations.values()] },
@@ -158,6 +170,7 @@ function present({ homes, headers, suggestedColumns, rows: read, reservations, i
     if (!reservation) return row
     const listing = plan.listings.find(listing => listing.listing_id === row.source_listing)
     const stay = listing?.stays.find(stay => stay.source_id === row.source_id)
+    if (reservation.status === 'ownerStay' && listing && !listing.product_id) return { ...row, issues: ['Choose the Blawby home for this listing'] }
     if (reservation.status === 'ownerStay' && listing) return { ...row, state: 'skipped', skip_reason: 'An owner stay moves as blocked dates' }
     if (!listing || !stay) return { ...row, state: 'skipped', skip_reason: 'This stay has already ended' }
     const home = homes.find(home => home.product_id === listing.product_id)
@@ -169,28 +182,30 @@ function present({ homes, headers, suggestedColumns, rows: read, reservations, i
   const counts = { ready: 0, existing: 0, skipped: 0, needs_attention: 0 }
   for (const row of rows) counts[row.state]++
   return {
-    headers, suggested_columns: suggestedColumns, source_listings: [...new Set(rows.filter(row => row.state !== 'skipped').map(row => row.source_listing).filter(Boolean))].sort(),
+    headers, suggested_columns: suggestedColumns,
+    // An owner stay's listing needs its home too: its nights move as blocked dates.
+    source_listings: [...new Set([...rows.filter(row => row.state !== 'skipped').map(row => row.source_listing).filter(Boolean), ...plan.listings.map(listing => listing.listing_id).filter(id => read.some(row => row.source_listing === id && reservations.has(row)))])].sort(),
     rows, homes: homes.map(homeFields), issues, fingerprint, can_import: issues.length === 0 && counts.needs_attention === 0 && productIds.length > 0, counts,
   }
 }
 
-export async function reviewStayMigration(db: DbClient, access: StayAccess, body: unknown) {
+export async function reviewStayMigration(db: DbClient, env: Env, access: StayAccess, body: unknown) {
   const review = await readReview(db, access, body)
-  return present(review, await previewStayMigration(db, access, review.input, review.draft))
+  return present(review, await previewStayMigration(db, env, access, review.input, review.draft))
 }
 
 /** The review the app approved, unchanged since. */
-async function approved(db: DbClient, access: StayAccess, body: unknown) {
+async function approved(db: DbClient, env: Env, access: StayAccess, body: unknown) {
   const review = await readReview(db, access, body)
   if (!isRecord(body) || body.fingerprint !== review.fingerprint) fail(409, 'MIGRATION_SOURCE_CHANGED', 'The export or migration choices changed; review the preview again')
-  const plan = await previewStayMigration(db, access, review.input, review.draft)
+  const plan = await previewStayMigration(db, env, access, review.input, review.draft)
   const before = present(review, plan)
   if (!before.can_import) fail(409, 'MIGRATION_NEEDS_ATTENTION', 'Resolve the migration preview issues before importing')
   return { review, plan, before }
 }
 
 export async function importStayMigrationReview(db: DbClient, env: Env, access: StayAccess, body: unknown) {
-  const { review, plan, before } = await approved(db, access, body)
+  const { review, plan, before } = await approved(db, env, access, body)
   const saved = await importStayMigration(db, env, access, review.input, review.draft)
   const after = present(review, saved)
   const outcomes = after.rows.map((row, index) => {
@@ -198,9 +213,9 @@ export async function importStayMigrationReview(db: DbClient, env: Env, access: 
     return { source_id: row.source_id, booking_id: row.existing_booking_id, state, detail: row.skip_reason, committed: state === 'imported' }
   })
   const missing = (from: MigrationPreview, block: { product_id: string; from: string; to: string }) => from.listings.some(listing => listing.product_id === block.product_id && listing.blocks.some(range => range.from < block.to && range.to > block.from))
-  const blocks = (review.input.blocks as Array<{ product_id: string; from: string; to: string }>).map(({ product_id, from, to }) => {
+  const blocks = review.input.blocks.map(({ product_id, from, to, note }) => {
     const pending = missing(saved, { product_id, from, to })
-    return { product_id, from, to, state: pending ? 'pending' as const : 'saved' as const, detail: null, committed: !pending && missing(plan, { product_id, from, to }) }
+    return { product_id, from, to, note, state: pending ? 'pending' as const : 'saved' as const, detail: null, committed: !pending && missing(plan, { product_id, from, to }) }
   })
   const count = (state: typeof outcomes[number]['state']) => outcomes.filter(outcome => outcome.state === state).length
   const receipt = { fingerprint: review.fingerprint, imported: count('imported'), existing: count('existing'), skipped: count('skipped'), failed: 0, remaining: saved.remaining, has_more: saved.remaining > 0, outcomes, blocks }
@@ -210,7 +225,7 @@ export async function importStayMigrationReview(db: DbClient, env: Env, access: 
 }
 
 export async function verifyStayMigrationReview(db: DbClient, env: Env, access: StayAccess, body: unknown) {
-  const { review } = await approved(db, access, body)
+  const { review } = await approved(db, env, access, body)
   const requested = isRecord(body) ? body.product_ids : undefined
   const { homes } = await verifyStayMigration(db, env, access, { ...review.input, product_ids: requested }, review.draft)
   const scope_complete = homes.length === review.productIds.length
@@ -224,7 +239,12 @@ export async function verifyStayMigrationReview(db: DbClient, env: Env, access: 
 export async function stayMigrationContext(db: DbClient, access: StayAccess) {
   requireManager(access)
   const homes = await listStayHomes(db, access)
-  const event = await queryFirst<{ occurred_at: string; payload_json: string }>(db, "SELECT occurred_at, payload_json FROM activity_entries WHERE organization_id = ? AND event_name = 'stay.migration_imported' ORDER BY occurred_at DESC, rowid DESC LIMIT 1", [access.organizationId])
-  const receipt = event ? JSON.parse(event.payload_json).afterState as Awaited<ReturnType<typeof importStayMigrationReview>> : null
-  return { homes: homes.map(homeFields), recent_import: event && receipt ? { fingerprint: receipt.fingerprint, occurred_at: event.occurred_at, receipt } : null }
+  // One move imports in several requests; each receipt counts only its own, so the last one is read with what the whole move brought.
+  const event = await queryFirst<{ occurred_at: string; payload_json: string; imported: number }>(db, `WITH last AS (SELECT occurred_at, payload_json FROM activity_entries WHERE organization_id = ? AND event_name = 'stay.migration_imported' ORDER BY occurred_at DESC, rowid DESC LIMIT 1)
+    SELECT last.occurred_at, last.payload_json, (SELECT SUM(json_extract(entry.payload_json, '$.afterState.imported')) FROM activity_entries entry WHERE entry.organization_id = ? AND entry.event_name = 'stay.migration_imported'
+      AND json_extract(entry.payload_json, '$.afterState.fingerprint') = json_extract(last.payload_json, '$.afterState.fingerprint')) AS imported FROM last`, [access.organizationId, access.organizationId])
+  if (!event) return { homes: homes.map(homeFields), recent_import: null }
+  const last = JSON.parse(event.payload_json).afterState as Awaited<ReturnType<typeof importStayMigrationReview>>
+  const receipt = { ...last, imported: event.imported, existing: last.existing + last.imported - event.imported }
+  return { homes: homes.map(homeFields), recent_import: { fingerprint: receipt.fingerprint, occurred_at: event.occurred_at, receipt } }
 }

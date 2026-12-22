@@ -79,11 +79,11 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
   hostaway(context)
   const { runtime, db, env, home } = await boot()
   try {
-    const unmatched = await previewStayMigration(db, access, credentials)
+    const unmatched = await previewStayMigration(db, env, access, credentials)
     assert.equal(unmatched.listings[0]!.product_id, null)
     assert.equal(unmatched.remaining, 0)
     const body = { ...credentials, homes: { '101': home.id }, gap_nights: { '101': 14 } }
-    const planned = await previewStayMigration(db, access, body)
+    const planned = await previewStayMigration(db, env, access, body)
     assert.partialDeepStrictEqual(planned.listings[0], { product_id: home.id, rules: { min_nights: 21, gap_nights: 14, weekly_percent: 15, monthly_percent: 50, booking_lead_time: null },
       minimums: [{ from: '2027-02-01', to: '2027-02-03', min_stay_arrival: 1 }], blocks: [{ from: '2026-11-20', to: '2026-11-22' }, { from: '2027-01-10', to: '2027-01-12' }] })
     assert.deepEqual(planned.listings[0]!.stays.map(stay => [stay.source_id, stay.state, stay.channel]), [['1', 'ready', 'direct'], ['2', 'ready', 'airbnb']])
@@ -110,7 +110,7 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
     assert.equal(moved.remaining, 0)
     assert.deepEqual(moved.listings[0]!.stays.map(stay => stay.state), ['existing', 'existing'])
     assert.equal((await getStay(db, access, stay.id)).guest_name, 'Corrected by host')
-    await assert.rejects(previewStayMigration(db, access, { ...credentials, client_secret: 'wrong' }), (error: { data?: { code?: string } }) => error.data?.code === 'HOSTAWAY_CREDENTIALS_REFUSED')
+    await assert.rejects(previewStayMigration(db, env, access, { ...credentials, client_secret: 'wrong' }), (error: { data?: { code?: string } }) => error.data?.code === 'HOSTAWAY_CREDENTIALS_REFUSED')
   } finally { await runtime.dispose() }
 })
 
@@ -198,7 +198,10 @@ test('the migration route reads Hostaway only for an owner of the selected organ
       .filter(field => field.key.startsWith('columns.')).map(field => [field.key.split('.')[1], field.value]))
     const response = await request(owner, 'migration-org', { ...file, columns, date_format: 'iso', decimal_format: 'dot', listing_0: home.id, checked_blocks: true, ...credentials, step: 'homes' })
     assert.equal(response.status, 200, await response.clone().text())
-    assert.equal(((await response.json()) as { next: string }).next, 'review')
+    const reviewed = await response.json() as Awaited<ReturnType<typeof advanceHostawayScreen>>
+    assert.equal(reviewed.next, 'review')
+    assert.equal(reviewed.steps.find(step => step.id === 'homes')!.controls!.filter(field => /^listing_\d+$/.test(field.key)).length, 1)
+    assert.equal(reviewed.steps.find(step => step.id === 'review')!.rows!.filter(row => row.heading).length, 1)
     assert.ok(hostawayReads() > 0)
   } finally { await runtime.dispose() }
 })

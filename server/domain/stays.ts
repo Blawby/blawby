@@ -3079,6 +3079,18 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   }
 }
 
+/** The field a new stay would be refused for, read before anything is written; null when createStay takes them all. */
+export function refusedStayField(env: { EMAIL_DELIVERY_MODE?: string }, input: Record<string, unknown>, home: Pick<StayHome, 'max_guests'>): string | null {
+  try {
+    assertGuestEmail(env, stayFields(input, home).guest_email)
+    return null
+  } catch (error) {
+    const field = HTTPError.isError(error) ? (error.data as { field?: unknown } | undefined)?.field : undefined
+    if (typeof field !== 'string') throw error
+    return field
+  }
+}
+
 /** What a stay's fields store on its booking: its ends in the home's clock and its one count. */
 function stayWindow(fields: Pick<StayFields, 'check_in_date' | 'check_out_date' | 'arrival_time'>, home: Pick<StayHome, 'check_in_time' | 'check_out_time' | 'timezone'>) {
   return {

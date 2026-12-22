@@ -6,7 +6,7 @@ import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse } from '~/server/utils/api-response'
 import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, organizationPaymentsLivemode, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
 
-import { platformOrigin } from '~/server/utils/dashboard-notification-links'
+import { dashboardAuthorizationUrl } from '~/server/utils/auth'
 import { queryFirst } from '~/server/db'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
@@ -35,10 +35,10 @@ export default defineHandler(async (event) => {
     throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })
   }
   const existing = await getStripeConnectedAccount(db, organization.id)
-  // Released iPhone builds (contract/1.9.6-74) ask for no fee method or terms: they open the payout page that does, which continues to Stripe.
+  // Released iPhone builds (contract/1.9.6-74) ask for no fee method or terms: they open the payout page that does, signed in, which continues to Stripe and ends back at the app.
   if (!existing && body?.return_to === 'app' && body.fee_mode === undefined && body.accept_fee_terms === undefined) {
-    const setup = new URL(`/dashboard/${encodeURIComponent(organization.slug)}/payments/payout-method`, platformOrigin(env))
-    return jsonResponse({ success: true, account: null, onboarding_url: setup.href })
+    const setup = `/dashboard/${encodeURIComponent(organization.slug)}/payments/payout-method?return_to=app`
+    return jsonResponse({ success: true, account: null, onboarding_url: await dashboardAuthorizationUrl(env, event.req.headers, setup) })
   }
   if (!existing && !body?.fee_mode) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })

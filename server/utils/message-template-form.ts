@@ -1,6 +1,6 @@
 import type { H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { messageText, messagingError } from '~/server/domain/guest-message-schedule'
+import { messageText, messagingError, SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
 import { getMessageTemplate, messageTemplate, previewMessageTemplate, saveMessageTemplate, type MessageTemplate, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { stayAccessFor } from '~/server/domain/stays'
 import { platformText } from '~/shared/platform-locales'
@@ -17,24 +17,24 @@ export function messageTemplateKind(event: H3Event): MessageTemplateKind {
   messagingError(400, 'INVALID_MESSAGING_QUERY', 'Choose a message template type', 'kind')
 }
 
-/** A template as the native apps' own editor reads it: that editor has hours or a day and time, so a day at the booking's own time is its hours. */
-export function nativeMessageTemplate(template: MessageTemplate): MessageTemplate {
+/** Whether a released iPhone build is asking: its own editor shows less of a schedule than the dashboard's. */
+const releasedApp = (event: H3Event) => event.context.iosAppVersion !== undefined
+
+/** A template as the released app's editor reads it: that editor has hours or a day and time, so a day at the booking's own time is its hours. */
+export function nativeMessageTemplate(event: H3Event, template: MessageTemplate): MessageTemplate {
   const { schedule } = template
-  if (!schedule || !('offset_days' in schedule) || schedule.local_time !== undefined) return template
+  if (!releasedApp(event) || !schedule || !('offset_days' in schedule) || schedule.local_time !== undefined) return template
   const { offset_days, local_time: _time, ...rest } = schedule
   return { ...template, schedule: { ...rest, offset_hours: offset_days * 24 } }
 }
 
-/** What the native editor cannot show stays as stored: the minutes after a booking, and a day at the booking's own time. */
-function nativeSchedule(stored: MessageTemplate, sent: Record<string, unknown>) {
-  const { schedule } = stored
-  if (!schedule || sent.trigger !== schedule.trigger) return sent
-  if (schedule.trigger === 'booking_received') return { ...sent, delay_minutes: schedule.delay_minutes }
-  if ('offset_days' in schedule && schedule.local_time === undefined && sent.offset_hours === schedule.offset_days * 24) {
-    const { offset_hours: _hours, ...rest } = sent
-    return { ...rest, offset_days: schedule.offset_days }
-  }
-  return sent
+/** What the released app's editor cannot show stays as stored: the minutes after a booking, and a day at the booking's own time. */
+function nativeSchedule(stored: MessageTemplate['schedule'], sent: Record<string, unknown>) {
+  if (stored?.trigger === 'booking_received' && sent.trigger === 'booking_received') return { ...sent, delay_minutes: stored.delay_minutes }
+  const { offset_hours: hours, ...rest } = sent
+  if (typeof hours !== 'number' || hours % 24 !== 0) return sent
+  const kept = stored && 'offset_days' in stored && stored.trigger === sent.trigger && stored.local_time === undefined && stored.offset_days * 24 === hours
+  return kept || Math.abs(hours) > SCHEDULE_LIMITS.hours ? { ...rest, offset_days: hours / 24 } : sent
 }
 
 export async function writeMessageTemplateForm(event: H3Event, templateId: string | null) {
@@ -53,8 +53,10 @@ export async function writeMessageTemplateForm(event: H3Event, templateId: strin
     input = draft
   } else {
     const sent = value as { schedule?: unknown } | null
-    if (id !== null && isRecord(sent) && isRecord(sent.schedule)) input = { ...sent, schedule: nativeSchedule(messageTemplate(await getMessageTemplate(db, access.organizationId, id)), sent.schedule) }
-    return jsonResponse({ template: nativeMessageTemplate(await saveMessageTemplate(db, env, access, id, input)) }, { status: id === null ? 201 : 200 })
+    if (releasedApp(event) && isRecord(sent) && isRecord(sent.schedule)) {
+      const stored = id === null ? null : messageTemplate(await getMessageTemplate(db, access.organizationId, id)).schedule
+      input = { ...sent, schedule: nativeSchedule(stored, sent.schedule) }
+    }
   }
-  return jsonResponse({ template: await saveMessageTemplate(db, env, access, id, input) }, { status: id === null ? 201 : 200 })
+  return jsonResponse({ template: nativeMessageTemplate(event, await saveMessageTemplate(db, env, access, id, input)) }, { status: id === null ? 201 : 200 })
 }

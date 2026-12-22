@@ -283,9 +283,8 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
         return await response.json() as Record<string, unknown>
       }
       const overview = await earnings('view=overview&year=2026&month=2026-11')
-      // The released iPhone app's landing page shows recent payouts; no dashboard screen reads this view.
-      assert.deepEqual((overview.payouts as { payouts: unknown }).payouts, [automatic, manual])
-      assert.deepEqual(payoutCalls.splice(0).sort(), ['/v1/balance', '/v1/payouts'])
+      assert.equal(overview.payouts, null)
+      assert.deepEqual(payoutCalls.splice(0), [], 'The Earnings landing page asks Stripe nothing')
       const express = await call('/dashboard', { cookie, origin: 'https://proof.example' })
       assert.deepEqual(express, { status: 200, body: { url: 'https://connect.stripe.com/express/acct_payouts/proof' } })
       assert.deepEqual(payoutCalls.splice(0), ['/v1/accounts/acct_payouts/login_links'])

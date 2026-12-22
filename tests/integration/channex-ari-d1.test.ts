@@ -1111,8 +1111,8 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     } })
     channex.listingWrites = []
     channex.settings = []
-    // Instant Book withdraws requests beyond the availability window, which Airbnb offers only on Request to book; the others stay, as on Airbnb.
-    const exceptionsOff = { allow_rtb_below_booking_lead_time: true, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: false }
+    // Instant Book withdraws requests beyond the availability window, and with same-day notice those inside it, here and on Airbnb; longer stays keep theirs.
+    const exceptionsOff = { allow_rtb_below_booking_lead_time: false, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: false }
     assert.deepEqual((await setBookingMode('instant')).airbnb_unsynced, notice)
     const saved = await readStayHome(db, manager, connected)
     assert.equal(saved.confirmation_mode, 'instant')
@@ -1133,6 +1133,40 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     assert.deepEqual(await readAirbnbListingStatuses(db, env, ORG, connected), [{ listing_id: 'listing-1', listed: true }])
     assert.deepEqual(channex.listingWrites, [])
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test('Airbnb takes requests inside the advance notice only where the direct site does', async () => {
+  const { runtime, db, env, connected } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const path = '/channels/chan-1/mappings/map-1/availability_settings'
+    const field = 'allow_rtb_below_booking_lead_time'
+    const save = async (stay: { confirmation_mode?: 'instant' | 'review'; calendar_rules?: Record<string, unknown> }) => {
+      channex.listingWrites = []
+      await updateProduct(db, { env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { stay } })
+      const sent = channex.listingWrites.filter(write => write.path === path).map(write => write.body.availability_settings as Record<string, unknown>)
+      const stored = await db.prepare(`SELECT json_extract(calendar_rules, '$.${field}') AS value FROM product_booking_configs WHERE product_id = ?`).bind(connected).first<number>('value')
+      return { sent: sent.map(settings => [settings.booking_lead_time, settings[field]]), stored, read: (await readStayHome(db, manager, connected)).calendar_rules?.[field] }
+    }
+    // A home that approves each request takes them inside a same-day cutoff; on Instant Book the cutoff refuses them, so the switch goes off with the change.
+    assert.deepEqual(await save({ confirmation_mode: 'review', calendar_rules: { booking_lead_time: 3, [field]: true } }), { sent: [[3, true]], stored: 1, read: true })
+    assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [[3, false]], stored: 0, read: false })
+    // A notice of a day takes requests on Instant Book; shortened to the same day, the rules carry the switch and it is saved off.
+    assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 24, [field]: true } }), { sent: [[24, true]], stored: 1, read: true })
+    assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 3, [field]: true } }), { sent: [[3, false]], stored: 0, read: false })
+    // With the switch never set, Airbnb's own is turned off: the home refuses those arrivals, and its switch reads off.
+    channex.listingSettings.set(path, { ...channex.listingSettings.get(path)!, [field]: true })
+    assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 48 } }), { sent: [[48, false]], stored: null, read: undefined })
+    // Leaving Approve all reservations with it never set does the same.
+    await save({ confirmation_mode: 'review' })
+    channex.listingSettings.set(path, { ...channex.listingSettings.get(path)!, [field]: true })
+    assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [[48, false]], stored: 0, read: false })
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

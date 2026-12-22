@@ -9,7 +9,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { calendarExportUrl, prepareConnectedCalendars } from '~/server/domain/stay-connected-calendars'
 import { prepareStayHomeCards, prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
-import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, type CalendarSettingsContext } from './stay-home-screen'
+import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
@@ -327,8 +327,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       return card(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), { summary: lead,
         ...entries.length ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 } : {} })
     }
-    const weekend = rules.weekend_adjustment_percent ?? 0
-    const weekendPrice = stayWeekendPrice(home.base_price_minor, weekend, home.currency)
+    const weekend = rules.weekend_adjustment_percent
+    const weekendPrice = weekend === undefined ? null : stayWeekendPrice(home.base_price_minor, weekend, home.currency)
     const availability = stayAvailabilitySettings(home, locale, mapped).entries
     const setting = (id: string, large = false) => {
       const entry = availability.find(candidate => candidate.id === id)!
@@ -337,8 +337,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const fields = {
       pricing: () => [
         card('nightly', text('per_night'), home.base_price_minor === null ? { summary: text('not_set') } : { value: amount(home.base_price_minor), value_align: 'end' as const }),
-        card('weekend', text('stay_setup_weekend_adjustment'), { value: new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'always' }).format(weekend / 100), value_align: 'end',
-          ...weekend && weekendPrice !== null && { summary: text('weekend_price_for_friday_and_saturday', { amount: amount(weekendPrice) }) } }),
+        card('weekend', text('stay_setup_weekend_adjustment'), weekend === undefined || weekendPrice === null ? { summary: stayWeekendSummary(home, locale, text) }
+          : { value: new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'exceptZero' }).format(weekend / 100), value_align: 'end', summary: text('weekend_price_for_friday_and_saturday', { amount: amount(weekendPrice) }) }),
         card('fees', text('fees'), { summary: text('fees_summary') }),
       ],
       discounts: () => [

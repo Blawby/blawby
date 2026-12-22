@@ -2153,6 +2153,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     app.post('/api/public/products/:slug/book', publicBookingRoute)
     app.get('/api/account/bookings/:booking_id', accountStayRoute)
     app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
+    app.post('/api/account/bookings/:booking_id/pay', accountPayRoute)
     const runtimeContext = { name: 'cloudflare', cloudflare: { env } }
     const call = (path: string, body?: Record<string, unknown>, headers: Record<string, string> = { cookie, origin: 'https://proof.example' }) => app.request(Object.assign(new Request(`https://proof.example${path}`, {
       method: body === undefined ? 'GET' : 'POST', headers: { ...headers, 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.61' },
@@ -2236,6 +2237,38 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     assert.equal(bookedToday.status, 201, await bookedToday.clone().text())
     const { stayId: todayId } = await pay(await requirePayment(db, ORG, (await bookedToday.json()).payment_id))
     assert.partialDeepStrictEqual(await getStay(db, manager, todayId), { status: 'confirmed', check_in_date: '2027-01-12', check_out_date: '2027-01-14', total_minor: 30_000 })
+
+    // Inside its advance notice an Instant Book home takes a request. A guest quoted before the notice began is refused, quoted again and sends one; approved, it is paid and confirmed.
+    await updateStayHome(env, db, manager, cabin.id, { check_in_time: '16:00', calendar_rules: { booking_lead_time: 168, allow_rtb_below_booking_lead_time: true } })
+    const checkIn = localDateTimeToInstant('2027-01-20', '16:00', 'America/Denver', 'earlier').getTime()
+    const soon = { check_in_date: '2027-01-20', check_out_date: '2027-01-22' }
+    const quotedMode = async () => {
+      const response = await call(`/api/public/products/${cabin.slug}/quote?${new URLSearchParams({ ...soon, adults: '2' })}`)
+      assert.equal(response.status, 200, await response.clone().text())
+      return (await response.json()).quote.confirmation_mode as 'instant' | 'review'
+    }
+    const bookAs = (mode: 'instant' | 'review') => call(`/api/public/products/${cabin.slug}/book`, { guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123',
+      ...soon, adults: 2, confirmation_mode: mode, idempotency_key: `short-notice-${mode}` })
+    t.mock.timers.setTime(checkIn - 168 * 3_600_000)
+    const before = await quotedMode()
+    assert.equal(before, 'instant')
+    t.mock.timers.setTime(Date.now() + 1)
+    const outdated = await bookAs(before)
+    assert.equal(outdated.status, 409, await outdated.clone().text())
+    assert.equal((await outdated.json()).data.code, 'STAY_BOOKING_MODE_CHANGED')
+    const requested = await bookAs(await quotedMode())
+    assert.equal(requested.status, 201, await requested.clone().text())
+    const request = await requested.json() as { booking_id: string; conversation_id: string }
+    const waiting = await getStay(db, manager, request.booking_id)
+    assert.partialDeepStrictEqual(waiting, { status: 'pending', request_status: 'awaiting_approval' })
+    const approved = await executeGuestThreadOperation(db, { threadId: request.conversation_id, organizationId: ORG, action: 'confirm', actorUserId: OWNER,
+      idempotencyKey: 'approve-short-notice', stayManager: true, version: waiting.version, env })
+    assert.equal(approved.ok, true, JSON.stringify(approved))
+    const payLink = await call(`/api/account/bookings/${request.booking_id}/pay`, {}, guestHeaders)
+    assert.equal(payLink.status, 200, await payLink.clone().text())
+    const paid = await pay(await requirePayment(db, ORG, new URL((await payLink.json()).pay_url).pathname.split('/').at(-1)!))
+    assert.equal(paid.stayId, request.booking_id)
+    assert.partialDeepStrictEqual(await getStay(db, manager, request.booking_id), { status: 'confirmed', ...soon, total_minor: 30_000 })
   } finally {
     await runtime.dispose()
   }

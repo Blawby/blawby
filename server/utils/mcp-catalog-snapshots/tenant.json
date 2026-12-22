@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a74e60180eb75058a15b75f8f6713a497ecb50f7e26eed0a017adfadcbfee939",
-  "documentationFingerprint": "sha256:f1ff66501770b7b78642efaf552b1e3d43c12b60693201756f9adc5b89e59b58",
+  "fingerprint": "sha256:41a5cab60e268c2ddae12c958201029e558816e51d8376bcdaef38dd5c7f2b6c",
+  "documentationFingerprint": "sha256:e5105c20c86af7efc5812af95689177605d2cff440a7f8acd488046d41ba4a3d",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -10311,7 +10311,7 @@
                           ]
                         },
                         "allow_rtb_below_booking_lead_time": {
-                          "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                          "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                           "type": [
                             "boolean",
                             "null"
@@ -12674,7 +12674,7 @@
                           ]
                         },
                         "allow_rtb_below_booking_lead_time": {
-                          "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                          "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                           "type": [
                             "boolean",
                             "null"
@@ -30141,7 +30141,7 @@
                     ]
                   },
                   "allow_rtb_below_booking_lead_time": {
-                    "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                    "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                     "type": [
                       "boolean",
                       "null"
@@ -32493,7 +32493,7 @@
                         ]
                       },
                       "allow_rtb_below_booking_lead_time": {
-                        "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                        "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                         "type": [
                           "boolean",
                           "null"
@@ -62759,7 +62759,7 @@
                         ]
                       },
                       "allow_rtb_below_booking_lead_time": {
-                        "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                        "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                         "type": [
                           "boolean",
                           "null"
@@ -75824,7 +75824,7 @@
                     ]
                   },
                   "allow_rtb_below_booking_lead_time": {
-                    "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                    "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                     "type": [
                       "boolean",
                       "null"
@@ -101118,7 +101118,7 @@
                           ]
                         },
                         "allow_rtb_below_booking_lead_time": {
-                          "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                          "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                           "type": [
                             "boolean",
                             "null"
@@ -103522,7 +103522,7 @@
                           ]
                         },
                         "allow_rtb_below_booking_lead_time": {
-                          "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                          "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                           "type": [
                             "boolean",
                             "null"
@@ -121893,7 +121893,7 @@
                     ]
                   },
                   "allow_rtb_below_booking_lead_time": {
-                    "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                    "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                     "type": [
                       "boolean",
                       "null"
@@ -139108,7 +139108,7 @@
                     ]
                   },
                   "allow_rtb_below_booking_lead_time": {
-                    "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                    "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                     "type": [
                       "boolean",
                       "null"
@@ -141664,7 +141664,7 @@
                         ]
                       },
                       "allow_rtb_below_booking_lead_time": {
-                        "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it applies with booking_lead_time of 24 or more. Sent to Airbnb.",
+                        "description": "Allow requests inside the advance notice, where an arrival sooner than booking_lead_time is a request the host accepts or declines instead of refused. On Instant Book homes it needs a booking_lead_time of 24 or more and is saved as false otherwise. Sent to Airbnb.",
                         "type": [
                           "boolean",
                           "null"
@@ -153002,18 +153002,18 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:6fddf7356d60ab9ac98a5ad4f79f84bf4603262251b6061a570cf5e10915517d",
-        "get_product": "sha256:75ac9203377970178379d9ca1955043e7b16ecaa7d48ba1fd5e843f6cd29e669",
+        "create_product": "sha256:cff846371e0f4f6eef219c66a7a96f301ee4f933be12a24182dda70636d335ff",
+        "get_product": "sha256:285670da3637ca5d95027d29ccf998e88c8791f555d1a8526b3bd84227d3145a",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
         "list_location_products": "sha256:480875776c104f109d2db16f6152aaa788d06187ea6a75ab61592710c1886097",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_organizations": "sha256:dc1b45423396a800e47e6ca24661305ab670a033738f7ceecc6e8e021ddd3ca9",
-        "reconcile_products": "sha256:7051041041fbb1d95910941c359f0a4fee41aaa3f4e84f0f9251325e2e00a111",
+        "reconcile_products": "sha256:79091e7ec02757b99e1f5dd9e9db8f0ad044da3fda04a4b34a481cbe62d259ae",
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:8d8b4635380666c1e463edd4f7c73fb821b62984d062071ba0632088664bc32f",
         "update_menu": "sha256:84dafc8662d28e32e5cd22d8a5d30d30f8f500432f6b59db8b0828884fa3a8e6",
-        "update_product": "sha256:cb86a2c19b9293552815c1369a3aa8193b88ba164f15d7df8f23de216cd05bea"
+        "update_product": "sha256:4b03c69890bfed245f7c2eb3d9fdbebca90c6c6e59efae9e3e4cbe38c5368e0e"
       }
     },
     {
@@ -153057,8 +153057,8 @@
       },
       "toolContracts": {
         "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
-        "create_product": "sha256:6fddf7356d60ab9ac98a5ad4f79f84bf4603262251b6061a570cf5e10915517d",
-        "get_product": "sha256:75ac9203377970178379d9ca1955043e7b16ecaa7d48ba1fd5e843f6cd29e669",
+        "create_product": "sha256:cff846371e0f4f6eef219c66a7a96f301ee4f933be12a24182dda70636d335ff",
+        "get_product": "sha256:285670da3637ca5d95027d29ccf998e88c8791f555d1a8526b3bd84227d3145a",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
@@ -153125,7 +153125,7 @@
         "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
-        "get_product": "sha256:75ac9203377970178379d9ca1955043e7b16ecaa7d48ba1fd5e843f6cd29e669",
+        "get_product": "sha256:285670da3637ca5d95027d29ccf998e88c8791f555d1a8526b3bd84227d3145a",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:1d67ef21d2f5bb65697f5ccd578c8531794f88b21556e288e1b78fe8d33ec92a",
@@ -153141,7 +153141,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:6fddf7356d60ab9ac98a5ad4f79f84bf4603262251b6061a570cf5e10915517d",
+        "create_product": "sha256:cff846371e0f4f6eef219c66a7a96f301ee4f933be12a24182dda70636d335ff",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
@@ -153167,14 +153167,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
-        "get_product": "sha256:75ac9203377970178379d9ca1955043e7b16ecaa7d48ba1fd5e843f6cd29e669",
+        "get_product": "sha256:285670da3637ca5d95027d29ccf998e88c8791f555d1a8526b3bd84227d3145a",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:03d5ab930fab100098190ff24188d17488a8fe3670dc015ac7b66b0c14af70bc",
-        "update_product": "sha256:cb86a2c19b9293552815c1369a3aa8193b88ba164f15d7df8f23de216cd05bea"
+        "update_product": "sha256:4b03c69890bfed245f7c2eb3d9fdbebca90c6c6e59efae9e3e4cbe38c5368e0e"
       }
     },
     {
@@ -153193,7 +153193,7 @@
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:f9f07e8c1e7e057c6dd5a11da60f2f774950704994eb2f3a6163443bce3d66f3",
-        "update_product": "sha256:cb86a2c19b9293552815c1369a3aa8193b88ba164f15d7df8f23de216cd05bea",
+        "update_product": "sha256:4b03c69890bfed245f7c2eb3d9fdbebca90c6c6e59efae9e3e4cbe38c5368e0e",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -153209,14 +153209,14 @@
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:a9369775ee0da2b397a53aa3677d2371dbd7becbc35a0b2b9fc590a93f4f1fd7",
-        "get_product": "sha256:75ac9203377970178379d9ca1955043e7b16ecaa7d48ba1fd5e843f6cd29e669",
+        "get_product": "sha256:285670da3637ca5d95027d29ccf998e88c8791f555d1a8526b3bd84227d3145a",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
-        "update_product": "sha256:cb86a2c19b9293552815c1369a3aa8193b88ba164f15d7df8f23de216cd05bea"
+        "update_product": "sha256:4b03c69890bfed245f7c2eb3d9fdbebca90c6c6e59efae9e3e4cbe38c5368e0e"
       }
     }
   ]

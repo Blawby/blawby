@@ -881,7 +881,7 @@ function stayHomesFrom<T extends StayHomeSelection>(
     return project({
       ...row.can_manage_unit === undefined ? {} : { can_manage_unit: Number(row.can_manage_unit) === 1, removed_at: nullableText(row.removed_at) }, unit_id: nullableText(row.unit_id), product_id: String(row.product_id), variant_id: variants[0]!, name: String(row.name), internal_name: row.internal_name, location_id: String(row.location_id), timezone: String(row.timezone),
       currency: row.default_currency, base_price_minor: base ? base.unit_amount : null, base_price_tax_behavior: base ? base.tax_behavior : null,
-      min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent),
+      min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent, row.confirmation_mode),
       ...readStayRestrictedWeekdays(row),
       address: stayAddress(row.address),
       cancellation_policy: nullableText(row.cancellation_policy) as StayCancellationPolicy | null,
@@ -5252,7 +5252,7 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
   const review = home.confirmation_mode === 'review'
   const hours = rules?.booking_lead_time ?? 0
   const window = rules?.max_days_notice ?? -1
-  const lastAvailableNight = window > 0 && !(review && rules?.allow_rtb_beyond_max_days_notice) ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
+  const lastAvailableNight = window > 0 && !rules?.allow_rtb_beyond_max_days_notice ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
   const withinWindow = (day: string) => window !== 0 && (lastAvailableNight === null || day <= lastAvailableNight)
   const maximum = rules?.default_max_nights ?? null
   const longerRequests = maximum !== null && maximum >= LONG_TERM_STAY_NIGHTS && rules?.allow_rtb_above_max_nights === true
@@ -5260,13 +5260,11 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
   const occupied = new Set(buffer > 0 ? claimedNights(results[1]?.results).map(({ date }) => Date.parse(`${date}T00:00:00Z`)) : [])
   const arrivalMs = (day: string) => localDateTimeToInstant(day, home.check_in_time ?? '00:00', home.timezone, 'earlier').getTime()
   const shortNotice = (day: string) => hours > 0 && arrivalMs(day) - now.getTime() < hours * 3_600_000
-  // On Instant Book a notice of whole days can take requests inside it; a same-day cutoff closes the arrival.
-  const noticeRequests = rules?.allow_rtb_below_booking_lead_time === true && (review || hours >= 24)
   return {
     withinWindow,
     arrivalRefusal(day: string): PublicStayNight['arrival_refusal'] {
       if (!withinWindow(day)) return 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
-      if (shortNotice(day) && !noticeRequests) return 'STAY_ADVANCE_NOTICE_REQUIRED'
+      if (shortNotice(day) && !rules?.allow_rtb_below_booking_lead_time) return 'STAY_ADVANCE_NOTICE_REQUIRED'
     },
     preparation: (night: Pick<StayNight, 'date' | 'available'>) => {
       if (!night.available) return false

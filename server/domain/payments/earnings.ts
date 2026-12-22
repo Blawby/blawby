@@ -142,16 +142,18 @@ export function preparePaymentPerformance(
     const products = ownerPicturesFromRows(organizationId, 'product', productIds, productMedia!.results, false)
     const locations = ownerPicturesFromRows(organizationId, 'business_location', locationIds, locationMedia!.results, false)
     const byTitle = new Map<string, { title: string; image_url: string | null; paid: number; count: number }>()
-    for (const payment of payments) {
+    // What the month kept, payment by payment: one given back whole is not a payment here, nor part of an average or an offering.
+    const kept = payments.filter(payment => payment.captured_amount > payment.refunded_amount)
+    for (const payment of kept) {
       const snapshot = paymentSnapshot(payment)
       // An order earns for each product it sold, not under its "X and 1 more" title: what it kept is shared across its lines by their amounts.
       const order = (snapshot as { order?: { lines: Array<{ title: string; amount: number }> } }).order
       if (order?.lines.length) {
-        const kept = payment.captured_amount - payment.refunded_amount
+        const net = payment.captured_amount - payment.refunded_amount
         const total = order.lines.reduce((sum, line) => sum + line.amount, 0)
-        let left = kept
+        let left = net
         order.lines.forEach((line, index) => {
-          const share = index === order.lines.length - 1 ? left : total ? Math.round(kept * line.amount / total) : 0
+          const share = index === order.lines.length - 1 ? left : total ? Math.round(net * line.amount / total) : 0
           left -= share
           const entry = byTitle.get(line.title) ?? { title: line.title, image_url: null, paid: 0, count: 0 }
           entry.paid += share
@@ -175,7 +177,7 @@ export function preparePaymentPerformance(
     const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1, account.timezone) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
     return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null ? null : account.payouts_connected === 1, months,
-      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
+      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items: [...byTitle.values()].filter(item => item.paid > 0).sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
       recent_payments: payments.slice(0, 3).map(payment => ({
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
           : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
@@ -190,8 +192,8 @@ export function preparePaymentPerformance(
         { key: 'net', label: `${platformText(locale, 'cms.total')} (${currency})`, display: paymentMoney(selected.total - selected.upcoming, currency, locale) },
       ],
       statistics: [
-        { key: 'payments', label: platformText(locale, 'cms.payments'), display: new Intl.NumberFormat(locale).format(payments.length) },
-        { key: 'average_payment', label: platformText(locale, 'cms.average_payment'), display: payments.length ? paymentMoney(Math.round(payments.reduce((sum, payment) => sum + payment.captured_amount, 0) / payments.length), currency, locale) : '—' },
+        { key: 'payments', label: platformText(locale, 'cms.payments'), display: new Intl.NumberFormat(locale).format(kept.length) },
+        { key: 'average_payment', label: platformText(locale, 'cms.average_payment'), display: kept.length ? paymentMoney(Math.round(kept.reduce((sum, payment) => sum + payment.captured_amount - payment.refunded_amount, 0) / kept.length), currency, locale) : '—' },
       ],
     }
   }

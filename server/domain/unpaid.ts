@@ -44,11 +44,11 @@ export const stayMoneyColumns = (alias: string, when = '1') => `
     json_extract(${alias}.rent_settings_json, '$.rent_due_day') AS rent_due_day,
     json_extract(${alias}.rent_settings_json, '$.rent_schedule') AS rent_schedule_json`
 
-/** Totals by installment for the calendar's overdue indicator. Receipt details belong to the reservation. */
+/** Totals by installment for the calendar's overdue indicator, refunds apart from receipts as stayMoney reads them. Receipt details belong to the reservation. */
 export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
   'offline_payments_json', (SELECT json_group_array(json_object('period_start', period_start, 'amount_minor', amount_minor)) FROM (
     SELECT period_start, SUM(amount_minor) AS amount_minor FROM offline_payments
-    WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start)),
+    WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start, amount_minor < 0)),
   'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
   'installments_json', json(${online}.installments_json),
   'rent_due_day', ${booking}.rent_due_day,
@@ -71,6 +71,8 @@ export interface StayMoney {
   /** What the guest still owes. A refund the host sends is money given back, never a new balance. */
   balance_minor: number
   payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null
+  /** Under a rent schedule, the nights its billed months cover; none once a refund has cut into the rent of one, beyond what was paid above it. */
+  billed_nights: { from: string; to: string } | null
 }
 
 export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date()): StayMoney {
@@ -98,7 +100,8 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const status = isChannelManagedStay(stay) ? null
     : balance_minor > 0 ? received === 0 ? 'unpaid' : 'partial'
       : !ongoing_rent && paid > stay.total_minor ? 'overpaid' : 'paid'
-  return { payments, online_payments: online, installments, paid_minor: paid, refunded_minor: refunded, ongoing_rent, balance_minor, payment_status: status }
+  return { payments, online_payments: online, installments, paid_minor: paid, refunded_minor: refunded, ongoing_rent, balance_minor, payment_status: status,
+    billed_nights: schedule && installments?.length && refunded <= returnedExcess ? { from: installments[0]!.period_start, to: installments.at(-1)!.period_end } : null }
 }
 
 /**

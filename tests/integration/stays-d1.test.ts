@@ -1,3 +1,4 @@
+import { createReservationWebhook } from '../../server/domain/reservation-webhooks.ts'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
@@ -406,6 +407,7 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
   const { runtime, db, env } = await boot()
   try {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    await createReservationWebhook(db, env, ORG, { url: 'https://receiver.example/stays' })
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'a', check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
     await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'b', check_in_date: '2026-11-10', check_out_date: '2026-11-12', ...guest })
     const beforeEmptyEdit = await getStay(db, manager, stay.id)
@@ -446,6 +448,15 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
     assert(afterCancellation.nights.every(night => night.booking_id !== stay.id))
     await assert.rejects(updateStay(db, env, manager, stay.id, { version: 4, adults: 1 }), code('STAY_NOT_EDITABLE'))
     assert.equal(afterCancellation.stays.some(row => row.booking_id === stay.id), false)
+    const webhooks = await db.prepare(`SELECT event_name, json_extract(payload_json, '$.data.version') AS version
+      FROM activity_entries WHERE organization_id = ? AND json_extract(payload_json, '$.data.booking_id') = ?
+      ORDER BY version`).bind(ORG, stay.id).all()
+    assert.deepEqual(webhooks.results, [
+      { event_name: 'reservation.created', version: 1 },
+      { event_name: 'reservation.updated', version: 2 },
+      { event_name: 'reservation.updated', version: 3 },
+      { event_name: 'reservation.cancelled', version: 4 },
+    ])
     const audit = await db.prepare("SELECT event_name FROM activity_entries WHERE organization_id = ? AND event_name LIKE 'stay.%' ORDER BY occurred_at, event_name").bind(ORG).all<{ event_name: string }>()
     assert.deepEqual(audit.results.map(row => row.event_name).sort(), ['stay.cancelled', 'stay.created', 'stay.created', 'stay.updated', 'stay.updated'])
   } finally {

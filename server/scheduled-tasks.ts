@@ -8,15 +8,18 @@ interface ScheduledTaskDefinition {
 
 export type ScheduledTaskName =
   | 'google-places-sync'
+  | 'reservation-webhooks'
 
 type TaskLoader = () => Promise<{ default: ScheduledTaskDefinition }>
 
 /** The single source of truth for cron-to-task dispatch in Nitro's scheduled hook. */
 export const SCHEDULED_TASKS: Readonly<Record<string, readonly ScheduledTaskName[]>> = {
+  '* * * * *': ['reservation-webhooks'],
   '0 0 * * SUN': ['google-places-sync'],
 }
 
 const TASK_LOADERS: Readonly<Record<ScheduledTaskName, TaskLoader>> = {
+  'reservation-webhooks': async () => import('./tasks/reservation-webhooks'),
   'google-places-sync': async () => import('./tasks/google-places-sync'),
 }
 

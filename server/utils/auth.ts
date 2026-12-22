@@ -239,6 +239,7 @@ export interface CloudflareEnv extends ChannexEnv {
   ASSETS?: Fetcher
   GUEST_INBOX_HUBS?: DurableObjectNamespace
   /** Cloudflare's queue of what writes announce (server/events.ts). */
+  RESERVATION_WEBHOOKS?: Pick<Queue<import('~/server/domain/reservation-webhooks').ReservationWebhookDelivery>, 'sendBatch'>
   EVENTS?: import('~/server/events').EventsEnv['EVENTS']
   /** The serial queue that runs Airbnb sync and disconnect steps (server/integrations/channex/airbnb-sync.ts). */
   AIRBNB_SYNC?: import('~/server/events').AirbnbSyncEnv['AIRBNB_SYNC']

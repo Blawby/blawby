@@ -5,7 +5,6 @@ import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
-import organizationQaRoute from '../../server/api/editor/organizations/[organization_id]/qa.get.ts'
 import createOrganizationQaRoute from '../../server/api/editor/organizations/[organization_id]/qa.post.ts'
 import updateOrganizationQaRoute from '../../server/api/editor/organizations/[organization_id]/qa/[qa_id].patch.ts'
 import reorderOrganizationQaRoute from '../../server/api/editor/organizations/[organization_id]/qa/reorder.post.ts'
@@ -40,7 +39,7 @@ async function boot() {
   return { runtime, db }
 }
 
-test('organization Q&A route finds a page record by id without widening tenant access', async () => {
+test('organization Q&A routes save page records without widening tenant access', async () => {
   const { runtime, db } = await boot()
   try {
     const password = 'LocalQaRouteProof123!'
@@ -63,49 +62,36 @@ test('organization Q&A route finds a page record by id without widening tenant a
     assert.equal(login.status, 200)
     const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
     const app = new H3()
-    app.get('/api/editor/organizations/:organization_id/qa', organizationQaRoute)
     app.post('/api/editor/organizations/:organization_id/qa', createOrganizationQaRoute)
     app.patch('/api/editor/organizations/:organization_id/qa/:qa_id', updateOrganizationQaRoute)
     app.post('/api/editor/organizations/:organization_id/qa/reorder', reorderOrganizationQaRoute)
     app.post('/api/editor/organizations/:organization_id/locations/:location_id/qa/reorder', reorderLocationQaRoute)
-    const request = (org: string, query = '', authenticated = true) => app.request(Object.assign(new Request(`https://proof.example/api/editor/organizations/${org}/qa${query}`, {
-      headers: authenticated ? { cookie } : {},
-    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-
-    const found = await request(ORG, `?id=${pricingId}`)
-    assert.equal(found.status, 200)
-    const { qa } = await found.json() as { qa: Array<{ id: string; page_path: string; answer: string }> }
-    assert.deepEqual(qa.map(row => row.id), [pricingId])
-    assert.equal(qa[0]?.page_path, '/pricing')
-    assert.equal(qa[0]?.answer, 'Pricing answer')
-    assert.deepEqual((await (await request(ORG)).json()).qa.map((row: { id: string }) => row.id), [generalId])
-    assert.deepEqual((await (await request(ORG, '?page_path=%2Fpricing')).json()).qa.map((row: { id: string }) => row.id), [pricingId])
-    for (const id of [otherId, 'unknown-qa-id']) {
-      const response = await request(ORG, `?id=${id}`)
-      assert.equal(response.status, 200)
-      assert.deepEqual(await response.json(), { qa: [] })
-    }
-    assert.equal((await request(OTHER_ORG, `?id=${otherId}`)).status, 404)
-    assert.equal((await request(ORG, `?id=${pricingId}`, false)).status, 401)
+    const byId = (id: string) => listQa(db, ORG, null, false, null, undefined, id)
+    assert.deepEqual((await byId(pricingId)).map(row => [row.id, row.page_path, row.answer]), [[pricingId, '/pricing', 'Pricing answer']])
+    assert.deepEqual((await listQa(db, ORG, null)).map(row => row.id), [generalId])
+    assert.deepEqual((await listQa(db, ORG, null, false, '/pricing')).map(row => row.id), [pricingId])
+    for (const id of [otherId, 'unknown-qa-id']) assert.deepEqual(await byId(id), [])
     // Another organization's writers neither edit nor delete this one's Q&A.
     const elsewhere = { organizationId: OTHER_ORG, locationId: null, pagePath: '/pricing' }
     await assert.rejects(updateQa(db, elsewhere, pricingId, { answer: 'stolen' }, null), /Q&A not found/)
     assert.equal((await deleteQa(db, elsewhere, pricingId)).status, 404)
-    const mutate = (path: string, method: string, body: unknown) => app.request(Object.assign(new Request(`https://proof.example/api/editor/organizations/${ORG}/qa${path}`, {
-      method, headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    const mutate = (path: string, method: string, body: unknown, org = ORG, authenticated = true) => app.request(Object.assign(new Request(`https://proof.example/api/editor/organizations/${org}/qa${path}`, {
+      method, headers: { ...(authenticated ? { cookie } : {}), 'content-type': 'application/json' }, body: JSON.stringify(body),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal((await mutate(`/${otherId}`, 'PATCH', { answer: 'stolen', page_path: '/pricing' }, OTHER_ORG)).status, 404)
+    assert.equal((await mutate(`/${pricingId}`, 'PATCH', { answer: 'stolen', page_path: '/pricing' }, ORG, false)).status, 401)
     const createdResponse = await mutate('', 'POST', { question: 'Who answers?', answer: 'The legal team.', page_path: '/pricing', created_by: 'spoofed-user' })
     assert.equal(createdResponse.status, 201)
     const createdId = (await createdResponse.json() as { id: string }).id
     const createdRow = await db.prepare('SELECT created_by, updated_by, updated_at FROM content_documents WHERE id = ?').bind(createdId).first<{ created_by: string; updated_by: string; updated_at: string }>()
     assert.equal(createdRow?.created_by, 'qa-owner')
     assert.equal(createdRow?.updated_by, 'qa-owner')
-    const readCreated = (await (await request(ORG, `?id=${createdId}`)).json()).qa[0]
+    const readCreated = (await byId(createdId))[0]!
     assert.equal(readCreated.answer_author, 'QA Owner')
-    assert.match(readCreated.answer_date, /^\d{4}-\d{2}-\d{2}T/)
+    assert.match(readCreated.answer_date!, /^\d{4}-\d{2}-\d{2}T/)
     const changed = await mutate(`/${createdId}`, 'PATCH', { answer: 'An attorney answers.', page_path: '/pricing', updated_by: 'spoofed-user' })
     assert.equal(changed.status, 200)
-    const readChanged = (await (await request(ORG, `?id=${createdId}`)).json()).qa[0]
+    const readChanged = (await byId(createdId))[0]!
     assert.equal(readChanged.answer, 'An attorney answers.')
     assert.equal(readChanged.answer_author, 'QA Owner')
     assert.notEqual(readChanged.answer_date, readCreated.answer_date)
@@ -122,7 +108,7 @@ test('organization Q&A route finds a page record by id without widening tenant a
     assert.deepEqual(JSON.parse(receipts.results[1]!.payload_json).afterState, { updated_at: readChanged.updated_at, status: 'published' })
     const hidden = await mutate(`/${createdId}`, 'PATCH', { status: 'hidden', page_path: '/pricing' })
     assert.equal(hidden.status, 200)
-    const hiddenRow = (await (await request(ORG, `?id=${createdId}`)).json()).qa[0]
+    const hiddenRow = (await byId(createdId))[0]!
     assert.equal(hiddenRow.status, 'hidden')
     const statusReceipt = await db.prepare("SELECT payload_json FROM activity_entries WHERE event_name = 'content.updated' AND json_extract(payload_json, '$.entityId') = ? ORDER BY occurred_at DESC, id DESC LIMIT 1").bind(createdId).first<string>('payload_json')
     const statusPayload = JSON.parse(statusReceipt!)
@@ -133,7 +119,7 @@ test('organization Q&A route finds a page record by id without widening tenant a
     const reordered = await mutate('/reorder', 'POST', { page_path: '/pricing', updates: order, updated_by: 'spoofed-user' })
     assert.equal(reordered.status, 200)
     assert.deepEqual(await reordered.json(), { updated: 2 })
-    const ordered = (await (await request(ORG, '?page_path=%2Fpricing')).json()).qa as Array<{ id: string; sort_order: number; updated_at: string; status: string }>
+    const ordered = await listQa(db, ORG, null, false, '/pricing')
     assert.deepEqual(ordered.map(row => ({ id: row.id, sort_order: row.sort_order })), order)
     for (const row of ordered) {
       assert.equal(await db.prepare('SELECT updated_by FROM content_documents WHERE id = ?').bind(row.id).first('updated_by'), 'qa-owner')
@@ -156,7 +142,7 @@ test('organization Q&A route finds a page record by id without widening tenant a
         membership: { id: 'qa-member', organizationId: ORG, userId: 'qa-owner', role: 'owner' } },
     } as McpExecutorContext)
     assert.deepEqual(mcpOrder, { updated: 1 })
-    assert.equal((await (await request(ORG, `?id=${pricingId}`)).json()).qa[0].sort_order, 12)
+    assert.equal((await byId(pricingId))[0]!.sort_order, 12)
     const mcpActor = await db.prepare("SELECT actor_user_id FROM activity_entries WHERE event_name='content.updated' AND json_extract(payload_json,'$.entityId')=? ORDER BY occurred_at DESC,id DESC LIMIT 1").bind(pricingId).first('actor_user_id')
     assert.equal(mcpActor, 'qa-owner')
     await db.prepare("INSERT INTO business_locations (id,organization_id,slug,title,timezone) VALUES ('qa-office',?,'office','Office','Asia/Bangkok')").bind(ORG).run()

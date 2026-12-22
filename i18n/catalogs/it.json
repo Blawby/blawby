@@ -2942,6 +2942,8 @@
   "cms.stay_setup_amenities": "Indica quali servizi offre il tuo alloggio",
   "cms.stay_setup_photos": "Aggiungi foto del tuo alloggio",
   "cms.stay_setup_photos_detail": "Ti servono {count} foto per continuare. Potrai aggiungerne altre o modificarle in seguito.",
+  "cms.homes_need_photos": "Aggiungi almeno {count} foto per pubblicare: {homes}.",
+  "cms.homes_need_nightly_price": "Imposta un prezzo a notte per pubblicare: {homes}.",
   "cms.stay_setup_title": "Dai un titolo al tuo annuncio",
   "cms.stay_setup_title_detail": "Scegli un titolo breve che aiuti gli ospiti a riconoscere il tuo alloggio.",
   "cms.stay_setup_highlights": "Cosa rende speciale il tuo alloggio?",

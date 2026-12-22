@@ -4441,6 +4441,8 @@ export default {
     "stay_setup_amenities": "Tell guests what your place offers",
     "stay_setup_photos": "Add photos of your place",
     "stay_setup_photos_detail": "You’ll need {count} photos to continue. You can add more or change them later.",
+    "homes_need_photos": "Add at least {count} photos to publish: {homes}.",
+    "homes_need_nightly_price": "Set a nightly price to publish: {homes}.",
     "stay_setup_title": "Give your listing a title",
     "stay_setup_title_detail": "Choose a short title that helps guests recognize your place.",
     "stay_setup_highlights": "What stands out about your place?",

@@ -347,8 +347,9 @@ type TransactionEntry = { source: 'payment' | 'offline'; id: string; sort_at: st
  * The newer band is read whole on the first page and kept by the business's clock; the pages after it are full until the older band ends the period.
  * A period that depends on the clock (the last 12 months) names the days it can start on (`from` to `from_latest`) and end on (`through_earliest`
  * to `through`); the bands cover them all and `read` takes the one the clock decides.
+ * `blawby_only` leaves out the payments a host recorded.
  */
-export function preparePaymentTransactions(organization: string | { sql: string }, input: { from: string; from_latest?: string; through: string; through_earliest?: string; after?: string; limit?: number; all?: true; location_id?: string; earnings_type?: 'paid' | 'refunded' }) {
+export function preparePaymentTransactions(organization: string | { sql: string }, input: { from: string; from_latest?: string; through: string; through_earliest?: string; after?: string; limit?: number; all?: true; location_id?: string; earnings_type?: 'paid' | 'refunded'; blawby_only?: boolean }) {
   const fromLatest = input.from_latest ?? input.from, throughEarliest = input.through_earliest ?? input.through
   if (![input.from, fromLatest, input.through, throughEarliest].every(isValidCalendarDate) || input.from > fromLatest || throughEarliest > input.through || fromLatest > throughEarliest) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a valid period', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'from' } })
   const limit = Math.min(input.limit ?? 50, 100)
@@ -364,13 +365,13 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   // A payment that charged nothing is not a transaction when it is an order's or never became a booking or order; a booking's is listed in any state.
   const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json
       FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
-        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))
+        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))${input.blawby_only ? '' : `
     UNION ALL
     SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL, NULL, NULL
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
       WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on <= ?
-        AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))`,
-  params: [...orgParams, olderStart, newerEnd, location, location, type, type, ...orgParams, input.from, input.through, location, location, type, type] }
+        AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))`}`,
+  params: [...orgParams, olderStart, newerEnd, location, location, type, type, ...input.blawby_only ? [] : [...orgParams, input.from, input.through, location, location, type, type]] }
   const order = 'ORDER BY sort_at DESC, id DESC'
   // The newer band, whole, on the first page; the rest a page at a time below it (and below the cursor), with one more to say whether a page follows.
   const newer: BatchQuery | null = after || input.all ? null : { query: `SELECT * FROM (${entries.query}) WHERE sort_at >= ? ${order}`, params: [...entries.params!, newerStart] }
@@ -420,7 +421,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
       payments: listed.map((entry): TransactionRow => {
         const picture = entry.source === 'payment' ? cardPictures.get(entry.id) : offlinePictures.get(entry.id)
         if (!picture) throw new Error(`Transaction ${entry.id} is missing from its business`)
-        return { id: entry.id, kind: entry.source, day: dayOf(entry), created_at: entry.sort_at, method: entry.method,
+        return { id: entry.id, kind: entry.source, day: dayOf(entry), created_at: entry.source === 'payment' ? entry.sort_at : null, method: entry.method,
           currency: entry.currency, amount: entry.paid, captured_amount: entry.paid, refunded_amount: entry.refunded,
           capture_balance: entry.capture_balance_json ? JSON.parse(entry.capture_balance_json) : null,
           separately_billed_costs: billedCosts.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),

@@ -107,9 +107,11 @@ test('transactions are the money of the business\'s own days, as its months coun
     assert.deepEqual(farCsv.split('\n').slice(1).map(line => line.split(',').slice(0, 2).join(',')), ['"2026-05-31","Paid"'])
     assert.equal((await (await get('/api/dashboard/payments?org=org-a&view=transactions_export&from=2026-06-01&through=2026-06-30')).text()).split('\n').length, 1)
 
-    // The released Android app names the period by the UTC midnights its days start on, the last one past it, and dates each line by created_at.
-    const released = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-03-01T00:00:00Z&to=2026-04-01T00:00:00Z')).json() as { payments: Array<{ id: string; created_at: string }> }
-    assert.deepEqual(released.payments.map(row => [row.id, row.created_at.slice(0, 10)]), [['a-before', '2026-03-31'], ['cash-march', '2026-03-15'], ['pay-march', '2026-02-28']])
+    // The released Android app names the period by the UTC midnights its days start on, the last one past it, dates each line by created_at, and refuses the
+    // page if a line's refund is more than its payment. It lists Blawby payments alone: not the cash recorded in March or given back in February.
+    const released = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-02-01T00:00:00Z&to=2026-04-01T00:00:00Z')).json() as { payments: Array<{ id: string; created_at: string; captured_amount: number; refunded_amount: number }> }
+    assert.deepEqual(released.payments.map(row => [row.id, row.created_at.slice(0, 10)]), [['a-before', '2026-03-31'], ['pay-march', '2026-02-28'], ['pay-february', '2026-02-28']])
+    assert.ok(released.payments.every(row => row.captured_amount >= row.refunded_amount && row.refunded_amount >= 0))
 
     // The export dates each line by the business's day.
     const csv = await (await get('/api/dashboard/payments?org=org-a&view=transactions_export&from=2026-03-01&through=2026-03-31')).text()

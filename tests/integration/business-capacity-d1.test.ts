@@ -307,7 +307,12 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.equal((await activate({ ...review.terms, amount_minor: 0 })).status, 409)
     // A failure on the final home must leave all three commercially inactive.
     await updateStayHome(env, db, manager('grower'), drafts[2]!, { base_price_minor: null })
-    assert.equal((await activate(review.terms)).status, 409)
+    await db.prepare("DELETE FROM media_placements WHERE id = ?").bind(`${drafts[1]!}-photo-4-placement`).run()
+    // It names the home each need belongs to.
+    const refused = await activate(review.terms)
+    assert.deepEqual([refused.status, (await refused.json() as { message: string }).message], [409, 'Set a nightly price to publish: Home g-4. Add at least 5 photos to publish: Home g-3.'])
+    await db.prepare("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order) VALUES (?, 'grower', 'product', ?, 'gallery', ?, 4)")
+      .bind(`${drafts[1]!}-photo-4-placement`, drafts[1]!, `${drafts[1]!}-photo-4`).run()
     assert.deepEqual(await Promise.all(drafts.map(async id => (await getProduct(db, 'grower', id)).stay!.live)), [false, false, false])
     await updateStayHome(env, db, manager('grower'), drafts[2]!, { base_price_minor: 150_00 })
     const accepted = await activate(review.terms)

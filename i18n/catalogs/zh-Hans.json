@@ -2942,6 +2942,8 @@
   "cms.stay_setup_amenities": "告诉房客您的房源提供哪些设施",
   "cms.stay_setup_photos": "添加房源照片",
   "cms.stay_setup_photos_detail": "需要 {count} 张照片才能继续。之后可以添加更多或更改。",
+  "cms.homes_need_photos": "发布前请至少添加 {count} 张照片：{homes}",
+  "cms.homes_need_nightly_price": "发布前请设置每晚价格：{homes}",
   "cms.stay_setup_title": "为房源起个标题",
   "cms.stay_setup_title_detail": "选择一个简短的标题，方便房客识别您的房源。",
   "cms.stay_setup_highlights": "您的房源有哪些亮点？",

@@ -53,10 +53,11 @@ export default defineHandler(async event => {
   } catch (error) {
     throw productPublicationWriteError(error)
   }
-  if (jobs) await jobs.dispatch()
+  // The publications are saved whatever the queue then answers, so other open dashboards hear of them first.
   const updated_at = new Date().toISOString()
   for (const home of publications) {
     await publishStayInvalidation(env, { type: 'stay.changed', organization_id: organization.id, product_id: home.product_id, location_id: home.location_id, booking_id: null }, { updated_at })
   }
+  if (jobs) await jobs.dispatch()
   return jsonResponse({ product_ids: body.data.product_ids, sync_requested: Boolean(listingIds.length) })
 })

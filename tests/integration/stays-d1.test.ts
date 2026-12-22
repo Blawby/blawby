@@ -1600,11 +1600,11 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     t.mock.timers.setTime(localDateTimeToInstant(date(7), '16:00', 'America/Denver', 'earlier').getTime() - 168 * 3_600_000)
     await saveRules(cabin.id, rules)
     await saveRules(instant.id, { ...rules, ...Object.fromEntries(cases.map(({ field }) => [field, true])) })
-    // Requests for longer stays are offered on Instant Book too, as Airbnb's: a stay beyond the maximum becomes a request the host approves,
-    // one within it still books instantly, and the calendar, the quote and the booking write apply the same rule.
+    // Requests for longer stays and inside the advance notice are offered on Instant Book too, as Airbnb's: a stay past either becomes a request the host approves,
+    // one within both still books instantly, and the calendar, the quote and the booking write apply the same rule.
     for (const { from, to, boundary, field, code } of cases) {
-      const longer = code === 'STAY_MAX_NIGHTS'
-      if (longer) {
+      const requested = code !== 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
+      if (requested) {
         await accepted(await quote(instant.slug, from, to), to - from, 'review')
         const asInstant = await submit(instant.slug, 'instant', from, to, `instant-${code}`)
         assert.equal(asInstant.status, 409, await asInstant.clone().text())
@@ -1615,8 +1615,8 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       }
       await accepted(await quote(instant.slug, ...boundary), boundary[1] - boundary[0], 'instant')
       const first = (await calendar(instant.slug, from, to)).nights[0]
-      assert.equal(first?.closed_to_arrival, !longer)
-      assert.equal(first?.arrival_refusal, longer ? undefined : code)
+      assert.equal(first?.closed_to_arrival, !requested)
+      assert.equal(first?.arrival_refusal, requested ? undefined : code)
       // The Instant Book home takes requests for longer stays throughout: no night of it has a maximum a guest is refused at.
       assert.equal(first?.max_stay, null)
       assert.equal((await calendar(instant.slug, ...boundary)).nights[0]?.closed_to_arrival, false)
@@ -1640,8 +1640,28 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await saveRules(cabin.id, { ...rules, allow_rtb_beyond_max_days_notice: true })
     await accepted(await quote(cabin.slug, 60, 62), 2)
     assert.equal((await calendar(cabin.slug, 61, 63)).nights[0]?.available, true)
+    // One millisecond later day seven is inside the notice: a request while the home takes them, which holds its nights unconfirmed, and refused at the quote and the booking write once it does not.
     t.mock.timers.setTime(Date.now() + 1)
-    await refusal(await quote(instant.slug, 7, 9), 'STAY_ADVANCE_NOTICE_REQUIRED')
+    await accepted(await quote(instant.slug, 7, 9), 2, 'review')
+    const shortNotice = await submit(instant.slug, 'review', 7, 9, 'instant-short-notice')
+    assert.ok(shortNotice.ok, await shortNotice.clone().text())
+    assert.deepEqual(await db.prepare('SELECT status, request_status FROM bookings WHERE organization_id = ? AND product_id = ?').bind(ORG, instant.id).all().then(({ results }) => results),
+      [{ status: 'pending', request_status: 'awaiting_approval' }])
+    await saveRules(instant.id, rules)
+    await refusal(await quote(instant.slug, 5, 7), 'STAY_ADVANCE_NOTICE_REQUIRED')
+    for (const method of ['instant', 'review'] as const) await refusal(await submit(instant.slug, method, 5, 7, `instant-notice-${method}`), 'STAY_ADVANCE_NOTICE_REQUIRED')
+    // An arrival whose check-in time has passed is refused whether or not the home takes short-notice requests, and with no notice set.
+    const beforeArrival = Date.now()
+    t.mock.timers.setTime(localDateTimeToInstant(date(0), '16:00', 'America/Denver', 'earlier').getTime() + 1)
+    for (const [calendar_rules, expected] of [[{ ...rules, allow_rtb_below_booking_lead_time: true }, 'STAY_REQUEST_CHECK_IN_PASSED'], [rules, 'STAY_ADVANCE_NOTICE_REQUIRED'], [{}, 'STAY_REQUEST_CHECK_IN_PASSED']] as const) {
+      await saveRules(instant.id, calendar_rules)
+      for (const response of [await quote(instant.slug, 0, 2), await submit(instant.slug, 'review', 0, 2, `instant-passed-${expected}`)]) {
+        assert.equal(response.status, expected === 'STAY_REQUEST_CHECK_IN_PASSED' ? 409 : 422, await response.clone().text())
+        assert.equal((await response.json()).data.code, expected)
+      }
+      assert.equal((await calendar(instant.slug, 0, 2)).nights[0]?.closed_to_arrival, true)
+    }
+    t.mock.timers.setTime(beforeArrival)
     await saveRules(cabin.id, { default_max_nights: 27, allow_rtb_above_max_nights: true })
     await refusal(await quote(cabin.slug, 10, 38), 'STAY_MAX_NIGHTS')
     // An Instant Book home that does not take requests for longer stays refuses one, at the quote and the booking write.
@@ -2429,16 +2449,16 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       assert.deepEqual(await quote(ineligible), [15_000, 15_000])
     }
 
-    for (const [stored, displayed, summary, default_max_nights] of [[-81.4, '-81', '-81% · $28', 21], [71.94, '72', '+72% · $258', 22]] as const) {
+    for (const [stored, displayed, percent, price, default_max_nights] of [[-81.4, '-81', '-81%', '$28', 21], [71.94, '72', '+72%', '$258', 22]] as const) {
       // Seed the migration's persisted representation. Host edits are limited to ±50%.
       await db.prepare('UPDATE product_booking_configs SET weekend_adjustment_percent = ? WHERE product_id = ?').bind(stored, cabin.id).run()
       const weekend = await readStaySettings('/weekend', 'pricing')
       assert.equal(weekend.fields[0]?.value, displayed)
       assert.equal(weekend.fields[0]?.figure?.consequence?.saved_percent, stored)
-      assert.equal((await readStaySettings('', 'pricing')).rows.find(row => row.id === 'weekend')?.summary, summary)
+      assert.partialDeepStrictEqual((await readStaySettings('', 'pricing')).rows.find(row => row.id === 'weekend'), { value: percent, value_align: 'end', summary: `${price} for Fri and Sat` })
       const listingPrice = await hostRequest('GET', '/api/dashboard/catalog', undefined, { document: 'true', view: 'listing', product_id: cabin.id, screen: 'price' })
       assert.equal(listingPrice.status, 200, await listingPrice.clone().text())
-      assert.equal(catalogScreenDocumentSchema.parse(await listingPrice.json()).rows.find(row => row.id === 'weekend')?.summary, summary)
+      assert.equal(catalogScreenDocumentSchema.parse(await listingPrice.json()).rows.find(row => row.id === 'weekend')?.summary, `${percent} · ${price}`)
 
       const maximum = await readStaySettings('/maximum-nights', 'availability')
       assert.equal(maximum.commit?.kind, 'submit_request')

@@ -140,8 +140,21 @@ test('a home saves its booking method and each request exception at 375 px', asy
   const evidence = '.github/pr-evidence/booking-method-and-requests'
   await mkdir(evidence, { recursive: true })
   const availability = `${home}/availability`
-  // Requests for longer stays are offered beside Maximum nights on an Instant Book home too, as Airbnb's, and stay on under Approve all reservations.
+  // Requests for longer stays and inside the advance notice are offered on an Instant Book home too, as Airbnb's, and stay on under Approve all reservations.
   const longer = page.getByRole('switch', { name: 'Allow requests for longer stays', exact: true })
+  const allowRequests = async (path: string, label: string, choice: string) => {
+    await page.goto(`${availability}/${path}`)
+    await page.getByRole('radio', { name: choice, exact: true }).click()
+    const exception = page.getByRole('switch', { name: label, exact: true })
+    await expect(exception).not.toBeChecked()
+    await exception.click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === availability)
+    await page.goto(`${availability}/${path}`)
+    await expect(exception).toBeChecked()
+    await exception.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${evidence}/${path}-375.png`, animations: 'disabled' })
+  }
   await page.goto(`${availability}/maximum-nights`)
   await page.getByRole('spinbutton', { name: 'Maximum nights', exact: true }).fill('28')
   await expect(longer).not.toBeChecked()
@@ -152,6 +165,7 @@ test('a home saves its booking method and each request exception at 375 px', asy
   await expect(longer).toBeChecked()
   await longer.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${evidence}/maximum-nights-instant-375.png`, animations: 'disabled' })
+  await allowRequests('advance-notice', 'Allow requests inside the advance notice period', 'At least 2 days')
   await page.goto(home)
   await page.getByRole('link', { name: /^Booking settings/ }).click()
   const instant = page.getByRole('radio', { name: 'Instant Book', exact: true })
@@ -167,22 +181,9 @@ test('a home saves its booking method and each request exception at 375 px', asy
 
   await page.goto(`${availability}/maximum-nights`)
   await expect(longer).toBeChecked()
-  for (const { path, label, choice } of [
-    { path: 'advance-notice', label: 'Allow requests inside the advance notice period', choice: 'At least 2 days' },
-    { path: 'availability-window', label: 'Allow requests beyond the availability window', choice: '3 months' },
-  ]) {
-    await page.goto(`${availability}/${path}`)
-    await page.getByRole('radio', { name: choice, exact: true }).click()
-    const exception = page.getByRole('switch', { name: label, exact: true })
-    await expect(exception).not.toBeChecked()
-    await exception.click()
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page).toHaveURL(url => url.pathname === availability)
-    await page.goto(`${availability}/${path}`)
-    await expect(exception).toBeChecked()
-    await exception.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: `${evidence}/${path}-375.png`, animations: 'disabled' })
-  }
+  await page.goto(`${availability}/advance-notice`)
+  await expect(page.getByRole('switch', { name: 'Allow requests inside the advance notice period', exact: true })).toBeChecked()
+  await allowRequests('availability-window', 'Allow requests beyond the availability window', '3 months')
   await page.goto(`${availability}/preparation-time`)
   await expect(page.getByText('These nights are blocked before and after each reservation, for all bookings.', { exact: true })).toBeVisible()
   await page.screenshot({ path: `${evidence}/preparation-time-375.png`, animations: 'disabled' })

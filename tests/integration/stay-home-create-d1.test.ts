@@ -375,8 +375,9 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
       return response.status
     }
     const stored = await readSettings()
-    assert.deepEqual(stored.rows.slice(-5).map(row => [row.id, row.summary]), [
-      ['advance-notice', 'At least 36 hours'], ['preparation-time', '3 nights blocked before and after each reservation'], ['availability-window', '45 days'], ['restricted-check-in-checkout', 'None'],
+    assert.deepEqual(stored.rows.slice(-8).map(row => [row.id, row.summary]), [
+      ['advance-notice', 'At least 36 hours'], ['preparation-time', '3 nights blocked before and after each reservation'], ['availability-window', '45 days'],
+      ['gap-nights', 'Not set'], ['last-minute-window', 'Not set'], ['last-minute-minimum', 'Not set'], ['restricted-check-in-checkout', 'None'],
       ['connected-calendars', undefined],
     ])
     const connect = stored.rows.at(-1)!

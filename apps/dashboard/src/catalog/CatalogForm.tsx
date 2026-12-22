@@ -859,8 +859,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     setLists(current => ({ ...current, [field.key]: next }))
   }
   const stepShell = step && doc.setup_progress_label
-  const singleField = !step && !toggles.length && fields.length === 1
-  const focusedFigure = singleField && fields[0]!.figure
+  const main = fields.filter(field => field.choice_layout !== 'switch')
+  const singleField = !step && !toggles.length && main.length === 1
+  const focusedFigure = singleField && main[0]!.figure
   const summaryText = () => {
     const summary = doc.field_summary
     if (!summary) return ''
@@ -1060,7 +1061,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   }
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   return render(<View style={{ gap: 24, flexGrow: focusedFigure || doc.save_label && !doc.rows.length ? 1 : 0,
-    ...(focusedFigure ? { justifyContent: 'center', paddingBottom: 40 } : {}),
+    ...(focusedFigure ? { justifyContent: 'center', paddingBottom: main.length < fields.length ? 16 : 40 } : {}),
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
     {doc.unsaved_label && (dirty || !doc.saved_label) ? <Text style={{ color: ink.secondary }}>{doc.unsaved_label}</Text> : null}
     {introduction ? <View style={{ gap: 24 }}><Image testID="setup-introduction-art" source={image(introduction.image)} resizeMode="contain" style={{ width: '100%', height: 280 }} /><View>{introduction.progress ? <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{introduction.progress.label}</Text> : null}<SetupStepHeading title={introduction.title} detail={introduction.detail} ink={ink} /></View></View> : stepShell ? <SetupStepHeading title={step.title} detail={step.detail} ink={ink} /> : step ? <View style={{ gap: 10 }}>
@@ -1073,7 +1074,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     </View> : null}
     {!introduction && toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
-    <GroupedFields fields={(introduction ? [] : fields).filter(field => !fieldSheet?.fields.includes(field.key))} ink={ink} render={renderField} />
+    {focusedFigure && main.length < fields.length ? <><View style={{ flexGrow: 1, justifyContent: 'center' }}><GroupedFields fields={main} ink={ink} render={renderField} /></View><GroupedFields fields={fields.filter(field => !main.includes(field))} ink={ink} render={renderField} /></>
+      : <GroupedFields fields={(introduction ? [] : fields).filter(field => !fieldSheet?.fields.includes(field.key))} ink={ink} render={renderField} />}
     {fieldSheet ? (() => {
       const summary = doc.fields.find(field => field.key === fieldSheet.summary_field)
       const value = summary?.choices?.find(choice => choice.value === draft[summary.key])?.label

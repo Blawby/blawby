@@ -178,7 +178,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
-  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, date_chip_to: doc.date_chip_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act<T>(run: () => Promise<T>): Promise<boolean> {

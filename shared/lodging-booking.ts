@@ -29,9 +29,9 @@ const exceptionLabels = {
   max_days_notice: 'cms.allow_requests_beyond_availability_window',
 } as const
 
-/** Whether a home takes a request for a stay its rule would refuse. Requests for longer stays are offered on every home, as Airbnb's; the others only on a home that reviews each reservation. */
+/** Whether a home takes a request for a stay its rule would refuse. Requests for longer stays and inside the advance notice are offered on every home, as Airbnb's; beyond the availability window only on a home that reviews each reservation. */
 export function stayRequestExceptionOffered(home: { confirmation_mode: LodgingConfirmationMode }, field: typeof STAY_REQUEST_EXCEPTION_FIELDS[number]): boolean {
-  return field === 'allow_rtb_above_max_nights' || home.confirmation_mode === 'review'
+  return field !== 'allow_rtb_beyond_max_days_notice' || home.confirmation_mode === 'review'
 }
 
 export function stayRequestExceptionField(home: { confirmation_mode: LodgingConfirmationMode; calendar_rules: StayCalendarRules | null },
@@ -39,10 +39,11 @@ export function stayRequestExceptionField(home: { confirmation_mode: LodgingConf
   const setting = field.key.split('.').at(-1)! as keyof typeof requestExceptions
   if (!Object.hasOwn(requestExceptions, setting) || !stayRequestExceptionOffered(home, requestExceptions[setting])) return []
   const key = requestExceptions[setting]
+  const label = platformText(locale, exceptionLabels[setting])
   return [{
-    kind: 'toggle', inline_toggle: true, key: field.key.replace(/[^.]+$/u, key),
-    label: platformText(locale, exceptionLabels[setting]), value: String(home.calendar_rules?.[key] === true),
-    hint: platformText(locale, setting === 'default_max_nights' ? 'cms.longer_requests_minimum_maximum' : 'cms.review_each_reservation_request'),
+    kind: 'select', choice_layout: 'switch', hide_label: true, key: field.key.replace(/[^.]+$/u, key), label, value: String(home.calendar_rules?.[key] === true),
+    choices: [{ value: 'false', label, body: { [key]: false } }, { value: 'true', label, body: { [key]: true },
+      description: platformText(locale, setting === 'default_max_nights' ? 'cms.longer_requests_minimum_maximum' : 'cms.review_each_reservation_request') }],
   }]
 }
 

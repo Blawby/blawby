@@ -1494,6 +1494,7 @@
   "cms.for": "Cho",
   "cms.for_28_nights_or_more": "Cho kỳ lưu trú từ 28 đêm trở lên",
   "cms.for_less_than_28_nights": "Cho kỳ lưu trú dưới 28 đêm",
+  "cms.standard_stay_policies_include_24_hour_free_cancellation": "Mọi chính sách cho kỳ lưu trú tiêu chuẩn đều có thời hạn hủy miễn phí 24 giờ sau khi xác nhận, nếu kỳ lưu trú được xác nhận ít nhất 7 ngày trước khi nhận phòng.",
   "cms.for_short_term_stays": " cho lưu trú ngắn hạn",
   "cms.forgot_password": "Quên mật khẩu?",
   "cms.free_cancellation_has_closed_so_your_payment_won_t_be_refunded": "Đã hết thời gian hủy miễn phí nên khoản thanh toán không được hoàn.",

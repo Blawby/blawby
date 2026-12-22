@@ -1459,6 +1459,7 @@
   "cms.for": "Pour",
   "cms.for_28_nights_or_more": "Pour 28 nuits ou plus",
   "cms.for_less_than_28_nights": "Pour moins de 28 nuits",
+  "cms.standard_stay_policies_include_24_hour_free_cancellation": "Toutes les conditions des séjours standards incluent une annulation gratuite pendant 24 heures après la confirmation, si le séjour a été confirmé au moins 7 jours avant l’arrivée.",
   "cms.for_short_term_stays": " pour les courts séjours",
   "cms.forgot_password": "Mot de passe oublié ?",
   "cms.free_cancellation_has_closed_so_your_payment_won_t_be_refunded": "Le délai d’annulation gratuite est dépassé ; votre paiement ne sera donc pas remboursé.",

@@ -282,7 +282,9 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   // The summary holds only what acts on the selected nights: whether they are open, their price, their custom settings and a stay on them.
   // The home's default price and name are the listing's (Calendar settings · Pricing, the listing editor), and its calendar is the one beside this sheet.
   const closed = same(night => night.closed)
-  const availability = !free.length ? [{ id: 'availability', label: chosen.some(entry => siblingBooked(entry.night) || entry.night.connected_calendar) ? t('unavailable') : chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
+  // Free nights that are all open or all blocked, and the viewer's to change, are a switch beside their price; any other selection says its state in a row.
+  const switchable = free.length > 0 && closed !== undefined && access.manage
+  const availability = switchable ? [] : !free.length ? [{ id: 'availability', label: chosen.some(entry => siblingBooked(entry.night) || entry.night.connected_calendar) ? t('unavailable') : chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
     : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }]
     : closed === undefined ? [
       { id: 'availability', label: t('availability'), value: t('mixed_availability') },
@@ -293,19 +295,19 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
           detail: platformText(locale, 'cms_semantics.block_selected_dates', { count: free.length }), confirm_label: t('block_all_value_1', { value_1: nouns }), cancel_label: t('keep_dates_open') }) },
       ] : []),
     ]
-      : [access.manage ? { id: 'availability', label: t(closed ? 'blocked' : 'available'), checked: !closed,
-        action: request(closed ? t('open_selected_value_1', { value_1: nouns }) : t('block_value_1', { value_1: nouns }), { closed: !closed }) }
-        : { id: 'availability', label: t('availability'), value: t(closed ? 'blocked' : 'available') }]
+      : [{ id: 'availability', label: t('availability'), value: t(closed ? 'blocked' : 'available') }]
   return finishCatalogDocument(event, {
-    ...page, title: t('selected_nights'), fields: [], back_to: route, compact_sheet: true, done_label: t('done'),
+    ...page, title: t('selected_nights'), fields: [], back_to: route, compact_sheet: true, done_label: t('done'), date_chip_to: screen('dates'),
     read_ahead: free.length && editable ? [...(prices ? [screen('price')] : []), screen('minimum')] : [],
     // A price and a minimum describe free nights: a selection of booked nights alone has neither.
     cards: free.length ? [
+      ...(switchable ? [{ id: 'availability', label: t('availability'), value: t(closed ? 'blocked' : 'available'), checked: !closed, card_style: 'tile' as const,
+        action: request(closed ? t('open_selected_value_1', { value_1: nouns }) : t('block_value_1', { value_1: nouns }), { closed: !closed }) }] : []),
       { id: 'night-price', label: t('nightly_price'), value: priceLabel, card_style: 'tile' as const, ...(prices && editable ? { to: screen('price') } : {}) },
     ] : [],
     rows: [
-      { id: 'dates', label: t('dates'), value: date_chip, to: screen('dates') },
       ...availability,
+      ...(editable ? [{ id: 'custom', label: t('custom_settings'), value: policyLabel, to: screen('custom') }] : []),
       ...[...new Set(chosen.flatMap(({ night }) => night.connected_calendar ? [night.connected_calendar.name] : []))].map((name, index) => ({
         id: `connected-calendar:${index}`, label: name ? t('blocked_by_connected_calendar', { value_1: name }) : t('blocked_by_a_connected_calendar'),
         summary: t('change_nights_on_connected_calendar'),
@@ -316,7 +318,6 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
         ...night.sibling_closure!.product_id ? { to: night.sibling_closure!.booking_id ? calendarReservationPath(slug, night.sibling_closure!.booking_id) : `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(night.sibling_closure!.product_id)}` } : {},
       })),
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
-      ...(editable ? [{ id: 'custom', label: t('custom_settings'), value: policyLabel, to: screen('custom') }] : []),
       ...(one && editable && ranges.length === 1 ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),
       ...(access.manage ? [] : [{ id: 'managers', label: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) }]),
     ],

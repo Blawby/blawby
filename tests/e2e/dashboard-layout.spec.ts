@@ -2993,6 +2993,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(page.getByRole('button', { name: 'Edit selected nights', exact: true })).toBeVisible()
     await page.goForward()
     await expect(summary.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+    await expect(summary.getByRole('switch', { name: 'Available', exact: true })).toBeChecked()
     // The price tile opens its own screen; a save writes both homes and returns to the summary.
     await summary.getByTestId('dashboard-menu-night-price').click()
     const setting = page.locator('#dashboard-panel-stay-night-setting')
@@ -3041,7 +3042,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     for (const [locale, expected] of [['en', 'Dec 17 – 19'], ['fr', '17–19 déc.']] as const) {
       await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
       await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
-      await expect(page.locator('#dashboard-panel-stay-nights')).toContainText(expected)
+      await expect(page.locator('#dashboard-panel-stay-nights').getByRole('link', { name: expected })).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`calendar-range-${locale}-375.png`) })
     }
     await page.context().addCookies([{ name: 'blawby-language', value: 'en', url: baseURL! }])

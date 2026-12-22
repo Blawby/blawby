@@ -1494,6 +1494,7 @@
   "cms.for": "対象",
   "cms.for_28_nights_or_more": "28泊以上の場合",
   "cms.for_less_than_28_nights": "28泊未満の場合",
+  "cms.standard_stay_policies_include_24_hour_free_cancellation": "通常の滞在のポリシーにはすべて、チェックインの7日以上前に確定した場合、確定から24時間の無料キャンセル期間が含まれます。",
   "cms.for_short_term_stays": "（短期滞在用）",
   "cms.forgot_password": "パスワードをお忘れですか？",
   "cms.free_cancellation_has_closed_so_your_payment_won_t_be_refunded": "無料キャンセル期間が終了しているため、支払いは返金されません。",

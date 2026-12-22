@@ -5458,6 +5458,7 @@ export default {
     "the_value_1_s_working_hours": "The {value_1}'s working hours",
     "value_1_s_opening_hours_special_hours_and_closures": "{value_1}'s opening hours, special hours and closures",
     "for_less_than_28_nights": "For less than 28 nights",
+    "standard_stay_policies_include_24_hour_free_cancellation": "All standard stay policies include a 24-hour free cancellation period after confirmation, when the stay was confirmed at least 7 days before check-in.",
     "for_28_nights_or_more": "For 28 nights or more",
     "the_saved_section_could_not_be_loaded": "The saved section could not be loaded",
     "the_section_location_could_not_be_loaded": "The section location could not be loaded",

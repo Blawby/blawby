@@ -3,13 +3,13 @@ import { HTTPError, type H3Event } from 'nitro'
 import { accountAvailabilityPath, accountScreenReference } from '~/shared/account-screen'
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { changeNightPrice, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
+import { changeNightPrice, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, stayWeekendPrice, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { calendarExportUrl, prepareConnectedCalendars } from '~/server/domain/stay-connected-calendars'
 import { prepareStayHomeCards, prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
-import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
+import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, type CalendarSettingsContext } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
@@ -164,7 +164,7 @@ const AIRBNB_SERVICE_ANIMALS_HELP = 'https://www.airbnb.com/help/article/4239'
 const STAY_CATEGORIES = { pricing: 'pricing', discounts: 'discount_rules', availability: 'availability', cancellations: 'cancellations' } as const
 
 /** The listing's availability and cancellation editors, which the calendar's settings open in place. */
-const LISTING_LEAVES = /^(minimum-nights|maximum-nights|advance-notice|preparation-time|availability-window|check-in-day|cancellation-(standard|long-term|additional))$/
+const LISTING_LEAVES = /^(minimum-nights|maximum-nights|advance-notice|preparation-time|availability-window|gap-nights|last-minute-window|last-minute-minimum|check-in-day|cancellation-(standard|long-term|additional))$/
 
 function staySettingsPane(event: H3Event, slug: string, scope: Record<string, string>, field: string): MemberPane<CatalogScreenDocument> {
   const product = scope.product_id
@@ -327,6 +327,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       return card(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), { summary: lead,
         ...entries.length ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 } : {} })
     }
+    const weekend = rules.weekend_adjustment_percent ?? 0
+    const weekendPrice = stayWeekendPrice(home.base_price_minor, weekend, home.currency)
     const availability = stayAvailabilitySettings(home, locale, mapped).entries
     const setting = (id: string, large = false) => {
       const entry = availability.find(candidate => candidate.id === id)!
@@ -335,8 +337,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const fields = {
       pricing: () => [
         card('nightly', text('per_night'), home.base_price_minor === null ? { summary: text('not_set') } : { value: amount(home.base_price_minor), value_align: 'end' as const }),
-        card('weekend', text('stay_setup_weekend_adjustment'), { summary: stayWeekendSummary(home, locale, text),
-          ...rules.weekend_adjustment_percent !== undefined && { summary_style: 'title' as const } }),
+        card('weekend', text('stay_setup_weekend_adjustment'), { value: new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'always' }).format(weekend / 100), value_align: 'end',
+          ...weekend && weekendPrice !== null && { summary: text('weekend_price_for_friday_and_saturday', { amount: amount(weekendPrice) }) } }),
         card('fees', text('fees'), { summary: text('fees_summary') }),
       ],
       discounts: () => [
@@ -348,6 +350,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       availability: () => [
         setting('minimum-nights', true), setting('maximum-nights', true),
         setting('advance-notice'), setting('preparation-time'), setting('availability-window'),
+        setting('gap-nights'), setting('last-minute-window'), setting('last-minute-minimum'),
         card(restrictionsId, restrictionsTitle, { summary: restrictedGroups.flatMap(({ key, summary }) => home[key].length
           ? [text(summary, { value_1: new Intl.ListFormat(locale).format(weekdays.filter(day => home[key].includes(day)).map(day => weekday(day, 'short'))) })]
           : []).join(' · ') || text('none') }),

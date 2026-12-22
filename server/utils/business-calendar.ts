@@ -716,7 +716,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     if (day) screen.row_style = 'cards'
     const visible = [...byDay].filter(([key]) => day ? key === day : week ? key >= week && key <= addLocalDays(week, 6) : key.startsWith(month))
     for (const [key, values] of visible) {
-      groups.push({ id: key, label: formatCalendarDate(key, locale, dateLabel), ...(day ? {} : { to: dateTo(key).to }) })
+      // A day's own title is its date, unless it is an offering's, titled with the offering's name.
+      groups.push({ id: key, label: day && !product ? '' : formatCalendarDate(key, locale, dateLabel), ...(day ? {} : { to: dateTo(key).to }) })
       screen.rows.push(...values.map(row))
     }
     if (!screen.rows.length && !results) {

@@ -6,7 +6,7 @@ import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Avatar } from './Rows'
-import { ToggleRow } from '../FormControls'
+import { Toggle, ToggleRow } from '../FormControls'
 import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, Ellipsis, ImagePlus } from '../ScreenGlyphs'
@@ -291,6 +291,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
           {card.summary ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{card.summary}</Text> : null}
         </>
         const style = { flexGrow: 1, flexBasis: 140, gap: doc.compact_sheet ? 2 : 4, padding: doc.compact_sheet ? 10 : 16, borderRadius: 12, backgroundColor: ink.muted }
+        if (card.checked !== undefined) return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ ...style, flexDirection: 'row', alignItems: 'center', gap: 8 }}><View style={{ flex: 1, minWidth: 0 }}>{tile}</View><Toggle label={card.value ?? card.label} value={card.checked} setValue={press} disabled={unavailable} ink={ink} /></View>
         return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} disabled={unavailable} {...nav} style={style}>{tile}</Pressable>
           : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={style}>{tile}</View>
       }

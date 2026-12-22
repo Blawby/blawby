@@ -1459,6 +1459,7 @@
   "cms.for": "대상",
   "cms.for_28_nights_or_more": "28박 이상",
   "cms.for_less_than_28_nights": "28박 미만",
+  "cms.standard_stay_policies_include_24_hour_free_cancellation": "일반 숙박 정책에는 모두, 체크인 7일 이상 전에 확정된 경우 확정 후 24시간의 무료 취소 기간이 포함됩니다.",
   "cms.for_short_term_stays": " 단기 숙박용",
   "cms.forgot_password": "비밀번호를 잊으셨나요?",
   "cms.free_cancellation_has_closed_so_your_payment_won_t_be_refunded": "무료 취소 기간이 지나 결제 금액은 환불되지 않습니다.",

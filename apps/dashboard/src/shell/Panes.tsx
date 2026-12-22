@@ -1,3 +1,4 @@
+import { ChevronDown } from '../ScreenGlyphs'
 import type { createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -345,6 +346,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     {headerActions(pill)}
     {commit}
   </View>
+  const chipLink = useLink()
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
   // A compact header's title is read whole: it starts at its own width, so where it and the actions cannot share one row the actions move to a row under it.
   const wholeTitle = { flexGrow: 1, flexShrink: 1, flexBasis: 'auto' as const, minWidth: 0 }
@@ -372,9 +374,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {stepBack ?? close}
         <Text {...titleProps} style={[heading, wholeTitle, { textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
       </View>
-      {head?.compact_sheet && head.date_chip ? <View style={{ maxWidth: '38%', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: ink.muted }}>
-        <Text style={{ color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>
-      </View> : head?.header_actions?.length || commit
+      {head?.compact_sheet && head.date_chip ? <Pressable accessibilityLabel={head.date_chip} disabled={!head.date_chip_to} {...head.date_chip_to ? chipLink(head.date_chip_to, () => void host.openRoute({ to: head.date_chip_to!, presentation: 'page' }).catch(report)) : {}}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 40, maxWidth: '100%', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: ink.muted }}>
+        <Text style={{ flexShrink: 1, color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>
+        {head.date_chip_to ? <ChevronDown size={16} color={ink.secondary} /> : null}
+      </Pressable> : head?.header_actions?.length || commit
         // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
         ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>{translate(true)}{headerActions(false)}{commit}{stepBack ? close : null}</View>
         : translateButton ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}

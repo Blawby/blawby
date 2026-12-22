@@ -1494,6 +1494,7 @@
   "cms.for": "สำหรับ",
   "cms.for_28_nights_or_more": "สำหรับ 28 คืนขึ้นไป",
   "cms.for_less_than_28_nights": "สำหรับน้อยกว่า 28 คืน",
+  "cms.standard_stay_policies_include_24_hour_free_cancellation": "นโยบายการเข้าพักมาตรฐานทั้งหมดมีช่วงยกเลิกฟรี 24 ชั่วโมงหลังการยืนยัน หากยืนยันการเข้าพักอย่างน้อย 7 วันก่อนเช็คอิน",
   "cms.for_short_term_stays": " สำหรับการเข้าพักระยะสั้น",
   "cms.forgot_password": "ลืมรหัสผ่าน?",
   "cms.free_cancellation_has_closed_so_your_payment_won_t_be_refunded": "พ้นช่วงยกเลิกฟรีแล้ว จึงจะไม่มีการคืนเงินที่คุณชำระ",

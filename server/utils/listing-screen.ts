@@ -42,6 +42,8 @@ export function stayCancellationRows(slug: string, productId: string, locale: st
     row('standard', t('short_term_stays'), t('for_less_than_28_nights'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : undefined),
     row('long-term', t('long_term_stays'), t('for_28_nights_or_more'), stay.long_term_cancellation_policy ? stayLongTermCancellationPolicies(locale)[stay.long_term_cancellation_policy].label : undefined),
     row('additional', t('additional_policy_options'), t('for_less_than_28_nights'), stayAdditionalCancellationOptions(locale)[stay.non_refundable_option ? 'non_refundable' : 'none'].label),
+    // What stayCancellationRefund returns under every standard policy, the non-refundable rate too.
+    ...stay.cancellation_policy ? [{ id: 'grace-period', label: t('standard_stay_policies_include_24_hour_free_cancellation'), footnote: true as const }] : [],
   ]
 }
 

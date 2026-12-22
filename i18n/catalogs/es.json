@@ -1459,6 +1459,7 @@
   "cms.for": "Para",
   "cms.for_28_nights_or_more": "Para 28 noches o más",
   "cms.for_less_than_28_nights": "Para menos de 28 noches",
+  "cms.standard_stay_policies_include_24_hour_free_cancellation": "Todas las políticas de estancias estándar incluyen un periodo de cancelación gratuita de 24 horas tras la confirmación, si la estancia se confirmó al menos 7 días antes de la llegada.",
   "cms.for_short_term_stays": " para estancias cortas",
   "cms.forgot_password": "¿Has olvidado tu contraseña?",
   "cms.free_cancellation_has_closed_so_your_payment_won_t_be_refunded": "El plazo de cancelación gratuita ha terminado, por lo que tu pago no se reembolsará.",

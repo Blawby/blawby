@@ -5234,11 +5234,12 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
   const occupiedRows = (results[1] as D1Result<{ date: string }> | undefined)?.results ?? []
   const occupied = buffer > 0 ? new Set(occupiedRows.map(row => Date.parse(`${row.date}T00:00:00Z`))) : new Set<number>()
   const arrivalMs = (day: string) => localDateTimeToInstant(day, home.check_in_time ?? '00:00', home.timezone, 'earlier').getTime()
+  const shortNotice = (day: string) => hours > 0 && arrivalMs(day) - now.getTime() < hours * 3_600_000
   return {
     withinWindow,
     arrivalRefusal(day: string): PublicStayNight['arrival_refusal'] {
       if (!withinWindow(day)) return 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
-      if (hours > 0 && !(review && rules?.allow_rtb_below_booking_lead_time) && arrivalMs(day) - now.getTime() < hours * 3_600_000) return 'STAY_ADVANCE_NOTICE_REQUIRED'
+      if (shortNotice(day) && !rules?.allow_rtb_below_booking_lead_time) return 'STAY_ADVANCE_NOTICE_REQUIRED'
     },
     preparation: (night: Pick<StayNight, 'date' | 'available'>) => {
       if (!night.available) return false
@@ -5246,11 +5247,11 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
       for (const date of occupied) if (Math.abs(date - nightTime) <= buffer * 86_400_000) return true
       return false
     },
-    arrivalOpen: (day: string) => !review || arrivalMs(day) > now.getTime(),
+    arrivalOpen: (day: string) => arrivalMs(day) > now.getTime(),
     maxStay: (night: Pick<StayNight, 'max_stay'>) => night.max_stay ?? (longerRequests ? null : maximum),
-    // A stay longer than the home's maximum, on a home that takes requests for longer stays, is a request the host approves, even on Instant Book.
-    confirmationMode: (night: Pick<StayNight, 'max_stay'>, nights: number): LodgingConfirmationMode =>
-      review || (night.max_stay === null && longerRequests && nights > maximum!) ? 'review' : 'instant',
+    // A stay longer than the home's maximum, or arriving inside its advance notice, on a home that takes requests for one, is a request the host approves, even on Instant Book.
+    confirmationMode: (night: Pick<StayNight, 'date' | 'max_stay'>, nights: number): LodgingConfirmationMode =>
+      review || shortNotice(night.date) || (night.max_stay === null && longerRequests && nights > maximum!) ? 'review' : 'instant',
   }
 }
 
@@ -5325,7 +5326,7 @@ export interface StayQuote {
   price_summary: { basis: 'stay' | 'month'; amount_minor: number; display_amount_minor: number }
   /** The home's policy for a stay this long, or the non-refundable rate the guest chose; the guest books under it. */
   cancellation_policy: StayBookedPolicy
-  /** How this stay is booked: instantly, or as a request the host approves (every stay at a home that reviews reservations, and a longer stay than the home's maximum where it takes requests for one). */
+  /** How this stay is booked: instantly, or as a request the host approves (every stay at a home that reviews reservations, and a stay longer than the home's maximum or inside its advance notice where it takes requests for one). */
   confirmation_mode: LodgingConfirmationMode
   /** The rate this quote prices: the home's policy (refundable) or its non-refundable rate. */
   rate: StayRate

@@ -1459,6 +1459,7 @@
   "cms.for": "用于",
   "cms.for_28_nights_or_more": "28晚或以上",
   "cms.for_less_than_28_nights": "少于28晚",
+  "cms.standard_stay_policies_include_24_hour_free_cancellation": "所有标准住宿政策都包含确认后 24 小时的免费取消期，前提是住宿在入住前至少 7 天确认。",
   "cms.for_short_term_stays": "，适用于短租",
   "cms.forgot_password": "忘记密码？",
   "cms.free_cancellation_has_closed_so_your_payment_won_t_be_refunded": "免费取消期限已过，因此您的付款不会退还。",

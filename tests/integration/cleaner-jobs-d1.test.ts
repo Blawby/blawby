@@ -5,7 +5,6 @@ import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import sharp from 'sharp'
-import type { InboxRow } from '../../server/domain/guest-threads/types.ts'
 import type { DbClient } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { type MemberAccessPrincipal, memberAccessPrincipal, reconcileResponsibilities } from '../../server/utils/member-access.ts'
@@ -24,8 +23,6 @@ import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { localDateTimeToInstant } from '../../utils/timezone.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
-import messagesRoute from '../../server/api/messages/index.get.ts'
-import appVersion from '../../server/middleware/00.app-version.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
@@ -243,19 +240,6 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       assert.equal(response.status, 200, await response.clone().text())
       return (await response.json() as { task: TaskView }).task
     }
-    // The released iPhone app (1.9.6) draws this row's dates, home and preview and never its title, so its preview still names the job.
-    app.use(appVersion)
-    app.get('/api/messages', messagesRoute)
-    const inboxRow = async (headers: Record<string, string>) => {
-      const response = await app.request(Object.assign(new Request(`https://proof.example/api/messages?organization_id=${ORG}`, { headers: { authorization: `Bearer ${token}`, ...headers } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-      assert.equal(response.status, 200, await response.clone().text())
-      const row = (await response.json() as { threads: InboxRow[] }).threads.find(item => item.id === cookThreads[0]!.id)!
-      return [row.title, row.home, row.preview, row.preview_from]
-    }
-    const [cleanPost] = await automatic(cookThreads[0]!.id)
-    assert.match(cleanPost!.body, /^Clean Cabin after Dee checks out, /)
-    assert.deepEqual([await inboxRow({ 'X-Blawby-App-Version': '1.9.6 (74)' }), await inboxRow({})],
-      [['Clean up after Dee’s group of 2', 'Cabin', cleanPost!.body, 'Blawby'], ['Clean up after Dee’s group of 2', 'Cabin', `Checkout: ${checkoutTime}`, 'Blawby']])
     const open = await native('read', {})
     assert.deepEqual([open.face, open.tag, open.avatar, open.note, open.outcome], ['photo', 'Turnover', null, null, null])
     assert.deepEqual([open.sheet.checkout, open.sheet.checkin], [

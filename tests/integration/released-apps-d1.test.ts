@@ -21,6 +21,7 @@ import templateSaveRoute from '../../server/api/dashboard/message-templates/[tem
 import templatesRoute from '../../server/api/dashboard/message-templates/index.get.ts'
 import templateCreateRoute from '../../server/api/dashboard/message-templates/index.post.ts'
 import templateOfferingsRoute from '../../server/api/dashboard/message-templates/offerings.get.ts'
+import messagesRoute from '../../server/api/messages/index.get.ts'
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
 import onboardingFlowRoute from '../../server/api/dashboard/onboarding/flow.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
@@ -43,6 +44,7 @@ import sitesRoute from '../../server/api/organizations/[organization_id]/integra
 import youtubeRoute from '../../server/api/organizations/[organization_id]/integrations/youtube/channels.get.ts'
 import appVersion from '../../server/middleware/00.app-version.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { INTEGRATION_SCOPES } from '../../shared/organization-settings.ts'
 import { captureEvents } from './support/events.ts'
@@ -82,7 +84,8 @@ async function boot(t: TestContext) {
   } }] })
   t.after(() => runtime.dispose())
   const db = await runtime.getD1Database('DB')
-  const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
+  const queue = captureEvents()
+  const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: queue.binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_released_apps', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help',
     PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
   await applySchema(db)
@@ -139,6 +142,7 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/dashboard/web-authorization', webAuthorizationRoute)
   app.get('/api/editor/organizations/:organization_id/products/:product_id', productRoute)
+  app.get('/api/messages', messagesRoute)
   app.get('/api/organizations/:organization_id/integrations/discord/channels', discordRoute)
   app.get('/api/organizations/:organization_id/integrations/facebook/pages', facebookRoute)
   app.get('/api/organizations/:organization_id/integrations/google-ads/accounts', googleAdsRoute)
@@ -157,7 +161,7 @@ async function boot(t: TestContext) {
   }
   const home = (name: string) => createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: { kind: 'stay', name, variants: [{ name, prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
     stay: { location_id: 'cabin', check_in_time: '16:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-owner' } } })
-  return { db, env, run, call, send, home }
+  return { db, env, queue, run, call, send, home }
 }
 
 test('Swift ChoicesRead: a linked Google account’s properties, sites and channels', { timeout: 120_000 }, async (t) => {
@@ -466,4 +470,22 @@ test('Swift AccountLogin: this device’s row says it is the current session', {
   assert.equal(login.devices.rows[0].summary, 'Current session')
   assert.equal(login.devices.rows[0].query, undefined)
   assert.ok(login.linked_accounts.length)
+})
+
+test('Swift InboxRowView: a clean’s row, drawn from its dates, home and preview and never its title, still names the job', { timeout: 120_000 }, async (t) => {
+  const { db, env, queue, call, home } = await boot(t)
+  bindDatabaseEvents(db, env)
+  const cabin = await home('Cabin 7')
+  const today = new Date().toISOString().slice(0, 10)
+  await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'omar', guest_name: 'Omar Reyes', check_in_date: addLocalDays(today, 20), check_out_date: addLocalDays(today, 23), adults: 3, total_minor: 45_000 })
+  await queue.drain(env, 'stay.changed')
+  await queue.drain(env, 'jobs.changed')
+  const row = async (from: 'app' | 'dashboard') => {
+    const { threads } = await call('GET', `/api/messages?organization_id=${ORG}&kind=jobs`, undefined, 200, from)
+    assert.equal(threads.length, 1)
+    assert.ok(threads[0].when)
+    return [threads[0].title, threads[0].home, threads[0].preview.replace(/\w{3}, \w{3} \d+|\w{3} \d+/, 'day'), threads[0].preview_from]
+  }
+  assert.deepEqual(await row('app'), ['Clean up after Omar’s group of 3', 'Cabin 7', 'Clean Cabin 7 after Omar checks out, day, 11:00 AM.', 'Blawby'])
+  assert.deepEqual(await row('dashboard'), ['Clean up after Omar’s group of 3', 'Cabin 7', 'Checkout: day, 11:00 AM', 'Blawby'])
 })

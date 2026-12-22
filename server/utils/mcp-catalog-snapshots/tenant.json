@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:922957a8e25270ab16a8f5801de55653378a802e54f3229ab90bfcdaebe6152c",
-  "documentationFingerprint": "sha256:51dd3b064a0d2ba7608f6c33e4a719265d7cc04b2ffce7d02cf28222d3d155bd",
+  "fingerprint": "sha256:0edc22b30007e77661ecc7cabcabca277480f8c71eb184e1a37189f00cc20939",
+  "documentationFingerprint": "sha256:b5df661e2c0d8c8d2c749d9aa926910f639aa14efa6b57da870693e5641df3ba",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -79580,7 +79580,7 @@
                   "type": "string"
                 },
                 "title": {
-                  "description": "Who the conversation is with: the guest, Airbnb Support, or the team conversation’s name or people.",
+                  "description": "The guest, Airbnb Support, the team conversation’s name or people, or, for a job’s conversation, the job: a clean by its guest, a repair by its title.",
                   "type": "string"
                 },
                 "unread": {
@@ -153050,7 +153050,7 @@
         "get_product_booking": "sha256:d5d4cc98e13a4f34fef8536eff8990df4dca90410d4cac98cb436dec4796af14",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
-        "list_conversations": "sha256:28e2aea2873204f2ba9c187c519243a366bf18270b26d7cd1fc44468aa3d1d75",
+        "list_conversations": "sha256:1dad5da169910c29dbb3ea63b87ed89aff68154df94f800e60e2d6a8315e06bc",
         "list_location_reviews": "sha256:95068cff21ac3fea416a9fa8ec3a8ad2d01db79ea0825274c0295b89f15f5d92",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "mark_conversation_read": "sha256:4284ca380f9c4245e346ef2952bbb3d0e49719491d6a3ada129bf55a681672a4",
@@ -153180,7 +153180,7 @@
         "get_organization_analytics": "sha256:a9369775ee0da2b397a53aa3677d2371dbd7becbc35a0b2b9fc590a93f4f1fd7",
         "get_product": "sha256:a48e9e6abee8a7ee2d6e6f8db0b3568eef64d032774849a40d68592b56525521",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "list_conversations": "sha256:28e2aea2873204f2ba9c187c519243a366bf18270b26d7cd1fc44468aa3d1d75",
+        "list_conversations": "sha256:1dad5da169910c29dbb3ea63b87ed89aff68154df94f800e60e2d6a8315e06bc",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",

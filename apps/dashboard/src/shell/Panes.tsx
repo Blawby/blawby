@@ -290,13 +290,14 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   // Translate opens this level's own translations: a deeper level open beside it is closed, so only this level's sheet opens.
   const translateTo = head?.translate ? (() => { const [path, query] = url.split('?') as [string, string | undefined]; const next = new URLSearchParams(path === level.path ? query : ''); next.delete('locale'); next.set('editMode', 'translations'); return `${level.path}?${next}` })() : undefined
   // Below md a compact header keeps one of the screen's actions beside its title and puts the others under More, decided by how many there are:
-  // two fit, so two never make a More, and Translate, the level's own, stays beside them; once there is a More, Translate is its first choice.
+  // two fit, and three beside a tab root's large title, which has no Back, so those never make a More, and Translate, the level's own, stays beside them; once there is a More, Translate is its first choice.
   // From md every action shows, as before.
-  // The account's avatar is not one of them: it always draws, and is neither counted nor kept. With three or more, the one kept is the first
+  // The account's avatar is not one of them: it always draws, and is neither counted nor kept. Where they do not fit, the one kept is the first
   // drawn as its picture, so a label's width does not take the title's line.
   const shownBelowMd = (head?.header_actions ?? []).filter(action => !action.wide_only && !action.avatar && (action.menu || action.to))
   const kept = shownBelowMd.find(action => action.icon) ?? shownBelowMd[0]
-  const moved = shownBelowMd.length > 2 ? shownBelowMd.filter(action => action !== kept) : []
+  const tabRoot = !leaf && !record && !(backTo && head?.back_style !== 'button')
+  const moved = shownBelowMd.length > (tabRoot ? 3 : 2) ? shownBelowMd.filter(action => action !== kept) : []
   const movedIds = new Set([...moved.length && translateTo ? ['translate'] : [], ...moved.map(action => action.id)])
   // A moved menu is a group under its own name, its choices with their own pictures; a moved action is one choice with its own.
   const moreChoices = [...moved.length && translateTo ? [{ id: 'translate', label: head!.translate!, icon: 'i-lucide-languages', to: translateTo, testID: 'dashboard-action-more-translate' }] : [],

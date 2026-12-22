@@ -119,7 +119,7 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
     return { title: t('role_for_value_1', { value_1: name }), presentation: dashboardPresentation,
       fields: [{ key: 'role', label: t('role_for_value_1', { value_1: name }), kind: 'tags', value: '', values: member.roleChoices.map(choice => choice.value).filter(value => held.includes(value)),
         choices: member.roleChoices }],
-      rows: [], save_label: t('save'), allow_unchanged: false,
+      rows: [], save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false,
       commit: { kind: 'submit_request', path: `/api/dashboard/members/role?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { member_id: member.id }, return_key: 'to' } }
   }
 

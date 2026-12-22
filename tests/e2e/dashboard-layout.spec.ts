@@ -12,7 +12,7 @@ import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../sha
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
-import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
+import { addLocalDays, calendarDayOffset, VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
@@ -2306,6 +2306,10 @@ test('All Homes draws its first dates from the calendar document and returns to 
   }) : undefined
   if (trace && cdp) await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,disabled-by-default-v8.cpu_profiler' })
   try {
+    // The grid opens on its reader's today. The page and the documents read back below name one zone, as a returning reader's do:
+    // a first visit names none and opens on the business's day, which is a different date for part of every day.
+    const readerZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+    await page.context().addCookies([{ name: VIEWER_TIMEZONE_COOKIE, value: encodeURIComponent(readerZone), url: baseURL! }])
     await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
     // The page request read the grid's first dates, so the browser reads none on arrival.

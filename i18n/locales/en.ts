@@ -4441,6 +4441,8 @@ export default {
     "stay_setup_amenities": "Tell guests what your place offers",
     "stay_setup_photos": "Add photos of your place",
     "stay_setup_photos_detail": "You’ll need {count} photos to continue. You can add more or change them later.",
+    "homes_need_photos": "Add at least {count} photos to publish: {homes}.",
+    "homes_need_nightly_price": "Set a nightly price to publish: {homes}.",
     "stay_setup_title": "Give your listing a title",
     "stay_setup_title_detail": "Choose a short title that helps guests recognize your place.",
     "stay_setup_highlights": "What stands out about your place?",
@@ -4609,7 +4611,7 @@ export default {
     "how_value_1_works": "How {value_1} works",
     "an_owner_of_value_1_can_turn_this_on_from_plan_and": "An owner of {value_1} can turn this on from Plan and billing.",
     "order_value_1": "Order #{value_1}",
-    "value_1_made_to_order": "· {value_1} made to order",
+    "value_1_made_to_order": "{value_1} made to order",
     "shipping_value_1": "Shipping · {value_1}",
     "ship_to": "Ship to",
     "pickup_at": "Pickup at",
@@ -6448,7 +6450,14 @@ export default {
     "value_1_item": "{value_1} item",
     "value_1_not_available": "{value_1}: Not available",
     "host_figure_value_1_value_2": "{value_1} {value_2}",
-    "address_change_removes_map_pin": "Saving this change removes the exact map pin. Guests then see a map of the town or area in this address instead. Search for the address below to place the pin again."
+    "address_change_removes_map_pin": "Saving this change removes the exact map pin. Guests then see a map of the town or area in this address instead. Search for the address below to place the pin again.",
+    "cancellation_reason_guest_cancelled": "Cancelled by the guest",
+    "cancellation_reason_guest_withdrew": "The guest withdrew the request",
+    "cancellation_reason_stay_request_expired": "The request expired",
+    "cancellation_reason_host_rejected": "Declined by the host",
+    "cancellation_reason_host_cancelled": "Cancelled by the host",
+    "cancellation_reason_payment_failed": "The payment didn’t go through",
+    "add_count_photos": "Add {count} photos"
   },
   "cms_semantics": {
     "business_open": "Open",

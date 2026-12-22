@@ -2942,6 +2942,8 @@
   "cms.stay_setup_amenities": "Indica quali servizi offre il tuo alloggio",
   "cms.stay_setup_photos": "Aggiungi foto del tuo alloggio",
   "cms.stay_setup_photos_detail": "Ti servono {count} foto per continuare. Potrai aggiungerne altre o modificarle in seguito.",
+  "cms.homes_need_photos": "Aggiungi almeno {count} foto per pubblicare: {homes}.",
+  "cms.homes_need_nightly_price": "Imposta un prezzo a notte per pubblicare: {homes}.",
   "cms.stay_setup_title": "Dai un titolo al tuo annuncio",
   "cms.stay_setup_title_detail": "Scegli un titolo breve che aiuti gli ospiti a riconoscere il tuo alloggio.",
   "cms.stay_setup_highlights": "Cosa rende speciale il tuo alloggio?",
@@ -3389,7 +3391,7 @@
   "cms.value_1_items": "{value_1} articoli",
   "cms.value_1_linked": "{value_1} collegato",
   "cms.value_1_logo": "Logo di {value_1}",
-  "cms.value_1_made_to_order": "· {value_1} realizzati su ordinazione",
+  "cms.value_1_made_to_order": "{value_1} realizzati su ordinazione",
   "cms.value_1_menu": "Menu di {value_1}",
   "cms.value_1_more": "+ altri {value_1}",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1} deve essere una foto JPEG, PNG, WebP, GIF o AVIF fino a 10 MB.",
@@ -6299,5 +6301,12 @@
   "vertical.experience.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché i clienti conoscano la tua attività e la tua offerta.",
   "vertical.lodging.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché gli ospiti conoscano i tuoi alloggi.",
   "vertical.service.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché i visitatori conoscano il tuo studio e i tuoi servizi.",
-  "vertical.agency.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché i clienti conoscano il tuo lavoro e la tua offerta."
+  "vertical.agency.page_empty": "Questa pagina è vuota. Aggiungi sezioni perché i clienti conoscano il tuo lavoro e la tua offerta.",
+  "cms.cancellation_reason_guest_cancelled": "Cancellata dall’ospite",
+  "cms.cancellation_reason_guest_withdrew": "L’ospite ha ritirato la richiesta",
+  "cms.cancellation_reason_stay_request_expired": "La richiesta è scaduta",
+  "cms.cancellation_reason_host_rejected": "Rifiutata dall’host",
+  "cms.cancellation_reason_host_cancelled": "Cancellata dall’host",
+  "cms.cancellation_reason_payment_failed": "Il pagamento non è andato a buon fine",
+  "cms.add_count_photos": "Aggiungi {count} foto"
 }

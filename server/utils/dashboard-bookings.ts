@@ -66,8 +66,7 @@ export type StaffStayDetail = Omit<StayDetail, StaffStayPrivateField> & Partial<
 
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
 export function nightSheetWords(text: (key: string) => string) {
-  return { title: text('selected_nights'), price: text('nightly_price'), minimum: text('minimum_nights'),
-    dates: text('dates'), availability: text('availability'), custom: text('custom_settings') }
+  return { title: text('selected_nights') }
 }
 
 export function dashboardCalendarNight({ minimum_gap: gap, ...night }: StayNight, locale: string) {

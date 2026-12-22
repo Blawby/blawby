@@ -44,9 +44,9 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
       })
     }
     await publishProfile(tool, memberId, 'Cove host', 'Your host at Cove Cabins.')
+    await seedLodgingPhotos(owner, tenant)
     await tool('set_product_location', { product_id: tenant.products['cabin-05']!.id, location_id: location.id, active: true, published: true })
     await owner.json('PUT', `/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-05']!.id}/publication`, { published: true })
-    await seedLodgingPhotos(owner, tenant)
     await seedLodgingReservations(tool, tenant)
     return tenant
   } finally { await owner.dispose() }
@@ -63,6 +63,9 @@ export async function seedLodgingPhotos(owner: SeedClient, tenant: SeedTenant) {
   for (const asset of [venue, room]) {
     await tool('attach_media', { placement: { owner_type: 'product', owner_id: last.id, slot: 'gallery' }, asset_id: asset.id })
   }
+  // The published cabin: a home is listed with five photos.
+  const listed = [room, venue, ...await Promise.all(['class', 'office', 'dish'].map(name => seedMedia(owner, tenant, `cabin-${name}`, `${name}.avif`, `Cabin ${name}`)))]
+  for (const asset of listed) await tool('attach_media', { placement: { owner_type: 'product', owner_id: tenant.products['cabin-05']!.id, slot: 'gallery' }, asset_id: asset.id })
 }
 
 function coveCabinNightlyPrice(cabin: string) {

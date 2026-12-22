@@ -1,6 +1,7 @@
 import { stayWeekendPrice, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX } from './bookings'
 import { majorAmountToMinor } from './prices'
 import type { CurrencyCode } from './currencies'
+import { uniqueMediaAssets } from './media-placement-contract'
 import { z } from 'zod/mini'
 import './zod'
 
@@ -19,8 +20,13 @@ export function staySetupNightlyRates(base: string, currency: CurrencyCode, adju
 }
 
 export const STAY_SETUP_TITLE_LIMIT = 50
-/** Airbnb's host flow asks for five photos before its next step. */
+/** Airbnb's host flow asks for five photos before its next step, and a home is published with no fewer. */
 export const STAY_SETUP_MIN_PHOTOS = 5
+
+/** A home's photos as guests see them: its cover and gallery, each once, without videos. */
+export function stayListingPhotos<T extends { asset_id: string; kind: string }>(home: { image: T | null; gallery: readonly T[] }): T[] {
+  return uniqueMediaAssets([...(home.image ? [home.image] : []), ...home.gallery]).filter(photo => photo.kind === 'image')
+}
 export const STAY_SETUP_DESCRIPTION_LIMIT = 500
 
 const choice = z.object({ value: z.string(), label: z.string(), icon: z.string() })

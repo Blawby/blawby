@@ -330,6 +330,18 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const hosted = await call<{ product: Product }>('update_product', { product_id: productId, stay: { assigned_member_id: host.memberId } })
   expect(hosted.error).toBeNull()
   expect(hosted.data!.product.stay).toMatchObject({ assigned_member_id: host.memberId })
+  // A home is listed with the five photos the guided setup asks for: until they are added its steps ask for them and do not offer Publish listing.
+  const steps = page.locator('#dashboard-panel-product-publication')
+  await page.goto(`${publicationPath}`)
+  await expect(steps.getByTestId('catalog-photo')).toContainText('Add 5 photos')
+  await expect(steps.getByTestId('catalog-visibility')).toHaveCount(0)
+  for (const name of ['room', 'venue', 'class', 'office', 'dish']) {
+    const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers,
+      multipart: { image: { name: `${name}.avif`, mimeType: 'image/avif', buffer: await readFile(`tests/e2e/seed/media/${name}.avif`) } } })
+    await expectStatus(uploaded, 200)
+    const attached = await call('attach_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_id: (await uploaded.json() as { asset_id: string }).asset_id })
+    expect(attached.error).toBeNull()
+  }
   const productEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}`
   const activationHandoff = { status: 409, code: 'HOME_ACTIVATION_REQUIRES_DASHBOARD', operation_completed: false, action_required: true, dashboard_url: `${baseURL}/dashboard/${slug}/products` }
   const unpublishedNativeRead = await request.get(`${baseURL}${productEndpoint}`)

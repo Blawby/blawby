@@ -103,7 +103,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
             </Pressable>)}
           </ScrollView>
           {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 12 }}>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setAsking(undefined)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{asking.cancel_label}</Text></Pressable>
             <Pressable testID="catalog-bulk-save" accessibilityRole="button" disabled={busy || !choice} onPress={() => void run(asking, asking.choices!.find(option => option.value === choice)!.body)}
               style={{ padding: 12, borderRadius: 8, backgroundColor: !choice ? ink.disabled_fill : ink.text }}>

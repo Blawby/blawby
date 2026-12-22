@@ -5,6 +5,7 @@ import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { selectPrice } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
+import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-setup'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -35,18 +36,25 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         ...(screen === 'publication/availability' && { completion_failed_label: t('availability_saved_update_failed') }) },
     })
 
-    if (screen === 'publication') {
+    const photos = stayListingPhotos(product).length
+    const hasPhotos = photos >= STAY_SETUP_MIN_PHOTOS
+    const publishable = hasPrice && hasPhotos && host_profile_published
+    // A draft's publish form opens once its steps are done; until then its address shows the steps.
+    if (screen === 'publication' || (screen === 'publication/visibility' && draft && !publishable)) {
       const place = (locations ?? []).find(entry => entry.id === product.stay!.location_id)
       const urls = public_url ? [['item', public_url] as const] : Object.entries(public_urls)
       const link_cards = urls.map(([id, url]) => ({ id, title: place && urls.length > 1 ? t('link_value_1', { value_1: place.title }) : t('link'), url, labelled: true as const, open_label: t('open'), copy_label: t('copy'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }))
       if (draft) {
         const host = product.stay.assigned_member_id
+        const counted = t(photos === 1 ? 'value_1_photo' : 'value_1_photos', { value_1: photos })
         return { title: t('complete_steps_to_publish'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [
           leaf('price', t('nightly_price'), hasPrice ? t('nightly_price_set') : t('required_to_publish'), { icon: hasPrice ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPrice ? 'success' : 'neutral', to: `${base}/price/nightly`, document: document('price/nightly') }),
+          { id: 'photo', label: hasPhotos ? t('photos_5e3147') : t('add_count_photos', { count: STAY_SETUP_MIN_PHOTOS }), summary: hasPhotos ? counted : [t('required_to_publish'), photos ? counted : null].filter(Boolean).join(' · '),
+            icon: hasPhotos ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPhotos ? 'success' : 'neutral', to: `${base}/photo`, document: document('photo') },
           { id: 'host', label: t('host_profile'), summary: host_profile_published ? t('profile_published') : t('required_to_publish'), icon: host_profile_published ? 'i-lucide-circle-check' : 'i-lucide-circle',
             status: host_profile_published ? 'success' : 'neutral',
             to: host ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(host)}/profile` : `${base}/team`, ...(host ? {} : { document: document('team') }) },
-          ...(hasPrice && host_profile_published && owner ? [leaf('visibility', t('publish_listing'), t('show_on_your_website'))] : []),
+          ...(publishable && owner ? [leaf('visibility', t('publish_listing'), t('show_on_your_website'))] : []),
         ] }
       }
       // Airbnb's listing status: two equal outlined choices, each its one-line consequence, the one in force marked; either opens the choice.
@@ -77,7 +85,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         const date = priced.billing.trial_end ?? priced.billing.period_end
         if (!date) throw new Error(t('a_billed_home_has_no_billing_period'))
         return t(priced.billing.trial_end ? 'value_1_once_your_free_trial_ends_on_value_2_it_is' : 'value_1_billed_on_your_next_invoice_on_value_2', {
-          value_1: change, value_2: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date)),
+          value_1: change, value_2: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: organization.timezone }).format(new Date(date)),
         })
       }
       const disclosure = await billing()

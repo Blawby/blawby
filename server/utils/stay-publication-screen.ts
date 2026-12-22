@@ -60,7 +60,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       // Airbnb's listing status: two equal outlined choices, each its one-line consequence, the one in force marked; either opens the choice.
       return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, artwork: '/images/empty-states/homes.webp', row_style: 'cards', rows: [
         ...(['listed', 'unlisted'] as const).map(value => leaf(`visibility-${value}`, t(value), t(value === 'listed' ? 'your_listing_is_visible_on_your_website' : 'your_listing_is_hidden_from_your_website'), {
-          outlined: true, ...(published === (value === 'listed') ? { badge: { tone: 'success' as const, label: t('current_status') } } : {}),
+          outlined: true, ...(published === (value === 'listed') ? { lines: [t('current_status')] } : {}),
           to: owner ? `${base}/publication/visibility` : undefined, document: owner ? document('publication/visibility') : undefined })),
         { ...leaf('availability', t('accept_bookings'), product.active ? t('accepting_new_bookings') : t('bookings_paused')), outlined: true },
       ] }

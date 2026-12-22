@@ -66,7 +66,7 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(home.id)}/team`,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, home.id, 'team') },
     }))
-    if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: homeRows(row.id).map(home => `${home.label} · ${home.summary}`) })) }
+    if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: [...row.lines ?? [], ...homeRows(row.id).map(home => `${home.label} · ${home.summary}`)] })) }
     if (leaf === 'member' && query.section === 'homes') {
       if (!canManage) throw new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.not_allowed') })
       const held = new Set(homeRows(memberId).map(row => row.id))
@@ -138,7 +138,7 @@ function teamIndexDocument(locale: string, slug: string, organization: Dashboard
   const members = data.members.map((member): CatalogRow => ({
     id: member.id, group: 'members', label: (published.get(member.id)?.public_name.trim() || member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
     // Name and photo are one identity: an approved profile without a photo shows its own initial, not the account's photo.
-    image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, badge: { label: member.roleLabel, tone: 'neutral' },
+    image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, lines: [member.roleLabel],
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
     ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: member.user.name || member.user.email }),
       menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member) }] } : {},

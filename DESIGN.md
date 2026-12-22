@@ -500,8 +500,10 @@ writer preserves fields the editor does not show.
 Page, Article, Post or Location keeps its address. New translations get their
 source's address in the new language.
 
-**No status badges on records.** The status of a reservation, a task or an
-appointment is a line of plain text under its heading, never a badge.
+**No status badges.** The status of a reservation, a task or an appointment is
+a line of plain text under its heading, and the status of a list row is plain
+text in its context lines, never a badge. Only a card's picture carries a pill,
+such as a listing's Listed.
 
 **Sizes come from the theme.** Controls are `lg` (16px text, 44px tall, 8px
 radius); the commit bar's Save is `xl` (48px). Sub-labels and counters are 14px

@@ -7,25 +7,23 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import { ChevronRight } from '../Glyphs'
 import { Ellipsis } from '../ScreenGlyphs'
 import { MenuPopover } from '../MenuPopover'
-import { alpha, tones, useInkScheme, type CatalogInk } from './ink'
+import { tones, useInkScheme, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
 import { CardSummary, TileGrid, ValueCardSummary, valueCardFigure } from './OverviewCards'
 import { MapCard } from './MapCard'
 import { formatTimestamp } from '../../../../utils/timezone'
-import { useBreakpoints } from '../shell/breakpoints'
 
 export { tones } from './ink'
 
-/** One document row: its label, value and badge, and a chevron when it opens something. */
+/** One document row: its label and value, and a chevron when it opens something. */
 export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies, testID }: {
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean; testID?: string
 }) {
   const link = useLink()
   const image = useImage()
   const scheme = useInkScheme()
-  const wide = useBreakpoints().md
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -120,7 +118,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <Clamped text={row.label} lines={row.clamp?.lines ?? 4} open={expanded} measured={setClipped} style={bodyText} />
     {row.clamp && clipped && !expanded ? <Pressable accessibilityRole="button" onPress={() => setExpanded(true)}><Text style={{ color: ink.text, textDecorationLine: 'underline', fontWeight: '600' }}>{row.clamp.more}</Text></Pressable> : null}
   </View>
-  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.accessible_label ? [row.accessible_label, waiting && shown].filter(Boolean).join(' ') : (row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' '))}
+  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.accessible_label ? [row.accessible_label, waiting && shown].filter(Boolean).join(' ') : (row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label].filter(Boolean).join(' '))}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : valueCard
@@ -153,8 +151,6 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
           <Text style={bodyText}>{row.note.label}</Text>
         </View> : null}
         {row.lines?.map(line => <Text key={line} style={bodyText}>{line}</Text>)}</>}
-      {/* At phone width a list row's badge is a line of its own under its words, as a member's role under their email, so the words keep the row's width. */}
-      {row.badge && !wide && !(row.hero || valueCard || card) ? <View style={{ flexDirection: 'row' }}><Badge badge={row.badge} ink={ink} /></View> : null}
       {row.photos?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
           style={{ width: 96, height: 96, borderRadius: 8, backgroundColor: ink.muted }} />)}</View> : null}
@@ -167,7 +163,6 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
-    {row.badge && (wide || row.hero || valueCard || card) ? <Badge badge={row.badge} ink={ink} /> : null}
     {row.avatar && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
     {leaves && (!card || row.status) ? <Picture name="i-lucide-arrow-up-right" size={20} color={ink.secondary} />
       : opens && (!card || row.status) && !valueCard && <ChevronRight size={20} color={ink.secondary} />}
@@ -196,7 +191,6 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   </View>
 }
 
-/** A status as Vue's soft badge: its tone's words on a pill tinted with the same tone. */
 /** The full-width primary button: a document's primary row, and a control's one committing action. */
 export function PrimaryButton({ label, disabled, ink, testID, pressable }: {
   label: string; disabled: boolean; ink: CatalogInk; testID?: string; pressable: Partial<React.ComponentProps<typeof Pressable>>
@@ -205,12 +199,6 @@ export function PrimaryButton({ label, disabled, ink, testID, pressable }: {
     style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: disabled ? ink.disabled_fill : ink.text }}>
     <Text style={{ color: disabled ? ink.disabled : ink.background, fontWeight: '600' as const }}>{label}</Text>
   </Pressable>
-}
-
-export function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>; ink: CatalogInk }) {
-  const tone = tones(ink)[badge.tone]
-  return <View style={{ alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: alpha(tone, 0.1) }}>
-    <Text style={{ color: tone, fontSize: 12, lineHeight: 16, fontWeight: '500' as const }}>{badge.label}</Text></View>
 }
 
 /** A person's round picture over their name's first letter, as Vue's `UAvatar`: the letter shows while the picture loads, and in its place if it cannot. */

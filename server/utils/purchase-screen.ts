@@ -118,17 +118,17 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       label: payment.period_start && payment.period_end ? `${day(payment.period_start)} – ${day(payment.period_end)}` : day(payment.created_at),
       value: `${money(payment.amount)}${payment.refunded_amount ? ` ${t('refunded_value_1_2cf2b7', { value_1: money(payment.refunded_amount) })}` : ''}`, value_align: 'end',
       to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(payment.id)}` })
-    const cancel = (when: 'at_period_end' | 'now', label: string, detail: string): CatalogRow['action'] => ({ kind: 'request', label,
+    const cancel = (when: 'at_period_end' | 'now', label: string, title: string, detail: string): CatalogRow['action'] => ({ kind: 'request', label,
       requests: [{ path: `/api/dashboard/memberships/${encodeURIComponent(membership.id)}/cancel?org=${org}`, method: 'POST', body: { when } }],
-      confirm: { title: label, detail, confirm_label: when === 'now' ? t('end_now') : t('cancel_at_period_end'), cancel_label: t('keep_it') } })
+      confirm: { title, detail, confirm_label: when === 'now' ? t('end_now') : t('cancel_at_period_end'), cancel_label: t('keep_it') } })
     // Any membership can be asked to end, a past-due one after a failed renewal included; Stripe answers a subscription that already ended.
     // Ending at the period's end is offered only while the paid period runs into the future.
     if (membership.paid_through >= new Date().toISOString()) add({ id: 'membership-cancel-period', group: 'membership_actions', label: t('cancel_at_the_end_of_the_period'), icon: 'i-lucide-calendar-x',
-      action: cancel('at_period_end', t('cancel_at_the_end_of_the_period_63959d'), t('no_more_payments_are_taken_value_1_keeps_access_until_value_2', { value_1: membership.member_name, value_2: day(membership.paid_through) })) })
+      action: cancel('at_period_end', t('cancel_at_the_end_of_the_period'), t('cancel_at_the_end_of_the_period_63959d'), t('no_more_payments_are_taken_value_1_keeps_access_until_value_2', { value_1: membership.member_name, value_2: day(membership.paid_through) })) })
     add({ id: 'membership-cancel-now', group: 'membership_actions', label: t('end_membership_now'), icon: 'i-lucide-ban',
-      action: cancel('now', t('end_this_membership_now'), t('access_ends_today_and_no_more_payments_are_taken_what_was_already')) })
+      action: cancel('now', t('end_membership_now'), t('end_this_membership_now'), t('access_ends_today_and_no_more_payments_are_taken_what_was_already')) })
     // The subscription's state, price and next payment are in the business's Stripe dashboard.
-    if (canManageStripe) add({ ...stripeDashboardRow(locale, slug), id: 'membership-stripe', group: 'membership_actions', label: t('manage') })
+    if (canManageStripe) add({ ...stripeDashboardRow(locale, slug), id: 'membership-stripe', group: 'membership_actions' })
   } else if (order) {
     const money = (amount: number) => formatMinorAmount(amount, order.currency as never, locale)
     const orderDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })

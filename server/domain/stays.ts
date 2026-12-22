@@ -719,7 +719,8 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
   ])
   return { queries: [selection.query], read: (rows: D1Result[]) => homesWithPhotosFrom(selection.read(rows[0]!), (home, row) => ({
     ...home, ...stayHomeCardState(row),
-    // What a draft still needs before it can be published, which its tile names: a host whose profile guests can see.
+    // What a draft still needs before it can be published, which its tile names: enough photos, and a host whose profile guests can see.
+    photo_count: Number(row.photo_count),
     assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id), host_profile_published: Number(row.host_profile_published) === 1,
   }), priceAt) }
 }
@@ -832,6 +833,8 @@ function stayHomeQueries(
                 WHERE l.organization_id = p.organization_id AND l.product_id = p.id
                 ORDER BY l.listing_id)) AS airbnb_listings ` : `${card ? `${cardStatus}, EXISTS(SELECT 1 FROM product_airbnb_listings a
                   WHERE a.organization_id = c.organization_id AND a.product_id = c.product_id AND a.import_stage <> 'complete') AS channel_importing,
+                  (SELECT COUNT(DISTINCT mp.asset_id) FROM media_placements mp JOIN media_assets photo ON photo.organization_id = mp.organization_id AND photo.id = mp.asset_id AND photo.status = 'active' AND photo.kind = 'image'
+                    WHERE mp.owner_type = 'product' AND mp.owner_id = c.product_id AND mp.organization_id = c.organization_id AND mp.slot IN ('image', 'gallery') AND mp.status = 'active') AS photo_count,
                   b.assigned_member_id, EXISTS(SELECT 1 FROM member_scheduling ms WHERE ms.organization_id = c.organization_id
                     AND ms.member_id = b.assigned_member_id AND ${PUBLISHED_PROFILE_SQL}) AS host_profile_published` : calendarStatus}
                 ${card ? '' : `, ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)} AS can_edit_nights`}`}
@@ -1531,7 +1534,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     if (moved.status !== 200) locationFailure(moved)
   }
   if ('published' in body && body.published !== home.published) {
-    await setProductPublication(db, { organizationId: access.organizationId, productId, published: body.published as boolean, actor: { actorId: access.actorId }, env })
+    await setProductPublication(db, { organizationId: access.organizationId, productId, published: body.published as boolean, actor: { actorId: access.actorId }, env, locale })
   }
   const columns = Object.keys(arrival)
   const instructionsAt = columns.length || checkInPhotos ? new Date().toISOString() : null

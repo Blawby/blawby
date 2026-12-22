@@ -1,4 +1,5 @@
 import type { H3Event } from 'nitro'
+import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareGuestIdentityLink } from '~/server/utils/guest-accounts'
@@ -160,7 +161,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add({ id: 'party', group: 'party', label: partyLabel })
     add({ id: 'code', group: 'details', label: t('confirmation_code'), value: stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase(), copy_value: stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase() })
     if (policy) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policy.label, lines: [...policy.terms] })
-    if (stay.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: stay.cancellation_reason })
+    if (stay.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: cancellationReasonText(stay.cancellation_reason, locale) })
     for (const answer of stay.answers) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
     agreementRows(stay.agreement, 'stay')
     const deposit = stay.deposit

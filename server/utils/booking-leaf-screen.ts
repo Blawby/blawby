@@ -367,7 +367,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const rows: CatalogRow[] = [{ id: 'file', group: 'file', label: agreement.file_name, icon: 'i-lucide-file-text', external_url: agreement.url,
       summary: agreement.source === 'listing' ? t('agreement_from_listing') : agreement.status === 'stored' ? t('agreement_signed_copy') : t('agreement_for_booking') }]
     for (const signer of agreement.signers) rows.push({ id: signer.key, group: 'signers', label: signer.key === agreement.viewer_signer_key ? t('you_08b041') : signer.name, avatar: true,
-      summary: signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, 'UTC', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed'),
+      summary: signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, agreement.timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed'),
       ...(signer.signed_at ? { status: 'success' as const } : {}) })
     if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: childAddress(back, 'agreement/sign') })
     if (agreement.can_manage && agreement.status !== 'signed') {

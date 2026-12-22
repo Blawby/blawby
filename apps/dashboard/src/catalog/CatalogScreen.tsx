@@ -24,6 +24,8 @@ import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirm
 import { EmptyState, FooterAction, ViewBar } from './Chrome'
 import { Button } from '../agreement/ui'
 import { DateGrid } from './DateGrid'
+import { nightSheetPreview } from '../calendar/data'
+import { formatCalendarDate } from '../../../../utils/timezone'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
@@ -227,6 +229,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (activeAction.current) queued.current = action
     else void host.openRoute(action).catch(cause => setFailure(say(cause)))
   }, [host, say])
+  // A home's night opens as the sheet its document will fill, already at its height, so the month above it stays in view while the nights are read.
+  const nightSheet = doc?.business_calendar?.night_selection?.sheet
+  const goDay = useCallback((to: string, day?: string) => go(to, undefined, day && to.includes('/calendar/nights?')
+    ? nightSheetPreview(nightSheet, [doc!.title, formatCalendarDate(day, doc!.business_calendar!.header!.locale, { month: 'short', day: 'numeric' })].join(' · ')) : undefined), [go, nightSheet, doc?.title])
   const goAfterSave = (to: string, replace?: boolean) => {
     queued.current = undefined
     void host.openRoute(destination(to, replace)).catch(cause => setFailure(say(cause)))
@@ -411,7 +417,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
       <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
-      {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} reveal={revealAbove} hideTitle={Boolean(doc.business_calendar?.header)}
+      {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={goDay} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} reveal={revealAbove} hideTitle={Boolean(doc.business_calendar?.header)}
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} /> : undefined} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}

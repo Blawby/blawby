@@ -6,14 +6,14 @@ import { TextField } from '../FormControls'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '../../../../shared/goods'
 import { formatMinorAmount } from '../../../../shared/prices'
-import { formatCalendarDate } from '../../../../utils/timezone'
+import { formatCalendarDate, localDateAt } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 interface Order extends OrderFulfillment {
-  id: string; number: number; location_title: string; location_address: string | null
+  id: string; number: number; location_title: string; timezone: string; location_address: string | null
   shipping_details: { name: string; phone: string | null; address: { line1: string; line2: string | null; city: string | null; state: string | null; postal_code: string | null; country: string } } | null
   shipping_rate_name: string | null; shipping_amount: number; currency: string; subtotal_amount: number; ship_by: string | null
   carrier: string | null; tracking_number: string | null; tracking_url: string | null
@@ -89,13 +89,13 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     {failure}
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ padding: 16, flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
       <View style={{ flex: 1 }}><Text style={{ ...text, fontSize: 16, fontWeight: '600' }}>{L('cms.order_value_1', { value_1: order.number })}</Text>
-        <Text numberOfLines={1} style={{ color: ink.secondary }}>{order.fulfilled_at ? `${status} ${day(order.fulfilled_at.slice(0, 10))}` : status}</Text></View>
+        <Text numberOfLines={1} style={{ color: ink.secondary }}>{order.fulfilled_at ? `${status} ${day(localDateAt(new Date(order.fulfilled_at), order.timezone))}` : status}</Text></View>
       <Text style={{ ...text, fontSize: 16, fontWeight: '600' }}>{money(total)}</Text>
     </Pressable>
     {open ? <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
       {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{error}</Text>}
       {order.lines.map(line => <View key={line.id} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
-        <Text style={{ ...text, flex: 1 }}>{line.title}{line.variant_title ? ` · ${line.variant_title}` : ''} × {line.quantity}{line.made_to_order_quantity ? ` ${L('cms.value_1_made_to_order', { value_1: line.made_to_order_quantity })}` : ''}</Text>
+        <Text style={{ ...text, flex: 1 }}>{line.title}{line.variant_title ? ` · ${line.variant_title}` : ''} × {line.quantity}{line.made_to_order_quantity ? ` · ${L('cms.value_1_made_to_order', { value_1: line.made_to_order_quantity })}` : ''}</Text>
         <Text style={text}>{money(line.unit_amount * line.quantity)}</Text></View>)}
       {order.delivery_method === 'shipping' ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.secondary }}>{L('cms.shipping_value_1', { value_1: order.shipping_rate_name ?? '' })}</Text><Text style={{ color: ink.secondary }}>{money(order.shipping_amount)}</Text></View> : null}
       {order.payment?.refunded_amount ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ ...text, fontWeight: '500' }}>{L('cms.refunded')}</Text><Text style={{ ...text, fontWeight: '500' }}>{`−${money(order.payment.refunded_amount)}`}</Text></View> : null}

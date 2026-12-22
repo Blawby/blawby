@@ -381,17 +381,22 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.
-      : record || backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
+      : record ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+        {/* A long title wraps, and its actions move under it, beside the close button, which stays on the title's first line. */}
+        <View style={{ flex: 1, minWidth: 0, minHeight: 40, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', columnGap: 12, rowGap: 8 }}>
+          <Text {...titleProps} style={[heading, wholeTitle, { fontSize: 20 }]}>{head?.title ?? ''}</Text>
+          {head?.palette || head?.header_actions?.length || translateButton || commit ? <View style={{ marginLeft: 'auto' }}>{actions(false)}</View> : null}
+        </View>
+        {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
+        {backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-record-close" to={backTo}
+          onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><X size={20} color={ink.text} /></Round> : null}
+      </View>
+      : backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
         <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
-          {record ? null : <View style={{ minWidth: 40 }}>{back}</View>}
-          <Text {...titleProps} style={[heading, wholeTitle, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
+          <View style={{ minWidth: 40 }}>{back}</View>
+          <Text {...titleProps} style={[heading, wholeTitle, { fontSize: 16, textAlign: 'center' }]}>{head?.title ?? ''}</Text>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginLeft: 'auto' }}>
-          {actions(false)}
-          {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
-          {record && backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-record-close" to={backTo}
-            onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><X size={20} color={ink.text} /></Round> : null}
-        </View>
+        <View style={{ marginLeft: 'auto' }}>{actions(false)}</View>
       </View>
         // A tab root opens on its large title with its actions on the same row.
         : <View style={[{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>

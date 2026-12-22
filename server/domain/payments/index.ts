@@ -127,6 +127,12 @@ export const PAYMENT_GUEST_SQL = (field: 'name' | 'email') => `(SELECT json_extr
 /** A lease whose rent has no last month, until its guest checks out: `b` is its booking. */
 export const ONGOING_RENT_SQL = "(b.actual_check_out_date IS NULL AND json_type(b.rent_settings_json, '$.rent_schedule.last_due_on') IS 'null')"
 
+/** The clock a single payment's own record is dated by: its booking's, else its place's, else its business's. Null when none of them is left. Money reports use the business's clock alone. */
+export const paymentTimezoneSql = (payment: string) => `COALESCE(
+  (SELECT paid.timezone FROM bookings paid WHERE ${payment}.subject_type = 'booking' AND paid.organization_id = ${payment}.organization_id AND paid.id = ${payment}.subject_id),
+  (SELECT place.timezone FROM business_locations place WHERE place.organization_id = ${payment}.organization_id AND place.id = ${payment}.location_id),
+  (SELECT business.timezone FROM organization business WHERE business.id = ${payment}.organization_id))`
+
 /**
  * The person named on the payment `p`: the paying account when it has a name; otherwise the guest its reservation, order or membership carries.
  * PAYER_EMAIL_SQL and PAYER_IMAGE_SQL are always that same person's. Transactions, a payment's detail and receipts, the refund form and its approval, and the payment

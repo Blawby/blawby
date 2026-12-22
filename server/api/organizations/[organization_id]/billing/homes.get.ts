@@ -20,7 +20,7 @@ export default defineHandler(async (event) => {
   if (getQuery(event).view !== 'activation') return jsonResponse(quote)
   const homes = adding === 1 ? 'home' : 'homes'
   const amount = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: quote.currency }).format(cents / 100)
-  const date = (iso: string) => new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso))
+  const date = (iso: string) => new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: organization.timezone }).format(new Date(iso))
   let detail: string
   if (!quote.adding.allowed) detail = `Your plan includes ${quote.homes.included} live ${quote.homes.included === 1 ? 'home' : 'homes'}. Review your plan before turning on these listings.`
   else if (!quote.adding.amount_minor) detail = 'These listings add no charge to your current subscription.'

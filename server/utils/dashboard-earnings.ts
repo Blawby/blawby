@@ -3,7 +3,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
 import { PAID_FOR_SQL, businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
-import { authorizePayments, PAYER_NAME_SQL, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
+import { authorizePayments, PAYER_NAME_SQL, readPaymentDetails } from '~/server/domain/payments'
 import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -15,7 +15,7 @@ import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
-import { localDateAt } from '~/utils/timezone'
+import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 
 /** A period's payments as a spreadsheet, every one of them, with the screen's columns in the reader's language. A buyer writes their own name, so text a spreadsheet would run as a formula is kept as text. */
 function transactionsCsv(rows: Omit<TransactionRow, 'paid_for'>[], locale: string) {
@@ -120,20 +120,24 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
  * are the business's own days; without them the period is its last 12 months, this one included, read in its clock once the batch has read it.
  */
 export function prepareDashboardTransactions(event: H3Event, query: Record<string, unknown>) {
-  for (const key of ['from', 'through', 'after', 'location_id'] as const) {
+  for (const key of ['from', 'through', 'to', 'after', 'location_id'] as const) {
     if (query[key] !== undefined && (typeof query[key] !== 'string' || !query[key].trim())) throw new HTTPError({ statusCode: 400, message: `A valid ${key} is required`, data: { code: 'INVALID_QUERY', field: key } })
   }
   if (query.earnings_type !== undefined && query.earnings_type !== 'paid' && query.earnings_type !== 'refunded') throw new HTTPError({ statusCode: 400, message: 'Choose a valid earnings type', data: { code: 'INVALID_QUERY', field: 'earnings_type' } })
   const now = new Date()
   const limit = query.limit === undefined ? undefined : typeof query.limit === 'string' && /^\d+$/.test(query.limit) ? Number(query.limit) : NaN
-  const asked = { from: query.from as string | undefined, through: query.through as string | undefined }
+  // The released Android app names its days as the UTC midnights they start on, the last one past the period (`to`), and lists Blawby payments alone:
+  // it was built before the list held the ones a host records, and refuses a refund with no payment on its line.
+  const [start, end] = [query.from, query.to].map(at => typeof at === 'string' ? /^(\d{4}-\d{2}-\d{2})T00:00(?::00(?:\.000)?)?Z$/.exec(at)?.[1] : undefined)
+  if (query.to !== undefined && !(start && end && isValidCalendarDate(start) && isValidCalendarDate(end))) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a valid period', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'to' } })
+  const asked = start && end ? { from: start, through: addLocalDays(end, -1) } : { from: query.from as string | undefined, through: query.through as string | undefined }
   // Before the business's clock is read, its 12 months start in the month any clock is in now, eleven back, and end on the day any clock is on.
   const months = businessMonthCandidates(now)
   const plan = preparePaymentTransactions({ sql: BATCH_VIEWER.organization }, {
     from: asked.from ?? `${shiftMonth(months[0]!, -11)}-01`, through: asked.through ?? localDateAt(now, 'Etc/GMT-14'),
     ...asked.from ? {} : { from_latest: `${shiftMonth(months.at(-1)!, -11)}-01` }, ...asked.through ? {} : { through_earliest: localDateAt(now, 'Etc/GMT+12') },
     after: query.after as string | undefined, limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
-    ...query.view === 'transactions_export' ? { all: true as const } : {},
+    ...query.view === 'transactions_export' ? { all: true as const } : {}, blawby_only: query.to !== undefined,
   })
   const locations = prepareDashboardLocationsResource({ sql: BATCH_VIEWER.organization })
   return { queries: [...plan.queries, ...locations.queries], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
@@ -206,7 +210,6 @@ export async function readPaymentsView(event: H3Event, query: Record<string, unk
  }
  const {db,organization,userId}=await getDashboardContext(event,{})
  const principal={organizationId:organization.id,userId,role:organization.role}
- const now=new Date(),from=typeof query.from==='string'?query.from:new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString(),to=typeof query.to==='string'?query.to:now.toISOString()
  await authorizePayments(principal,'read')
  if(query.after!==undefined&&(typeof query.after!=='string'||!query.after))throw new HTTPError({statusCode:400,statusMessage:'Valid page cursor is required'})
  const after=typeof query.after==='string'?query.after:undefined
@@ -223,8 +226,7 @@ export async function readPaymentsView(event: H3Event, query: Record<string, unk
   const rows=await queryAll<{id:string}>(db,`SELECT r.*,p.currency,p.subject_type,p.subject_id FROM ${table} r JOIN payments p ON p.id=r.payment_id WHERE p.organization_id=?${cursor?' AND (r.updated_at<? OR (r.updated_at=? AND r.id<?))':''} ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`,[organization.id,...(cursor?[cursor.updated_at,cursor.updated_at,cursor.id]:[])])
   return ({rows:rows.slice(0,100),next_cursor:rows.length>100?rows[99]!.id:null,source:'Stripe authenticated projections',refreshed_at:new Date().toISOString()})
  }
- // The business's own currency, which is what a period with nothing earned yet is stated in.
- return ({summary:await paymentSummary(db,principal,from,to),currency:organization.default_currency,...await listPayments(db,principal,{from,to,after})})
+ throw new HTTPError({statusCode:400,statusMessage:'Choose what to read about payments',data:{code:'INVALID_QUERY',field:'view'}})
 }
 
 /** A refund authorization an owner is asked to approve, on its own request. */

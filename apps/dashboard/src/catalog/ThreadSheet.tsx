@@ -114,10 +114,10 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
     close()
     await changed()
   })
-  // Mute and Star are the reader's own: the request answers with the state it saved, and the sheet reads its details again.
-  const flag = (name: 'muted_at' | 'starred_at', on: boolean) => run(async () => {
-    const result = await host.request(`${data.api_path}/seat`, 'POST', { [name]: on })
-    if (!isRecord(result) || (typeof result[name] === 'string') !== on) throw new Said(L('cms.the_conversation_could_not_be_updated'))
+  // Mute is the reader's own: the request answers with the state it saved, and the sheet reads its details again.
+  const mute = (on: boolean) => run(async () => {
+    const result = await host.request(`${data.api_path}/seat`, 'POST', { muted_at: on })
+    if (!isRecord(result) || (typeof result.muted_at === 'string') !== on) throw new Said(L('cms.the_conversation_could_not_be_updated'))
     setAttempt(count => count + 1)
     await changed()
   })
@@ -196,7 +196,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
       {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), 'i-lucide-users', () => { setManage(!manage); setRemoving(null) }) : null}
       {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>
         {memberFailure ? <ReadFailure message={memberFailure} retry={() => void loadMembers()} color={ink.accent} label={L('cms.retry')} /> : picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
-          <ChoicePicker field={{ key: 'member_user_ids', label: L('cms.add_people'), kind: 'tags', choice_style: 'person', value: '', optional: false,
+          <ChoicePicker field={{ key: 'member_user_ids', label: L('cms.add_people'), kind: 'tags', choice_style: 'person', value: '', optional: false, placeholder: L('cms.search_teammates'),
             choices: picking.map(person => ({ value: person.id, label: person.name, description: person.email, image: person.image })) }} values={selected} setValues={setSelected} disabled={busy} ink={ink} />
           {!picking.length ? <Text style={{ color: ink.secondary }}>{L('cms.everyone_in_this_workspace_is_already_in_the_conversation')}</Text> : null}
           {picking.length ? button(L('cms.add'), () => void operate({ action: 'add', member_user_ids: selected }), true, !selected.length || selected.length + conversation.participants.length > 50) : null}
@@ -222,8 +222,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
         </View> : null}
         {heading(L('cms.conversation_actions'))}
         {can?.mark_unread ? row(L('cms.mark_as_unread'), 'i-lucide-mail-plus', () => void markUnread()) : null}
-        {can?.star ? row(details.starred_at ? L('cms.unstar') : L('cms.star'), 'i-lucide-star', () => void flag('starred_at', !details.starred_at)) : null}
-        {can?.mute ? row(details.muted_at ? L('cms.unmute_this_conversation') : L('cms.mute_this_conversation'), 'i-lucide-bell', () => void flag('muted_at', !details.muted_at)) : null}
+        {can?.mute ? row(details.muted_at ? L('cms.unmute_this_conversation') : L('cms.mute_this_conversation'), 'i-lucide-bell', () => void mute(!details.muted_at)) : null}
         {can?.archive ? row(L('cms.archive'), 'i-lucide-archive', () => void move('archive')) : null}
         {can?.unarchive ? row(L('cms.move_to_messages'), 'i-lucide-folder-input', () => void move('unarchive')) : null}
         {heading(L('cms.support'))}

@@ -272,7 +272,7 @@ export interface ConversationGuard { sql: string; params: unknown[] }
 const FORWARD_READ_POSITION_SQL = `(SELECT sequence FROM messages WHERE id = excluded.last_read_message_id)
   > COALESCE((SELECT sequence FROM messages WHERE id = conversation_participants.last_read_message_id), 0)`
 
-function updateParticipant(input: { conversationId: string; organizationId: string; userId: string; set: 'last_read_message_id' | 'archived_at' | 'muted_at' | 'starred_at'; value: string | null; guard?: ConversationGuard; keep?: boolean }): BatchQuery {
+function updateParticipant(input: { conversationId: string; organizationId: string; userId: string; set: 'last_read_message_id' | 'archived_at' | 'muted_at'; value: string | null; guard?: ConversationGuard; keep?: boolean }): BatchQuery {
   const guard = input.guard ?? participantGuard('c', input.userId)
   return {
     query: `INSERT INTO conversation_participants (conversation_id, organization_id, user_id, ${input.set})
@@ -572,9 +572,9 @@ export function archiveQuery(input: { organizationId: string; conversationId: st
     set: 'archived_at', value: input.archived ? input.now : null })
 }
 
-/** Mute or star, for this person alone: a muted conversation sends them no message alerts, a starred one stays in their Starred filter. Setting a flag already set keeps when it was set. */
-export function seatFlagQuery(input: { organizationId: string; conversationId: string; userId: string; flag: 'muted' | 'starred'; on: boolean; guard?: ConversationGuard; now: string }): BatchQuery {
-  return updateParticipant({ ...input, set: input.flag === 'muted' ? 'muted_at' : 'starred_at', value: input.on ? input.now : null, keep: input.on })
+/** Mute, for this person alone: a muted conversation sends them no message alerts. Muting again keeps when it was muted. */
+export function muteQuery(input: { organizationId: string; conversationId: string; userId: string; on: boolean; guard?: ConversationGuard; now: string }): BatchQuery {
+  return updateParticipant({ ...input, set: 'muted_at', value: input.on ? input.now : null, keep: input.on })
 }
 
 /** A conversation with guests in it, as opposed to the team's own. */

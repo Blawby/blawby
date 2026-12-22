@@ -1,11 +1,11 @@
 import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
-import { isPlatformMessageAuthor } from '~/shared/messages-contract'
+import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor } from '~/shared/messages-contract'
 import { HTTPError } from 'nitro'
 import { BOOKING_ENDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
   MEMBER_REPLY_EVENT, MIRRORED_EVENT, OPENING_EVENT, SUPPORT_CONVERSATION_SQL,
-  archiveQuery, seatFlagQuery, isEventMessage, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
+  archiveQuery, muteQuery, isEventMessage, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
 import { conversationGuestName } from './inbox'
@@ -105,9 +105,13 @@ function threadTypeWhere(type: GuestThreadSubmissionType): string {
   return ` AND (gt.kind = 'session' OR (gt.kind = 'booking' AND NOT ${STAY_CONVERSATION_SQL}))`
 }
 
-/** The list kinds: a guest's conversation, an Airbnb Support case, or the team's own. */
+/** A job's conversation is the team conversation Blawby posted the job in: a clean, or a repair (cleaner-jobs.ts `postJobs`, keyed by tasks.ts `jobKey`). */
+const JOB_CONVERSATION_SQL = `EXISTS (SELECT 1 FROM messages job WHERE job.conversation_id = gt.id AND job.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
+  AND instr(json_extract(job.payload_json, '$.key'), 'job:') = 1)`
+
+/** The list kinds: a guest's conversation, an Airbnb Support case, a job's, or the team's own about anything else. */
 function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {
-  if (kind === 'team') return " AND gt.kind = 'team'"
+  if (kind === 'team' || kind === 'job') return ` AND gt.kind = 'team' AND ${kind === 'job' ? '' : 'NOT '}${JOB_CONVERSATION_SQL}`
   return ` AND gt.kind IN ('contact', 'booking', 'session') AND ${kind === 'support' ? '' : 'NOT '}${SUPPORT_CONVERSATION_SQL('gt')}`
 }
 
@@ -135,7 +139,6 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   if (opts.assignedMemberId) { where += ' AND EXISTS (SELECT 1 FROM product_booking_configs config WHERE config.organization_id = gt.organization_id AND config.product_id = op.product_id AND config.assigned_member_id = ?)' ; params.push(opts.assignedMemberId) }
   if (opts.type) where += threadTypeWhere(opts.type)
   if (opts.kind) where += kindWhere(opts.kind)
-  if (opts.starredOnly) where += ' AND me.starred_at IS NOT NULL'
   // Search covers Current and Past (#2103): the mailbox narrows only a list nobody is searching. Blocked stays out of search.
   const searchUser = typeof opts.userId === 'string' ? `'${opts.userId.replaceAll("'", "''")}'` : opts.userId.sql
   const search = opts.q ? searchMatchSql(opts.q, hits => {
@@ -161,8 +164,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   }, { sources: opts.buyerAudience ? ['conversations', 'messages', 'business_locations'] : ['conversations', 'messages', 'business_locations', 'product_stay_configs'], organization: organizationId }) : null
   if (search) { where += ' AND gt.rowid = found.id'; params.unshift(...search.params) }
   where += ` AND (${HAS_CONVERSATION_SQL}${opts.buyerAudience ? ' OR gt.user_id IS NOT me.user_id' : ''}) AND ${SESSION_WRITTEN_SQL}`
-  // Starred lists every conversation the viewer starred, archived ones too, as search does.
-  const mailbox = mailboxWhere(search || opts.starredOnly ? null : opts.mailbox ?? null, now, opts.buyerAudience)
+  const mailbox = mailboxWhere(search ? null : opts.mailbox ?? null, now, opts.buyerAudience)
   where += mailbox.sql
   params.push(...mailbox.params)
   const from = `${search ? `(${search.sql}) found CROSS JOIN ` : ''}conversations gt${operationalRecordSql()}
@@ -187,7 +189,6 @@ type ListRow = {
   blocked_at: string | null
   viewer_archived_at: string | null
   viewer_muted_at: string | null
-  viewer_starred_at: string | null
   record_stored_ends_at: string | null
   record_timezone: string | null
   record_title: string | null
@@ -245,14 +246,14 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
   return { query: `
     WITH page AS MATERIALIZED (
-      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, me.starred_at AS viewer_starred_at${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
+      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
       FROM ${scope.from}
       JOIN organization o ON o.id = gt.organization_id
       WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
       ORDER BY ${LIST_ORDER}
       LIMIT ? OFFSET ?
     ), listed AS (
-    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, page.viewer_starred_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
+    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title, COALESCE(bl.timezone, o.timezone) AS time_zone,
       ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,
       COALESCE(op.timezone, ps.timezone) AS record_timezone,
@@ -304,13 +305,13 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       photos: row.latest_photos,
       sentAt: row.latest_provider_inserted_at ? providerInstant(row.latest_provider_inserted_at) : row.latest_occurred_at,
     } : undefined
-    const canRestore = (opts.mailbox === 'past' || opts.starredOnly) && !opts.q && !opts.buyerAudience && row.viewer_archived_at !== null && resolveGuestThreadMailbox(
+    const canRestore = opts.mailbox === 'past' && !opts.q && !opts.buyerAudience && row.viewer_archived_at !== null && resolveGuestThreadMailbox(
       { blocked_at: row.blocked_at, archived_at: row.viewer_archived_at },
       row.record_stored_ends_at ? { ends_at: row.record_stored_ends_at } : null,
       now.toISOString(), { lastMessageAt: row.last_message_at },
     ).canUnarchive
-    // The viewer's own Mute and Star, read by members; a guest's seat has neither.
-    const seat = opts.buyerAudience ? {} : { muted_at: row.viewer_muted_at, starred_at: row.viewer_starred_at }
+    // The viewer's own Mute, read by members; a guest's seat has none.
+    const seat = opts.buyerAudience ? {} : { muted_at: row.viewer_muted_at }
     const request = row.kind === 'team' || row.kind === 'session' ? null : parseGuestRequest(row)
     const support = row.support === 1
     const guestName = request ? conversationGuestName(request, support, row.reply_channel === 'airbnb') : platformText(locale, 'cms_metadata.messages.guests')
@@ -582,19 +583,17 @@ export async function reconcileConversationTasks(db: DbClient, conversationId: s
 }
 
 /**
- * A member's own Mute and Star: `muted_at` or `starred_at` true sets it (one already set keeps its time), false clears it. Answers with the seat as
- * saved. Only a member with access to the conversation has one; a guest, or a member of another organization, is refused as not finding it.
+ * A member's own Mute: true mutes (already muted keeps its time), false clears it. Answers with the seat as saved. Only a member with access to
+ * the conversation has one; a guest, or a member of another organization, is refused as not finding it.
  */
-export async function setConversationSeat(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; muted_at?: boolean; starred_at?: boolean }): Promise<{ muted_at: string | null; starred_at: string | null }> {
-  const flags = (['muted_at', 'starred_at'] as const).filter(key => typeof input[key] === 'boolean')
-  if (!flags.length) throw new HTTPError({ statusCode: 422, message: 'Specify muted_at or starred_at', data: { code: 'INVALID_BODY_FIELD', field: 'muted_at' } })
-  const now = new Date().toISOString()
-  const guard = participantGuard('c', input.userId, 'member')
-  const writes = flags.map(key => seatFlagQuery({ ...input, guard, flag: key === 'muted_at' ? 'muted' : 'starred', on: input[key]!, now }))
-  const results = await executeBatch(db, [...writes, { query: 'SELECT muted_at, starred_at FROM conversation_participants WHERE conversation_id = ? AND user_id = ?', params: [input.conversationId, input.userId] }],
-    { operation: 'Set conversation mute and star' })
-  if (results.slice(0, writes.length).some(written => !written?.meta?.changes)) conversationAccessDenied()
-  const seat = results.at(-1)!.results[0] as { muted_at: string | null; starred_at: string | null } | undefined
+export async function setConversationSeat(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; muted_at?: boolean }): Promise<{ muted_at: string | null }> {
+  if (typeof input.muted_at !== 'boolean') throw new HTTPError({ statusCode: 422, message: 'Specify muted_at', data: { code: 'INVALID_BODY_FIELD', field: 'muted_at' } })
+  const [written, saved] = await executeBatch(db, [
+    muteQuery({ ...input, guard: participantGuard('c', input.userId, 'member'), on: input.muted_at, now: new Date().toISOString() }),
+    { query: 'SELECT muted_at FROM conversation_participants WHERE conversation_id = ? AND user_id = ?', params: [input.conversationId, input.userId] },
+  ], { operation: 'Set conversation mute' })
+  if (!written?.meta?.changes) conversationAccessDenied()
+  const seat = saved!.results[0] as { muted_at: string | null } | undefined
   if (!seat) throw new Error(`The seat of conversation ${input.conversationId} was not saved`)
   return seat
 }

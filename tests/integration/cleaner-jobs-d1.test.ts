@@ -59,7 +59,7 @@ const readTeamThread = async (db: DbClient, viewer: MemberAccessPrincipal, id: s
 }
 
 const isUnread = async (db: DbClient, viewer: MemberAccessPrincipal, id: string) =>
-  (await listConversations(db, viewer.organizationId, { userId: viewer.userId, kind: 'team' })).find(row => row.id === id)?.unread
+  (await listConversations(db, viewer.organizationId, { userId: viewer.userId, kind: 'job' })).find(row => row.id === id)?.unread
 
 test('a cleaning job lives in the stay’s team conversation from assignment to Done', { timeout: 180_000 }, async () => {
   const runtime = new Miniflare({ workers: [{ config: {
@@ -151,7 +151,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const [job] = await automatic(thread.id)
     assert.equal(job!.key, jobKey(turnover))
     // The job post is Blawby's own notice: its row's preview is not headed by a sender.
-    assert.equal((await listConversations(db, owner.organizationId, { userId: owner.userId, kind: 'team' })).find(row => row.id === thread.id)?.preview_notice, true)
+    assert.equal((await listConversations(db, owner.organizationId, { userId: owner.userId, kind: 'job' })).find(row => row.id === thread.id)?.preview_notice, true)
     const messages = (await conversationPageFor(db, env, cleaner, thread.id)).entries.filter(entry => entry.type === 'message').reverse()
     assert.deepEqual([messages[0]!.automatic, messages[0]!.author_user_id], [true, null])
     // The hosts read along, and it is unread for them too until they do.
@@ -161,6 +161,12 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal(await alerted(messages[0]!.id), 1)
     // The app's "Message host" lands in the same conversation.
     assert.deepEqual(await createTeamThread(env, db, cleaner, { member_user_ids: ['owner', 'admin'], booking_id: dee.id }), { id: thread.id, created: false })
+    // Jobs lists the conversations their jobs were posted in, for the cleaner and the hosts; one a member started, about a stay too, is in Team.
+    const chat = await createTeamThread(env, db, owner, { member_user_ids: ['cleaner'] })
+    const aboutStay = await createTeamThread(env, db, owner, { member_user_ids: ['admin'], booking_id: dee.id })
+    const listed = async (userId: string, kind: 'job' | 'team') => (await listConversations(db, ORG, { userId, kind })).map(row => row.id).sort()
+    assert.deepEqual([await listed('cleaner', 'job'), await listed('cleaner', 'team')], [threads.map(item => item.id).sort(), [chat.id]])
+    assert.deepEqual([await listed('owner', 'job'), await listed('owner', 'team')], [threads.map(item => item.id).sort(), [chat.id, aboutStay.id].sort()])
     // A second wake posts nothing twice.
     await runOrganizationJobs(queue, env, db, ORG, now)
     assert.equal((await automatic(thread.id)).length, 1)

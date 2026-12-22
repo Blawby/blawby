@@ -3811,6 +3811,36 @@ test.describe('dashboard pane hierarchy', () => {
     await page.screenshot({ path: testInfo.outputPath('messaging-settings-panel-375.png') })
     await panel.getByTestId('dashboard-navbar-close').click()
     await expect(page).toHaveURL(messages)
+    // The settings keep the inbox's filter behind them and give it back.
+    await open(page, `${messages}?unread=1`)
+    await page.getByLabel('Messaging settings', { exact: true }).click()
+    await expect(page).toHaveURL(`${settings}?unread=1`)
+    await panel.getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(`${messages}?unread=1`)
+    // Past, Blocked and Sent and upcoming, opened from them, go back to them.
+    for (const [name, url, id] of [['Past conversations', `${messages}/past?from_settings=1`, 'messages-past'], ['Blocked guests', `${messages}/blocked`, 'messages-blocked'],
+      ['Sent and upcoming', `${messages}/scheduled`, 'scheduled-guest-messages']] as const) {
+      await open(page, settings)
+      await panel.getByText(name, { exact: true }).click()
+      await expect(page).toHaveURL(url)
+      await back(id).click()
+      await expect(page).toHaveURL(settings)
+    }
+    // On a wide screen the panel closes to the conversation that was open, not the list's first, and Automatic messages keeps the list beside it.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, messages)
+    await page.locator('[data-testid^="inbox-open:"]').nth(1).click()
+    await expect(page.locator('#dashboard-panel-organization-messages-thread')).toBeVisible()
+    const second = `${messages}/${(await page.locator('[data-testid^="inbox-open:"]').nth(1).getAttribute('data-testid'))!.replace('inbox-open:', '')}`
+    await expect(page).toHaveURL(url => url.pathname.startsWith(second))
+    await page.getByLabel('Messaging settings', { exact: true }).click()
+    await expect(page).toHaveURL(settings)
+    await page.locator('#dashboard-panel-messaging-settings').getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(url => url.pathname.startsWith(second))
+    await open(page, `${messages}/automatic`)
+    await expect(page.locator('#dashboard-panel-organization-messages')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('automatic-messages-beside-inbox-1440.png') })
+    await page.setViewportSize(EVIDENCE_PHONE)
     // Automatic messages, opened from them, goes back to them.
     await open(page, settings)
     await page.getByText('Automatic messages', { exact: true }).click()
@@ -4612,6 +4642,14 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   expect(await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))).toEqual(loaded)
   await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   expect(await page.evaluate(() => (window as unknown as { inboxSpinnerSeen: boolean }).inboxSpinnerSeen)).toBe(false)
+  // The filters in order; a clean's conversation is under Jobs and not Team.
+  await expect(page.locator('[data-testid^="inbox-filter-"], [data-testid="inbox-unread"]')).toHaveText(['All', 'Unread', 'Guests', 'Airbnb Support', 'Team', 'Jobs'])
+  await page.getByTestId('inbox-filter-jobs').click()
+  await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
+  await page.screenshot({ path: testInfo.outputPath('messages-jobs-375.png') })
+  await page.getByTestId('inbox-filter-team').click()
+  await expect(page).toHaveURL(`/dashboard/${tenant.slug}/messages?kind=team`)
+  await expect(unread).toHaveCount(0)
 })
 
 test('a failed check-in send has the same reason in Today and its thread, where the host can refresh it', async ({ page, baseURL }, testInfo) => {

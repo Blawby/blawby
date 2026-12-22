@@ -4,6 +4,8 @@ import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto,
 
 export type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind }
 
+/** What the inbox filters by: a team conversation that carries a job is under Jobs, any other under Team. */
+export type InboxFilterKind = InboxThreadKind | 'job'
 export type GuestThreadSubmissionType = 'contact' | 'booking' | 'stay'
 export type GuestThreadDeliveryProvider = 'resend' | 'meta' | 'channex' | 'apns' | 'fcm' | 'web_push' | 'log_only'
 export type GuestThreadDeliveryPurpose = 'owner_alert' | 'guest_acknowledgement' | 'member_reply' | 'scheduled_message' | 'status_update'
@@ -71,9 +73,8 @@ export interface InboxRow {
   /** The last message's time in the home's timezone: "2:33 PM", "Yesterday", "Mon", "Nov 2". */
   time: string
   unread: boolean
-  /** When the viewer muted or starred it, for a member's own list; a guest's list has neither. */
+  /** When the viewer muted it, for a member's own list; a guest's list has none. */
   muted_at?: string | null
-  starred_at?: string | null
   can_restore?: true
 }
 
@@ -95,12 +96,10 @@ export interface ListGuestThreadsOptions {
   userId: string
   type?: GuestThreadSubmissionType | null
   unreadOnly?: boolean
-  /** Only the conversations the viewer starred. */
-  starredOnly?: boolean
   /** Current or Past, as `resolveGuestThreadMailbox` defines them. Null lists both. */
   mailbox?: GuestThreadMailbox | null
-  /** The inbox's kind filter; null lists both. */
-  kind?: InboxThreadKind | null
+  /** The inbox's kind filter; null lists every kind. */
+  kind?: InboxFilterKind | null
   /** Matches the guest's name, the home and the conversation's words. */
   q?: string | null
   limit?: number

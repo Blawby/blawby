@@ -4,15 +4,16 @@ export type InboxScreenQuery = {
   mailbox?: 'current' | 'past' | 'blocked'
   kind?: string
   unread?: string
-  starred?: string
   q?: string
   search?: string
+  /** Past conversations opened from Messaging settings, where its Back returns. */
+  from_settings?: '1'
   location_id?: string
   offset?: string
   limit?: string
 }
 
-const filterKeys = ['kind', 'unread', 'starred', 'q', 'search', 'location_id', 'offset', 'limit'] as const
+const filterKeys = ['kind', 'unread', 'q', 'search', 'location_id', 'offset', 'limit', 'from_settings'] as const
 const mailboxPath = (slug: string | null) => '/dashboard/' + (slug === null ? 'account' : encodeURIComponent(slug)) + '/messages'
 /** A mailbox other than the current one, under which a conversation opened from its list stays. */
 export type ConversationMailbox = 'past' | 'blocked'
@@ -33,9 +34,11 @@ export function inboxScreenPattern(slug: string | null) {
 export function inboxScreenFilters(query: URLSearchParams, mailbox: NonNullable<InboxScreenQuery['mailbox']> = 'current'): InboxScreenQuery {
   const filters: InboxScreenQuery = { mailbox }
   for (const key of filterKeys) {
+    // Past's own: the inbox above it reads the address too.
+    if (key === 'from_settings' && mailbox !== 'past') continue
     const values = query.getAll(key)
     if (values.length > 1) throw new Error('Duplicate inbox filter ' + key)
-    if (values.length) filters[key] = values[0]
+    if (values.length) Object.assign(filters, { [key]: values[0] })
   }
   return filters
 }
@@ -51,9 +54,10 @@ export function inboxScreenLink(slug: string | null, values: InboxScreenQuery = 
   return { to: mailboxPath(slug) + mailbox + (query.size ? '?' + query : ''), document: { kind: 'layout', endpoint: '/api/messages?' + endpoint } }
 }
 
-/** A workspace's Messaging settings, a page under Messages. */
-export function messagingSettingsLink(slug: string): DashboardDocumentLink {
-  return { to: mailboxPath(slug) + '/settings', document: { kind: 'layout', endpoint: '/api/messages?' + new URLSearchParams({ view: 'screen', settings: '1', org: slug }) } }
+/** A workspace's Messaging settings, a panel over Messages: its address keeps the inbox's filters, so the list behind it and its Close do too. */
+export function messagingSettingsLink(slug: string, inbox: InboxScreenQuery = {}): DashboardDocumentLink {
+  const [path, filters] = inboxScreenLink(slug, inbox).to.split('?') as [string, string?]
+  return { to: path + '/settings' + (filters ? '?' + filters : ''), document: { kind: 'layout', endpoint: '/api/messages?' + new URLSearchParams({ view: 'screen', settings: '1', org: slug }) } }
 }
 
 export function automaticMessagesReference(path: string): DashboardDocumentLink['document'] {

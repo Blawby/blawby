@@ -430,7 +430,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
         {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
-          <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
+          <SurfaceBack.Provider value={stepBack ?? close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
         </ScreenBoundary> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
@@ -501,7 +501,16 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     if (head?.documentPath !== level.documentPath) return undefined
     return head.generation === store.generation(level.documentPath) ? head : { ...head, stale: true }
   }
-  const exitOf = (at: number) => { const parent = at > 0 ? headFor(levels[at - 1]!) : undefined; return parent && !parent.stale && parent.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at) }
+  // The row a list opens by itself, last open beside it: a panel that took its place closes to that row, not to the list's first.
+  const opensRow = (index: DashboardLevel, path: string) => { const row = index.autoOpenOnce ? undefined : headFor(index)?.auto_open; return row !== undefined && resolveDashboardRoute(row)?.id === resolveDashboardRoute(path)?.id }
+  const rows = useRef(new Map<string, string>())
+  for (const [index, level] of levels.entries()) if (index > 0 && opensRow(levels[index - 1]!, level.path)) rows.current.set(levels[index - 1]!.path, level.path)
+  const exitOf = (at: number) => {
+    const parent = at > 0 ? headFor(levels[at - 1]!) : undefined
+    if (parent && !parent.stale && parent.create_open) return upOf(at - 1) ?? upOf(at)
+    const row = levels[at]!.aside && !dialog ? rows.current.get(levels[at - 1]!.path) : undefined
+    return row && opensRow(levels[at - 1]!, row) ? screenAddress(row, new URLSearchParams(search), levels[at]!.query) : upOf(at)
+  }
   const end = levels.length - 1
   const active = levels.at(-1)
   const activeHead = active && headFor(active)

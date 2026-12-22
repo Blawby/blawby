@@ -50,8 +50,8 @@ test('a chosen filter with no conversations says so for that filter, not the emp
     const body = inboxScreen({ slug: 'fixture', vertical: 'lodging', hosts_stays: true }, values, page, 'en').layout.body
     return ['inbox-empty-title', 'inbox-empty-detail'].map(id => { const node = find(body, id); return node && 'text' in node ? node.text : undefined })
   }
-  assert.deepEqual(empty({ starred: '1' }), ['No starred messages', 'Star a conversation from its details to find it here.'])
   assert.deepEqual(empty({ unread: '1' }), ['No unread messages', 'You’re all caught up.'])
   assert.deepEqual(empty({ kind: 'team' }), ['No conversations in Team', undefined])
+  assert.deepEqual(empty({ kind: 'jobs' }), ['No conversations in Jobs', undefined])
   assert.deepEqual(empty({}), ['No conversations yet.', 'When a guest writes, the conversation appears here.'])
 })

@@ -77,10 +77,11 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
       throw bad(error instanceof Error ? error.message : 'Invalid inbox link')
     }
   }
-  const { view: _view, org, search, settings, ...params } = filters
+  const { view: _view, org, search, settings, from_settings, ...params } = filters
   if (org !== undefined && (typeof org !== 'string' || !org.trim())) throw bad('Choose a workspace')
   if (search !== undefined && search !== '1') throw bad('Invalid search mode')
-  const allowed = ['mailbox', 'q', 'kind', 'unread', 'starred', 'location_id', 'limit', 'offset']
+  if (from_settings !== undefined && (from_settings !== '1' || params.mailbox !== 'past' || org === undefined)) throw bad('Only a workspace’s Past conversations open from its settings')
+  const allowed = ['mailbox', 'q', 'kind', 'unread', 'location_id', 'limit', 'offset']
   if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
   const parsed = parseGuestThreadListQuery({ limit: '15', ...params })
   if (settings !== undefined) {
@@ -91,12 +92,10 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
     } }
     return { pane }
   }
-  if (org === undefined && (parsed.locationId || parsed.kind || parsed.starredOnly || parsed.mailbox === 'blocked')) throw bad('That filter requires a workspace')
-  const values = Object.fromEntries(Object.entries({ ...params, search }).filter(([,value]) => value !== undefined)) as InboxScreenQuery
+  if (org === undefined && (parsed.locationId || parsed.kind || parsed.mailbox === 'blocked')) throw bad('That filter requires a workspace')
+  const values = Object.fromEntries(Object.entries({ ...params, search, from_settings }).filter(([,value]) => value !== undefined)) as InboxScreenQuery
   if (parsed.unreadOnly) values.unread = '1'
   else delete values.unread
-  if (parsed.starredOnly) values.starred = '1'
-  else delete values.starred
   if (!parsed.kind) delete values.kind
   if (parsed.q) values.q = parsed.q
   const options = { ...parsed, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
@@ -170,7 +169,7 @@ function messagingSettings(slug: string, vertical: string | null, manage: boolea
   ]), accessibility_label: text, action })
   const links: Node[] = [
     entry('quick-replies', t('quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug) }),
-    entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past' }) }),
+    entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past', from_settings: '1' }) }),
   ]
   if (manage && vertical !== 'agency') links.push(entry('automatic', t('automatic_messages'), 'i-lucide-calendar-clock', 'calendar.badge.clock', { kind: 'route', presentation: 'page', ...automaticMessagesLink(slug) }))
   links.push(
@@ -213,23 +212,22 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   const headerLine: Node[] = [{ ...label('inbox-title', title, pushed ? 'pushedTitle' : 'heading'), role: 'heading' },
     { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: search }]
   if (scope && !pushed) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
-    accessibility_label: t('messaging_settings'), action: { kind: 'route', presentation: 'page', ...messagingSettingsLink(scope.slug) } })
+    accessibility_label: t('messaging_settings'), action: { kind: 'route', presentation: 'page', ...messagingSettingsLink(scope.slug, { ...values, offset: undefined }) } })
   if (scope && !pushed) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: t('message_your_team'), action: link(base + '/new', 'message_team') })
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
   if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: t('search_messages'), text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
   if (scope) {
     const kinds = [{ label: t('all'), value: undefined }, { label: scope.vertical === 'agency' ? copy!.guestsLabelPlural : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
-      ...(scope.hosts_stays ? [{ label: t('airbnb_support'), value: 'support' }] : []), { label: t('team'), value: 'team' }]
-    // All is chosen only while no filter is, and choosing it clears them all; a kind keeps Unread or Starred beside it.
-    const unfiltered = !values.kind && values.unread !== '1' && values.starred !== '1'
+      ...(scope.hosts_stays ? [{ label: t('airbnb_support'), value: 'support' }] : []), { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
+    // All is chosen only while no filter is, and choosing it clears them all; a kind keeps Unread beside it.
+    const unfiltered = !values.kind && values.unread !== '1'
     const filter = ({value, label: name}: typeof kinds[number]) => {
       const chosen = value === undefined ? unfiltered : value === values.kind
-      return { ...label('inbox-filter-' + (value ?? 'all'), name, chosen ? 'selected' : 'action'), selected: chosen, action: target(value === undefined ? { kind: undefined, unread: undefined, starred: undefined } : { kind: value }) }
+      return { ...label('inbox-filter-' + (value ?? 'all'), name, chosen ? 'selected' : 'action'), selected: chosen, action: target(value === undefined ? { kind: undefined, unread: undefined } : { kind: value }) }
     }
     header.push(group('row', 'inbox-filters', 'filters', [
       ...kinds.slice(0, 1).map(filter),
       { ...label('inbox-unread', t('unread'), values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
-      { ...label('inbox-starred', t('starred'), values.starred === '1' ? 'selected' : 'action'), selected: values.starred === '1', action: target({starred: values.starred === '1' ? undefined : '1'}) },
       ...kinds.slice(1).map(filter),
     ]))
   }
@@ -266,8 +264,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     ]), accessibility_label: thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
-    // Starred holds archived conversations too: one that can return to Messages offers that instead of Archive.
-    const archived = current && !values.q && !thread.can_restore
+    const archived = current && !values.q
     if (scope) row.children!.push({
       kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
       accessibility_label: t('actions_for_value_1', { value_1: thread.title }), style: 'action', options: [
@@ -284,25 +281,26 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   })
   const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]
   if (!threads.length) {
-    const filtered = Boolean(values.q || values.kind || values.unread === '1' || values.starred === '1')
-    // A chosen filter names itself when it holds nothing, as Airbnb's Messages: Starred, then Unread, then the kind.
+    const filtered = Boolean(values.q || values.kind || values.unread === '1')
+    // A chosen filter names itself when it holds nothing, as Airbnb's Messages: Unread, then the kind.
     const kindLabel = scope && values.kind ? (scope.vertical === 'agency' && values.kind === 'guests' ? copy!.guestsLabelPlural
-      : t(values.kind === 'guests' ? scope.vertical === 'service' ? 'clients' : 'guests' : values.kind === 'support' ? 'airbnb_support' : 'team')) : null
-    const empty = values.q ? t('no_results_for_value_1', { value_1: values.q }) : values.starred === '1' ? t('no_starred_messages')
+      : t(values.kind === 'guests' ? scope.vertical === 'service' ? 'clients' : 'guests' : values.kind === 'support' ? 'airbnb_support' : values.kind === 'jobs' ? 'jobs' : 'team')) : null
+    const empty = values.q ? t('no_results_for_value_1', { value_1: values.q })
       : values.unread === '1' ? t('no_unread_messages') : kindLabel ? t('nothing_in_value_1', { value_1: kindLabel }) : t('no_conversations_yet')
-    const detail = values.q ? null : values.starred === '1' ? t('star_a_conversation_from_its_details_to_find_it_here')
-      : values.unread === '1' ? t('you_have_read_every_conversation') : filtered ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_once_they_have_been')
+    const detail = values.q ? null : values.unread === '1' ? t('you_have_read_every_conversation') : filtered ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_once_they_have_been')
       : values.mailbox === 'blocked' ? scope?.vertical === 'service' || scope?.vertical === 'agency' ? null : t('guests_you_block_appear_here_until_you_unblock_them') : copy ? t('when_a_value_1_writes_the_conversation_appears_here', { value_1: copy.guestLabel }) : t('your_conversations_with_businesses_will_appear_here')
     body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
   }
   if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
-  if (!values.q && values.starred !== '1' && current) body.push({...label('inbox-mailbox',t('past_conversations'),'action'),action:target({mailbox:'past'})})
+  if (!values.q && current) body.push({...label('inbox-mailbox',t('past_conversations'),'action'),action:target({mailbox:'past'})})
   const first = threads[0]?.children?.[0]?.action
   const read_ahead = [search.to, ...threads.slice(0, DASHBOARD_READ_AHEAD_LIMIT - 1).flatMap(thread => {
     const action = thread.children?.[0]?.action
     return action?.kind === 'route' ? [action.to] : []
   })]
-  return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), ...pushed && { header_dismiss: true as const }, presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
+  return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), ...pushed && { header_dismiss: true as const },
+    // Blocked is opened from Messaging settings alone; Past also from the inbox's foot, whose Back is its route's.
+    ...slug !== null && (values.mailbox === 'blocked' || values.from_settings) && { back_to: dashboardBackTo(slug, messagingSettingsLink(slug).to) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }
 
 function messageVariableLabels(vertical: string | null): Record<typeof GUEST_MESSAGE_VARIABLES[number], string> {
@@ -361,7 +359,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   })
   const t = words(applicationLocale(event))
   const title = t(quick ? conversationId ? 'quick_replies' : 'manage_quick_replies' : 'automatic_messages')
-  const heading: Node[] = [{ ...label('automatic-title', title, 'pushedTitle'), role: 'heading' }]
+  const heading: Node[] = [{ ...label('automatic-title', title, under === undefined ? 'pushedTitle' : 'heading'), role: 'heading' }]
   if (access.manage && !conversationId) heading.push(quick
     ? { ...label('automatic-new', t('create'), 'primary'), action: detail('new'), accessibility_label: t('new_quick_reply') }
     : { kind: 'icon', id: 'automatic-new', icon: 'i-lucide-plus', symbol: 'plus', style: 'icon', accessibility_label: t('new_automatic_message'), action: detail('new') })
@@ -502,7 +500,9 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   }
   const refresh_control: Node = { kind: 'icon', id: 'scheduled-refresh', icon: 'i-lucide-repeat-2', accessibility_label: t('refresh_status'), style: 'icon', action: { kind: 'refresh' } }
   const heading: Node[] = [{ ...label('scheduled-title-text', title, 'heading'), role: 'heading' }]
-  return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, refresh_control, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', heading), body: group('column', 'scheduled-body', 'body', body) } } }
+  // A conversation's outbox closes to it; a home's goes back to its automatic messages, and the business's to Messaging settings.
+  const back_to = conversationId ? undefined : dashboardBackTo(slug, (productId ? automaticMessagesLink(slug, productId) : messagingSettingsLink(slug)).to)
+  return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...back_to && { back_to }, refresh_control, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', heading), body: group('column', 'scheduled-body', 'body', body) } } }
 }
 
 export async function readMessageTemplateScreen(event: H3Event, slug: string, templateId: string): Promise<{ screen: LayoutScreen; session_id: string }> {

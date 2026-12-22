@@ -141,7 +141,7 @@ export const NIGHTS_SELECTION = ['product_ids', 'from', 'to', 'ranges', 'weekday
 const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   '': { id: 'today', index: false, tab: 'today' },
   messages: { id: 'organization-messages', index: true, tab: 'messages' },
-  'messages/automatic': { id: 'automatic-messages', index: true, frame: true },
+  'messages/automatic': { id: 'automatic-messages', index: true },
   // Messaging settings is a panel over the inbox, closed by its ✕, as Airbnb's, until what it opens takes the frame.
   'messages/settings': { id: 'messaging-settings', index: 'when-open', aside: true },
   // The lists it opens and the mailboxes under Messages are pages of their own; a static segment beats `:conversation_id`.

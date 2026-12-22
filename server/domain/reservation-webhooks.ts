@@ -68,6 +68,7 @@ export async function enqueueReservationWebhooks(env: Pick<CloudflareEnv, 'DB' |
     FROM activity_entries
     WHERE webhook_enqueued_at IS NULL
       AND event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')
+      AND json_type(payload_json, '$.endpoint_ids') = 'array'
     ORDER BY created_at, id LIMIT 100
   `)
   const messages = events.flatMap(event => (JSON.parse(event.endpoint_ids) as string[]).map(endpoint_id => ({

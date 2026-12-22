@@ -153,8 +153,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           value_align: 'end' as const, value: money(row.owed_minor, row.currency), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
         ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.show_all'), to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
         // Who paid first, then what for and when; the figure is what they paid, with its state under it.
-        ...performance.recent_payments.map(row => ({ id: row.id, group: 'activity', label: row.buyer_name ?? row.title,
-          summary: `${row.buyer_name ? `${row.title} · ` : ''}${shortDate(row.day)}`,
+        ...performance.recent_payments.map(row => ({ id: row.id, group: 'activity', label: row.buyer_name ?? subject(row.title, row.paid_for),
+          ...(row.buyer_name ? { summary: subject(row.title, row.paid_for) } : {}), lines: [shortDate(row.day)],
           image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
           value: money(row.captured_amount, row.currency), value_detail: paymentState(row, paymentStateLabel(row, locale)), to: paymentTransactionPath(slug, row.id, row.booking_id) })),
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts' }]

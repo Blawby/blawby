@@ -9,7 +9,7 @@ import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardConte
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
-import type { EarningsOverview, PaidFor, TransactionRow } from '~/shared/earnings-display'
+import type { PaidFor, TransactionRow } from '~/shared/earnings-display'
 import { transactionStateLabel } from '~/shared/earnings-display'
 import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
@@ -35,7 +35,8 @@ export async function readDashboardEarnings(event: H3Event, query: { year?: unkn
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const plan = prepareDashboardEarnings(query, applicationLocale(event))
-  return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+  const { recent_payments, ...performance } = await plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+  return { ...performance, recent_payments: recent_payments.map(({ paid_for: _paidFor, ...payment }) => payment) }
 }
 
 /**
@@ -70,7 +71,7 @@ export function prepareDashboardEarnings(query: { year?: unknown; month?: unknow
 }
 
 /** The Earnings landing page: the month's summary. Payouts are Stripe's, shown in its Express Dashboard; released iPhone builds (through 1.9.4) still decode the `payouts` key. */
-export async function readDashboardEarningsOverview(event: H3Event, query: { year?: unknown; month?: unknown }, orgSlug?: string): Promise<EarningsOverview> {
+export async function readDashboardEarningsOverview(event: H3Event, query: { year?: unknown; month?: unknown }, orgSlug?: string) {
   const performance = await readDashboardEarnings(event, { year: query.year, month: query.month }, orgSlug)
   return { presentation: dashboardPresentation, month: performance.month, performance, payouts: null }
 }

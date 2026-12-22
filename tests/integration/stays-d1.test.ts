@@ -2469,16 +2469,34 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     }
     await recordStayPayment(db, env, manager, lease.id, { idempotency_key: 'rent-first', amount_minor: 180_000, period_start: first, method: 'cash', paid_on: NOW.slice(0, 10) })
     for (const action of ['refund', 'cancel_booking']) await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES (?, ?, ?, 'rent-second', ?, NULL, '2999-01-01T00:00:00.000Z')").bind(`approve-${action}`, ORG, OWNER, action).run()
-    const rent = async (leaf: 'refunds' | 'transactions', dates = {}) => (await screen(earningsScreenEndpoint(ORG, leaf, dates))).rows.filter(row => row.label === 'Grace Becker').map(row => row.summary).sort()
+    const rent = async (leaf: 'refunds' | 'transactions', dates = {}, payer = 'Grace Becker') => (await screen(earningsScreenEndpoint(ORG, leaf, dates))).rows.filter(row => row.label === payer).map(row => row.summary).sort()
     const period = { from: addLocalDays(NOW.slice(0, 10), -1), through: NOW.slice(0, 10) }
     assert.deepEqual(await rent('refunds'), [month(second, third), month(third, end)].sort())
     assert.deepEqual(await rent('transactions', period), [month(first, second), month(second, third), month(third, end)].sort())
-    // A month recorded as paid is still that month after the stay is shortened to end before it.
+    // The Earnings home and Performance name the same payments the same way; two months of rent are one home's earnings.
+    const paidOn = { year: NOW.slice(0, 4), month: NOW.slice(0, 7) }
+    const landing = (await screen(earningsScreenEndpoint(ORG, 'index', paidOn))).rows.filter(row => row.group === 'activity' && row.label === 'Grace Becker')
+    assert.deepEqual(landing.map(row => row.summary).sort(), [month(second, third), month(third, end)].sort())
+    assert.deepEqual((await screen(earningsScreenEndpoint(ORG, 'performance', paidOn))).rows.filter(row => row.group === 'items' && /Villa|Rent/.test(row.label)).map(row => [row.label, row.value]), [['Villa', '$3,500.00']])
+    // A month recorded as paid is still that month after the stay is shortened to end before it, and ends at a checkout inside it. The host's own name for the home is not the one shown.
     const annex = await home(db, env, { name: 'Annex', location: 'lake-site' })
-    const shortened = await createStay(db, env, manager, { product_id: annex.id, idempotency_key: 'shortened', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Grace Becker', total_minor: 540_000 })
-    const { stay: recorded } = await recordStayPayment(db, env, manager, shortened.id, { idempotency_key: 'shortened-third', amount_minor: 180_000, period_start: third, method: 'cash', paid_on: NOW.slice(0, 10) })
-    await updateStay(db, env, manager, shortened.id, { version: recorded.version, check_out_date: second }, 'en')
-    assert.ok((await rent('transactions', period)).includes(month(third, end).replace('Villa', 'Annex')))
+    await db.prepare("UPDATE product_stay_configs SET internal_name = 'Unit 7' WHERE product_id = ?").bind(annex.id).run()
+    const middle = addLocalDays(second, 14)
+    const shortened = await createStay(db, env, manager, { product_id: annex.id, idempotency_key: 'shortened', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Hana Sato', total_minor: 540_000 })
+    let recorded = shortened
+    for (const [key, period_start] of [['shortened-second', second], ['shortened-third', third]] as const) {
+      ({ stay: recorded } = await recordStayPayment(db, env, manager, shortened.id, { idempotency_key: key, amount_minor: 180_000, period_start, method: 'cash', paid_on: NOW.slice(0, 10) }))
+    }
+    await updateStay(db, env, manager, shortened.id, { version: recorded.version, check_out_date: middle }, 'en')
+    // Rent due twice a month is two payments, each to the day before the next is due.
+    const loft = await home(db, env, { name: 'Loft', location: 'lake-site' })
+    const halves = await createStay(db, env, manager, { product_id: loft.id, idempotency_key: 'halves', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Ivo Novak' })
+    await updateStay(db, env, manager, halves.id, { version: halves.version, monthly_rate_minor: 180_000, rent_due_day: 1, rent_full_installments: true, rent_ongoing: true, rent_first_due_on: first, rent_second_due_day: 15, rent_second_amount_minor: 90_000 }, 'en')
+    const half = addLocalDays(first, 14)
+    for (const period_start of [first, half]) await recordStayPayment(db, env, manager, halves.id, { idempotency_key: `half-${period_start}`, amount_minor: 90_000, period_start, method: 'cash', paid_on: NOW.slice(0, 10) })
+    const named = (homeName: string, from: string, next: string) => month(from, next).replace('Villa', homeName)
+    assert.deepEqual(await rent('transactions', period, 'Hana Sato'), [named('Annex', second, middle), named('Annex', third, end)].sort())
+    assert.deepEqual(await rent('transactions', period, 'Ivo Novak'), [named('Loft', first, half), named('Loft', half, second)].sort())
     const approvalFor = async (action: string) => (await screen(earningsScreenEndpoint(ORG, 'refund-approval', { id: `approve-${action}` }))).rows.find(row => row.id === 'subject')?.value
     assert.equal(await approvalFor('refund'), month(second, third))
     // Cancelling gives back every month, so it names the lease: the day it began and no checkout.

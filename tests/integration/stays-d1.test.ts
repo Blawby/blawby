@@ -78,6 +78,7 @@ import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibilit
 import { hashPassword } from 'better-auth/crypto'
 import { loadSettingsPayload, updateOrganizationSettingsFields } from '../../server/utils/organization-settings.ts'
 import { buyStay } from './support/stay-checkout.ts'
+import { stayPaymentWords } from '../../shared/all-homes-layout.ts'
 import { captureEvents } from './support/events.ts'
 import { addHomePhotos } from './support/home-photos.ts'
 import { applySchema } from './support/schema.ts'
@@ -174,10 +175,10 @@ const guest = { adults: 2, guest_name: 'Ana', guest_email: 'ana@example.test', t
 
 const stayWindow = { from: '2026-11-10', to: '2026-11-12' }
 
-async function calendarPage(db: D1Database, input: Parameters<typeof prepareStayCalendar>[0]) {
+async function calendarPage(db: D1Database, input: Parameters<typeof prepareStayCalendar>[0], reader = OWNER) {
   const plan = prepareStayCalendar({ ...input, coverPhotoOnly: true, explainMinimumGaps: true })
-  const viewer = membershipByIdQuery(ORG, OWNER)
-  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))), true)
+  const viewer = membershipByIdQuery(ORG, reader)
+  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))), reader === OWNER)
 }
 
 test('Calendar pages keep gap context, display-name cursors and Unicode search', { timeout: 120_000 }, async context => {
@@ -214,6 +215,92 @@ test('Calendar pages keep gap context, display-name cursors and Unicode search',
     assert.deepEqual(seen, [alpha.id, zulu.id, eclair.id])
     const search = await calendarPage(db, { ...stayWindow, productId: null, search: 'ECLAIR', page: { size: 1 } })
     assert.deepEqual(search.homes.map(row => [row.home.product_id, row.home.internal_name]), [[eclair.id, 'Éclair']])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('Calendar stays say what is paid only to the people who read payments', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const stay = (idempotency_key: string, check_in_date: string, check_out_date: string, total_minor: number) =>
+      createStay(db, env, manager, { ...guest, product_id: cabin.id, idempotency_key, check_in_date, check_out_date, total_minor })
+    const paid = await stay('paid', '2026-11-02', '2026-11-05', 45_000)
+    await recordStayPayment(db, env, manager, paid.id, { amount_minor: 45_000, method: 'cash', paid_on: '2026-10-14', idempotency_key: 'paid-in-full' })
+    const unpaid = await stay('unpaid', '2026-11-06', '2026-11-09', 45_000)
+    const free = await stay('free', '2026-11-10', '2026-11-13', 0)
+    const refunded = await stay('refunded', '2026-11-20', '2026-11-23', 45_000)
+    for (const amount_minor of [45_000, -45_000]) await recordStayPayment(db, env, manager, refunded.id, { amount_minor, method: 'cash', paid_on: '2026-10-14', idempotency_key: `refunded${amount_minor}` })
+    const channel = await applyChannelBooking(db, env, ORG, cabin.id, { provider: 'channex', external_booking_id: 'chx-money', channel_booking_id: 'HMMONEY', channel: 'airbnb',
+      revision_id: 'chx-money-1', provider_updated_at: NOW, cancelled: false, check_in_date: '2026-11-14', check_out_date: '2026-11-17', adults: 2, children: 1, infants: 0,
+      guest_name: 'Bo', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30_000, currency: 'USD', imported: false })
+    const paymentStates = (row: Parameters<typeof stayPaymentWords>[0]) => stayPaymentWords(row, { unknown: 'unknown', paid: 'paid', paid_through: 'paid through {value_1}', upcoming: 'upcoming', overdue: 'overdue' }, date => date)
+    const read = async (reader?: string) => new Map((await calendarPage(db, { from: '2026-11-01', to: '2026-11-30', productId: cabin.id, page: { size: 1 } }, reader)).stays.map(row => [row.booking_id, row]))
+    const owner = await read()
+    assert.deepEqual([paid, unpaid, free, refunded, channel].map(({ id }) => [owner.get(id)!.payment_status, paymentStates(owner.get(id)!)]),
+      [['paid', ['paid']], ['unpaid', ['upcoming']], ['paid', ['unknown']], ['paid', ['unknown']], [null, ['unknown']]])
+
+    const membership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER })
+    assert(membership)
+    await setListingAccess(db, env, memberAccessPrincipal(membership, { env }), { listingId: cabin.id, memberId: `m-${OUTSIDER}`, access: 'calendar' })
+    const member = await read(OUTSIDER)
+    assert.equal(member.size, 5)
+    for (const row of member.values()) {
+      assert.equal('payment_status' in row, false)
+      assert.deepEqual(paymentStates(row), ['unknown'])
+    }
+
+    // An MCP client reads the calendar with its member's own role.
+    const tool = async (userId: string) => {
+      const reader = await resolveOrganizationMembership(env, { organizationId: ORG, userId })
+      assert(reader)
+      const organization: McpOrganizationContext = { env, db, userId, isPlatformAdmin: false, scopes: ['organization:read'], organizationId: ORG, organizationSlug: 'org', role: userId === OWNER ? 'owner' : 'member', membership: reader }
+      const result = await handleStaysTools({ organization, toolName: 'get_stay_calendar', args: { product_id: cabin.id, from: '2026-11-01', to: '2026-11-30' } })
+      const ajv = new Ajv({ strict: false })
+      assert(ajv.validate(STAYS_TOOLS.find(entry => entry.name === 'get_stay_calendar')!.outputSchema, result), ajv.errorsText())
+      return new Map((result as Awaited<ReturnType<typeof calendarPage>>).stays.map(row => [row.booking_id, row]))
+    }
+    const byOwner = await tool(OWNER)
+    assert.deepEqual([paid, unpaid, channel].map(({ id }) => byOwner.get(id)!.payment_status), ['paid', 'unpaid', null])
+    const byMember = await tool(OUTSIDER)
+    assert.equal(byMember.size, 5)
+    assert.equal([...byMember.values()].some(row => 'payment_status' in row || 'paid_minor' in row), false)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a lease keeps its billed nights on the calendar until a refund cuts into a month of rent', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const loft = await home(db, env, { name: 'Loft', location: 'cabin-site' })
+    const stay = await createStay(db, env, manager, { ...guest, product_id: loft.id, idempotency_key: 'card-lease', check_in_date: '2026-10-01', check_out_date: '2026-12-01' })
+    await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 180_000, rent_due_day: 1, rent_full_installments: true, rent_ongoing: true, rent_first_due_on: '2026-10-01' }, 'en')
+    const billed = async () => {
+      const row = (await calendarPage(db, { from: '2026-10-01', to: '2027-02-01', productId: loft.id, page: { size: 1 } })).stays.find(entry => entry.booking_id === stay.id)!
+      return [row.payment_status, row.billed_nights?.from]
+    }
+    // October by card: its rent, and a surcharge above it.
+    await db.prepare(`INSERT INTO payments (id, organization_id, buyer_user_id, stripe_account_id, livemode, subject_type, subject_id, location_id,
+      currency, amount, captured_amount, surcharge_amount, stripe_payment_intent_id, price_snapshot_json, created_at, updated_at)
+      VALUES ('october', ?, ?, 'acct_seller', 0, 'booking', ?, 'cabin-site', 'USD', 180000, 185400, 5400, 'pi_october', '{"installment":{"period_start":"2026-10-01"}}', ?, ?)`)
+      .bind(ORG, OWNER, stay.id, NOW, NOW).run()
+    const refunded = (amount: number) => db.prepare("UPDATE payments SET refunded_amount = ? WHERE id = 'october'").bind(amount).run()
+    assert.deepEqual(await billed(), ['paid', '2026-10-01'])
+    // The surcharge given back leaves the month paid; a cent of its rent does not.
+    await refunded(5_400)
+    assert.deepEqual(await billed(), ['paid', '2026-10-01'])
+    await refunded(5_401)
+    assert.deepEqual(await billed(), ['paid', undefined])
+    // One month's surcharge is no cushion for another month's refund.
+    await refunded(0)
+    await recordStayPayment(db, env, manager, stay.id, { idempotency_key: 'november', amount_minor: 180_000, period_start: '2026-11-01', method: 'cash', paid_on: '2026-10-14' })
+    assert.deepEqual(await billed(), ['paid', '2026-10-01'])
+    await recordStayPayment(db, env, manager, stay.id, { idempotency_key: 'november-refund', amount_minor: -5_000, period_start: '2026-11-01', method: 'cash', paid_on: '2026-10-14' })
+    assert.deepEqual(await billed(), ['paid', undefined])
   } finally {
     await runtime.dispose()
   }
@@ -693,7 +780,9 @@ test('existing stays keep contractual rent independent of the calendar block', {
     const single = await calendarPage(db, { ...visibleMonth, productId: loft.id })
     const all = await calendarPage(db, { ...visibleMonth, productId: null, page: { size: 10 } })
     for (const view of [single, all]) {
-      assert.equal(view.stays.find(entry => entry.booking_id === ongoing.id)?.paid_minor, 25000)
+      const shown = view.stays.find(entry => entry.booking_id === ongoing.id)
+      assert.equal(shown?.paid_minor, 25000)
+      assert.deepEqual(shown.billed_nights, { from: first, to: preview.installments!.at(-1)!.period_end })
     }
     assert.deepEqual(preview.installments?.slice(0, 2).map(period => [period.due_on, period.paid_minor, period.proposed_paid_minor]),
       [[first, 25000, 25000], [second, 0, 0]])

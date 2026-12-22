@@ -41,7 +41,10 @@ export const homeCalendarViewportSchema = z.object({
   labels: z.object({
     night_sheet: z.optional(nightSheetWordsSchema),
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
-    blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()), edit_selection: z.string(), select_nights_by_dates: z.optional(z.string()), cancel: z.string(), loading: z.string(),
+    blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()),
+    /** What a bar's colour says of its payment; `paid_through` names a lease's last billed night in "{value_1}". */
+    payment_states: z.object({ unknown: z.string(), paid: z.string(), paid_through: z.string(), upcoming: z.string(), overdue: z.string() }),
+    edit_selection: z.string(), select_nights_by_dates: z.optional(z.string()), cancel: z.string(), loading: z.string(),
     load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
     search_homes: z.string(), add_stay: z.string(), close: z.string(), minimum_nights: z.string(),
     month: z.string(), previous_year: z.string(), next_year: z.string(), view: z.string(), places: z.string(),
@@ -91,6 +94,10 @@ const calendarStay = z.object({
   label: z.string(), accessibility_label: z.string(), status: z.string(), guest_name: z.nullable(z.string()), adults: amount, children: amount,
   check_in_date: calendarDate, check_out_date: calendarDate,
   conversation_id: z.optional(z.nullable(z.string())), total_minor: z.optional(amount), paid_minor: z.optional(z.int()),
+  /** The server's own word on the whole stay, for the people who read its payments; null where a channel collects them. */
+  payment_status: z.optional(z.nullable(z.enum(['unpaid', 'partial', 'paid', 'overpaid']))),
+  /** On a stay with a rent schedule, the nights its billed months cover; absent once a refund has cut into one of them. */
+  billed_nights: z.optional(z.object({ from: calendarDate, to: calendarDate })),
   guest_count_label: z.string(), total_label: z.optional(z.string()), status_label: z.optional(z.string()), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount),
   dues: z.optional(z.array(z.object({ from: calendarDate, to: calendarDate, owed: z.boolean(), label: z.string() }))), to: z.optional(path),
 })

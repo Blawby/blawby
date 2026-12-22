@@ -3,3 +3,6 @@ declare module 'lucide-react/dist/esm/icons/*.js' {
   const icon: import('lucide-react').LucideIcon
   export default icon
 }
+declare module 'lucide-react/dist/esm/createLucideIcon.js' {
+  export { createLucideIcon as default } from 'lucide-react'
+}

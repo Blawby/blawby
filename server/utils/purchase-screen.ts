@@ -8,9 +8,9 @@ import { preparePurchaseDetails } from '~/server/utils/dashboard-booking-details
 import { orderActionCapabilities, orderReceiptAccess, orderRecordFromRow, orderRecordQuery } from '~/server/domain/goods'
 import { membershipPaymentsQuery, recordedMembership } from '~/server/domain/memberships'
 import { refundScreen } from '~/server/utils/booking-leaf-screen'
-import { DISPUTE_STATUS } from '~/server/utils/earnings-screen'
+import { bookedDays, DISPUTE_STATUS } from '~/server/utils/earnings-screen'
 import { stripeDashboardRow } from '~/server/utils/payments-screen'
-import { paymentDestinationFrom, paymentDestinationQuery } from '~/server/domain/payments/earnings'
+import { paymentDestinationFrom, paymentDestinationQuery, type PaymentDestinationRow } from '~/server/domain/payments/earnings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
@@ -57,14 +57,14 @@ export function purchaseScreenPane(event: H3Event, slug: string, paymentId: stri
     return purchaseDocument(event, slug, paymentId, leaf, query, {
       purchase: details, order, canUpdate, canManageStripe, disputes,
       membership: details.membership_id ? recordedMembership(membershipRows!) : null,
-      destination: leaf === 'detail' ? paymentDestinationFrom(destinationRows!.results[0], slug, paymentId) : null,
+      destination: paymentDestinationFrom(destinationRows!.results[0], slug, paymentId), booked: destinationRows!.results[0] as PaymentDestinationRow,
     })
   } }
 }
 
-function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf: string, query: URLSearchParams, { purchase, order, canUpdate, canManageStripe, disputes, membership, destination }: {
+function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf: string, query: URLSearchParams, { purchase, order, canUpdate, canManageStripe, disputes, membership, destination, booked }: {
   purchase: Awaited<ReturnType<ReturnType<typeof preparePurchaseDetails>['read']>>; order: ReturnType<typeof orderRecordFromRow>; canUpdate: boolean; canManageStripe: boolean
-  disputes: Array<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }>; membership: ReturnType<typeof recordedMembership> | null; destination: { to: string } | null
+  disputes: Array<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }>; membership: ReturnType<typeof recordedMembership> | null; destination: { to: string }; booked: PaymentDestinationRow
 }): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
@@ -79,7 +79,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   if (leaf === 'refund') {
     const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
     if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
-    return refundScreen(locale, slug, base, paid.payment, paid.payer_name)
+    return refundScreen(locale, slug, base, paid.payment, paid.payer_name, [booked.guest_name, purchase.name, bookedDays(booked, locale)])
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })
@@ -100,7 +100,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const paid = purchase.payments?.[0]
   add({ id: 'summary', group: 'summary', label: purchase.name, summary: [paid ? paymentStateLabel(paid.payment, locale) : null, formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })].filter(Boolean).join(' · ') })
   // A booking's payment is one part of the booking: its record is the booking.
-  if (destination && destination.to !== `/dashboard/${org}/bookings/payment/${encodeURIComponent(paymentId)}`) add({ id: 'booking', group: 'summary', label: tx('cms_metadata.today.open_booking'), icon: 'i-lucide-calendar', to: destination.to })
+  if (destination.to !== `/dashboard/${org}/bookings/payment/${encodeURIComponent(paymentId)}`) add({ id: 'booking', group: 'summary', label: tx('cms_metadata.today.open_booking'), icon: 'i-lucide-calendar', summary: [booked.guest_name, bookedDays(booked, locale)].filter(Boolean).join(' · '), to: destination.to })
   if (purchase.guest_name) {
     add({ id: 'buyer', group: 'buyer', label: purchase.guest_name, avatar: true })
     if (purchase.conversation_id) add({ id: 'message', group: 'buyer', label: t('message_value_1', { value_1: t('buyer') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(purchase.conversation_id)}` })

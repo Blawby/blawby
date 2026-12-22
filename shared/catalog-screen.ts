@@ -179,6 +179,8 @@ const catalogRowSchema = z.object({
   footnote: z.optional(z.literal(true)),
   /** A heading's people as overlapping round pictures (a name's first letter without one), then how many more there are. */
   avatars: z.optional(z.array(z.object({ label: z.string(), image: z.nullable(z.string()) }))), avatars_more: z.optional(z.object({ label: z.string(), spoken: z.string() })),
+  /** The heading opens a person's record: their picture large and centred, then their name, as Airbnb's reservation. */
+  portrait: z.optional(z.literal(true)),
   /** Pressing the row scrolls the screen to the group with this id. */
   jump: z.optional(z.string()),
   /** This instant is shown in the viewer's device time zone, in the document's locale. */

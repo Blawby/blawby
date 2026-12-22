@@ -14,7 +14,7 @@ import { platformText } from '~/shared/platform-locales'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { authorizePayments, PAYER_NAME_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
+import { authorizePayments, PAYER_NAME_SQL, PAYMENT_GUEST_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
 
 /**
  * The Earnings screens as Airbnb draws them: a payment leads with the picture
@@ -311,17 +311,18 @@ export async function paymentTransactionDestination(db: DbClient, organizationId
   return paymentDestinationFrom(await queryFirst(db, plan.query, plan.params), organizationSlug, paymentId)
 }
 
-/** The booking a payment paid for, if it paid for one; `organization` is the business's id, or SQL naming it for a caller's batch. */
+/** The booking a payment paid for, if it paid for one, with who it is for and when; `organization` is the business's id, or SQL naming it for a caller's batch. */
 export function paymentDestinationQuery(organization: string | { sql: string }, paymentId: string): BatchQuery {
-  return { query: `SELECT b.id AS booking_id FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
+  return { query: `SELECT b.id AS booking_id, b.starts_at, b.ends_at, b.timezone, ${PAYMENT_GUEST_SQL('name')} AS guest_name FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
     params: [...(typeof organization === 'string' ? [organization] : []), paymentId] }
 }
 
 /** Where a payment's record is: the booking it paid for, or the purchase itself. */
 export function paymentDestinationFrom(row: unknown, organizationSlug: string, paymentId: string) {
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
-  return { to: paymentTransactionPath(organizationSlug, paymentId, (row as { booking_id: string | null }).booking_id) }
+  return { to: paymentTransactionPath(organizationSlug, paymentId, (row as PaymentDestinationRow).booking_id) }
 }
+export type PaymentDestinationRow = { booking_id: string | null; guest_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */
 export async function paymentTransactions(db: DbClient, principal: FinancialPrincipal, organizationSlug: string, page: { payments: VisiblePayment[]; next_cursor: string | null }) {

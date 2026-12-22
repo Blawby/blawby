@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
 import { Figure, Text } from '../Typography'
 import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
@@ -11,6 +11,7 @@ import { dialogSurface, Modal } from '../Dialog'
 import { OutlineButton, SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
 import { DocumentSheet } from '../DocumentSheet'
+import { Picture } from '../Picture'
 import { EmptyPanel } from '../catalog/Chrome'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPage, supportsInsightsListingFilters, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
@@ -80,13 +81,16 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     rendered.current = true
     host.rendered?.().catch(cause => setFailure({ path, message: say(cause) }))
   }, [host, path, shown, error, say])
-  const title = shown && ('overview' in shown ? shown.overview.labels.performance : shown.page.title)
-  useEffect(() => { if (title) host.titled?.({ title }) }, [host, title])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
   const open = (to: string) => host.openRoute({ to, presentation: 'page' })
   const days = Number(url.searchParams.get('days') ?? 7)
   const overviewDays = overview ? url.searchParams.get('days') : route ? new URL(route, url).searchParams.get('days') : null
   const overviewTo = overviewDays ? `${base}?${new URLSearchParams({ days: overviewDays })}` : base
+  // Recent issues lists what the overview's document already holds, on its own screen that goes back to Performance.
+  const issues = overview && Boolean(route) && new URL(route!, url).pathname === `${base}/recent-issues`
+  const title = shown && ('overview' in shown ? issues ? shown.overview.labels.recent_issues : shown.overview.labels.performance : shown.page.title)
+  const backTo = issues ? overviewTo : undefined
+  useEffect(() => { if (title) host.titled?.({ title, ...(backTo ? { back_to: backTo } : {}) }) }, [host, title, backTo])
   const pageLink = (id: string) => {
     const query = new URLSearchParams()
     const range = shown && 'overview' in shown ? shown.overview.range : undefined
@@ -117,9 +121,9 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
     {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
-      in shown ? <Overview data={shown.overview} days={days}
+      in shown ? issues ? <RecentIssues data={shown.overview} open={open} pageLink={pageLink} colors={colors} /> : <Overview data={shown.overview} days={days}
         setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
-        open={open} pageLink={pageLink} colors={colors} />
+        open={open} pageLink={pageLink} colors={colors} issuesTo={`${base}/recent-issues${overviewDays ? `?${new URLSearchParams({ days: overviewDays })}` : ''}`} />
         : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { loading: read.failure === undefined, failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
           url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} />}
   </ScrollView>
@@ -159,14 +163,14 @@ function CategoryAverages({ categories, colors, open, pageLink }: { categories: 
 }
 
 /** Vue's Performance: opportunities to act on first, then the range, its headline numbers and one card per section. The pane's header carries the title. */
-function Overview({ data, days, setDays, open, pageLink, colors }: { data: InsightsOverview; days: number; setDays(days: (typeof RANGES)[number]): void; colors: Colors } & Navigation) {
+function Overview({ data, days, setDays, open, pageLink, colors, issuesTo }: { data: InsightsOverview; issuesTo: string; days: number; setDays(days: (typeof RANGES)[number]): void; colors: Colors } & Navigation) {
   const ink = inkOf(data.presentation, useInkScheme())
   const look = data.presentation
   // Three headline numbers share a phone's width, so they step down to the section size there and stay on one line.
   const { width } = useWindowDimensions()
   const narrow = width < 480
   const wide = width >= 1024
-  const titles = { opportunities: data.labels.opportunities, pages: data.labels.all_insights, issues: data.labels.recent_issues }
+  const titles = { opportunities: data.labels.opportunities, pages: data.labels.all_insights }
   const [dialog, setDialog] = useState<keyof typeof titles>()
   // The sheet keeps the last one it drew through its closing animation, so it never empties as it slides away, also when a row inside it navigates.
   const [drawn, setDrawn] = useState(dialog)
@@ -228,7 +232,9 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
         </View>)}
         {section.id === 'quality' ? <>
           <View style={{ alignItems: 'flex-start' }}>
-            {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}
+            <Pressable accessibilityRole="link" onPress={() => void open(issuesTo)}>
+              <Text style={{ color: ink.text, fontSize: 14, ...strongText, textDecorationLine: 'underline' }}>{data.labels.view_recent_issues}</Text>
+            </Pressable>
           </View>
           <CategoryAverages categories={data.category_averages} colors={ink} open={open} pageLink={pageLink} />
         </> : null}
@@ -238,23 +244,37 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     <View style={{ alignItems: 'flex-start', gap: 16 }}>
       {underline(data.labels.all_insights, () => setDialog('pages'), dialog === 'pages')}
     </View>
-    {/* Show all, Recent issues and All insights open in the shared sheet: its title, its Close, and what it lists, or the catalog's empty state. */}
+    {/* Show all and All insights open in the shared sheet: its title, its Close, and what it lists. */}
     <DocumentSheet visible={Boolean(dialog)} sheet={drawn ? { id: `insights-${drawn}`, accessibility_label: titles[drawn], close_label: data.close_label, compact_below: 768, max_width: 480, corner_radius: 20 } : undefined}
       colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={closeDialog}>
       {() => drawn ? <View style={{ width: '100%', padding: 24, gap: 12 }}>
         <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, ...strongText }}>{titles[drawn]}</Text>
         {drawn === 'opportunities' ? data.opportunities.map(item => opportunity(item, true))
-          : drawn === 'pages' ? <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />
-          : data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {
-            const to = pageLink(issue.page)
-            void follow(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
-          }} style={[styles.review, { borderColor: ink.border }]}>
-            <Text style={{ color: ink.text, ...strongText }}>{issue.line}</Text>
-            <Text style={{ color: ink.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
-            {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
-          </Pressable>) : <EmptyPanel title={data.labels.no_recent_issues_in_this_period} illustration="/images/empty-states/reviews.webp" ink={ink} />}
+          : <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />}
       </View> : null}
     </DocumentSheet>
+  </View>
+}
+
+/** The period's reviews below five stars, each opening the review it names: what was reviewed, its photo, who wrote it and what they said. */
+function RecentIssues({ data, open, pageLink, colors }: { data: InsightsOverview; colors: Colors } & Navigation) {
+  if (!data.recent_issues.length) return <EmptyPanel title={data.labels.no_recent_issues_in_this_period} illustration="/images/empty-states/reviews.webp" ink={colors} />
+  return <View testID="insights-recent-issues">
+    <Text style={{ color: colors.secondary, fontSize: 13 }}>{data.range.label}</Text>
+    {data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {
+      const to = pageLink(issue.page)
+      void open(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
+    }} style={[styles.review, { borderColor: colors.border, flexDirection: 'row', gap: 16, paddingVertical: 16 }]}>
+      <View style={{ width: 56, height: 56, borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.muted }}>
+        {issue.image ? <Image accessibilityIgnoresInvertColors source={{ uri: issue.image }} style={{ width: 56, height: 56 }} />
+          : <Picture name="i-lucide-star" size={20} color={colors.secondary} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text style={{ color: colors.text, ...strongText }}>{issue.line}</Text>
+        <Text style={{ color: colors.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
+        {issue.content ? <Text style={{ color: colors.secondary }}>{issue.content}</Text> : null}
+      </View>
+    </Pressable>)}
   </View>
 }
 

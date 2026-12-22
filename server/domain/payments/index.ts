@@ -116,7 +116,7 @@ type RecordedRefund = { id: string; amount: number | null; status: string; note:
 // The paying account when it has a name of its own: an anonymous checkout's account carries a placeholder, not a person.
 const PAYER_ACCOUNT_SQL = (field: 'name' | 'email' | 'image') => `(SELECT pu.${field} FROM user pu WHERE pu.id = p.buyer_user_id AND COALESCE(pu."isAnonymous", 0) = 0 AND TRIM(COALESCE(pu.name, '')) <> '')`
 // The guest the payment's reservation, order or membership carries, from the conversation its checkout or subject opened.
-const PAYMENT_GUEST_SQL = (field: 'name' | 'email') => `(SELECT json_extract(pc.payload_json, '$.guest.${field}') FROM conversations pc WHERE pc.organization_id = p.organization_id AND pc.id = COALESCE(
+export const PAYMENT_GUEST_SQL = (field: 'name' | 'email') => `(SELECT json_extract(pc.payload_json, '$.guest.${field}') FROM conversations pc WHERE pc.organization_id = p.organization_id AND pc.id = COALESCE(
     (SELECT ph.conversation_id FROM payment_checkout_holds ph WHERE ph.payment_id = p.id AND ph.organization_id = p.organization_id),
     CASE p.subject_type
       WHEN 'booking' THEN (SELECT bc.id FROM conversations bc WHERE bc.organization_id = p.organization_id AND bc.booking_id = p.subject_id AND bc.kind = 'booking' ORDER BY bc.created_at, bc.id LIMIT 1)

@@ -1037,7 +1037,9 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await details.click()
   await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
   const record = page.locator('#dashboard-panel-booking-details')
-  await expect(record.getByRole('heading', { name: 'Reservation', exact: true })).toBeVisible()
+  // The record's title is where the stay stands.
+  const arrivesIn = calendarDayOffset(today, stay.check_in_date)
+  await expect(record.getByRole('heading', { name: `Confirmed · Arrives in ${arrivesIn} ${arrivesIn === 1 ? 'day' : 'days'}`, exact: true })).toBeVisible()
   await record.getByTestId('catalog-added').scrollIntoViewIfNeeded()
   await expect(record.getByTestId('catalog-added')).toContainText('Booking date')
   await shot('booking-date-375')

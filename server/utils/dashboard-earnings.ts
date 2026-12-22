@@ -153,7 +153,7 @@ function financialPageQueries(table: 'payment_refunds' | 'payment_disputes', org
   const feeReturns = table === 'payment_refunds' ? `, CASE WHEN r.id=(
     SELECT latest.id FROM payment_refunds latest WHERE latest.payment_id=p.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1
   ) THEN p.fee_returns_json END AS fee_returns_json` : ''
-  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id${feeReturns},json_extract(p.price_snapshot_json,'$.title') AS title,${PAYER_NAME_SQL} AS buyer_name,b.starts_at,b.ends_at,b.timezone
+  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id${feeReturns},json_extract(p.price_snapshot_json,'$.title') AS title,${PAYER_NAME_SQL} AS buyer_name,b.starts_at,b.ends_at,b.timezone,(SELECT o.timezone FROM organization o WHERE o.id=p.organization_id) AS business_timezone
     FROM ${table} r JOIN payments p ON p.id=r.payment_id LEFT JOIN bookings b ON p.subject_type='booking' AND b.id=p.subject_id AND b.organization_id=p.organization_id WHERE p.organization_id=${organization}`
   if (!after) return [{ query: `${page} ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`, params: [] }]
   const cursor = `(SELECT c.updated_at FROM ${table} c JOIN payments cp ON cp.id=c.payment_id WHERE cp.organization_id=${organization} AND c.id=?)`

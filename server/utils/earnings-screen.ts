@@ -25,7 +25,7 @@ import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
 
 type Refund = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
-  title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null }
+  title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null; created_at?: string; business_timezone: string }
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
   title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null
   fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
@@ -96,6 +96,14 @@ function transactionsPeriod(event: H3Event) {
   return { locationId, type, from, through, view }
 }
 
+type BookedDays = { starts_at: string | null; ends_at: string | null; timezone: string | null }
+/** The days of the booking a payment is for, in the booking's own clock: a boundary is a calendar date or an instant, as the booking stores it. */
+export function bookedDays(row: BookedDays, locale: string): string | null {
+  if (!row.starts_at || !row.timezone) return null
+  const first = bookingDay(row.starts_at, row.timezone), last = row.ends_at ? bookingDay(row.ends_at, row.timezone) : first
+  return formatCalendarRange(first, last, locale)
+}
+
 /** `views` answers the screen's one view, from the rows its pane read in the page's batch. */
 /** `current` is the business's month now, in its own clock. */
 async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views: () => Promise<unknown>, now: Date, current: string, agency = false, toCollect: UnpaidBooking[] = []): Promise<CatalogScreenDocument> {
@@ -121,12 +129,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   /** As Stripe's Payments list: a payment's figure is what the buyer paid, and its state says Refunded, or Partially refunded and by how much. */
   const paymentState = (row: { captured_amount: number; refunded_amount: number; currency: string }, otherwise: string) => row.captured_amount > 0 && row.refunded_amount >= row.captured_amount ? t('cms.refunded')
     : row.refunded_amount > 0 ? t('cms.partially_refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : otherwise
-  /** What was paid for and, for a booking, its days in the booking's own clock: a boundary is a calendar date or an instant, as the booking stores it. */
-  const when = (row: { title: string; starts_at: string | null; ends_at: string | null; timezone: string | null }) => {
-    if (!row.starts_at || !row.timezone) return row.title
-    const first = bookingDay(row.starts_at, row.timezone), last = row.ends_at ? bookingDay(row.ends_at, row.timezone) : first
-    return `${row.title} · ${formatCalendarRange(first, last, locale)}`
-  }
+  const when = (row: { title: string } & BookedDays) => [row.title, bookedDays(row, locale)].filter(Boolean).join(' · ')
 
   if (leaf === 'index') {
     const { performance, month } = await view<EarningsOverview>()
@@ -256,9 +259,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const refundsAfter = query(event, 'refunds_after'), disputesAfter = query(event, 'disputes_after')
     type Page = { rows: Refund[]; next_cursor: string | null }
     const [refunds, disputes] = await view<[Page, Page]>()
-    // Each names the buyer, then what was paid for with its booking's dates, its state in Stripe's words, and its amount: negative while the money is the buyer's again.
+    // Each names the buyer, then what was paid for with its booking's dates, its state in Stripe's words with the day a refund was made, and its amount: negative while the money is the buyer's again.
     const entry = (row: Refund, group: 'refunds' | 'disputes', words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? when(row),
-      ...(row.buyer_name ? { summary: when(row) } : {}), lines: [words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...(readFeeReturns(row.fee_returns_json) ?? []).map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`)],
+      ...(row.buyer_name ? { summary: when(row) } : {}), lines: [[words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...row.created_at ? [formatCalendarDate(bookingDay(row.created_at, row.business_timezone), locale, { dateStyle: 'medium' })] : []].join(' · '), ...(readFeeReturns(row.fee_returns_json) ?? []).map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`)],
       value_align: 'end' as const, value: row.amount === null ? t('cms.everything_still_held_for_this_payment') : money(RETURNED[group].includes(row.status) ? -row.amount : row.amount, row.currency),
       // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
       to: paymentTransactionPath(slug, row.payment_id, row.subject_type === 'booking' ? row.subject_id : null) })

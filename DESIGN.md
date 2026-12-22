@@ -154,8 +154,9 @@ with a booking, the booking can carry its status, such as “Casey is cleaning.�
 Setup suggestions belong in Opportunities.
 
 The heading counts the work in the list using the business's terms. Each card
-shows its time if one applies, a photo or illustration, a headline, context,
-and its available action. The server includes payment amounts for owners and
+shows its time if one applies, a 96px photo or illustration of what was booked, a
+headline, context, and its available action, with a message glyph where it opens a
+conversation. The server includes payment amounts for owners and
 admins. On wide screens the cards form a grid with columns up to 380 px wide.
 On phones they form a single column. Booking cards open the guest conversation
 when the viewer can read it, or the booking record. A job can open its team
@@ -683,7 +684,8 @@ never stands in. A group's primary avatar is 84px on mobile and 112px on
 desktop, beside a raised circle with the remaining guest count; a single guest
 is 108/144px. Use the Better Auth portrait, otherwise the first initial; never
 invent portraits. The 32px title is the first name, or "Ana's group of 2", then
-dates, nights and the resource name.
+dates, nights and the resource name. A stay's header title is where it stands
+("Currently hosting · 2 days left"), written once.
 
 Arrival facts come first, then private team notes (the ledger composer inline),
 guests and cancellation, total, payment and booking metadata. A stay's request

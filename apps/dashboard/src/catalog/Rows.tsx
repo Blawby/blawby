@@ -51,8 +51,23 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </>
   }
   if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} card={card} />
-  // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces at the size the document sets.
-  const face = row.image_size ?? 36
+  // A record about a person leads with them: their picture, the rest of the party raised beside it, then the group's name, all centred.
+  if (row.heading && row.portrait) {
+    const size = row.avatars_more ? wide ? 112 : 84 : wide ? 144 : 108
+    const rest = size * 0.6
+    return <View style={{ alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+      {row.avatars?.map((person, index) => <View key={person.label + index} style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 }}>
+        <View accessibilityLabel={person.label} style={row.avatars_more ? { marginTop: 12 } : null}><Avatar image={person.image} label={person.label} size={size} ink={ink} /></View>
+        {row.avatars_more ? <View accessibilityLabel={row.avatars_more.spoken} style={{ width: rest, height: rest, borderRadius: rest / 2, marginLeft: -16, borderWidth: 3, borderColor: ink.background, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+          <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' as const }}>{row.avatars_more.label}</Text></View> : null}
+      </View>)}
+      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: 32, lineHeight: 40, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
+      {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textAlign: 'center' }}>{row.summary}</Text> : null}
+      {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
+    </View>
+  }
+  // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces.
+  const face = 36
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
     <View style={{ flex: 1 }}>
       <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, fontWeight: '600' as const }}>{row.label}</Text>
@@ -226,7 +241,7 @@ export function Avatar({ image, label, size, ink, mark, more }: { image?: string
   </View>
   return <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
     {/* The initial stands in for the picture until it has drawn, and where it fails; a drawn picture shows alone. */}
-    {image && drawn === image ? null : <Text style={{ color: ink.text, fontWeight: '600' as const }}>{[...label][0]?.toUpperCase()}</Text>}
+    {image && drawn === image ? null : <Text style={{ color: ink.text, fontWeight: '600' as const, ...(size > 72 ? { fontSize: size * 0.4, lineHeight: size * 0.5 } : {}) }}>{[...label][0]?.toUpperCase()}</Text>}
     {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onLoad={() => setDrawn(image)} onError={() => setFailed(image)} resizeMode="cover"
       style={{ position: 'absolute', top: 0, left: 0, width: size, height: size }} /> : null}
   </View>

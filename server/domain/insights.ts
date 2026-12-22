@@ -16,6 +16,9 @@ import { loadInstagramInsights } from '~/server/utils/instagram-insights'
 import { loadGoogleAdsInsights } from '~/server/utils/google-ads-insights'
 import { channelReport, youtubeAccess } from '~/server/utils/youtube'
 import { bookingDay } from '~/server/domain/requests'
+import { cfImageVariant } from '~/utils/cf-image'
+import { ownerPicturesFromRows } from '~/server/notifications/hero'
+import { mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { setupQueries, setupViews } from '~/server/domain/opportunities'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { conversionSnapshotAttribution, type ConversionOriginSnapshot } from '~/server/utils/organization-conversions'
@@ -224,7 +227,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
           metrics: section === 'quality' ? quality.metrics.map(value => metric('quality/overall-rating', value.key)!) : reads.filter(result => result.definition.section === section && (agency === (result.definition.id === 'conversion/page-views')))
             .flatMap(result => agency ? result.read.metrics.map(value => metric(result.definition.id, value.key)!) : [metric(result.definition.id)!])
         })).filter(section => section.metrics.length),
-        recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, content }) => ({ id, author, line, rating, content, page: 'quality/overall-rating' })) : [],
+        recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, image, rating, content }) => ({ id, author, line, image: cfImageVariant(image, { width: 112, height: 112, fit: 'cover' }), rating, content, page: 'quality/overall-rating' })) : [],
         opportunities: opportunities?.opportunities ?? [],
       })
     }
@@ -649,7 +652,7 @@ interface PageRead {
   ratingCounts?: { five: number; below: number }
   metrics: Metric[]
   list: { kind: 'rows'; heading: string; columns: Array<{ label: string; format: Format }>; rows: Array<{ key: string; label: string; values: Array<number | null> }>; also?: RowsRead[] }
-  | { kind: 'reviews'; reviews: Review[] } | null
+  | { kind: 'reviews'; reviews: Array<Review & { image?: string | null }> } | null
   subtitle?: string
   note?: string
   action?: { label: string; to: string }
@@ -739,13 +742,14 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
   const { organization, reviewScope, kind, locationId, range } = context
   const listing = listingScope(context, 'r.organization_id', 'r.product_id')
   const written = 'COALESCE(r.original_review_date, r.created_at)'
+  const pictures = projection === 'issues' ? mediaPlacementsJsonSql({ organizationId: { sql: 'r.organization_id' }, ownerType: 'product', owners: { placementIds: `SELECT ${productCoverPlacementIdSql('r.organization_id', 'r.product_id')}` } }) : null
   const fields = {
     ratings: category === null ? 'r.rating' : 'c.rating',
     reviews: `r.id, r.author_name, r.rating, r.status, r.title, r.content, r.private_feedback, COALESCE(p.name, bl.title) AS subject,
       (SELECT json_group_array(json_object('category', score.category, 'rating', score.rating))
         FROM review_category_ratings score WHERE score.review_id = r.id) AS categories
       ${category === null ? '' : ', c.rating AS category_rating'}`,
-    issues: 'r.id, r.author_name, r.rating, r.content, COALESCE(p.name, bl.title) AS subject',
+    issues: `r.id, r.author_name, r.rating, r.content, r.product_id, COALESCE(p.name, bl.title) AS subject, ${pictures?.query} AS pictures`,
     categories: 'c.category, c.rating',
   }
   const list = projection === 'reviews' || projection === 'issues'
@@ -763,7 +767,7 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
         ${listing.sql}
         ${reviewScope ? `AND ${reviewScope.sql}` : ''}
       ${list ? `ORDER BY ${category !== null ? 'c.rating, ' : ''}${written} DESC, r.id` : ''}`,
-    params: [...organization.params, addLocalDays(projection === 'ratings' ? range.previousStartDate : range.startDate, -1), addLocalDays(range.endDate, 2),
+    params: [...(pictures?.params ?? []), ...organization.params, addLocalDays(projection === 'ratings' ? range.previousStartDate : range.startDate, -1), addLocalDays(range.endDate, 2),
       ...(category === null ? [] : [category]), ...(kind !== 'all' ? [kind] : []), ...(locationId ? [locationId] : []), ...listing.params, ...(reviewScope?.params ?? [])],
   }
 }
@@ -816,6 +820,7 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
           line: [text(row.subject), formatCalendarDate(date, locale)].filter(Boolean).join(' · '),
           categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${exact.format(score.rating)}`).join(' · ') || null,
           title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback),
+          ...(overview ? { image: row.product_id ? ownerPicturesFromRows(reader.organizationId, 'product', [String(row.product_id)], JSON.parse(String(row.pictures)) as unknown[], false).get(String(row.product_id))?.imageUrl ?? null : null } : {}),
           ...(category === null ? {} : { category_rating: exact.format(num(row.category_rating)) }),
         }
         return [{ review, scores }]

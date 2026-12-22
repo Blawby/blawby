@@ -156,9 +156,9 @@ function agendaStyles(): DashboardLayout['styles'] {
     grid: { fill_width: true, gap: p.gap, min_column_width: 300, max_column_width: 380, single_column_below: 768, justify: 'center', align: 'start' },
     card: { ...surface, gap: p.gap / 2, align: 'center' },
     card_lead: { fill_width: true, gap: p.gap / 2, align: 'center' },
-    // A card's picture is a small square: the home's photo, or its artwork where it has none.
-    thumbnail: { width: 72, height: 72, image_fit: 'cover', radius: p.corner_radius },
-    art: { width: 72, height: 72, image_fit: 'contain' },
+    // A card's picture is what was booked: the home's photo, or its artwork where it has none.
+    thumbnail: { width: 96, height: 96, image_fit: 'cover', radius: p.corner_radius },
+    art: { width: 96, height: 96, image_fit: 'contain' },
     heading: { ...type(28, 700, 34, 'Jost'), text_align: 'center', fill_width: true },
     title: { ...type(22, 600, 28, 'Jost'), text_align: 'center', fill_width: true },
     body_text: type(p.body_size, 400, 21), detail: { ...type(p.body_size, 400, 21), foreground: 'secondary' },
@@ -203,7 +203,7 @@ function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
   if (card.when) children.push(text('when:' + card.id, card.when, 'body_text'))
   // A photo is requested at twice its square, not as its stored original.
   const image: Node = { id: 'image:' + card.id, kind: 'image',
-    url: cfImageVariant(card.image_url, { width: 144, height: 144, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'thumbnail' : 'art' }
+    url: cfImageVariant(card.image_url, { width: 192, height: 192, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'thumbnail' : 'art' }
   children.push(image, text('title:' + card.id, card.headline, 'title'))
   if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
   if (navigate && update) children.splice(0, children.length, {
@@ -215,7 +215,10 @@ function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
     if (card.action.detail) labels.push(text('action-detail:' + card.id, card.action.detail, 'action_detail'))
     const id = (card.claim ? 'today-item-claim:' : card.done ? 'today-item-done:' : 'action:') + card.id
     const row = group('row', id, 'action_row', [group('column', 'action-copy:' + card.id, 'labels', labels),
-      glyph('action-icon:' + card.id, update ? 'i-lucide-circle-check' : 'i-lucide-chevron-right', update ? 'checkmark.circle' : 'chevron.right')])
+      update ? glyph('action-icon:' + card.id, 'i-lucide-circle-check', 'checkmark.circle')
+        // A card that opens a conversation says so, as Airbnb's message strip.
+        : card.to && /^\/dashboard\/[^/]+\/messages\//.test(card.to) ? glyph('action-icon:' + card.id, 'i-lucide-message-square', 'bubble.left')
+          : glyph('action-icon:' + card.id, 'i-lucide-chevron-right', 'chevron.right')])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
   return { ...group('column', 'today-item:' + card.id, 'card', children), role: 'listitem',

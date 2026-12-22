@@ -181,8 +181,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const asking = useConfirm(ink)
   // Another document starts clean: nothing open on the last one can act on this one.
   useEffect(() => { setRetitled(undefined); setFailure(''); setFailedRead(undefined) }, [endpoint])
-  // Each step of a form starts at its top, not where the step before was left.
-  useEffect(() => { if (doc?.steps) scroller.current?.scrollTo({ y: 0, animated: false }) }, [retitled])
   useEffect(() => { setActivation(undefined) }, [revision])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { if (!box.open) setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
@@ -497,7 +495,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
-      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
+      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} retitle={setRetitled} toTop={() => scroller.current?.scrollTo({ y: 0, animated: false })} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />

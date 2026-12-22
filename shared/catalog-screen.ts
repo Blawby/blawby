@@ -474,7 +474,7 @@ const catalogFieldSchema = z.object({
   /** A place search fills the address fields it names from the place the reader chooses. */
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
     current_location: z.optional(z.object({ label: z.string(), denied: z.string(), selected: z.string(), failed: z.string(), pin_field: z.string() })),
-    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
+    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'sublocality', 'language_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
     /** A place with no street address offers the address fields under this label instead of failing. */
     manual_label: z.optional(z.string()),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.int().check(z.positive()) })),

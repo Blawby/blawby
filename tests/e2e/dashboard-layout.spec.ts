@@ -469,8 +469,6 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     expect(location.status()).toBe(200)
     const { address, latitude, longitude } = (await location.json()).location
     originalLocation = { address, latitude, longitude }
-    const languaged = await page.request.patch(locationApi, { params, data: { address: { ...address, languageCode: 'th' } } })
-    expect(languaged.status()).toBe(200)
     const setPin = await page.request.patch(homeApi, { params, data: { latitude: 8.052, longitude: 98.898 } })
     expect(setPin.status()).toBe(200)
     // The address opens inside the listing. The unit line keeps the pin; the street line says, as it changes, that saving removes it.
@@ -533,7 +531,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location`)
     const savedLocation = await page.request.get(locationApi, { params })
     expect(savedLocation.status()).toBe(200)
-    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null, address: { addressLines: [`${streetAddress} East`, buildingLine], languageCode: 'th' } })
+    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null, address: { addressLines: [`${streetAddress} East`, buildingLine], languageCode: 'en' } })
     expect((await (await page.request.get(locationApi, { params })).json()).location.address.sublocality).toBeUndefined()
     // The same editor opened while creating a home returns to the creation screen.
     await open(page, `${dashboard}/products/new/address/${place.slug}?kind=stay`)
@@ -545,6 +543,21 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     expect(moved.status()).toBe(200)
     // A home's address is its location's postal lines joined, the building line saved above included.
     expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East, ${buildingLine}` }, latitude: null, longitude: null })
+    // An address chosen in the search replaces the whole of the saved one: its language comes with it, and the old building line goes.
+    const replacement = { regionCode: 'TH', languageCode: 'th', addressLines: ['88 ถนนมหาราช'], sublocality: 'ปากน้ำ', locality: 'เมืองกระบี่', administrativeArea: 'กระบี่', postalCode: '81000' }
+    await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'maharat-88', name: '88 ถนนมหาราช', address_label: 'กระบี่' }] } }))
+    await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: replacement } }))
+    await open(page, `${listing}/location/address/${place.slug}`)
+    await page.getByRole('textbox', { name: 'Search for an address' }).fill('ถนนมหาราช')
+    await page.getByRole('button', { name: '88 ถนนมหาราช กระบี่', exact: true }).click()
+    await expect(street).toHaveValue('88 ถนนมหาราช')
+    await expect(neighbourhood).toHaveValue('ปากน้ำ')
+    const replaced = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
+    await page.getByTestId('catalog-save').click()
+    expect((await replaced).status()).toBe(200)
+    const replacedLocation = await page.request.get(locationApi, { params })
+    expect(replacedLocation.status()).toBe(200)
+    expect((await replacedLocation.json()).location.address).toEqual(replacement)
 
     originalBeds = previous.beds
     expect(previous.beds).toBeNull()

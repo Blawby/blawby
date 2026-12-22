@@ -155,7 +155,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
       const a = loc.address
       const lines = a?.addressLines ?? []
       const search = addressSearch(t, { country: 'address.regionCode', address: 'address.addressLines.0', address_line_2: 'address.addressLines.1',
-        city: 'address.locality', state: 'address.administrativeArea', zip_code: 'address.postalCode', latitude: 'latitude', longitude: 'longitude' })
+        city: 'address.locality', state: 'address.administrativeArea', zip_code: 'address.postalCode', sublocality: 'address.sublocality', language_code: 'address.languageCode', latitude: 'latitude', longitude: 'longitude' })
       // As Airbnb's: a new address starts from search; a saved one is confirmed in its fields, with search after them to replace it.
       const fields = ([
         { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) },
@@ -174,7 +174,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         ...field.key === 'address.addressLines.1' ? {} : { clears: ['latitude', 'longitude'], ...loc.latitude !== null ? { clears_note: t('address_change_removes_map_pin') } : {} } }))
       const shared = sharedLocationLine(overview.counts.homes, loc.title, locale)
       return form(t('address'), a ? [...fields, search] : [search, ...fields],
-      // The language the address is written in is no field of the form, so it is sent back as it was.
+      // The language the address is written in is no field of the form, so it is sent back as it was, unless the search replaces the address.
       { updated_at: loc.updated_at, ...a?.languageCode ? { address: { languageCode: a.languageCode } } : {} }, { ...shared ? { lead: shared } : {}, ...a ? { rows: [{ id: 'clear', label: t('clear_address'),
         action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, latitude: null, longitude: null, updated_at: loc.updated_at } }] } }] } : {} })
     }

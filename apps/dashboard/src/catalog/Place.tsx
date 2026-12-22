@@ -76,6 +76,8 @@ export function PlaceControl({ field, value, host, setValues, manual, disabled, 
       if (t.city) fill[t.city] = typeof address.locality === 'string' ? address.locality : ''
       if (t.state) fill[t.state] = typeof address.administrativeArea === 'string' ? address.administrativeArea : ''
       if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
+      if (t.sublocality) fill[t.sublocality] = typeof address.sublocality === 'string' ? address.sublocality : ''
+      if (t.language_code) fill[t.language_code] = typeof address.languageCode === 'string' ? address.languageCode : ''
       if (t.timezone && typeof details.timezone === 'string') fill[t.timezone] = details.timezone
       if (t.latitude && t.longitude) {
         fill[t.latitude] = ''

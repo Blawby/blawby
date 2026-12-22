@@ -37,6 +37,8 @@ export function catalogRequestBody(base: Record<string, unknown> | undefined, fi
       setPath(body, targets.latitude, latitude && longitude ? Number(latitude) : null)
       setPath(body, targets.longitude, latitude && longitude ? Number(longitude) : null)
     }
+    // A place chosen in the search replaces the address, so its language replaces the stored one's.
+    if (!field.disabled && shown(field) && targets?.language_code && Object.hasOwn(draft, targets.language_code)) setPath(body, targets.language_code, draft[targets.language_code] || null)
   }
   for (const field of sent) {
     // An options field is the product save itself: its parts sit at the body's top level.

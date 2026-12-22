@@ -347,7 +347,7 @@ function formCommit(doc: CatalogScreenDocument) {
 }
 
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
-export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitle, unsaved, waiting, runSave, reveal, footerAction, render }: { route?: string; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   // Cancel returns to the sheet this one was opened from (a setting of Selected nights to its summary); a screen opened from an index closes.
   const cancelsTo = doc.back_to && resolveDashboardRoute(doc.back_to)?.index === false ? doc.back_to : undefined
@@ -404,6 +404,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     return () => clearTimeout(wait)
   }, [stage, settled])
   const settling = settled !== stage
+  // Each step starts at its top, not where the step before was left.
+  useEffect(() => { if (stage) toTop() }, [stage])
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
   // The page is named for what is on screen: a stage's introduction before the step it introduces.
   const title = introduction?.title ?? step?.title
@@ -1012,7 +1014,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         : field.kind === 'place' && field.place ? <PlaceControl field={field} value={draft[field.key] ?? ''} host={host} setValues={next => {
           const center = field.place!.targets.pin
           const pin = center && formFields.find(entry => entry.pin?.center_key === center)
-          const values = { ...pin && center && next[center] && { [pin.key]: '' }, ...next }
+          // The place is a whole address: a joined line it does not fill, as the old address's third, empties with it.
+          const replaced = field.place!.targets.address ? formFields.filter(other => other.joined).map(other => [other.key, '']) : []
+          const values: Record<string, string> = { ...Object.fromEntries(replaced), ...pin && center && next[center] && { [pin.key]: '' }, ...next }
           for (const key of Object.keys(values)) touched.current.add(key)
           setDraft(current => ({ ...current, ...values }))
         }} manual={step && field.place.manual_label ? () => void save() : undefined} disabled={busy || Boolean(field.disabled)} ink={ink} />

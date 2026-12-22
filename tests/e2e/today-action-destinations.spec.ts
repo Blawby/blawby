@@ -31,9 +31,9 @@ test('a new article saves its composed body as a draft, then publishes and retri
   })
   const interceptPublish = (url: URL) => url.pathname.startsWith(`${editor}/blog/`) && url.pathname.endsWith('/publish')
   try {
-    const categoriesRead = await page.request.get(`${editor}/blog/categories`, { params: { collection: 'blog' } })
+    const categoriesRead = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_article_categories', args: { organization_id: organizationId, collection: 'blog' } })
     expect(categoriesRead.status(), await categoriesRead.text()).toBe(200)
-    const kitchen = (await categoriesRead.json() as { categories: Array<{ id: string; name: string }> }).categories.filter(category => category.name === 'Kitchen')
+    const kitchen = mcpData<{ categories: Array<{ id: string; name: string }> }>(await categoriesRead.json()).categories.filter(category => category.name === 'Kitchen')
     expect(kitchen, 'The demo has its existing Kitchen category').toHaveLength(1)
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
     const save = page.getByRole('button', { name: 'Save draft', exact: true })

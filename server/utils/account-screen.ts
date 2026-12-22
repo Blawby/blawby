@@ -231,8 +231,10 @@ export async function readLoginMethods(event: H3Event, current: string, timezone
         .map(item => {
           const at = new Date(item.updatedAt).toISOString()
           return { id: item.id, label: describeDevice(item.userAgent, locale),
-            ...(timezone ? { summary: formatTimestamp(at, locale, timezone) } : { local_timestamp: { at, locale } }),
-            lines: [...item.ipAddress ? [item.ipAddress] : [], ...item.current ? [platformText(locale, 'cms.current_session')] : []],
+            // Released iPhone builds, which send their time zone, show the summary; the web says which session is this one on its own line.
+            ...(timezone ? { summary: item.current ? platformText(locale, 'cms.current_session') : formatTimestamp(at, locale, timezone) } : { local_timestamp: { at, locale } }),
+            lines: timezone && item.current ? [[item.ipAddress, formatTimestamp(at, locale, timezone)].filter(Boolean).join(' · ')]
+              : [item.ipAddress, !timezone && item.current ? platformText(locale, 'cms.current_session') : null].filter((line): line is string => Boolean(line)),
             ...(item.current ? {} : { query: { token: item.token } }) }
         }),
     }
@@ -715,7 +717,9 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           summary: [entry.organization_name, paymentWhenLabel(entry, locale), paymentAmountLabel(entry, locale)].filter(Boolean).join('\n'),
           lines: [entry.organization_name, paymentWhenLabel(entry, locale)].filter((line): line is string => Boolean(line)),
           value: paymentMoney(entry.amount, entry.currency, locale), value_detail: entry.currency,
-          image: entry.image_url ?? PAYMENT_ART, image_fit: entry.image_url ? 'cover' : 'contain', icon: 'i-lucide-receipt', symbol: 'receipt', group: paymentYearLabel(entry, now, locale), to: entry.to,
+          image: entry.image_url ?? PAYMENT_ART, image_fit: entry.image_url ? 'cover' : 'contain', icon: 'i-lucide-receipt', symbol: 'receipt', group: paymentYearLabel(entry, now, locale),
+          // Released iPhone builds, which read no memberships, refuse a row that opens a screen they do not have.
+          ...(includeMemberships ? { to: entry.to } : {}),
         }))],
       }
     },

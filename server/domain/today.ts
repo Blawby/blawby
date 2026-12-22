@@ -66,6 +66,8 @@ interface Card extends TodayItem { noun: Noun; order: [number, string]; bookings
 
 type TodayReadInput = { slug: string; range: Range; now: Date; locale?: string; staffAccessWrites?: boolean;
   presentation?: { env: CloudflareEnv; event: H3Event; notificationOffers?: boolean }; document?: boolean;
+  /** The released iPhone app opens its stay editor from the document, with the homes it may book. */
+  stayEditorHomes?: boolean;
   native?: { env: CloudflareEnv; event: H3Event; query: TaskListQuery } }
 
 export function prepareToday(input: TodayReadInput & ({ userId: string } | { membership: BatchQuery })) {
@@ -81,7 +83,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const management = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN ${org} END` }
   const tasks = input.native ? prepareTaskList(input.native.query, now) : null
   // The document only gates on whether there are homes and whether one syncs; installed native clients read the homes themselves.
-  const homes = input.document ? null : prepareStayHomesDocument(null)
+  const homes = input.document && !input.stayEditorHomes ? null : prepareStayHomesDocument(null)
   const queries = [
     membership,
     withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: range === 'today', includePayments: true })),
@@ -113,13 +115,13 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         ]),
   ]
   const count = queries.length
-  queries.push(...[...(tasks?.queries ?? []), ...(homes?.queries ?? [stayHomesPresenceQuery()])].map(query => withViewer(membership, query)))
+  queries.push(...[...(tasks?.queries ?? []), ...(input.document ? [stayHomesPresenceQuery()] : []), ...(homes?.queries ?? [])].map(query => withViewer(membership, query)))
   return { queries, read: (results: D1Result[]) => {
     const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
-    const presence = homes ? null : homeRows[0]!.results[0] as { has_homes: number; connected: number }
+    const presence = !input.document ? null : homeRows[0]!.results[0] as { has_homes: number; connected: number }
     return presentToday(results.slice(0, count), input, {
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
-      homes: homes ? homes.read(homeRows) : null,
+      homes: homes ? homes.read(homeRows.slice(presence ? 1 : 0)) : null,
       hasHomes: presence ? presence.has_homes === 1 : false,
       connectedHome: presence ? presence.connected === 1 : false,
     })

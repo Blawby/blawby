@@ -285,13 +285,15 @@ export async function cancelMembership(db: DbClient, env: CloudflareEnv, organiz
   }
   if (when === 'now') await stripe.subscriptions.cancel(subscriptionId, {}, account).catch(refused)
   else await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }, account).catch(refused)
-  const [membership] = await organizationMembershipRead(db, env, organizationId, subscriptionId)
-  return membership!
+  return readOrganizationMembership(db, env, organizationId, subscriptionId)
 }
 
-async function organizationMembershipRead(db: DbClient, env: CloudflareEnv, organizationId: string, subscriptionId: string) {
+/** One membership as Stripe has it now, with its recorded payments. */
+export async function readOrganizationMembership(db: DbClient, env: CloudflareEnv, organizationId: string, subscriptionId: string): Promise<Membership> {
   const plan = membershipPaymentsQuery({ query: '?', params: [organizationId] }, { query: '?', params: [subscriptionId] })
-  return readMemberships(env, await queryAll<MembershipPaymentRow>(db, plan.query, plan.params))
+  const [membership] = await readMemberships(env, await queryAll<MembershipPaymentRow>(db, plan.query, plan.params))
+  if (!membership) fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
+  return membership
 }
 
 /** One membership's recorded payments at a business, newest first; `organization` and `subscription` are SQL, for a caller's batch. */

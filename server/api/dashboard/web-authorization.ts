@@ -2,7 +2,7 @@ import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, readBody } from 'nitro/h3'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
-import { createAuth, NATIVE_TOKEN_PREFIX, NATIVE_TOKEN_PURPOSE_HEADER } from '~/server/utils/auth'
+import { createAuth, dashboardAuthorizationUrl, NATIVE_TOKEN_PREFIX } from '~/server/utils/auth'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { resolveUserOrganization } from '~/server/utils/member-access'
 
@@ -21,22 +21,16 @@ export default defineHandler(async event => {
     throw new HTTPError({ status: 400, message: 'Choose a dashboard page in the workspace you want to edit.', data: { code: 'INVALID_DASHBOARD_PATH', field: 'path' } })
   }
   const env = cloudflareEnv(event)
-  const auth = createAuth(env)
   if (event.req.method === 'POST') {
     await readDashboardMemberResources(event, { slug })
-    const headers = new Headers(event.req.headers)
-    headers.set(NATIVE_TOKEN_PURPOSE_HEADER, 'dashboard')
-    const { token } = await auth.api.generateOneTimeToken({ headers })
-    const url = new URL('/api/dashboard/web-authorization', env.BETTER_AUTH_URL)
-    url.search = new URLSearchParams({ path, token }).toString()
-    return jsonResponse({ authorization_url: url.href }, { headers: privateHeaders })
+    return jsonResponse({ authorization_url: await dashboardAuthorizationUrl(env, event.req.headers, path) }, { headers: privateHeaders })
   }
 
   const token = input?.token
   if (typeof token !== 'string' || !token.startsWith(NATIVE_TOKEN_PREFIX.dashboard)) {
     throw new HTTPError({ status: 400, message: 'The dashboard link is incomplete. Open the editor again from the app.', data: { code: 'INVALID_DASHBOARD_LINK', field: 'token' } })
   }
-  const verified = await auth.api.verifyOneTimeToken({ body: { token }, asResponse: true })
+  const verified = await createAuth(env).api.verifyOneTimeToken({ body: { token }, asResponse: true })
   if (!verified.ok) {
     const headers = new Headers(verified.headers)
     for (const [name, value] of Object.entries(privateHeaders)) headers.set(name, value)

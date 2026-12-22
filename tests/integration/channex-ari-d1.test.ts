@@ -1084,7 +1084,7 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     const sent = new Map(channex.listingWrites.map(write => [write.path.split('/').at(-1), write.body]))
     assert.deepEqual(sent.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, weekend_price: 0, guests_included: 2, price_per_extra_person: 5, default_pricing_rules: pricing_rules,
       standard_fees: ['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE'].map((fee_type, index) => ({ fee_type, amount: [75, 30][index], amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false })) } })
-    assert.deepEqual(sent.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: 365, turnover_days: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, seasonal_min_nights: [] } })
+    assert.deepEqual(sent.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: 365, turnover_days: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: false, seasonal_min_nights: [] } })
     // So are its house rules: a listing that does not have them is sent them when the home's rules are saved.
     await updateProduct(db, { env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { details_mode: 'merge', details: { pets_allowed: true } } })
     channex.settings = []
@@ -1107,11 +1107,11 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     } })
     assert.deepEqual(channex.listingWrites.find(write => write.path.endsWith('availability_settings'))?.body, { availability_settings: {
       booking_lead_time: 0, max_days_notice: 90, turnover_days: 0, default_max_nights: 28, seasonal_min_nights: [],
-      allow_rtb_below_booking_lead_time: true, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true,
+      allow_rtb_below_booking_lead_time: false, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true,
     } })
     channex.listingWrites = []
     channex.settings = []
-    // Instant Book withdraws requests beyond the availability window, and with same-day notice those inside it, here and on Airbnb; longer stays keep theirs.
+    // Instant Book withdraws requests beyond the availability window, which Airbnb offers only on Request to book; longer stays keep theirs, and with no notice there is none to be inside.
     const exceptionsOff = { allow_rtb_below_booking_lead_time: false, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: false }
     assert.deepEqual((await setBookingMode('instant')).airbnb_unsynced, notice)
     const saved = await readStayHome(db, manager, connected)
@@ -1154,12 +1154,13 @@ test('Airbnb takes requests inside the advance notice only where the direct site
       const stored = await db.prepare(`SELECT json_extract(calendar_rules, '$.${field}') AS value FROM product_booking_configs WHERE product_id = ?`).bind(connected).first<number>('value')
       return { sent: sent.map(settings => [settings.booking_lead_time, settings[field]]), stored, read: (await readStayHome(db, manager, connected)).calendar_rules?.[field] }
     }
-    // A home that approves each request takes them inside a same-day cutoff; on Instant Book the cutoff refuses them, so the switch goes off with the change.
+    // Inside a same-day cutoff the switch takes requests under either booking method, and off refuses the arrival.
     assert.deepEqual(await save({ confirmation_mode: 'review', calendar_rules: { booking_lead_time: 3, [field]: true } }), { sent: [[3, true]], stored: 1, read: true })
-    assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [[3, false]], stored: 0, read: false })
-    // A notice of a day takes requests on Instant Book; shortened to the same day, the rules carry the switch and it is saved off.
+    assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [[3, true]], stored: 1, read: true })
+    assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 3, [field]: false } }), { sent: [[3, false]], stored: 0, read: false })
+    // With the notice removed the rules still carry the switch, and it is saved off.
     assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 24, [field]: true } }), { sent: [[24, true]], stored: 1, read: true })
-    assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 3, [field]: true } }), { sent: [[3, false]], stored: 0, read: false })
+    assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 0, [field]: true } }), { sent: [[0, false]], stored: 0, read: false })
     // With the switch never set, Airbnb's own is turned off: the home refuses those arrivals, and its switch reads off.
     channex.listingSettings.set(path, { ...channex.listingSettings.get(path)!, [field]: true })
     assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 48 } }), { sent: [[48, false]], stored: null, read: undefined })

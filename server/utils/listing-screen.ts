@@ -74,7 +74,7 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
   const units = (value: number, unit: 'hour' | 'day' | 'month') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
   const inNights = (value: number) => value === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: numberFormat.format(value) })
   const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}) => numberField(key, label, value, min, max, locale, extra)
-  type Entry = { id: string; field: CatalogField; summary: string; more?: CatalogField[]; exception?: CatalogField }
+  type Entry = { id: string; field: CatalogField; summary: string; more?: CatalogField[]; exception?: CatalogField; exception_when?: CatalogField['visible_when'] }
   const nightRule = (id: string, key: string, label: string, value: number | undefined, max: number, extra: Partial<CatalogField> = {}): Entry => ({
     id, field: number(key, t(label), value ?? null, 1, max, { figure: { step: 1 }, optional: true, placeholder: t('not_set'), ...extra }),
     summary: value === undefined ? extra.placeholder ?? t('not_set') : inNights(value),
@@ -115,6 +115,10 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
     nightRule('minimum-nights', 'stay.min_nights', 'minimum_nights', stay.min_nights, MAX_STAY_NIGHTS, { optional: false, hint: t('date_specific_minimums_take_precedence_over_this_default') }),
     nightRule('maximum-nights', 'stay.calendar_rules.default_max_nights', 'maximum_nights', rules?.default_max_nights, MAX_STAY_NIGHTS),
     { id: 'advance-notice', field: notice, more: [sameDayNotice], exception: sameDayNotice,
+      // Requests inside the notice need a notice: some days, or a same-day cutoff before check-in.
+      exception_when: [{ field: notice.key, values: notice.choices!.map(choice => choice.value) },
+        { field: notice.key, values: notice.choices!.flatMap(choice => choice.value === 'same_day' ? [] : [choice.value]),
+          or: { field: sameDayNotice.key, values: sameDayNotice.choices!.flatMap(choice => choice.value === '0' ? [] : [choice.value]) } }],
       summary: lead === undefined ? t('not_set') : sameDay ? lead === 0 ? t('stay_same_day') : `${t('stay_same_day')} · ${beforeCheckIn(lead)}` : dayNotice(lead) },
     ...settings.map(({ id, key, offered, label, hint, choice }): Entry => {
       const saved = rules?.[key]
@@ -183,9 +187,7 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     const companion = entry === window ? lastMinimum.field : window.field
     const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }]
       : [field, ...entry.more ?? [], ...stayRequestExceptionField(stay, entry.exception ?? field, locale)
-        // On Instant Book a same-day arrival books without a request, so the switch goes with a notice of days.
-        .map(exception => entry.exception && stay.confirmation_mode === 'instant'
-          ? { ...exception, visible_when: [{ field: field.key, values: (field.choices ?? []).flatMap(choice => choice.value === 'same_day' ? [] : [choice.value]) }] } : exception)]
+        .map(exception => ({ ...exception, ...entry.exception_when && { visible_when: entry.exception_when } }))]
     const rows: CatalogRow[] = lastMinute && fields.length === 1 ? [{
       id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: settings, requests: [{
         path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',

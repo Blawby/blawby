@@ -1735,10 +1735,20 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await saveRules(instant.id, rules)
     await refusal(await quote(instant.slug, 5, 7), 'STAY_ADVANCE_NOTICE_REQUIRED')
     for (const method of ['instant', 'review'] as const) await refusal(await submit(instant.slug, method, 5, 7, `instant-notice-${method}`), 'STAY_ADVANCE_NOTICE_REQUIRED')
-    // Inside a notice of days, an arrival whose check-in time has passed is refused whether or not the home takes short-notice requests. A same-day cutoff stays closed with the switch on.
+    // Inside a same-day cutoff an arrival is a request while the home takes them, and refused once it does not.
     const beforeArrival = Date.now()
     t.mock.timers.setTime(localDateTimeToInstant(date(0), '16:00', 'America/Denver', 'earlier').getTime() + 1)
-    for (const [calendar_rules, expected] of [[{ ...rules, allow_rtb_below_booking_lead_time: true }, 'STAY_REQUEST_CHECK_IN_PASSED'], [rules, 'STAY_ADVANCE_NOTICE_REQUIRED'], [{ booking_lead_time: 2, allow_rtb_below_booking_lead_time: true }, 'STAY_ADVANCE_NOTICE_REQUIRED']] as const) {
+    t.mock.timers.setTime(Date.now() - 3_600_000)
+    await saveRules(instant.id, { booking_lead_time: 2, allow_rtb_below_booking_lead_time: true })
+    await accepted(await quote(instant.slug, 0, 2), 2, 'review')
+    assert.equal((await calendar(instant.slug, 0, 2)).nights[0]?.closed_to_arrival, false)
+    await saveRules(instant.id, { booking_lead_time: 2, allow_rtb_below_booking_lead_time: false })
+    await refusal(await quote(instant.slug, 0, 2), 'STAY_ADVANCE_NOTICE_REQUIRED')
+    await refusal(await submit(instant.slug, 'instant', 0, 2, 'instant-cutoff-refused'), 'STAY_ADVANCE_NOTICE_REQUIRED')
+    assert.equal((await calendar(instant.slug, 0, 2)).nights[0]?.closed_to_arrival, true)
+    // Once its check-in time has passed the arrival is refused whether or not the home takes requests.
+    t.mock.timers.setTime(Date.now() + 3_600_000)
+    for (const [calendar_rules, expected] of [[{ ...rules, allow_rtb_below_booking_lead_time: true }, 'STAY_REQUEST_CHECK_IN_PASSED'], [rules, 'STAY_ADVANCE_NOTICE_REQUIRED'], [{ booking_lead_time: 2, allow_rtb_below_booking_lead_time: true }, 'STAY_REQUEST_CHECK_IN_PASSED']] as const) {
       await saveRules(instant.id, calendar_rules)
       for (const response of [await quote(instant.slug, 0, 2), await submit(instant.slug, 'review', 0, 2, `instant-passed-${calendar_rules.booking_lead_time}-${expected}`)]) {
         assert.equal(response.status, expected === 'STAY_REQUEST_CHECK_IN_PASSED' ? 409 : 422, await response.clone().text())
@@ -1746,7 +1756,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       }
       assert.equal((await calendar(instant.slug, 0, 2)).nights[0]?.closed_to_arrival, true)
     }
-    // With same-day notice, an Instant Book home still sells tonight.
+    // With no cutoff, an Instant Book home still sells tonight.
     await saveRules(instant.id, { booking_lead_time: 0, allow_rtb_below_booking_lead_time: true })
     await accepted(await quote(instant.slug, 0, 2), 2, 'instant')
     assert.equal((await calendar(instant.slug, 0, 2)).nights[0]?.closed_to_arrival, false)
@@ -2224,7 +2234,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     assert.equal(cancelled.status, 'cancelled')
     assert.deepEqual(await db.prepare('SELECT amount, status FROM payment_refunds WHERE payment_id = ?').bind(hostStay.paymentId).all().then(rows => rows.results), [{ amount: null, status: 'queued' }])
 
-    // An Instant Book home with no check-in time and same-day notice sells today: the calendar, the quote and the booking write agree, and the stay is saved.
+    // An Instant Book home with no check-in time and no notice sells today: the calendar, the quote and the booking write agree, and the stay is saved.
     await updateStayHome(env, db, manager, cabin.id, { check_in_time: null, calendar_rules: { booking_lead_time: 0 } })
     const today = await call(`/api/public/products/${cabin.slug}/availability?from=2027-01-12&to=2027-01-14`)
     assert.equal(today.status, 200, await today.clone().text())
@@ -2238,10 +2248,10 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     const { stayId: todayId } = await pay(await requirePayment(db, ORG, (await bookedToday.json()).payment_id))
     assert.partialDeepStrictEqual(await getStay(db, manager, todayId), { status: 'confirmed', check_in_date: '2027-01-12', check_out_date: '2027-01-14', total_minor: 30_000 })
 
-    // Inside its advance notice an Instant Book home takes a request. A guest quoted before the notice began is refused, quoted again and sends one; approved, it is paid and confirmed.
-    await updateStayHome(env, db, manager, cabin.id, { check_in_time: '16:00', calendar_rules: { booking_lead_time: 168, allow_rtb_below_booking_lead_time: true } })
-    const checkIn = localDateTimeToInstant('2027-01-20', '16:00', 'America/Denver', 'earlier').getTime()
-    const soon = { check_in_date: '2027-01-20', check_out_date: '2027-01-22' }
+    // Inside its same-day cutoff an Instant Book home takes a request. A guest quoted before the notice began is refused, quoted again and sends one; approved, it is paid and confirmed.
+    await updateStayHome(env, db, manager, cabin.id, { check_in_time: '16:00', calendar_rules: { booking_lead_time: 15, allow_rtb_below_booking_lead_time: true } })
+    const checkIn = localDateTimeToInstant('2027-01-15', '16:00', 'America/Denver', 'earlier').getTime()
+    const soon = { check_in_date: '2027-01-15', check_out_date: '2027-01-17' }
     const quotedMode = async () => {
       const response = await call(`/api/public/products/${cabin.slug}/quote?${new URLSearchParams({ ...soon, adults: '2' })}`)
       assert.equal(response.status, 200, await response.clone().text())
@@ -2249,7 +2259,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     }
     const bookAs = (mode: 'instant' | 'review') => call(`/api/public/products/${cabin.slug}/book`, { guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123',
       ...soon, adults: 2, confirmation_mode: mode, idempotency_key: `short-notice-${mode}` })
-    t.mock.timers.setTime(checkIn - 168 * 3_600_000)
+    t.mock.timers.setTime(checkIn - 15 * 3_600_000)
     const before = await quotedMode()
     assert.equal(before, 'instant')
     t.mock.timers.setTime(Date.now() + 1)

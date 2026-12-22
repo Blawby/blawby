@@ -310,7 +310,9 @@ const catalogFieldSchema = z.object({
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.optional(z.record(z.string(), z.string())) }))),
   /** Each rule another field must meet for this one to show: one of `values` chosen there, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
-  visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) })]))),
+  visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)),
+    /** Another field whose value holds the rule too. */
+    or: z.optional(z.object({ field: z.string(), values: z.array(z.string()) })) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) })]))),
   /** The body key the value is sent under, where it is not the field's own key; `local_end_of_day` sends a date as the end of that day on the reader's device. */
   submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day', 'integer_list']), copy: z.optional(z.record(z.string(), z.string())) })),
   values: z.optional(z.array(z.string())), min_items: z.optional(z.int().check(z.positive())), max_items: z.optional(z.int().check(z.positive())),

@@ -166,6 +166,13 @@ test('a home saves its booking method and each request exception at 375 px', asy
   await longer.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${evidence}/maximum-nights-instant-375.png`, animations: 'disabled' })
   await allowRequests('advance-notice', 'Allow requests inside the advance notice period', 'At least 2 days')
+  // The same day has the switch only with a cutoff before check-in to be inside.
+  const inside = page.getByRole('switch', { name: 'Allow requests inside the advance notice period', exact: true })
+  await page.getByRole('radio', { name: 'Same day', exact: true }).click()
+  await expect(inside).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Same-day advance notice*', exact: true }).click()
+  await page.getByRole('option', { name: '3 hours before check-in', exact: true }).click()
+  await expect(inside).toBeChecked()
   await page.goto(home)
   await page.getByRole('link', { name: /^Booking settings/ }).click()
   const instant = page.getByRole('radio', { name: 'Instant Book', exact: true })

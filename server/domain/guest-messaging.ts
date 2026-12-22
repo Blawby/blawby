@@ -1,6 +1,6 @@
 import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVariables, type GuestMessageBooking, readGuestMessageBooking, renderGuestMessage } from './guest-message-variables'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, queryAllPages, queryFirst, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { BATCH_VIEWER, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -11,7 +11,7 @@ import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { getStay, readStayHome, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { isValidInstant, localNow } from '~/utils/timezone'
 import { platformText } from '~/shared/platform-locales'
-import { isScheduledCancellationCode, scheduledCancellationReason, isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
+import { isScheduledCancellationCode, scheduledCancellationReason, isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, SCHEDULE_LIMITS, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
 import { CHECK_IN_MESSAGE_TITLE, planTemplateMessages, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 
@@ -146,10 +146,9 @@ export function readMessageOfferings(offerings: MessageOfferingRow[]) {
   return { offerings }
 }
 
-export async function listMessageOfferings(db: DbClient, access: StayAccess) {
-  const statement = messageOfferingsQuery(access.organizationId)
-  return readMessageOfferings(await queryAll<MessageOfferingRow>(db, statement.query, statement.params))
-}
+/** The whole-day offsets this workspace's messages hold at the booking's own time, past the hours an editor offers. */
+export const storedMessageDaysQuery = (organization: string): BatchQuery => ({ query: `SELECT DISTINCT json_extract(schedule_json, '$.offset_days') AS days FROM message_templates
+    WHERE organization_id = ${organization} AND json_extract(schedule_json, '$.local_time') IS NULL AND abs(json_extract(schedule_json, '$.offset_days')) * 24 > ?`, params: [SCHEDULE_LIMITS.hours] })
 
 /** Preview a draft against the next confirmed reservation of the selected home. */
 export async function previewMessageTemplate(db: DbClient, access: StayAccess, product_id: unknown, value: unknown, now = new Date().toISOString()): Promise<string | null> {
@@ -185,7 +184,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   if (current === null ? 'version' in input : expectedTemplateVersion(input.version) !== current.version) {
     messagingError(current === null ? 422 : 409, current === null ? 'INVALID_MESSAGING_FIELD' : 'MESSAGE_TEMPLATE_VERSION_CONFLICT', current === null ? 'A new automatic message has no version' : 'This automatic message changed; reload it before editing', 'version')
   }
-  // Every named offering is bookable in this workspace (listMessageOfferings):
+  // Every named offering is bookable in this workspace (messageOfferingsQuery):
   // a product with booking settings. The write repeats the check.
   const stayScope = schedule?.send_if_booked_late ? " AND c.unit = 'nights'" : ''
   const offerings = schedule ? `? = (SELECT count(*) FROM json_each(?) named WHERE EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = named.value${stayScope}))` : '1'

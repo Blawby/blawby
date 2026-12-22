@@ -6374,6 +6374,7 @@ export default {
     "agencies_studios_consultants_and_creators_a_website_blog_case_studies_and_video_with_a_contact_form": "Agencies, studios, consultants and creators: a website, blog, case studies and video, with a contact form.",
     "your_agency_website": "Your agency website",
     "your_business_website": "Your business website",
+    "enter_details_manually": "Enter details manually",
     "business_name": "Business name",
     "import_from_google_maps": "Import from Google Maps",
     "search_for_your_business": "Search for your business",

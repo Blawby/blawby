@@ -47,8 +47,8 @@ export const MCP_TOOL_SECURITY_SCHEMES: McpToolSecurityScheme[] = [
 ]
 
 export const paginationInputSchema = {
-  limit: { type: 'number', minimum: 1, maximum: 100, description: 'Page size. Defaults to 50; maximum 100.' },
-  cursor: { type: 'string', description: 'Opaque next_cursor from the previous page.' },
+  limit: { type: 'number', minimum: 1, maximum: 100, description: 'Default 50.' },
+  cursor: { type: 'string', description: 'From next_cursor.' },
 }
 
 export const pageInfoObject = {
@@ -217,7 +217,7 @@ export const contentBlockMediaInputObject = {
     width: { type: ['number', 'null'] },
     height: { type: ['number', 'null'] },
   },
-  required: ['asset_id', 'slot'],
+  required: ['asset_id'],
   additionalProperties: false,
 }
 
@@ -231,8 +231,8 @@ export const contentBlockDataInputSchema = {
   anyOf: contentBlockTypes().map(type => ({ ...contentBlockDataSchema(type), title: type })),
 }
 
-/** The article's leading image block, or null when it opens with text. */
-const blogCoverObject = {
+/** The cover: the document's `cover` picture, or null when it has none. */
+export const coverObject = {
   type: ['object', 'null'],
   properties: {
     asset_id: { type: 'string' },
@@ -313,7 +313,7 @@ export const blogPostObject = {
     visibility: { type: 'string', enum: ['listed', 'unlisted'] },
     created_at: { type: 'string' },
     updated_at: { type: 'string' },
-    cover: blogCoverObject,
+    cover: coverObject,
     admin_edit_url: { type: ['string', 'null'] },
     edit_url: { type: ['string', 'null'] },
     public_path: { type: ['string', 'null'] },
@@ -352,7 +352,7 @@ export const blogPostSummaryObject = {
     visibility: { type: 'string', enum: ['listed', 'unlisted'] },
     created_at: { type: 'string' },
     updated_at: { type: 'string' },
-    cover: blogCoverObject,
+    cover: coverObject,
     admin_edit_url: { type: ['string', 'null'] },
     edit_url: { type: ['string', 'null'] },
     public_path: { type: ['string', 'null'] },

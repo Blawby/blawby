@@ -448,6 +448,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
   const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
   // The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
+  const firstEditControl = useRef<React.ComponentRef<typeof Pressable>>(null)
   const refusalView = useRef<React.ComponentRef<typeof View>>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
@@ -987,7 +988,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.kind === 'number' || field.pair || field.canvas || field.joined || field.boxed || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - length}/{limit} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor compact={Boolean(canvasTokens)} previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
+      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor compact={canvasTokens && (beside ? 'beside' : 'alone')} previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)}
           disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />
@@ -1116,6 +1117,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View>
   }
+  // Beside the step it reviews, the answers are read at the wide screen's sizes.
+  const answerType = beside ? { fontSize: 16, lineHeight: 24 } : { fontSize: 14, lineHeight: 20 }
+  const reviewRows = review?.rows.filter(row => !beside || !row.step) ?? []
+  const firstEdit = reviewRows.find(row => !(row.fixed && holds(row.fixed.when)))
   const addDetails = canvasTokens ? <Pressable accessibilityRole="button" accessibilityLabel={canvasTokens.insertions!.add_label} disabled={busy} onPress={() => setAddingTo(canvasTokens.key)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
       <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Plus size={18} color={ink.text} /></View>
@@ -1137,14 +1142,14 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     {!introduction && toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
     <GroupedFields fields={introduction || beside ? [] : written} ink={ink} render={renderField} />
-    {review ? <View style={{ gap: 16 }}>{review.rows.filter(row => !beside || !row.step).map(row => {
+    {review ? <View style={{ gap: 16 }}>{reviewRows.map(row => {
       const sheetFields = fields.filter(field => row.sheet?.fields.includes(field.key))
       return <View key={row.id} testID={`review-${row.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, borderWidth: 1, borderRadius: 12, borderColor: ink.border }}>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{row.label}</Text>
-          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{answer(row)}</Text>
+          <Text style={{ color: ink.secondary, ...answerType }}>{row.label}</Text>
+          <Text style={{ color: ink.text, ...answerType, fontWeight: '600' as const }}>{answer(row)}</Text>
         </View>
-        {row.fixed && holds(row.fixed.when) ? null : <Pressable accessibilityRole="button" accessibilityLabel={`${review.edit_label}, ${row.label}`} disabled={busy} hitSlop={6}
+        {row.fixed && holds(row.fixed.when) ? null : <Pressable ref={row === firstEdit ? firstEditControl : undefined} accessibilityRole="button" accessibilityLabel={`${review.edit_label}, ${row.label}`} disabled={busy} hitSlop={6}
           style={{ borderRadius: 8, paddingHorizontal: 24, paddingVertical: 6, backgroundColor: ink.muted }}
           onPress={() => { setFailure(''); if (row.step) setStepId(row.step); else setSheetDraft({ row: row.id, draft, lists }) }}>
           <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{review.edit_label}</Text></Pressable>}
@@ -1201,18 +1206,22 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {footAction && footerAction ? <TextStep testID={`catalog-${footAction.id}`} ink={ink} disabled={busy || Boolean(waiting)} label={footAction.label} onPress={() => footerAction(footAction)} /> : null}
   </SheetFooter> : null)
   if (!beside) return form
+  const besideHeading = { fontSize: 20 }
   return <View style={{ flex: 1, minHeight: 0, flexDirection: 'row' }}>
     <View testID={`step-${beside.id}`} style={{ flex: 1, minWidth: 0, borderRightWidth: 1, borderRightColor: ink.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: inset }}>
-        {back}<SectionHeading label={beside.title} ink={ink} />
+        {back}<SectionHeading label={beside.title} ink={ink} style={besideHeading} />
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 24, paddingHorizontal: inset, paddingBottom: inset }}>
         <GroupedFields fields={written} ink={ink} render={renderField} />
       </ScrollView>
-      <View style={{ minHeight: 80, justifyContent: 'center', alignItems: 'flex-start', paddingHorizontal: inset }}>{addDetails}</View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, paddingVertical: 12, paddingHorizontal: inset }}>
+        {addDetails}
+        {beside.next_label ? <Button ink={ink} primary commit label={beside.next_label} disabled={busy} onPress={() => firstEditControl.current?.focus()} /> : null}
+      </View>
     </View>
     <View testID={`step-${step!.id}`} style={{ flex: 1, minWidth: 0 }}>
-      <View style={{ justifyContent: 'center', minHeight: 64, paddingVertical: 12, paddingHorizontal: inset }}><SectionHeading label={step!.title} ink={ink} /></View>
+      <View style={{ justifyContent: 'center', minHeight: 64, paddingVertical: 12, paddingHorizontal: inset }}><SectionHeading label={step!.title} ink={ink} style={besideHeading} /></View>
       {form}
     </View>
   </View>

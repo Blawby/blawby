@@ -91,7 +91,8 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if (settings !== undefined) {
     if (settings !== '1' && settings !== 'suggested-replies' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => ({
-      screen: (settings === '1' ? messagingSettings : suggestedRepliesSetting)(organization.slug, organization.vertical, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search })), session_id: session.session.id,
+      screen: settings === '1' ? messagingSettings(organization.slug, organization.vertical, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search }))
+        : suggestedRepliesSetting(organization.vertical, applicationLocale(event)), session_id: session.session.id,
     }) }
     return { pane }
   }
@@ -120,6 +121,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
 }
 
 const p = dashboardPresentation
+const wideText = { font_size: p.value_size, line_height: 24 }
 const styles: DashboardLayout['styles'] = {
     headerLine: { fill_width: true, gap: p.gap, align: 'center', padding_x: p.card_padding, padding_y: p.gap },
     header: { fill_width: true, gap: p.gap, align: 'start', padding_x: p.card_padding, padding_y: p.gap }, line: { fill_width: true, gap: p.gap, align: 'center' },
@@ -159,9 +161,11 @@ const styles: DashboardLayout['styles'] = {
     chevron: { width: 20, height: 20, foreground: 'secondary' },
     card: { fill_width: true, align: 'stretch', gap: 4, padding_x: 20, padding_y: 16, radius: 12, border_width: 1, border_color: 'border' },
     cards: { fill_width: true, align: 'stretch', gap: p.gap },
-    preview_line: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, max_lines: 1 },
-    about_page: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20 },
-    coverage: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
+    card_title: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, max_lines: 1, from_lg: { font_size: p.title_size, line_height: 24 } },
+    preview_line: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, max_lines: 1, from_lg: wideText },
+    about_page: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, from_lg: wideText },
+    coverage: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, from_lg: { font_size: p.body_size, line_height: 20 } },
+    besideDetail: { foreground: 'text', font_family: 'Poppins', font_weight: 400, font_size: wideText.font_size, line_height: wideText.line_height },
     create: { background: 'text', height: 56, padding_x: 24, gap: 8, justify: 'center', align: 'center', radius: 28, shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } },
     createIcon: { width: 18, height: 18, foreground: 'background' }, createLabel: { foreground: 'background', font_family: 'Poppins', font_weight: 600, font_size: 16, line_height: 24 },
   }
@@ -199,12 +203,12 @@ function messagingSettings(slug: string, vertical: string | null, locale: string
   }
 }
 
-/** Suggested replies, on or off for the reader, and what they are drafted from; its Back is Messaging settings. */
-function suggestedRepliesSetting(slug: string, vertical: string | null, locale: string, inbox: string): LayoutScreen {
+/** Suggested replies, on or off for the reader, and what they are drafted from; its Close returns to the inbox, as Messaging settings' does. */
+function suggestedRepliesSetting(vertical: string | null, locale: string): LayoutScreen {
   const t = words(locale)
   const title = t('suggested_replies')
   return {
-    title, header_dismiss: true, fit_sheet: true, back_to: settingsBackTo(slug, inbox), presentation: p,
+    title, header_dismiss: true, fit_sheet: true, presentation: p,
     layout: {
       styles,
       header: group('row', 'suggested-replies-header', 'headerLine', [{ ...label('suggested-replies-title', title, 'pushedTitle'), role: 'heading' }]),
@@ -394,7 +398,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
     const schedule: Node | null = template.schedule ? label(id, count + t('scheduled') + ' · ' + messageScheduleLabel(template.schedule, organization.vertical, locale), 'coverage')
       : offered ? label(id, count + t('quick_reply_not_scheduled'), 'coverage') : null
     return { ...group('column', 'quick-reply:' + template.id, 'card', [
-      label('quick-reply-name:' + template.id, template.title, 'title'),
+      label('quick-reply-name:' + template.id, template.title, 'card_title'),
       { ...label('quick-reply-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => t(variableLabels[key])) },
       ...schedule ? [schedule] : [],
     ]), role: 'listitem', ...access.manage ? { action: detail(template.id) } : {} }
@@ -422,7 +426,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
     ...!conversationId && { beside: group('column', 'quick-replies-beside', 'center', [
       { kind: 'image', id: 'quick-replies-beside-image', style: 'empty', url: '/images/empty-states/messages.webp' },
       label('quick-replies-beside-title', t('your_quick_replies'), 'besideTitle'),
-      ...access.manage ? [label('quick-replies-beside-detail', t('edit_or_create_a_new_message_template'))] : [],
+      ...access.manage ? [label('quick-replies-beside-detail', t('edit_or_create_a_new_message_template'), 'besideDetail')] : [],
     ]) },
     layout: { styles, header: group('row', 'quick-replies-header', 'headerLine', heading), body: group('column', 'quick-replies-body', 'body', body) } } }
 }

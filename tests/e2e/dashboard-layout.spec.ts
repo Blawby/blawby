@@ -3887,7 +3887,6 @@ test.describe('dashboard pane hierarchy', () => {
     // What they open goes back to them, still over the inbox as it was filtered.
     for (const [name, url, id] of [['Past conversations', 'past?from_settings=unread%3D1', 'messages-past'], ['Blocked guests', 'blocked?from_settings=unread%3D1', 'messages-blocked'],
       ['Sent and upcoming', 'scheduled?from_settings=unread%3D1', 'scheduled-guest-messages'],
-      ['Suggested replies', 'settings/suggested-replies?unread=1', 'suggested-replies'],
       ['Manage quick replies', 'settings/quick-replies?unread=1', 'quick-replies']] as const) {
       await open(page, `${settings}?unread=1`)
       await panel.getByText(name, { exact: true }).click()
@@ -3897,9 +3896,16 @@ test.describe('dashboard pane hierarchy', () => {
       await back(id).click()
       await expect(page).toHaveURL(`${settings}?unread=1`)
     }
-    // Suggested replies is on or off in a sheet of its own, which says what the drafts use, and stays as it was left.
-    await open(page, `${settings}/suggested-replies`)
+    // Suggested replies is on or off in a sheet of its own, which says what the drafts use, and stays as it was left. Its Close returns to the inbox.
+    await open(page, `${settings}?unread=1`)
+    await panel.getByText('Suggested replies', { exact: true }).click()
+    await expect(page).toHaveURL(`${settings}/suggested-replies?unread=1`)
     const suggestions = page.getByRole('dialog', { name: 'Suggested replies', exact: true })
+    await expect(suggestions.getByTestId('dashboard-navbar-close')).toBeInViewport({ ratio: 1 })
+    await expect(suggestions.getByTestId('dashboard-navbar-back')).toHaveCount(0)
+    await suggestions.getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(`${messages}?unread=1`)
+    await open(page, `${settings}/suggested-replies`)
     await expect(suggestions.getByText("AI suggests replies using the conversation, the reservation and the information you've provided about the home.", { exact: true })).toBeInViewport({ ratio: 1 })
     const suggested = suggestions.getByRole('switch', { name: 'Suggested replies', exact: true })
     await expect(suggested).toBeChecked()
@@ -4004,7 +4010,12 @@ test.describe('dashboard pane hierarchy', () => {
     await captureWholePage(page, testInfo.outputPath('messages-quick-replies-list-375.png'))
     // On a wide screen the list is a column beside what to do with it, and the reply it opens is written beside its review.
     await page.setViewportSize({ width: 1280, height: 900 })
+    // Create floats over the middle of the list's column, inside the window.
     await expect(page.getByTestId('quick-reply-new')).toBeInViewport({ ratio: 1 })
+    const createButton = (await page.getByTestId('quick-reply-new').boundingBox())!
+    expect(Math.abs(createButton.x + createButton.width / 2 - 240)).toBeLessThanOrEqual(1)
+    await expect(page.getByTestId(`quick-reply-name:${created.id}`)).toHaveCSS('font-size', '17px')
+    await expect(page.getByTestId(`quick-reply-body:${created.id}`)).toHaveCSS('font-size', '16px')
     await expect(page.getByText('Your quick replies', { exact: true })).toBeInViewport({ ratio: 1 })
     await expect(page.getByText('Edit or create a new message template.', { exact: true })).toBeInViewport({ ratio: 1 })
     const listed = (await page.getByTestId(`quick-reply:${created.id}`).boundingBox())!
@@ -4018,8 +4029,17 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page.getByTestId('step-review').getByText('1 day before check-in at 10:00 AM', { exact: true })).toBeVisible()
     await expect(page.getByTestId('step-review').getByTestId('catalog-delete')).toHaveText('Delete template')
     await expect(page.getByTestId('step-review').getByTestId('catalog-save')).toHaveText('Save')
-    await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0)
+    // Next takes the keyboard to the review's first Edit; Save is filled once there is a change to save.
+    await page.getByTestId('step-edit').getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(edit('Choose homes')).toBeFocused()
+    const save = page.getByTestId('step-review').getByTestId('catalog-save')
+    await expect(save).toBeDisabled()
+    await page.getByTestId('step-edit').getByRole('textbox', { name: 'Name', exact: true }).fill('Arrival times')
+    await expect(save).toBeEnabled()
+    await expect(save).toHaveCSS('background-color', 'rgb(31, 37, 71)')
     await captureWholePage(page, testInfo.outputPath('messages-quick-reply-editor-review-1280.png'))
+    await page.getByTestId('step-edit').getByRole('textbox', { name: 'Name', exact: true }).fill(title)
+    await expect(save).toBeDisabled()
     await edit('Scheduled for').click()
     await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('radio', { name: "Don't schedule", exact: true })).toBeInViewport({ ratio: 1 })
     await captureWholePage(page, testInfo.outputPath('messages-quick-reply-schedule-1280.png'))

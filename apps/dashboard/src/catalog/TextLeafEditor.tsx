@@ -17,15 +17,15 @@ export function textCount(field: CatalogField, value: string) {
 
 export function TextLeafEditor({ field, value, change, disabled, problem, ink, previewed, compact }: {
   field: CatalogField; value: string; change(value: string): void; disabled: boolean; problem?: Problem; ink: CatalogInk; previewed?: boolean
-  /** A heading over a short message rather than an article. */
-  compact?: boolean
+  /** A heading over a short message rather than an article, on its own or, on a wide screen, beside its review. */
+  compact?: 'alone' | 'beside'
 }) {
   const multiline = field.kind === 'textarea'
   // A title is one stored line shown whole, so it is a box of lines that wraps: TextField grows and shrinks it a line at a time as the words wrap,
   // and Return ends the edit instead of breaking the line. Text is unframed and grows with its words, as Airbnb's; a name not given yet is outlined, so it
   // is seen before it is tapped.
   const plain = multiline || field.canvas === 'heading' || Boolean(field.value)
-  const type = field.canvas === 'heading' ? { fontSize: compact ? 22 : 32, lineHeight: compact ? 28 : 40, fontWeight: '600' as const } : { fontSize: multiline ? 16 : 26, lineHeight: multiline ? 24 : 36, fontWeight: multiline ? '400' as const : '500' as const }
+  const type = field.canvas === 'heading' ? { ...compact === 'beside' ? { fontSize: 26, lineHeight: 36 } : compact ? { fontSize: 22, lineHeight: 28 } : { fontSize: 32, lineHeight: 40 }, fontWeight: '600' as const } : { fontSize: multiline ? 16 : 26, lineHeight: multiline ? 24 : 36, fontWeight: multiline ? '400' as const : '500' as const }
   const count = field.text_editor?.counted ? textCount(field, value) : undefined
   const label = field.accessible_label ?? field.label
   return <View style={{ gap: 8 }}>

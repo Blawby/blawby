@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { d1JsonStringSet, executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { requireManager, stayHomeMemberScope, type StayAccess } from '~/server/domain/stays'
 import { BATCH_VIEWER, membershipByIdQuery, withViewer } from '~/server/utils/member-access'
-import { homeCleanersSql, jobAssigneeSql, rehomeTurnoversQuery } from '~/server/domain/tasks'
+import { homeCleanerRowsSql, jobAssigneeSql, rehomeTurnoversQuery } from '~/server/domain/tasks'
 import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
 import { roleMatchesSql, type StoredListingAccess } from '~/utils/organization-access'
 
@@ -42,43 +42,61 @@ function fail(statusCode: number, code: string, message: string, field?: string)
 }
 
 /**
- * A home's team and who cleans it under the batch's viewer (BATCH_VIEWER), for the people who can see the home: every home for those who manage
- * stays, the homes they look after or hold a grant on for the rest. `visible` is that test for a member who doesn't manage.
+ * Homes' teams and who cleans them under the batch's viewer (BATCH_VIEWER), in the order asked, for the people who can see each home: every home for
+ * those who manage stays, the homes they look after or hold a grant on for the rest. `visible` is that test for a member who doesn't manage.
  */
-export function prepareHomeTeam(productId: string) {
+export function prepareHomeTeams(productIds: readonly string[]) {
   const organization = BATCH_VIEWER.organization
+  const ids = d1JsonStringSet([...productIds])
+  const homes = 'IN (SELECT value FROM json_each(?))'
   const queries: BatchQuery[] = [{
     query: `SELECT c.product_id, c.offer_cleans_to_all, c.offer_cleans_on_decline, host.id AS host_id, hu.name AS host_name, ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)} AS visible
       FROM product_stay_configs c
       JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
       JOIN member host ON host.id = ${jobAssigneeSql('c.organization_id', 'b.assigned_member_id')} JOIN user hu ON hu.id = host.userId
-      WHERE c.organization_id = ${organization} AND c.product_id = ?`,
-    params: [productId],
+      WHERE c.organization_id = ${organization} AND c.product_id ${homes}`,
+    params: [ids],
   }, {
-    query: `SELECT g.member_id, u.name, m.role, g.access, g.access IN ('tasks', 'operations') AND ${roleMatchesSql('m.role', ['cleaner'])} AS cleaner
+    query: `SELECT g.listing_id, g.member_id, u.name, m.role, g.access, g.access IN ('tasks', 'operations') AND ${roleMatchesSql('m.role', ['cleaner'])} AS cleaner
       FROM listing_message_members g JOIN member m ON m.id = g.member_id AND m.organizationId = g.organization_id JOIN user u ON u.id = m.userId
-      WHERE g.organization_id = ${organization} AND g.listing_id = ? ORDER BY u.name, g.member_id`,
-    params: [productId],
-  }, { query: homeCleanersSql(organization, '?'), params: [productId] }]
-  return { queries, read(results: D1Result[], access: StayAccess): HomeTeam {
+      WHERE g.organization_id = ${organization} AND g.listing_id ${homes} ORDER BY g.listing_id, u.name, g.member_id`,
+    params: [ids],
+  }, { query: homeCleanerRowsSql(organization, homes, 'g.listing_id, g.member_id'), params: [ids] }]
+  return { queries, read(results: D1Result[], access: StayAccess): HomeTeam[] {
     const [homeRows, memberRows, cleanerRows] = results.map(result => result.results)
-    const home = homeRows![0] as { product_id: string; offer_cleans_to_all: number; offer_cleans_on_decline: number; host_id: string; host_name: string; visible: number } | undefined
-    if (!home || (access.manage ? access.listingId !== undefined && access.listingId !== home.product_id : !home.visible)) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
-    return {
-      product_id: home.product_id, host: { member_id: home.host_id, name: home.host_name },
-      members: (memberRows as Array<Omit<HomeTeamMember, 'cleaner'> & { cleaner: number }>).map(row => ({ ...row, cleaner: row.cleaner === 1 })),
-      cleaner_ids: (cleanerRows as Array<{ member_id: string }>).map(row => row.member_id),
-      offer_cleans_to_all: home.offer_cleans_to_all === 1,
-      offer_cleans_on_decline: home.offer_cleans_on_decline === 1,
-    }
+    const found = new Map((homeRows as Array<{ product_id: string; offer_cleans_to_all: number; offer_cleans_on_decline: number; host_id: string; host_name: string; visible: number }>).map(home => [home.product_id, home]))
+    const members = Map.groupBy(memberRows as Array<Omit<HomeTeamMember, 'cleaner'> & { listing_id: string; cleaner: number }>, row => row.listing_id)
+    const cleaners = Map.groupBy(cleanerRows as Array<{ listing_id: string; member_id: string }>, row => row.listing_id)
+    return productIds.map(productId => {
+      const home = found.get(productId)
+      if (!home || (access.manage ? access.listingId !== undefined && access.listingId !== home.product_id : !home.visible)) fail(404, 'PRODUCT_NOT_FOUND', `${productId} is not a place to stay in this organization`)
+      return {
+        product_id: home.product_id, host: { member_id: home.host_id, name: home.host_name },
+        members: (members.get(productId) ?? []).map(({ listing_id: _home, ...row }) => ({ ...row, cleaner: row.cleaner === 1 })),
+        cleaner_ids: (cleaners.get(productId) ?? []).map(row => row.member_id),
+        offer_cleans_to_all: home.offer_cleans_to_all === 1,
+        offer_cleans_on_decline: home.offer_cleans_on_decline === 1,
+      }
+    })
   } }
+}
+
+/** One home's team, as `prepareHomeTeams` reads it. */
+export function prepareHomeTeam(productId: string) {
+  const plan = prepareHomeTeams([productId])
+  return { queries: plan.queries, read: (results: D1Result[], access: StayAccess): HomeTeam => plan.read(results, access)[0]! }
+}
+
+/** Homes' teams, read on their own under the member `access` names. */
+export async function readHomeTeams(db: DbClient, access: StayAccess, productIds: readonly string[]): Promise<HomeTeam[]> {
+  const plan = prepareHomeTeams(productIds)
+  const viewer = membershipByIdQuery(access.organizationId, access.actorId)
+  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read home teams' }), access)
 }
 
 /** A home's team and who cleans it, read on its own under the member `access` names. */
 export async function readHomeTeam(db: DbClient, access: StayAccess, productId: string): Promise<HomeTeam> {
-  const plan = prepareHomeTeam(productId)
-  const viewer = membershipByIdQuery(access.organizationId, access.actorId)
-  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read home team' }), access)
+  return (await readHomeTeams(db, access, [productId]))[0]!
 }
 
 /**

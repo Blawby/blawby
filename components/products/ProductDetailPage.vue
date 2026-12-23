@@ -327,7 +327,7 @@
               <div v-if="isStay && averageRating" class="flex items-center gap-1 text-xs font-semibold text-default">
                 <TenantIcon name="star" solid class="size-3.5" />
                 <span>{{ averageRating }}</span>
-                <span class="text-muted font-normal">({{ reviewsAggregate?.review_count.toLocaleString() }})</span>
+                <span class="text-muted font-normal">({{ reviewsAggregate?.review_count.toLocaleString(locale) }})</span>
               </div>
               <TenantButton v-else-if="cardListsSessions" size="lg" control-id="product-booking-toggle" class="shrink-0 font-semibold" @click="openBooking">
                 {{ bookingLabel }}
@@ -958,7 +958,7 @@ const experienceHighlights = computed(() => {
 })
 const reviewCountLabel = computed(() => (props.reviewsAggregate?.review_count === 1
   ? t('site.experience_detail.review_count_one')
-  : t('site.experience_detail.review_count', { count: props.reviewsAggregate?.review_count.toLocaleString() })))
+  : t('site.experience_detail.review_count', { count: props.reviewsAggregate?.review_count.toLocaleString(locale.value) })))
 const aggregateRating = computed(() => props.reviewsAggregate
   ? { '@type': 'AggregateRating' as const, ratingValue: props.reviewsAggregate.rating, reviewCount: props.reviewsAggregate.review_count }
   : undefined)

@@ -74,7 +74,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const latest = useRef({ onChange, onFocusChange, onSplit })
   latest.current = { onChange, onFocusChange, onSplit }
 
-  const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
+  const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), 'aria-readonly': String(!editable),
     ...describedBy ? { 'aria-describedby': describedBy } : {} })
   useEffect(() => {
     let created: Editor
@@ -114,7 +114,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
     reported.current = [value]
   }, [editor, value])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
-  useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, describedBy])
+  useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, editable, describedBy])
 
   async function split(block: SplitBlockType) {
     if (!editor) return

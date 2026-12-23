@@ -108,7 +108,7 @@ export default function TokenText({ label, invalid, required, describedBy, value
   const sent = useRef(new Map<number, string>())
   const count = useRef(0)
   const composing = useRef(false)
-  const attributes = { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), ...describedBy ? { 'aria-describedby': describedBy } : {} }
+  const attributes = { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), 'aria-readonly': String(!editable), ...describedBy ? { 'aria-describedby': describedBy } : {} }
   const shownAttributes = useRef(attributes)
   const sliceOf = (schema: Editor['schema'], text: string) => new Slice(schema.nodeFromJSON(documentOf(text, latest.current.variables)).content, 1, 1)
   const editorProps = () => ({
@@ -207,12 +207,12 @@ export default function TokenText({ label, invalid, required, describedBy, value
     shownAttributes.current = attributes
     if (!editor) return
     const dom = editor.view.dom
-    for (const name of ['aria-label', 'aria-invalid', 'aria-required', 'aria-describedby']) {
+    for (const name of ['aria-label', 'aria-invalid', 'aria-required', 'aria-readonly', 'aria-describedby']) {
       const next = (attributes as Record<string, string | undefined>)[name]
       if (next === undefined) dom.removeAttribute(name)
       else dom.setAttribute(name, next)
     }
-  }, [editor, label, invalid, required, describedBy])
+  }, [editor, label, invalid, required, editable, describedBy])
 
   const insert = (variable: Variable) => {
     // The browser announces a moved caret some time after moving it; the editor reads it here, so the variable goes where the caret is.

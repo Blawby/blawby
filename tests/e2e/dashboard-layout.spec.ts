@@ -1063,7 +1063,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expect.poll(cleaningLine).toBe('Not cleaned yet · E2E confirmed')
   await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet · no cleaner confirmed')
   await line.scrollIntoViewIfNeeded()
-  await captureWholePage(page, testInfo.outputPath('stay-host-parity-upcoming-375.png'))
+  await shot('upcoming-375')
   await unaccepted.scrollIntoViewIfNeeded()
   await shot('upcoming-unaccepted-375')
 

@@ -344,7 +344,7 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
         {card.open_label && card.to ? <QuietButton testID={`dashboard-menu-${card.id}-open`} label={card.open_label} ink={ink} pressable={link(card.to, () => go(card.to!))} /> : null}
       </View>
       // A report's chart stands on the page under its heading; what it is made of, and its switch, are the card under it.
-      if (card.card_style === 'report' && card.chart) return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', gap: 20 }}>
+      if (card.card_style === 'report' && card.chart) return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', gap: 20, marginTop: 12 }}>
         <View style={{ gap: 4 }}>
           <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size + 3, lineHeight: 28 }}>{card.label}</Text>
           {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
@@ -375,7 +375,7 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
                   style={{ width: doc.card_image_size, height: doc.card_image_size }} />
                   : card.icon && !card.leading_icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
         </View>
-        {legend(12)}
+        {legend(card.value ? 12 : 0)}
         {/* A figure card ends in its value in large type, as Airbnb's Menu Earnings. */}
         {card.value && card.value_style === 'figure' ? <Figure testID={`dashboard-menu-${card.id}-figure`} style={{ marginTop: 'auto', color: ink.text, fontSize: 32, lineHeight: 40, fontWeight: '700' as const }}>{card.value}</Figure> : null}
         {card.details?.map(details => <CardDetails key={details.label} details={details} ink={ink} dark={dark} go={go} />)}

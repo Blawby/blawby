@@ -98,7 +98,7 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
       {search && searching ? <SearchField label={search.label} value={text} setValue={setText} submit={() => find(text.trim())} autoFocus={!search.value} ink={ink}
         close={{ label: search.close_label, action: () => { setText(''); setSearching(false); find('') } }} /> : null}
       <ChipRow>
-        {search && !searching ? <Chip icon="i-lucide-search" label={search.label} selected={false} ink={ink} onPress={() => setSearching(true)} /> : null}
+        {search && !searching ? <Chip accessibilityRole="button" icon="i-lucide-search" label={search.label} selected={false} ink={ink} onPress={() => setSearching(true)} /> : null}
         {doc.filter_menus.map(menu => <SelectField key={menu.id} label={menu.label} value={menu.value} choices={menu.choices} pill ink={ink} setValue={value => {
             const choice = menu.choices.find(choice => choice.value === value)
             if (choice && choice.value !== menu.value) go(choice.to)

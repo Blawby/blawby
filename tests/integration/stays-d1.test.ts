@@ -2507,6 +2507,11 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       ['Oct 13', 'Paid · Priya Nair', '$450.00', undefined, undefined, undefined],
     ])
     assert.deepEqual([transactions.footer_action?.label, transactions.footer_action?.lines, transactions.footer_action?.action?.kind], ['Export CSV', ['$5,750.00 USD'], 'download'])
+    // A search keeps a guest's own lines, card and recorded, and the total at the foot is theirs.
+    for (const [q, lines, total] of [['grace', 3, '$5,300.00 USD'], ['priya', 1, '$450.00 USD']] as const) {
+      const found = await screen(earningsScreenEndpoint(ORG, 'transactions', { ...paidToday, q }))
+      assert.deepEqual([found.rows.filter(row => row.group === 'transactions').length, found.footer_action?.lines], [lines, [total]])
+    }
     // The landing draws the chosen month alone, a bar for each of its sources, and opens Performance; it lists no payments.
     const landing = await screen(earningsScreenEndpoint(ORG, 'index', paidOn))
     const [card] = landing.cards!

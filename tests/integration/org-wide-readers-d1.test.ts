@@ -274,7 +274,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     }
     type Report = { months: Array<{ month: string; paid: number; refunded: number; channels: number; upcoming: number; total: number }> }
     type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string; total?: boolean }>; details?: Array<{ rows: Array<{ label: string; value: string }> }>; switch_link?: { value: boolean; to: string }
-      chart?: { previous_to?: string; next_to?: string; bars: Array<{ label: string; spoken: string; segments: Array<{ height: number; light: string; dark: string }> }>; lines?: Array<{ label: string; points: Array<number | null> }> } }> }
+      chart?: { previous_to?: string; next_to?: string; bars: Array<{ label: string; spoken: string; segments: Array<{ height: number; light: string; dark: string }> }>; lines?: Array<{ label: string; points: Array<number | null>; dashed_from?: number }> } }> }
     const performance = async (month: string, future: boolean) => {
       const [api, screen] = [await read(`/api/dashboard/payments?org=org-a&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`, owner),
         await read(catalog(`view=earnings&leaf=performance&month=${month}${future ? '&future=true' : ''}`), owner)]
@@ -314,6 +314,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     assert.deepEqual(shownLater.month.columns!.map(({ label, value, total }) => ({ label, value, ...(total ? { total } : {}) })), [{ label: 'Paid', value: '$0.00' }, { label: 'Upcoming', value: '$800.00' }, { label: 'Total (USD)', value: '$800.00', total: true }])
     assert.equal(shownLater.comparison.columns![0]!.value, '$800.00')
     assert.equal(shownLater.comparison.switch_link!.value, true)
+    assert.equal(shownLater.comparison.chart!.lines!.find(line => line.label === '2099')!.dashed_from, 0)
     // The Earnings landing has no switch: it shows the month as Performance does with it off.
     const landing = async (month?: string, as = owner) => {
       const response = await read(catalog(`view=earnings&leaf=index${month ? `&month=${month}` : ''}`), as)

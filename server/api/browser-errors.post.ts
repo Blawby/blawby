@@ -56,7 +56,7 @@ export default defineHandler(async (event) => {
   } else if (origin !== event.url.origin) {
     throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
   }
-  // The dashboard hosted inside the native app reports through the app's own requests, which carry its version; the Expo app states its own.
+  // The apps report through their own requests, which carry their version; the web dashboard states its own.
   const hostVersion = native ? event.req.headers.get('x-blawby-app-version') : null
   const app_version = 'platform' in report ? hostVersion ?? report.app_version : undefined
   if ('platform' in report && (!app_version || (hostVersion && report.app_version))) {

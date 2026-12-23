@@ -37,7 +37,7 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
       <SurfaceInset.Provider value={ownsHeader ? inset : 24}><Suspense fallback={placeholder}><CatalogDocumentView host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} document={reading} unreadable={unreadable} headless={ownsHeader || !host.titled} /></Suspense></SurfaceInset.Provider>
     </View>}
     {homes ? <Suspense fallback={placeholder}>
-      <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} route={route} colorScheme={colorScheme}
+      <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} reload={reading.reload} route={route} colorScheme={colorScheme}
         filters={document?.business_calendar?.header ? { label: document.business_calendar.header.filters_label, location: document.business_calendar.location_filter } : undefined}
         views={document?.filters ? { choices: document.filters, active: document.active_filter } : undefined} />
     </Suspense>

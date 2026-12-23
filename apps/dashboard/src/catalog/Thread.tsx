@@ -3,6 +3,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { newRequestId } from '../requestId'
 import { FormSheet } from './CatalogScreen'
 import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, isAirbnbSupport, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { groupConversationEntries, messageTimes } from '../../../../shared/message-times'
@@ -327,7 +328,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         setDraft(''); setSendAt(null); setUsedSuggestion(null); setNotice(L('cms.message_scheduled'))
         return
       }
-      if (!attempt.current || attempt.current.body !== body || attempt.current.photos.length !== photos.length || attempt.current.photos.some((photo, at) => photo.file !== photos[at]!.file)) attempt.current = { key: globalThis.crypto.randomUUID(), body, photos }
+      if (!attempt.current || attempt.current.body !== body || attempt.current.photos.length !== photos.length || attempt.current.photos.some((photo, at) => photo.file !== photos[at]!.file)) attempt.current = { key: newRequestId(), body, photos }
       const current = attempt.current
       const sent = photos.length
         ? await host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(usedSuggestion ? { suggestion: JSON.stringify(usedSuggestion) } : {}) }, photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
@@ -347,7 +348,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [reportBusy, setReportBusy] = useState(false)
   const report = async () => {
     if (!reporting || !reportReason.trim() || reportBusy) return
-    const key = reportKeys.current.get(reporting.id) ?? globalThis.crypto.randomUUID()
+    const key = reportKeys.current.get(reporting.id) ?? newRequestId()
     reportKeys.current.set(reporting.id, key)
     setReportBusy(true); setFailure('')
     try {
@@ -522,7 +523,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     </View>
     {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={() => refresh('order')} /> : null}
     {refreshFailure ? <ReadFailure message={refreshFailure} retry={() => void refresh()} color={ink.accent} label={L('cms.retry')} /> : null}
-    <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
+    <ScrollView ref={scroller} onLayout={Platform.OS === 'web' ? undefined : () => { if (nearEnd.current) scroller.current?.scrollToEnd({ animated: false }) }} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
       onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
       {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : olderFailure ? <ReadFailure message={olderFailure} retry={() => void loadOlder()} color={ink.accent} label={L('cms.retry')} /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
       {page.failed_sends_outbox ? <View style={{ alignItems: 'center' }}>{button(page.failed_sends_outbox.label, () => open(page.failed_sends_outbox!.to), false, 'conversation-failed-sends-outbox')}</View> : null}

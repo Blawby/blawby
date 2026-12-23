@@ -13,4 +13,7 @@ export const enDashboardApp = {
   "page_not_found": "Page not found",
   "page_not_found_detail": "This page is unavailable or you don’t have access to it.",
   "your_businesses": "Your businesses",
+  "update_required_title": "Update Blawby",
+  "update_required_detail": "This version of Blawby is no longer supported. Update it to keep managing your business.",
+  "update": "Update",
 }

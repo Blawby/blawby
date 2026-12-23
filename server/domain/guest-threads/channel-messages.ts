@@ -262,7 +262,7 @@ async function adoptThread(db: DbClient, env: ChannelEnv, home: HomeMapping, thr
   return saved
 }
 
-async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThreadMapping, message: ChannexMessage): Promise<void> {
+async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThreadMapping, message: ChannexMessage): Promise<boolean> {
   if (message.threadId !== mapping.external_thread_id) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The message belongs to another conversation', 'relationships.message_thread')
   const alreadySent = async () => {
     const delivery = await getDeliveryByProviderMessageId(db, 'channex', message.id)
@@ -272,7 +272,7 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
     if (message.sender !== 'property') fail(409, 'CHANNEL_MESSAGE_ID_CONFLICT', 'The provider assigned an outbound reply ID to a different sender', 'message.sender')
     return true
   }
-  if (await alreadySent()) return
+  if (await alreadySent()) return false
   const authorKind = message.sender === 'guest' ? 'guest' : message.sender === 'property' ? 'member' : PLATFORM_MESSAGE_AUTHOR_KIND
   // A moved conversation's new thread delivers its Airbnb history again under
   // new ids: the same sender, Airbnb timestamp, text and attachment count is a
@@ -284,8 +284,13 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
         OR (? = 'member' AND event_name IN ('${MEMBER_REPLY_EVENT}', '${SCHEDULED_MESSAGE_EVENT}') AND abs(julianday(occurred_at) - julianday(?)) * 86400 <= 300))
       ORDER BY sequence LIMIT 1`,
     [mapping.conversation_id, message.text, authorKind, message.insertedAt, message.attachments.length, authorKind, message.insertedAt])
-  if (replayed) return await mirrorMessagePhotos(db, env, mapping.organization_id, replayed.id, message.attachments)
+  if (replayed) {
+    await mirrorMessagePhotos(db, env, mapping.organization_id, replayed.id, message.attachments)
+    return false
+  }
+  const id = crypto.randomUUID()
   const entry = await appendMessage(db, {
+    id,
     // A channel's guest and host write on Airbnb, not as a Blawby account; Airbnb Support is relayed by Blawby.
     conversationId: mapping.conversation_id, authorKind, authorUserId: null,
     channel: 'airbnb', body: message.text, eventName: MIRRORED_EVENT, dedupeKey: `channex-message:${message.id}`,
@@ -308,6 +313,8 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
   if (entry) await mirrorMessagePhotos(db, env, mapping.organization_id, entry.id, message.attachments).catch(async (error: unknown) => {
     if (!await alreadySent()) throw error
   })
+  // Recorded now, not on an earlier webhook.
+  return entry?.id === id && authorKind === 'member'
 }
 
 /**
@@ -422,8 +429,10 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
   const mapping = original ?? await adoptThread(db, env, home, thread)
   // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
   // ordering by converting offset-free timestamps through the server's timezone.
-  for (const message of messages) await mirrorMessage(db, env, mapping, message)
-  await publishConversationEvent(env, db, { conversationId: mapping.conversation_id, type: 'MESSAGE_CREATE' })
+  // The host's own message on Airbnb closes a failed automatic message's task and the welcome Today suggests.
+  let hostWrote = false
+  for (const message of messages) hostWrote = await mirrorMessage(db, env, mapping, message) || hostWrote
+  await publishConversationEvent(env, db, { conversationId: mapping.conversation_id, type: 'MESSAGE_CREATE', chat: !hostWrote || undefined })
   // A booked conversation is the stay's conversation: its scheduled messages
   // follow the adopted conversation, and an open stay screen learns of the link.
   const stay = mapping.external_booking_id === null ? null : await queryFirst<{ id: string; version: number; product_id: string; location_id: string }>(db,

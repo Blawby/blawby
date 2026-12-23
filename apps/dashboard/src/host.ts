@@ -116,7 +116,8 @@ export interface DashboardHost {
   heldDocument?(path: string): unknown
   readValues?(path: string, signal?: AbortSignal): Promise<unknown>
   subscribeDocument?(path: string, listener: () => void): () => void
-  subscribeRefresh(listener: (reason?: 'document') => void): () => void
+  /** What a screen shows may have changed: read it again. `messages` also hears every message of the inbox. */
+  subscribeRefresh(listener: (reason?: 'document') => void, messages?: boolean): () => void
   /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */
   connectivity?: { subscribe(listener: (online: boolean) => void): () => void }
   /** A message in this conversation was written or changed, or the live connection came back: read it again. A host without a live connection leaves this out and reads on return. */

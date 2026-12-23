@@ -1,7 +1,7 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
-import { ActivityIndicator, AppState, Platform, ScrollView, useColorScheme, View } from 'react-native'
+import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
@@ -11,6 +11,8 @@ import { appendLayoutPage, matchesExpectedFields, nextLayoutPage } from './layou
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
+import { FieldScroll } from './KeyboardSpace'
+import { usePull } from './pull'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet } from './screens'
 import { SurfaceBack, SurfaceFit } from './SaveBar'
@@ -288,6 +290,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     painted.current = true
     host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
   }
+  const pull = usePull(refresh, ink?.secondary)
   const formEndpoint = dialog?.document?.endpoint
   const [formOpened, setFormOpened] = useState(false)
   if (formEndpoint && !formOpened) setFormOpened(true)
@@ -300,14 +303,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
   const column = <>
-    {screen && ink ? <ScrollView ref={scroll} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', ...screen.beside ? { paddingTop: 16 } : { paddingLeft: 16, alignItems: 'center', flexDirection: 'row' } }}>
         {screen.beside ? <View style={{ paddingHorizontal: 16, alignItems: 'flex-start' }}>{paneDismiss}</View> : paneDismiss}
         <View style={screen.beside ? null : { flex: 1, minWidth: 0 }}>{renderNode(head)}</View>
       </View> : renderNode(head))}
       {renderNode(screen.layout.body)}
       {pageError && <ReadFailure message={pageError} color={ink.accent} retry={() => { const next = nextLayoutPage(screen.layout.body); if (next) void perform(next) }} />}
-    </ScrollView> : documentError === null && <ActivityIndicator />}
+    </FieldScroll> : documentError === null && <ActivityIndicator />}
     {screen?.floating && <SafeAreaView edges={['bottom']} pointerEvents="box-none" onLayout={event => setFloatingHeight(event.nativeEvent.layout.height)}
       style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}><View pointerEvents="box-none" style={{ alignItems: 'center', paddingTop: 12, paddingBottom: 24 }}>{renderNode(screen.floating)}</View></SafeAreaView>}
   </>

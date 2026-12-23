@@ -158,6 +158,9 @@ export const GUEST_VISIBLE_EVENTS = [
 export const OPENING_EVENT = 'thread.opening'
 export const SCHEDULED_MESSAGE_EVENT = 'thread.scheduled_message'
 export const MEMBER_REPLY_EVENT = 'thread.member_reply'
+
+/** A member's message to a booking's guest closes its failed automatic message's task and the welcome Today suggests; any other message touches neither. */
+export const messageChangesToday = (conversation: Pick<ConversationRow, 'kind'>, authorKind: MessageAuthorKind | undefined) => conversation.kind === 'booking' && authorKind === 'member'
 /** The record of the review invitation the business emailed its guest. */
 export const REVIEW_REQUESTED_EVENT = 'review.requested'
 export const MIRRORED_EVENT = 'channel.message_mirrored'

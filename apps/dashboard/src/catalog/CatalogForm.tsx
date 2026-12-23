@@ -14,6 +14,7 @@ import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
 import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
+import { FieldScroll } from '../KeyboardSpace'
 import { slugifyTitle } from '../../../../shared/slug'
 import { youTubeVideoId } from '../../../../shared/youtube-video'
 import { isSiteLink, isInternalRoute } from '../../../../shared/site-link'
@@ -1269,9 +1270,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: inset }}>
         {back}<SectionHeading label={beside.title} ink={ink} style={besideHeading} />
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 24, paddingHorizontal: inset, paddingBottom: inset }}>
+      <FieldScroll keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 24, paddingHorizontal: inset, paddingBottom: inset }}>
         <GroupedFields fields={written} ink={ink} render={renderField} />
-      </ScrollView>
+      </FieldScroll>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, paddingVertical: 12, paddingHorizontal: inset }}>
         {addDetails}
         {beside.next_label ? <Button ink={ink} primary commit label={beside.next_label} disabled={busy} onPress={() => firstEditControl.current?.focus()} /> : null}

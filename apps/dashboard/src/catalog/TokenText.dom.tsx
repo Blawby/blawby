@@ -3,6 +3,7 @@ import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../sh
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
+import { followCaret, type Caret } from './caret'
 import { Editor, Extension, InputRule, Node, mergeAttributes, type JSONContent } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Slice, type Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -75,7 +76,7 @@ function textOf(content: Fragment): string {
  * Plain text with variables, as Airbnb's quick reply editor: the variables are chips inside the text, and `insert` puts the chosen ones at the caret.
  * TipTap with a paragraph a line and one inline node, no marks and no Markdown. An Expo DOM component: the page on web and a web view on iOS and Android run this one editor.
  */
-export default function TokenText({ label, canvas, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, insert, onChange, onFocusChange, onFailure, fontCss }: {
+export default function TokenText({ label, canvas, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, insert, onChange, onFocusChange, onFailure, fontCss, onCaret }: {
   label: string
   /** Part of a writing canvas: drawn without a frame, as RichText's. */
   canvas?: boolean
@@ -98,6 +99,8 @@ export default function TokenText({ label, canvas, invalid, required, describedB
   onFocusChange?(active: boolean): Promise<void>
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
   fontCss?: string
+  /** The apps': their scroll follows the caret. The browser scrolls to it itself. */
+  onCaret?(caret: Caret | null): Promise<void>
   dom?: DOMProps
 }) {
   const element = useRef<HTMLDivElement>(null)
@@ -109,7 +112,7 @@ export default function TokenText({ label, canvas, invalid, required, describedB
   const sent = useRef(new Map<number, string>())
   const count = useRef(0)
   const composing = useRef(false)
-  const attributes = { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), ...describedBy ? { 'aria-describedby': describedBy } : {} }
+  const attributes = { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), 'aria-readonly': String(!editable), ...describedBy ? { 'aria-describedby': describedBy } : {} }
   const shownAttributes = useRef(attributes)
   const sliceOf = (schema: Editor['schema'], text: string) => new Slice(schema.nodeFromJSON(documentOf(text, latest.current.variables)).content, 1, 1)
   const editorProps = () => ({
@@ -193,7 +196,8 @@ export default function TokenText({ label, canvas, invalid, required, describedB
     if (textOf(created.state.doc.content) !== value) { created.destroy(); void onFailure(errorChainForTelemetry(new Error('The message did not read back as it was stored'), 'expo')); return }
     created.commands.setTextSelection(created.state.doc.content.size)
     setEditor(created)
-    return () => created.destroy()
+    const unfollow = onCaret && followCaret(created, caret => { void onCaret(caret) })
+    return () => { unfollow?.(); created.destroy() }
   }, [])
 
   useEffect(() => {
@@ -208,12 +212,12 @@ export default function TokenText({ label, canvas, invalid, required, describedB
     shownAttributes.current = attributes
     if (!editor) return
     const dom = editor.view.dom
-    for (const name of ['aria-label', 'aria-invalid', 'aria-required', 'aria-describedby']) {
+    for (const name of ['aria-label', 'aria-invalid', 'aria-required', 'aria-readonly', 'aria-describedby']) {
       const next = (attributes as Record<string, string | undefined>)[name]
       if (next === undefined) dom.removeAttribute(name)
       else dom.setAttribute(name, next)
     }
-  }, [editor, label, invalid, required, describedBy])
+  }, [editor, label, invalid, required, editable, describedBy])
 
   const inserted = useRef(insert?.number)
   useEffect(() => {

@@ -1436,7 +1436,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(checkout.getByTestId(`line:departure:${prior.data!.booking_id}`)).toHaveText(`Cliff Cabin · Clean scheduled with ${name}`)
   await checkout.scrollIntoViewIfNeeded()
   await captureWholePage(page, info.outputPath('today-turnover-375.png'))
-  // Both stays are owed in full, so the Today tab carries its dot. Once each reservation records the money it was paid outside Blawby, the cards and the dot are gone.
+  // Both stays are owed in full, so the Today tab carries its dot. Once each reservation records the money it was paid outside Blawby and the home is cleaned, the cards and the dot are gone.
   const dot = page.getByTestId('dashboard-nav-today-work')
   const unpaid = (booking: typeof prior) => page.getByTestId(`today-item:unpaid:${booking.data!.booking_id}`)
   const owed = async () => {
@@ -1455,6 +1455,8 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
     await page.getByTestId('catalog-save').click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/bookings/${booking.data!.booking_id}`)
   }
+  // The clean is today's work until the home's 3 PM check-in, so it is done too.
+  await expectStatus(await request.post(`/api/organizations/${organizationId}/tasks/${detail.data!.record.readiness!.task_id}/complete`, { data: {} }), 200)
   await page.goto(`/dashboard/${slug}`)
   await expect(unpaid(prior)).toHaveCount(0)
   await expect(unpaid(arrival)).toHaveCount(0)
@@ -1481,8 +1483,8 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
   await expect(page.getByTestId('catalog-readiness')).toBeVisible()
 
-  // The cleaner's Done asks for towels for the guests arriving that day, not the home's baseline of four. Today's own arrival
-  // came at 00:00 and lapsed its clean, so the job opened here is a later stay whose next guests check in the day it ends.
+  // The cleaner's Done asks for towels for the guests arriving that day, not the home's baseline of four. Today's own
+  // clean is done, so the job opened here is a later stay whose next guests check in the day it ends.
   const empty = await call<{ checklist: { revision: string } }>('get_home_turnover_checklist', { product_id: productId })
   expect(empty.error).toBeNull()
   const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,

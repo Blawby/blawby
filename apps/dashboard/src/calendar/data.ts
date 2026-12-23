@@ -330,6 +330,7 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
     rows, bookings, segments, manage, can_create_stay, presentation, error: error && (!pages.length || error.index < pages.length) ? error.message : null,
     moreError: Boolean(error && pages.length && error.index === pages.length), hasMore: Boolean(nextCursor),
     loading: Boolean(viewport && !error && (!pages.length || pages.some(page => firstMissingWindow(viewport, page.windows, maxDays)))),
-    loadingMore: Boolean(!error && wanted?.key === key && wanted.count > pages.length && nextCursor), more, reload, start, reread,
+    loadingMore: Boolean(!error && wanted?.key === key && wanted.count > pages.length && nextCursor), more,
+    rereading: Boolean(!error && refresh?.key === key && refresh.index < pages.length), pages: pages.length, reload, start, reread,
   }
 }

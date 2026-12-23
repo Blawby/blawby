@@ -3,6 +3,7 @@ import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../sh
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
+import { followCaret, type Caret } from './caret'
 import { Editor } from '@tiptap/core'
 import type { SplitBlockType } from '../../../../shared/catalog-screen'
 import { richTextExtensions } from './rich-text-extensions'
@@ -34,7 +35,7 @@ const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq:
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss }: {
+export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss, onCaret }: {
   label: string
   canvas?: boolean
   required: boolean
@@ -58,6 +59,8 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   /** The editor could not start: the field says so and cannot be saved. */
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
   fontCss?: string
+  /** The apps': their scroll follows the caret. The browser scrolls to it itself. */
+  onCaret?(caret: Caret | null): Promise<void>
   dom?: DOMProps
 }) {
   const element = useRef<HTMLDivElement>(null)
@@ -71,7 +74,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const latest = useRef({ onChange, onFocusChange, onSplit })
   latest.current = { onChange, onFocusChange, onSplit }
 
-  const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
+  const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), 'aria-readonly': String(!editable),
     ...describedBy ? { 'aria-describedby': describedBy } : {} })
   useEffect(() => {
     let created: Editor
@@ -98,7 +101,8 @@ export default function RichText({ label, canvas, invalid, required, describedBy
     }
     if (created.getMarkdown() !== value) { created.destroy(); void onSource(); return }
     setEditor(created)
-    return () => created.destroy()
+    const unfollow = onCaret && followCaret(created, caret => { void onCaret(caret) })
+    return () => { unfollow?.(); created.destroy() }
   }, [])
 
   useEffect(() => {
@@ -110,7 +114,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
     reported.current = [value]
   }, [editor, value])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
-  useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, describedBy])
+  useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, editable, describedBy])
 
   async function split(block: SplitBlockType) {
     if (!editor) return

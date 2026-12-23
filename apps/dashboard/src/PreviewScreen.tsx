@@ -4,11 +4,11 @@ import { Text } from './Typography'
 import { PageSheet } from './FormControls'
 import { useCatalogDocument } from './catalog/useCatalogDocument'
 import type { DashboardProps } from './host'
-import { X } from './Glyphs'
 import { WebsitePreview } from './WebsitePreview'
 import { useMessage } from './catalog/ink'
 import { RowGroups } from './catalog/Rows'
 import { inkOf } from './ink'
+import { dashboardPresentation } from '../../../shared/dashboard-presentation'
 
 const VIEWPORTS = ['desktop', 'mobile'] as const
 const MOBILE_WIDTH = 390
@@ -29,7 +29,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
   const [copied, setCopied] = useState(false)
   const { width } = useWindowDimensions()
   const systemScheme = useColorScheme()
-  const ink = doc && inkOf(doc.presentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
+  const ink = inkOf(doc?.presentation ?? dashboardPresentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
   if (!open) return null
   const preview = doc?.preview
   const go = (change: Record<string, string | undefined>) => {
@@ -40,7 +40,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
   const close = () => { void go({ editMode: undefined, previewViewport: undefined }).catch(cause => setFailure(say(cause))) }
   const openRow = (to: string) => { void host.openRoute({ to, presentation: 'page', replace: true }).catch(cause => setFailure(say(cause))) }
   const error = failure || unread || preview?.error || (preview && !viewport ? preview.labels.choose_device : '')
-  const text = { color: ink?.text }
+  const text = { color: ink.text }
   const share = preview?.share
   const shareUrl = share?.url
   async function sharePreview() {
@@ -51,30 +51,25 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
       else if (host.clipboard) { await host.clipboard.write(url); setCopied(true) }
     } catch (cause) { setFailure(say(cause)) }
   }
-  return <PageSheet label={preview?.title} background={ink?.background} close={close}>
-    <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: ink?.background }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, borderBottomColor: ink?.border, borderBottomWidth: 1 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={preview?.labels.close} onPress={close} style={{ height: 40, width: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink?.card }}>
-          <X size={20} color={ink?.text} />
-        </Pressable>
-        <Text accessibilityRole="header" numberOfLines={1} style={{ ...text, fontSize: 16, fontWeight: '600', flexShrink: 1 }}>{preview?.title}</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {preview && width >= 1024 ? <View accessibilityRole="tablist" accessibilityLabel={preview.labels.device} style={{ flexDirection: 'row', gap: 4 }}>
-          {VIEWPORTS.map(value => <Pressable key={value} accessibilityRole="tab" aria-selected={viewport === value} onPress={() => void go({ previewViewport: value }).catch(cause => setFailure(say(cause)))}
-            style={{ paddingHorizontal: 12, height: 40, justifyContent: 'center', borderRadius: 8, backgroundColor: viewport === value ? ink?.card : undefined }}>
-            <Text style={[text, { fontWeight: viewport === value ? '600' : '400' }]}>{preview.labels[value]}</Text>
-          </Pressable>)}
-        </View> : null}
-        {share && shareUrl && (host.shareLink || host.clipboard) ? <Pressable testID="preview-share" accessibilityRole="button" onPress={() => void sharePreview()}
-          style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={text}>{share.label}</Text></Pressable> : null}
-        </View>
-      </View>
+  const sharing = share && shareUrl && (host.shareLink || host.clipboard) ? share : null
+  const devices = preview && width >= 1024 ? preview.labels : null
+  return <PageSheet title={preview?.title} ink={ink} close={close} actions={sharing || devices ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    {devices ? <View accessibilityRole="tablist" accessibilityLabel={devices.device} style={{ flexDirection: 'row', gap: 4 }}>
+      {VIEWPORTS.map(value => <Pressable key={value} accessibilityRole="tab" aria-selected={viewport === value} onPress={() => void go({ previewViewport: value }).catch(cause => setFailure(say(cause)))}
+        style={{ paddingHorizontal: 12, height: 40, justifyContent: 'center', borderRadius: 8, backgroundColor: viewport === value ? ink.card : undefined }}>
+        <Text style={[text, { fontWeight: viewport === value ? '600' : '400' }]}>{devices[value]}</Text>
+      </Pressable>)}
+    </View> : null}
+    {sharing ? <Pressable testID="preview-share" accessibilityRole="button" onPress={() => void sharePreview()}
+      style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={text}>{sharing.label}</Text></Pressable> : null}
+  </View> : undefined}>
+    <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: ink.background }}>
       {copied && share ? <Text accessibilityRole="status" accessibilityLiveRegion="polite" style={{ ...text, padding: 8 }}>{share.copied}</Text> : null}
-      <View style={{ flex: 1, alignItems: 'center', backgroundColor: ink?.card }}>
+      <View style={{ flex: 1, alignItems: 'center', backgroundColor: ink.card }}>
         {error ? <Text accessibilityRole="alert" style={{ ...text, padding: 24 }}>{error}</Text>
           : preview?.url ? <WebsitePreview interactive testID="content-preview-frame" embeddingOrigin={host.embeddingOrigin ?? host.apiBaseUrl} url={new URL(preview.url, host.apiBaseUrl).href} label={preview.title}
             maxWidth={viewport === 'mobile' ? MOBILE_WIDTH : undefined} />
-          : doc && ink && preview?.rows ? <ScrollView style={{ width: '100%', maxWidth: viewport === 'mobile' ? MOBILE_WIDTH : 768 }}
+          : doc && preview?.rows ? <ScrollView style={{ width: '100%', maxWidth: viewport === 'mobile' ? MOBILE_WIDTH : 768 }}
             contentContainerStyle={{ padding: 24 }}>
             <RowGroups doc={{ ...doc, rows: preview.rows, groups: undefined, row_style: undefined }} ink={ink} visible={() => true} valueFor={row => row.value}
               busy={false} go={openRow} press={row => { if (row.to) openRow(row.to) }} />

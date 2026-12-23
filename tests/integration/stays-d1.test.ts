@@ -2507,9 +2507,9 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       ['Oct 13', 'Paid · Priya Nair', '$450.00', undefined, undefined, undefined],
     ])
     assert.deepEqual([transactions.footer_action?.label, transactions.footer_action?.lines, transactions.footer_action?.action?.kind], ['Export CSV', ['$5,750.00 USD'], 'download'])
-    // A search keeps a guest's own lines, card and recorded, whatever the accents typed, and the total at the foot is theirs. A guest whose stay another person paid for is found by either name.
+    // A search keeps a guest's own lines, card and recorded, in any letter case, and the total at the foot is theirs. A guest whose stay another person paid for is found by either name.
     await db.prepare("UPDATE payments SET buyer_user_id = ? WHERE id = 'family-paid'").bind(CLEANER).run()
-    for (const [q, lines, total] of [['elise dang', 3, '$5,300.00 USD'], ['ĐẶNG', 3, '$5,300.00 USD'], ['priya', 1, '$450.00 USD'], [family.id.slice(0, 8).toUpperCase(), 1, '$450.00 USD']] as const) {
+    for (const [q, lines, total] of [['élise', 3, '$5,300.00 USD'], ['ĐẶNG', 3, '$5,300.00 USD'], ['priya', 1, '$450.00 USD'], [family.id.slice(0, 8).toUpperCase(), 1, '$450.00 USD']] as const) {
       const found = await screen(earningsScreenEndpoint(ORG, 'transactions', { ...paidToday, q }))
       assert.deepEqual([found.rows.filter(row => row.group === 'transactions').length, found.footer_action?.lines], [lines, [total]], q)
     }

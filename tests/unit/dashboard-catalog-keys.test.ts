@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS } from '../../shared/insights-contract.ts'
+import { INSIGHTS_COMPARISONS, INSIGHTS_KINDS, INSIGHTS_LISTING_FILTERS } from '../../shared/insights-contract.ts'
 import { ACCOUNT_ACTIVITY_FILTERS } from '../../shared/account-activity.ts'
 import { SETTINGS_CURRENCIES, settingsCurrencySymbolKey } from '../../shared/currencies.ts'
 import { publicationInstructions } from '../../server/utils/post-publication-feedback.ts'
@@ -42,7 +42,7 @@ test('every computed dashboard catalog key resolves in every supported language'
     ...['bedroom', 'bed', 'bathroom'].flatMap(unit => [`cms.photo_tour_${unit}_one`, `cms.photo_tour_${unit}_other`]),
     ...INSIGHTS_LISTING_FILTERS.map(param => `cms.insights_filter_${param}`),
     ...INSIGHTS_COMPARISONS.map(value => `cms.insights_compare_${value}`),
-    ...['year', 'period'].flatMap(period => ['same', 'from_zero', 'up', 'down'].map(change => `cms.insights_${period}_${change}`)),
+    ...[...INSIGHTS_KINDS, 'booking_value', 'bookings', 'booking_income'].map(value => `cms.insights_kind_${value}`),
     ...REVIEW_CATEGORY_KEYS.filter(category => category !== 'location' && category !== 'value').map(category => `cms.insights_review_category_${category}`),
     ...Object.values(SCHEDULED_FAILURE_REASONS).map(reason => `cms.${reason}`),
     ...Object.values(publicationInstructions).map(key => `cms.${key}`),

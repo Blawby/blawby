@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
-import { Figure, Text } from '../Typography'
+import { Text } from '../Typography'
 import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
@@ -206,16 +206,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
       </View>
     </View> : null}
   </Pressable>
-  const metricLink = (metric: InsightsOverview['summary'][number], size: number) => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link"
-    onPress={() => void open(pageLink(metric.page, metric.key))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
-    <Figure style={{ color: ink.text, fontSize: size, ...strongText }}>{metric.display}</Figure>
-    <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
-  </Pressable>
-  const metricRows = (metrics: InsightsOverview['summary'], columns: number, size: number, gap: number) => Array.from({ length: Math.ceil(metrics.length / columns) }, (_, row) =>
-    <View key={row} style={{ flexDirection: 'row', gap }}>{Array.from({ length: columns }, (_, column) => {
-      const metric = metrics[row * columns + column]
-      return metric ? metricLink(metric, size) : <View key={column} style={{ flex: 1 }} />
-    })}</View>)
+  const openMetric = (metric: InsightsOverview['summary'][number]) => void open(pageLink(metric.page, metric.key))
   const opportunities = data.opportunities.length ? <View style={{ gap: 16 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text }]}>{data.labels.opportunities}</Text>
@@ -233,12 +224,12 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
         </View>
         <Text style={{ color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
       </View>
-      {metricRows(data.summary, 3, narrow ? 18 : 24, 16)}
+      <MetricRows key={`${width}:${data.range.label}`} metrics={data.summary} across={3} size={narrow ? 18 : 24} gap={16} colors={ink} open={openMetric} />
     </View>
     <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'stretch' : undefined, gap: 16 }}>
       {data.sections.map(section => <View key={section.id} style={[card, wide ? { flex: 1, minWidth: 0 } : undefined]}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text }]}>{section.title}</Text>
-        {metricRows(section.metrics, 2, 18, 12)}
+        <MetricRows key={`${width}:${data.range.label}`} metrics={section.metrics} across={2} size={18} gap={12} colors={ink} open={openMetric} />
         {section.id === 'quality' ? <>
           <View style={{ alignItems: 'flex-start' }}>
             {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}
@@ -269,6 +260,23 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
       </View> : null}
     </DocumentSheet>
   </View>
+}
+
+/** Numbers in even columns, all one size: when one is wider than its column, the rows take fewer. */
+function MetricRows({ metrics, across, size, gap, colors, open }: { metrics: InsightsOverview['summary']; across: number; size: number; gap: number; colors: Colors; open(metric: InsightsOverview['summary'][number]): void }) {
+  const [columns, setColumns] = useState(across)
+  const line = Math.ceil(size * 1.4)
+  const { fontScale } = useWindowDimensions()
+  return Array.from({ length: Math.ceil(metrics.length / columns) }, (_, row) => <View key={row} style={{ flexDirection: 'row', gap }}>
+    {Array.from({ length: columns }, (_, column) => {
+      const metric = metrics[row * columns + column]
+      return metric ? <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link" onPress={() => open(metric)} style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text onLayout={event => { if (columns > 1 && event.nativeEvent.layout.height > line * fontScale * 1.5) setColumns(columns - 1) }}
+          style={{ color: colors.text, fontSize: size, lineHeight: line, ...strongText }}>{metric.display}</Text>
+        <Text style={{ color: colors.secondary, fontSize: 12 }}>{metric.label}</Text>
+      </Pressable> : <View key={column} style={{ flex: 1 }} />
+    })}
+  </View>)
 }
 
 const Stars = ({ rating, label, color }: { rating: number; label: string; color: string }) =>
@@ -493,11 +501,11 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
   return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.muted, borderWidth: 0 }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
     {comparison}
-    {chart.change_sentence ? <Text testID="insights-change" style={{ color: colors.secondary }}>{chart.change_sentence}</Text> : null}
-    {periods.length ? <View style={[styles.row, { justifyContent: 'flex-end' }]} testID="insights-period-legend">
+    {page.series.empty ? <Text style={{ color: colors.secondary }}>{page.series.empty}</Text> : null}
+    {periods.length ? <View style={[styles.row, { rowGap: 4 }]} testID="insights-period-legend">
       {periods.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <View style={{ width: 10, height: 10, backgroundColor: index ? colors.field_border : colors.text }} />
-        <Text style={{ color: colors.secondary, fontSize: 11 }}>{period}</Text>
+        <Text style={{ color: colors.secondary, fontSize: 12 }}>{period}</Text>
       </View>)}
     </View> : null}
     {/* The space is held before a day is chosen, so choosing one moves nothing under it. */}

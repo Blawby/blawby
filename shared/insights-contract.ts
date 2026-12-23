@@ -173,12 +173,13 @@ export const insightsPageSchema = z.object({
     previous_date_labels: z.optional(z.array(text)),
     current_period_label: z.optional(text),
     period_labels: z.optional(z.tuple([text, text])),
+    /** What the charts say while nothing was rated in the period. */
+    empty: z.optional(text),
     /** Per chartable metric: the y-axis ticks bottom to top, and one point per date (null: nothing to measure that day). */
     charts: z.record(z.string(), z.object({
       axis: z.array(z.object({ value: z.number(), label: text })),
       points: z.array(chartPoint),
       previous_points: z.optional(z.array(chartPoint)),
-      change_sentence: z.optional(text),
     })),
   }),
   list: z.nullable(z.discriminatedUnion('kind', [

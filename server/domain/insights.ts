@@ -567,8 +567,9 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
         const comparable = metric.format !== 'money' || historical?.has_data === false || read.currency === prior?.currency
         const previous = metric.previous ?? (comparable ? historical : undefined)
         const aligned = previous?.daily ? { ...previous, daily: priorIndices.map(index => previous.daily![index] ?? null) } : previous
-        return [metric.key, chart(metric, aligned, show(metric.format), locale, range.dates.length, compare === 'last_year')]
+        return [metric.key, chart(metric, aligned, show(metric.format), locale)]
       })),
+      empty: list?.kind === 'reviews' && !list.reviews.length ? platformText(locale, 'cms.insights_ratings_for_this_period_will_show_here_once_a_review_comes_in') : undefined,
     },
     list: !list ? null : list.kind === 'reviews' ? { ...list, empty: 'category' in definition
       ? platformText(context.reader.locale, 'cms.insights_no_category_ratings', { category: reviewCategoryLabel(definition.category, context.reader.locale) })
@@ -584,7 +585,7 @@ function periodLabel(start: string, end: string, locale: string, year: boolean) 
   return start === end ? show(start) : `${show(start)} – ${show(end)}`
 }
 
-function chart(metric: Metric, previous: Pick<Metric, 'value' | 'daily' | 'has_data'> | undefined, show: (value: number) => string, locale: string, length: number, lastYear: boolean) {
+function chart(metric: Metric, previous: Pick<Metric, 'daily'> | undefined, show: (value: number) => string, locale: string) {
   const prior = previous?.daily?.some(value => value !== null) ? previous.daily : undefined
   const values = [...metric.daily!, ...prior ?? []].filter((value): value is number => value !== null)
   const top = Math.max(0, ...values)
@@ -597,22 +598,6 @@ function chart(metric: Metric, previous: Pick<Metric, 'value' | 'daily' | 'has_d
     value,
     display: value === null ? platformText(locale, 'cms.insights_no_metric', { metric: metric.label }) : platformText(locale, 'cms.insights_value_metric', { value: show(value), metric: metric.label }),
   }))
-  const before = prior && previous?.has_data !== false ? previous?.value : null
-  const value = metric.has_data === false ? null : metric.value
-  const isRate = metric.format === 'percent'
-  const difference = value != null && before != null ? value - before : null
-  const change = difference === null ? null
-    : isRate || difference === 0 ? difference
-      : before ? difference / Math.abs(before) * 100 : null
-  const rounded = change === null ? null : Math.sign(change) * Math.round(Math.abs(change) * 10)
-  const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-  const printed = rounded === null ? '' : isRate
-    ? platformText(locale, 'cms.insights_percentage_points', { value: number.format(Math.abs(rounded) / 10) })
-    : new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.abs(rounded) / 1000)
-  const duration = new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(length)
-  const sentence = value != null && before != null ? platformText(locale,
-    `cms.insights_${lastYear ? 'year' : 'period'}_${rounded === 0 ? 'same' : rounded === null ? 'from_zero' : rounded > 0 ? 'up' : 'down'}`,
-    { metric: metric.label, change: printed, duration, value: show(value) }) : undefined
   return {
     axis: [0, 1, 2, 3, 4].map(step => {
       const value = minimum + (maximum - minimum) * step / 4
@@ -620,7 +605,6 @@ function chart(metric: Metric, previous: Pick<Metric, 'value' | 'daily' | 'has_d
     }),
     points: points(metric.daily!),
     previous_points: prior ? points(prior) : undefined,
-    change_sentence: sentence,
   }
 }
 
@@ -726,7 +710,7 @@ const nightsOf = (row: BookingRow) => row.nights ?? dayDiff(startDay(row), booki
 /** A review's state when it is not published. */
 export const insightsReviewEligibility = "(r.source = 'airbnb' OR (r.booking_id IS NOT NULL AND r.status <> 'rejected') OR (r.booking_id IS NULL AND r.status = 'approved'))"
 
-const REVIEW_STATUS = { pending: 'cms.awaiting_review', rejected: 'cms.not_published', private: 'cms_metadata.today.private' } as const
+const REVIEW_STATUS = { pending: 'cms.not_published_yet', rejected: 'cms.not_published', private: 'cms_metadata.today.private' } as const
 
 interface PageReadPlan { queries: BatchQuery[]; read: (rows: Row[][]) => PageRead }
 function reviewCategoryQuery(organization: InsightsScope): BatchQuery {

@@ -56,13 +56,18 @@ export function insightsWording(booked: readonly InsightsKind[], kind: InsightsK
  */
 export function mixedHeadlineLabels(booked: readonly InsightsKind[], locale = 'en') {
   const others = booked.filter(kind => kind !== 'stay')
-  const labels = insightsKindLabels(locale)
-  const value_1 = new Intl.ListFormat(locale).format(others.map(kind => labels[kind]))
   const named = only(others, 'service') || only(others, 'table')
+  // Each language writes a kind the way it stands beside "bookings": "experience", "Erlebnis-", "d’expériences".
+  const label = (key: 'booking_value' | 'bookings' | 'booking_income', kinds: readonly InsightsKind[]) => {
+    const text = platformText(locale, `cms.insights_kind_${key}`, {
+      value_1: new Intl.ListFormat(locale).format(kinds.map(kind => platformText(locale, `cms.insights_kind_${kind}`))),
+    })
+    return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1)
+  }
   return {
-    stay_value: platformText(locale, 'cms.insights_kind_booking_value', { value_1: platformText(locale, 'vertical.lodging.page_kicker') }),
-    bookings: named ? pageTitle('rates/bookings', others, 'all', locale) : platformText(locale, 'cms.insights_kind_bookings', { value_1 }),
-    income: named ? insightsWording(others, 'all', locale).income : platformText(locale, 'cms.insights_kind_booking_income', { value_1 }),
+    stay_value: label('booking_value', ['stay']),
+    bookings: named ? pageTitle('rates/bookings', others, 'all', locale) : label('bookings', others),
+    income: named ? insightsWording(others, 'all', locale).income : label('booking_income', others),
   }
 }
 

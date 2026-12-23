@@ -216,18 +216,16 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     const tool = await handleAnalyticsTools({ toolName: 'get_organization_analytics', args: { page: 'conversion/sources', ...range }, organization: { db, organizationId: 'org-tables', env } } as never)
     assert.deepEqual(tool, sources)
 
-    await t.test('Empty totals plot zero and changes that round to zero stay unchanged', async () => {
+    await t.test('Empty totals plot zero beside the previous period', async () => {
       const earlier = addLocalDays(today, -1)
       await db.batch([
         db.prepare("UPDATE analytics_summaries SET payload_json = json_set(payload_json, '$.page_views', 10004) WHERE organization_id = 'org-tables' AND kind = 'organization_day' AND date = ?").bind(today),
         db.prepare("INSERT INTO analytics_summaries (id, organization_id, kind, date, key, payload_json) SELECT id || '-prior', organization_id, kind, ?, key, json_set(payload_json, '$.page_views', 10000) FROM analytics_summaries WHERE organization_id = 'org-tables' AND kind = 'organization_day' AND date = ?").bind(earlier, today),
       ])
       const chart = async (date: string) => (await read('conversion/page-views', { start_date: date, end_date: date })).series.charts.page_views!
-      assert.equal((await chart(today)).change_sentence, '“Page views” stayed the same compared to the previous 1 day.')
       const empty = await chart(addLocalDays(today, 1))
       assert.deepEqual(empty.points.map(point => point.value), [0])
       assert.deepEqual(empty.previous_points?.map(point => point.value), [10004])
-      assert.equal(empty.change_sentence, undefined)
     })
 
     await t.test('Quality reads scored categories through the dashboard route in one D1 batch', async () => {
@@ -276,9 +274,8 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       const food = await page('quality/food')
       assert.deepEqual(metrics(food), { five_star: '50%', food: '3.5', ratings: '2' })
       assert.deepEqual(food.metrics.map(metric => metric.key), ['five_star', 'food', 'ratings'])
-      assert.equal(food.series.charts.food?.change_sentence, '“Food” went down 12.5% compared to the previous 2 days.')
+      assert.equal(food.series.empty, undefined)
       assert.deepEqual(food.series.charts.food?.previous_points?.map(point => point.value), [null, 4])
-      assert.equal(food.series.charts.five_star?.change_sentence, '“5-star food ratings” went up 50.0 points compared to the previous 2 days.')
       assert.deepEqual(food.series.charts.five_star?.previous_points?.map(point => point.value), [null, 0])
       assert.deepEqual(food.series.charts.food?.points.map(point => point.value), [5, 2])
       assert.equal(food.list?.kind, 'reviews')
@@ -292,7 +289,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       const empty = await page('quality/atmosphere')
       assert.deepEqual(metrics(empty), { five_star: '—', atmosphere: '—', ratings: '—' })
       assert.deepEqual(empty.series.charts.atmosphere?.points.map(point => point.value), [null, null])
-      assert.equal(empty.series.charts.atmosphere?.change_sentence, undefined)
+      assert.equal(empty.series.empty, 'Ratings for this period will show here once a review comes in.')
       assert.deepEqual(empty.list, { kind: 'reviews', reviews: [], empty: 'No Atmosphere ratings in this period.' })
       assert.ok(empty.filters.offering?.choices.some(choice => choice.param === 'location_id' && choice.selected === 'loc-beach'))
       assert.equal(empty.filters.range.end_date, today)
@@ -378,7 +375,6 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     const chart = occupancy.series.charts.occupancy!
     assert.deepEqual(chart.points.map(point => point.value), [0, 0, 0, 0, 0, 100, 100, 100, 0, 0, 100, 100, 0, 0, 0, null, null, 0, 0, 0])
     assert.deepEqual(chart.previous_points?.map(point => point.value), Array(20).fill(0))
-    assert.equal(chart.change_sentence, '“Occupancy rate” went up 27.8 points compared to the previous 20 days.')
     assert.deepEqual([chart.points[15], chart.points[5]], [{ value: null, display: 'No Occupancy rate' }, { value: 100, display: '100% Occupancy rate' }])
     assert.deepEqual(chart.axis.map(tick => tick.label), ['0%', '25%', '50%', '75%', '100%'])
     assert.deepEqual(rows(occupancy), [['Cabin', '27.8%', '5 nights']])
@@ -389,7 +385,6 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual([rows(sources), metrics(sources)], [[], { visits: '0', website_bookings: '0', search_bookings: '0' }])
     assert.deepEqual(sources.series.charts.visits?.points.map(point => point.value), Array(20).fill(0))
     assert.deepEqual(sources.series.charts.visits?.previous_points?.map(point => point.value), Array(20).fill(0))
-    assert.equal(sources.series.charts.visits?.change_sentence, undefined)
     assert.equal((await read('conversion/returning')).title, 'Returning guests')
     // A home's site lists a phone but has no consultation button or order link: only calls are counted beside its bookings,
     // and a booking with no recorded visit is not counted as the website's.
@@ -414,7 +409,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     const tour = await createProduct(db, { env, organizationId: 'org-stays', actor: { actorId: 'stays-owner' }, product: { kind: 'experience', name: 'Bay tour' } })
     await db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by) VALUES (?, 'org-stays', 'slot', 60, 4, 'business', 'stays-owner', 'stays-owner')").bind(tour.id).run()
     assert.deepEqual((await insightsOverview(db, reader, '30', true)).summary.map(metric => [metric.page, metric.key, metric.label]), [
-      ['rates/occupancy-rate', 'nights_booked', 'Nights booked'], ['rates/bookings', 'confirmed', 'Experiences bookings'],
-      ['rates/nightly-rate', 'income', 'Stays booking value'], ['rates/average-value', 'income', 'Experiences booking income'], ['quality/overall-rating', 'five_star', '5-star ratings']])
+      ['rates/occupancy-rate', 'nights_booked', 'Nights booked'], ['rates/bookings', 'confirmed', 'Experience bookings'],
+      ['rates/nightly-rate', 'income', 'Stay booking value'], ['rates/average-value', 'income', 'Experience booking income'], ['quality/overall-rating', 'five_star', '5-star ratings']])
   } finally { await runtime.dispose() }
 })

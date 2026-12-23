@@ -1596,6 +1596,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const imported = page.getByTestId(`insights-review-${id}`)
     await expect(imported).toContainText('Sample Guest')
     await expect(imported).toContainText('★★★★')
+    await expect(imported.getByText('Not published yet', { exact: true })).toBeVisible()
     const text = imported.getByText('The cabin was spotless and check-in was easy.')
     await expect(text).toBeVisible()
     await text.scrollIntoViewIfNeeded()
@@ -1609,7 +1610,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
       INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by)
         SELECT id, organization_id, 'slot', 60, 4, 'business', created_by, updated_by FROM products WHERE id = ${tour};`)
     await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
-    for (const label of ['Nights booked', 'Experiences bookings', 'Stays booking value', 'Experiences booking income']) {
+    for (const label of ['Nights booked', 'Experience bookings', 'Stay booking value', 'Experience booking income']) {
       await expect(page.getByText(label, { exact: true })).toBeVisible()
     }
     const ranges = (await page.getByRole('tablist', { name: 'Performance date range' }).boundingBox())!
@@ -1749,7 +1750,6 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-metric-ratings')).toContainText('2')
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-metric-five_star')).toContainText('50%')
-  await expect(page.getByTestId('insights-change')).toHaveText('“5-star cleanliness ratings” went down 50.0 points compared to the previous 30 days.')
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
   // Two days are rated in each period; the one no guest gave five stars has no bar.
   await expect.poll(() => page.getByTestId('insights-chart').locator('svg rect').evaluateAll(bars => bars.map(bar => getComputedStyle(bar).fill)))
@@ -1767,7 +1767,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-date-range-pill')).toBeVisible()
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-reviews').getByText('No Cleanliness ratings in this period.', { exact: true })).toBeVisible()
-  await expect(page.getByTestId('insights-change')).toHaveCount(0)
+  await expect(page.getByTestId('insights-chart').getByText('Ratings for this period will show here once a review comes in.', { exact: true })).toBeVisible()
   await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-empty-375.png', fullPage: true })
 
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate`)

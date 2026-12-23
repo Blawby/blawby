@@ -117,7 +117,7 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { task_id: { ...text, minLength: 1 }, item_ids: { type: 'array', minItems: 1, items: { ...text, minLength: 1 } } }, required: ['task_id'],
     outputSchema: { type: 'object', properties: { submission, images: { type: 'array', description: 'The images that follow, in order.', items: { type: 'object', properties: { item_id: text, title: text, kind: { type: 'string', enum: ['photo', 'reference'] } }, required: ['item_id', 'title', 'kind'] } } }, required: ['submission', 'images'] },
   }),
-  organizationTool({ name: 'get_home_team', domain: 'tasks', minimumRole: 'member', description: 'Read a home’s team: members, roles, access, cleaners in order, and the host. product_ids reads up to 50 homes in one call, as teams.',
+  organizationTool({ name: 'get_home_team', domain: 'tasks', minimumRole: 'member', description: 'Read a home’s team: members, roles, access, cleaners in order, and the host. product_ids: up to 50 homes, as teams.',
     inputSchema: { product_id: { ...text, minLength: 1 }, product_ids: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: { ...text, minLength: 1 }, description: 'Instead of product_id.' } },
     outputSchema: { type: 'object', properties: { team: homeTeam, teams: { type: 'array', items: homeTeam } } },
   }),

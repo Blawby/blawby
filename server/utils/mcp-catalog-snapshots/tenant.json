@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b83989ce9d1a5214afa72253991fd6e2ba4bbf2be37732f50706bd7fcdf6dc45",
-  "documentationFingerprint": "sha256:8e9f8ab939679a8f63a88612c44fdd609b5f140d7020cd4ec99070aad58a054d",
+  "fingerprint": "sha256:636178c5d7a24418846c579d11c2584d51a97d56be3e3a55c3801393c3c038bd",
+  "documentationFingerprint": "sha256:d3a8d3eb4cbb8d71be7f170fcd288f633b195f379e7c74d13dcdb8b224973794",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -55412,7 +55412,7 @@
     {
       "name": "get_home_team",
       "title": "Get home team",
-      "description": "Read a home’s team: members, roles, access, cleaners in order, and the host. product_ids reads up to 50 homes in one call, as teams.",
+      "description": "Read a home’s team: members, roles, access, cleaners in order, and the host. product_ids: up to 50 homes, as teams.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

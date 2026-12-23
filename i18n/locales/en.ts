@@ -6393,7 +6393,6 @@ export default {
     "business_name": "Business name",
     "import_from_google_maps": "Import from Google Maps",
     "search_for_your_business": "Search for your business",
-    "google_maps_place": "Google Maps place",
     "unit_floor_or_neighborhood": "Unit, floor, or neighborhood",
     "province_or_region": "Province or region",
     "time_zone": "Time zone",

@@ -160,7 +160,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.getByRole('textbox', { name: 'Business name' }).fill(name)
   const derived = name.toLowerCase().replaceAll(' ', '-')
   await expect(address).toHaveText(`${derived}.${siteHost}`)
-  await expect(page.getByRole('textbox', { name: 'Import from Google Maps', exact: true })).toHaveAttribute('placeholder', 'Search for your business')
+  // The step asks one thing.
+  await expect(page.getByRole('textbox')).toHaveCount(1)
   await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue(name)
   await exitSetup()
   await continueSetup(2)

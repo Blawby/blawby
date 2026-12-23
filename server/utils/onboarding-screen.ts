@@ -34,7 +34,7 @@ const STEP_TITLES: Record<OnboardingStepId, string> = {
 /** A website on Blawby: a business's own, by its name, or a neutral one in the catalog's words. */
 type Example = { image: string } & ({ name: string } | { text: string })
 
-/** Each business type, and the website on Blawby it stands for, drawn above the choices as Vue's setup did. */
+/** Each business type, and the website on Blawby it stands for, drawn under the choices. */
 const BUSINESS_TYPES: Record<OrganizationVertical, { label: string; description?: string; icon: string; example: Example }> = {
   restaurant: { label: 'restaurant_cafe_or_bar', icon: 'i-lucide-utensils', example: { name: 'Kikuzuki', image: '/images/products/kikuzuki.png' } },
   experience: { label: 'experience_or_activity', icon: 'i-lucide-ticket', example: { name: 'Pottery House Krabi', image: '/images/products/pottery-house-website.webp' } },
@@ -87,7 +87,7 @@ const ADDRESS_PATH = '/api/dashboard/onboarding/address'
 const key = (name: string) => `answers.${name}`
 
 const STEP_FIELDS: Record<OnboardingStepId, string[]> = {
-  type: ['vertical'], business: ['name', 'place_query'], location: ['country', 'street_address', 'address_line_2', 'city', 'region', 'postal_code'],
+  type: ['vertical'], business: ['name'], location: ['country', 'street_address', 'address_line_2', 'city', 'region', 'postal_code'],
   timezone: ['timezone'], language: ['source_locale'], currency: ['currency'], booking: ['confirmation_mode'],
 }
 
@@ -148,15 +148,15 @@ const websiteHost = (env: CloudflareEnv, subdomain: string) => new URL(tenantOrg
 })).host
 
 /** The address a business name gets: the one its saved draft chose, or the name's own, or the next free one when another website has it. */
-async function nameAddress(env: CloudflareEnv, db: D1Database, base: Answers, name: string) {
-  const wanted = name.trim() === base.name && base.subdomain?.trim().toLowerCase() || onboardingSubdomainCandidate(name)
-  return wanted && await freeSystemSubdomain(env, db, wanted)
+async function nameAddress(env: CloudflareEnv, db: D1Database, { answers, draftId }: Awaited<ReturnType<typeof readSavedAnswers>>, name: string) {
+  const wanted = name.trim() === answers.name && answers.subdomain?.trim().toLowerCase() || onboardingSubdomainCandidate(name)
+  return wanted && await freeSystemSubdomain(env, db, wanted, draftId)
 }
 
 async function readSavedAnswers(db: D1Database, userId: string) {
   const plan = prepareActiveOnboardingDraft(userId, false)
   const stored = plan.read((await executeBatch(db, [plan.query]))[0]!)
-  return stored ? draftAnswers(stored, parseStoredOnboardingDraftPayload(stored.payload_json)) : emptyAnswers()
+  return { draftId: stored?.id ?? null, answers: stored ? draftAnswers(stored, parseStoredOnboardingDraftPayload(stored.payload_json)) : emptyAnswers() }
 }
 
 /** The website address shown under the business name as it is typed. */
@@ -199,15 +199,8 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
     { key: key('vertical'), label: t(STEP_TITLES.type), kind: 'radio', value: answers.vertical ?? '',
       choices: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), ...BUSINESS_TYPES[value].description ? { description: t(BUSINESS_TYPES[value].description!) } : {} })),
       choice_preview: { previews: Object.fromEntries(ALL_VERTICALS.map(value => [value, caption(BUSINESS_TYPES[value].example)])), empty: caption(NEUTRAL_EXAMPLE) } },
-    text('name', t('business_name'), answers.name, { optional: false,
+    text('name', t('business_name'), answers.name, { optional: false, hide_label: true,
       website_address: locked ? { address: websiteHost(env, answers.savedSubdomain!) } : { path: ADDRESS_PATH, suffix: websiteHost(env, 'a').slice(1) } }),
-    { key: key('place_query'), label: t('import_from_google_maps'), kind: 'place', value: '', optional: true, placeholder: t('search_for_your_business'),
-      place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details', min_length: 3, attribution: 'Google Maps',
-        empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
-        search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again'),
-        targets: { name: key('name'), place_id: key('place_id'), address: key('street_address'), address_line_2: key('address_line_2'), city: key('city'),
-          state: key('region'), zip_code: key('postal_code'), country: key('country'), timezone: key('timezone') } } },
-    text('place_id', t('google_maps_place'), answers.placeId),
     { key: key('country'), label: t('country'), kind: 'select', joined: true, value: answers.country, clears: [key('timezone'), key('currency')],
       choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },
     text('street_address', t('street_address'), details?.street_address, { joined: true }),
@@ -215,11 +208,11 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
     text('city', t('city_or_town'), details?.city, { joined: true }),
     text('region', t('province_or_region'), details?.region, { joined: true }),
     text('postal_code', t('postal_code'), details?.postal_code, { joined: true }),
-    { key: key('timezone'), label: t('time_zone'), kind: 'select', value: zone,
+    { key: key('timezone'), label: t('time_zone'), hide_label: true, kind: 'select', value: zone,
       choices: [...new Set([zone, ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) },
-    { key: key('source_locale'), label: t('website_language'), kind: 'radio', value: answers.sourceLocale ?? '', disabled: locked,
+    { key: key('source_locale'), label: t('website_language'), hide_label: true, kind: 'radio', value: answers.sourceLocale ?? '', disabled: locked,
       choices: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label })) },
-    { key: key('currency'), label: t('pricing_currency'), kind: 'select', value: answers.currency ?? flow.proposedCurrency ?? '', choices: currencyChoices() },
+    { key: key('currency'), label: t('pricing_currency'), hide_label: true, kind: 'select', value: answers.currency ?? flow.proposedCurrency ?? '', choices: currencyChoices() },
     { key: key('confirmation_mode'), label: t(STEP_TITLES.booking), kind: 'radio', value: answers.confirmationMode ?? 'instant',
       choices: lodgingBookingChoices(locale).map(({ value, label, description }) => ({ value, label, description })) },
   ]
@@ -234,7 +227,7 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
 }
 
 const sentAnswers = z.object({
-  vertical: z.string(), name: z.string(), place_id: z.string(),
+  vertical: z.string(), name: z.string(),
   country: z.string(), street_address: z.string(), address_line_2: z.string(), city: z.string(), region: z.string(), postal_code: z.string(),
   timezone: z.string(), source_locale: z.string().optional(), currency: z.string(), confirmation_mode: z.string(),
 })
@@ -260,11 +253,11 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   if (exiting && !sent.vertical) return { to }
 
   // A website that already exists keeps its address and language, which the form does not send.
-  const base = await readSavedAnswers(db, userId)
-  const placeId = sent.place_id.trim() || null
-  const subdomain = base.savedSubdomain ? undefined : await nameAddress(env, db, base, sent.name)
+  const saved = await readSavedAnswers(db, userId)
+  const base = saved.answers
+  const subdomain = base.savedSubdomain ? undefined : await nameAddress(env, db, saved, sent.name)
   const flowAnswers = onboardingAnswers.safeParse({
-    ...base, vertical: sent.vertical || null, source: placeId ? 'google_places' : 'manual', placeId, name: sent.name, subdomain,
+    ...base, vertical: sent.vertical || null, source: base.source ?? 'manual', name: sent.name, subdomain,
     sourceLocale: sent.source_locale === undefined ? base.sourceLocale : sent.source_locale || null,
     country: sent.country, timezone: sent.timezone, currency: sent.currency || null, confirmationMode: sent.confirmation_mode || null, pausedStep: undefined,
   })

@@ -933,15 +933,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text>
         {doc.field_summary.note ? <Text style={{ color: ink.secondary }}>{doc.field_summary.note}</Text> : null}
       </View> : null}
-      {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}
+      {/* The sample page a choice makes, above the choices. */}
       {example && 'document' in example ? <View style={{ height: 235, overflow: 'hidden', borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
         <WebsitePreview staticDocument interactive testID="choice-document-preview" url={new URL(example.document, host.apiBaseUrl).href}
           embeddingOrigin={host.embeddingOrigin ?? host.apiBaseUrl} label={example.caption} />
-      </View> : example ? <View style={{ alignItems: 'center', backgroundColor: ink.muted, paddingHorizontal: 32, paddingVertical: 24, marginBottom: 20 }}>
-        <View style={{ width: '100%', maxWidth: 432, padding: 8, borderRadius: 16, backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.15, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }}>
-          <Image source={{ uri: new URL(example.image, host.apiBaseUrl).href }} accessibilityIgnoresInvertColors style={{ width: '100%', aspectRatio: 3 / 2, borderRadius: 12 }} resizeMode="cover" />
-          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
-        </View>
       </View> : null}
       {field.section_heading ? <SectionHeading label={field.section_heading} accessibilityLabel={field.section_accessible_label} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
@@ -1058,6 +1053,13 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {boxedLine ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, marginTop: 4 }}>{boxedLine}</Text> : null}
       {/* The address the link makes, once; it says nothing changed only when what was typed still makes the saved link. */}
       {field.slug_preview ? <Text style={{ color: ink.secondary }}>{field.slug_preview.prefix + slugifyTitle(draft[field.key] ?? '')}{(draft[field.key] ?? '') !== field.value && slugifyTitle(draft[field.key] ?? '') === field.value ? ` · ${field.slug_preview.unchanged}` : ''}</Text> : null}
+      {/* The website a choice stands for, as a framed screenshot on a tinted band under the choices, so every choice is in reach first. */}
+      {example && 'image' in example ? <View style={{ alignItems: 'center', backgroundColor: ink.muted, paddingHorizontal: 32, paddingVertical: 24, marginTop: 20 }}>
+        <View style={{ width: '100%', maxWidth: 432, padding: 8, borderRadius: 16, backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.15, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }}>
+          <Image source={{ uri: new URL(example.image, host.apiBaseUrl).href }} accessibilityIgnoresInvertColors style={{ width: '100%', aspectRatio: 3 / 2, borderRadius: 12 }} resizeMode="cover" />
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
+        </View>
+      </View> : null}
       {field.website_address ? <WebsiteAddress address={field.website_address} name={(draft[field.key] ?? '').trim()} host={host} ink={ink} /> : null}
       {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)

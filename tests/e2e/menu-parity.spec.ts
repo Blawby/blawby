@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_WORKSPACE_PICKER, accountAvailabilityPath } from '../../shared/account-screen'
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
+import { captureWholePage } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
@@ -489,7 +490,7 @@ test('Catalog searches beyond the first page and opens the matching listing', as
   const result = page.getByTestId(`selector-item-${tenant.products['cabin-64']!.id}`).filter({ visible: true })
   await expect(result).toBeVisible()
   await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
-  await picture(page, info, 'catalog-stays')
+  await captureWholePage(page, info.outputPath('menu-parity-catalog-stays-375.png'))
   // The search is still there on the way back from a result, by the header's Back and by the browser's, and under another filter, at both widths.
   for (const size of [{ width: 375, height: 844 }, { width: 1280, height: 900 }]) {
     await page.setViewportSize(size)
@@ -654,7 +655,7 @@ test('Hostaway starts without validation errors before the host supplies the exp
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Check the value in this field.', { exact: true })).toHaveCount(0)
-  await picture(page, info, 'hostaway-pristine')
+  await captureWholePage(page, info.outputPath('menu-parity-hostaway-pristine-375.png'))
 })
 
 test('public profile edits all authored fields together and reloads the saved profile', async ({ page, baseURL }, info) => {

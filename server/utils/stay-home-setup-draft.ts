@@ -64,7 +64,7 @@ export function stayHomeSetupSteps(locale = 'en') {
       value, label: value === 'private_room' ? t('stay_setup_private_room') : type.label, detail: type.description,
       icon: value === 'entire_place' ? 'i-lucide-house' : value === 'private_room' ? 'i-lucide-door-closed' : 'i-lucide-bed-double',
     })) },
-    { id: 'pin', title: t('stay_setup_pin'), action: t('next') },
+    { id: 'pin', title: t('stay_setup_pin'), detail: t('stay_setup_pin_detail'), action: t('next') },
     { id: 'visibility', title: t('stay_setup_visibility'), action: t('next') },
     { id: 'rooms', title: t('stay_setup_rooms'), detail: t('stay_setup_rooms_detail'), action: t('next'), counts: [
       { key: 'max_guests', label: t('guests'), min: 1, max: 99, step: 1 },
@@ -226,12 +226,11 @@ export async function removeStayHomeSetupDraft(db: DbClient, organization: Scope
     data: { code: finishing ? 'STAY_HOME_DRAFT_FINISHING' : 'STAY_HOME_DRAFT_GONE' } })
 }
 
-/** Remove listing, asked first: the one operation that removes an unfinished home, from its Continue card and from inside its setup. */
-export function removeUnfinishedListing(locale: string, slug: string, returnTo?: string) {
+/** Remove listing, asked first: the one operation that removes an unfinished home, from its Continue card's menu. */
+export function removeUnfinishedListing(locale: string, slug: string) {
   const t = (key: string) => platformText(locale, `cms.${key}`)
   return { kind: 'request' as const, label: t('remove_listing'), requests: [{ path: `/api/dashboard/stay-homes/setup?${new URLSearchParams({ org: slug })}`, method: 'DELETE' as const }],
-    confirm: { title: t('remove_this_listing'), detail: t('remove_unfinished_listing_detail'), confirm_label: t('remove_listing'), cancel_label: t('cancel') },
-    ...(returnTo ? { return_to: returnTo } : {}) }
+    confirm: { title: t('remove_this_listing'), detail: t('remove_unfinished_listing_detail'), confirm_label: t('remove_listing'), cancel_label: t('cancel') } }
 }
 
 export async function reopenUncommittedStayHomeSetupDraft(db: DbClient, organization: Scope, revision: string, idempotencyKey: string) {

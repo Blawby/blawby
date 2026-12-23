@@ -7,7 +7,7 @@ import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from '~/shared/reservation-hours'
 import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from "~/server/utils/organization-events";
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from "~/server/db";
+import { executeBatch, queryAll, queryFirst, type BatchQuery } from "~/server/db";
 import { isValidTimezone, normalizeTimezone } from "~/utils/timezone";
 import { toE164 } from "~/utils/phone";
 import type { CloudflareEnv } from "~/server/utils/auth";
@@ -726,10 +726,60 @@ export async function updateLocation(
   return { status: 200, data: { success: true, location } };
 }
 
-/** The writes that delete a location with what is only its own; refused, by its updated_at, while it has an active checkout. */
-async function locationDeletionQueries(organizationId: string, locationId: string): Promise<BatchQuery[]> {
-  const now = new Date().toISOString();
+/**
+ * A location nothing uses any more, so it goes with the last home at it: not the business's first location, linked to Google or a pickup point, and used by
+ * no offering, collection, delivery zone, page, question or review but those of removed homes. `leaving` is a home about to be removed.
+ */
+export function unusedLocationSql(l: string, leaving = 'NULL') {
+  const usedBy = (table: string) => `EXISTS (SELECT 1 FROM ${table} used WHERE used.location_id = ${l}.id AND (used.product_id IS NULL
+    OR EXISTS (SELECT 1 FROM products live WHERE live.id = used.product_id AND live.removed_at IS NULL AND live.id IS NOT ${leaving})))`
+  return `(${l}.slug <> 'main' AND ${l}.google_place_id IS NULL AND ${l}.pickup_enabled = 0
+    AND NOT ${['product_locations', 'product_sessions', 'content_documents', 'reviews'].map(usedBy).join(' AND NOT ')}
+    AND NOT EXISTS (SELECT 1 FROM collections used WHERE used.organization_id = ${l}.organization_id AND used.location_id = ${l}.id)
+    AND NOT EXISTS (SELECT 1 FROM shipping_zones used WHERE used.organization_id = ${l}.organization_id AND used.location_id = ${l}.id))`
+}
+
+/** What happened at the location itself: guests' conversations and orders, and its own jobs, which would all go with it. */
+const locationHistorySql = (l: string) => `(EXISTS (SELECT 1 FROM conversations past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id)
+  OR EXISTS (SELECT 1 FROM tasks past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id AND past.product_id IS NULL)
+  OR EXISTS (SELECT 1 FROM orders past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id))`
+
+/** Counts the location that goes with this home and has a history of its own: the home is then kept with it. */
+export const homeLocationHistoryQuery = (organizationId: string, productId: string): BatchQuery => ({
+  query: `SELECT count(*) AS n FROM product_stay_configs c JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
+    WHERE c.organization_id = ? AND c.product_id = ? AND ${unusedLocationSql('l', 'c.product_id')} AND ${locationHistorySql('l')}`,
+  params: [organizationId, productId],
+})
+
+/** After a home's removal in the same batch: its location, where nothing uses it now, is deleted, or turned off when a removed home or its history is still read there. */
+export async function unusedLocationRemovalQueries(organizationId: string, locationId: string): Promise<BatchQuery[]> {
+  const params = [organizationId, locationId]
+  const unused = `SELECT l.id FROM business_locations l WHERE l.organization_id = ? AND l.id = ? AND ${unusedLocationSql('l')}`
+  const deleted = `${unused} AND NOT ${locationHistorySql('l')} AND NOT EXISTS (SELECT 1 FROM product_locations kept WHERE kept.location_id = l.id)`
   return [
+    ...(await loadLocalization()).resourceLocalizationDeletionQueries('business_location', { query: deleted, params }),
+    { query: `DELETE FROM media_placements WHERE owner_type = 'review' AND owner_id IN (SELECT id FROM reviews WHERE location_id IN (${deleted}))`, params },
+    { query: `DELETE FROM media_placements WHERE owner_type = 'business_location' AND owner_id IN (${deleted})`, params },
+    { query: `DELETE FROM business_locations WHERE id IN (${deleted})`, params },
+    { query: `UPDATE business_locations SET status = 'inactive', updated_at = ? WHERE id IN (${unused})`, params: [new Date().toISOString(), ...params] },
+  ]
+}
+
+export async function deleteLocation(
+  env: SetupEnv,
+  db: D1Database,
+  organizationId: string,
+  locationIdOrSlug: string,
+) {
+  const existing = await loadLocation(db, organizationId, locationIdOrSlug);
+  if (!existing) {
+    return { status: 404, data: { error: "Location not found." } };
+  }
+  const locationId = existing.id;
+  const checkoutConflict = { status: 409, data: { error: "This location has an active checkout. Leave it in place until checkout finishes." } };
+  if (await queryFirst(db, "SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1", [organizationId, locationId])) return checkoutConflict;
+  const now = new Date().toISOString();
+  const statements = [
     { query: `UPDATE business_locations SET updated_at=NULL WHERE id=? AND organization_id=?
       AND EXISTS (SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, params: [locationId, organizationId, organizationId, locationId] },
     ...(await loadContentDocuments()).prepareContentDocumentDeletion({ locationId, organizationId}),
@@ -772,50 +822,6 @@ async function locationDeletionQueries(organizationId: string, locationId: strin
       params: [locationId, organizationId],
     },
   ];
-}
-
-/**
- * The location only this home uses, which goes with it when it is removed (`deleteProduct`); null when it stays: it is the business's first location or
- * linked to Google, or another offering, a collection, a delivery zone, pickup, or its own page, questions or reviews use it. `history` says guests
- * wrote or ordered at it, and `shared_history` that a home already removed is kept there: either way its row is still read.
- */
-export async function readHomeOnlyLocation(db: DbClient, organizationId: string, productId: string) {
-  return await queryFirst<{ id: string; history: number; shared_history: number }>(db, `SELECT l.id,
-      (EXISTS (SELECT 1 FROM conversations x WHERE x.organization_id = l.organization_id AND x.location_id = l.id)
-        OR EXISTS (SELECT 1 FROM orders x WHERE x.organization_id = l.organization_id AND x.location_id = l.id)) AS history,
-      EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = l.organization_id AND pl.location_id = l.id AND pl.product_id <> c.product_id) AS shared_history
-    FROM product_stay_configs c JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
-    WHERE c.organization_id = ? AND c.product_id = ? AND l.slug <> 'main' AND l.google_place_id IS NULL AND l.pickup_enabled = 0
-      AND NOT EXISTS (SELECT 1 FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
-        WHERE pl.organization_id = l.organization_id AND pl.location_id = l.id AND pl.product_id <> c.product_id AND p.removed_at IS NULL)
-      AND NOT EXISTS (SELECT 1 FROM product_sessions x WHERE x.organization_id = l.organization_id AND x.location_id = l.id AND x.product_id <> c.product_id)
-      AND NOT EXISTS (SELECT 1 FROM collections x WHERE x.organization_id = l.organization_id AND x.location_id = l.id)
-      AND NOT EXISTS (SELECT 1 FROM shipping_zones x WHERE x.organization_id = l.organization_id AND x.location_id = l.id)
-      AND NOT EXISTS (SELECT 1 FROM content_documents x WHERE x.location_id = l.id AND x.product_id IS NOT c.product_id)
-      AND NOT EXISTS (SELECT 1 FROM reviews x WHERE x.location_id = l.id AND x.product_id IS NOT c.product_id)`, [organizationId, productId]);
-}
-
-/** That location deleted, or, when its row is still read, turned off: Locations leaves out one whose only offerings are removed homes. */
-export async function homeOnlyLocationRemovalQueries(organizationId: string, locationId: string, kept: boolean): Promise<BatchQuery[]> {
-  return kept
-    ? [{ query: "UPDATE business_locations SET status = 'inactive', updated_at = ? WHERE organization_id = ? AND id = ?", params: [new Date().toISOString(), organizationId, locationId] }]
-    : await locationDeletionQueries(organizationId, locationId);
-}
-
-export async function deleteLocation(
-  env: SetupEnv,
-  db: D1Database,
-  organizationId: string,
-  locationIdOrSlug: string,
-) {
-  const existing = await loadLocation(db, organizationId, locationIdOrSlug);
-  if (!existing) {
-    return { status: 404, data: { error: "Location not found." } };
-  }
-  const locationId = existing.id;
-  const checkoutConflict = { status: 409, data: { error: "This location has an active checkout. Leave it in place until checkout finishes." } };
-  if (await queryFirst(db, "SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1", [organizationId, locationId])) return checkoutConflict;
-  const statements = await locationDeletionQueries(organizationId, locationId);
 
   let batchResults;
   try { batchResults = await executeBatch(db, statements); }

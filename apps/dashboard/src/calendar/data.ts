@@ -123,11 +123,19 @@ export function extendCache(key: string, previous: CalendarCache | undefined, pa
   const incoming = new Map(payload.bookings.map(stay => [stay.booking_id, stay]))
   const bookings = new Map<string, CalendarStay>()
   const departures = new Map<string, { before: CalendarStay; after?: CalendarStay }>()
+  // A stay record can describe dates beyond the nights returned in the same response.
+  const retainedDate = (date: string) => date >= limit.from && date < limit.to && (date < payload.from || date >= payload.to)
+  const invalidDates = new Set<string>()
+  // A moved stay at another version may have left its nights free or at another home, on dates this response does not cover.
+  const readAgain = ({ check_in_date, check_out_date }: CalendarStay) => {
+    for (let date = check_in_date; date < check_out_date; date = addLocalDays(date, 1)) if (retainedDate(date)) invalidDates.add(date)
+  }
   // The server includes departures on the first morning when it lists bookings.
   const reportedInWindow = (stay: CalendarStay) => stay.check_in_date < payload.to && stay.check_out_date >= payload.from
   for (const before of trusted?.bookings.values() ?? []) {
     const after = incoming.get(before.booking_id)
     if (after) {
+      if (after.version !== before.version) readAgain(before)
       if (after.product_id !== before.product_id || after.check_in_date > before.check_in_date || after.check_out_date < before.check_out_date) {
         departures.set(before.booking_id, { before, after })
       }
@@ -137,22 +145,29 @@ export function extendCache(key: string, previous: CalendarCache | undefined, pa
     }
   }
 
-  // A moved stay's parts in the dates read now replace the ones kept from before; its parts outside them are kept, as stays are.
+  // A moved stay's parts in the dates read now replace the ones kept from before; its parts outside them are kept while the stay is at the version they were read at.
   const incomingParts = payload.segments ?? []
   const segments = new Map<string, CalendarStaySegment>()
   for (const before of trusted?.segments.values() ?? []) {
+    const departure = departures.get(before.booking_id)
+    // A stay gone from its dates, as one cancelled, leaves the nights of every home it was at.
+    if (departure && !departure.after) {
+      readAgain(before)
+      continue
+    }
     if (productIds.has(before.product_id) && reportedInWindow(before)) continue
-    // A part lies inside its stay's dates and shares no night with the stay's other parts, so one that no longer does is from before the stay changed.
-    const stay = incoming.get(before.booking_id)
     const parts = incomingParts.filter(part => part.booking_id === before.booking_id)
-    if (stay && (before.check_in_date < stay.check_in_date || before.check_out_date > stay.check_out_date) || parts.some(part => part.check_in_date < before.check_out_date && before.check_in_date < part.check_out_date)) continue
+    const stay = incoming.get(before.booking_id) ?? parts[0]
+    if (stay && stay.version !== before.version) {
+      readAgain(before)
+      continue
+    }
+    if (parts.some(part => part.check_in_date < before.check_out_date && before.check_in_date < part.check_out_date)) continue
     const { product_id, check_in_date, check_out_date, segment_key, continues_from, continues_to } = before
-    if (check_in_date < limit.to && check_out_date >= limit.from) segments.set(segment_key, { ...(stay ?? parts[0] ?? before), product_id, check_in_date, check_out_date, segment_key, continues_from, continues_to })
+    if (check_in_date < limit.to && check_out_date >= limit.from) segments.set(segment_key, { ...(stay ?? before), product_id, check_in_date, check_out_date, segment_key, continues_from, continues_to })
   }
   for (const part of incomingParts) segments.set(part.segment_key, part)
 
-  // A stay record can describe dates beyond the nights returned in the same response.
-  const retainedDate = (date: string) => date >= limit.from && date < limit.to && (date < payload.from || date >= payload.to)
   const arrivals = new Map<string, Set<string>>()
   for (const stay of incoming.values()) {
     bookings.set(stay.booking_id, stay)
@@ -168,7 +183,6 @@ export function extendCache(key: string, previous: CalendarCache | undefined, pa
       arrivals.set(stay.product_id, dates)
     }
   }
-  const invalidDates = new Set<string>()
   const rows = payload.homes.map(({ nights, ...entry }) => {
     const productId = entry.home.product_id
     const claimed = arrivals.get(productId)

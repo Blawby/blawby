@@ -1,4 +1,5 @@
 import { HTTPError } from 'nitro'
+import { hostHoldsCleanSql } from './tasks'
 import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { formatCalendarDate } from '~/utils/timezone'
 import { isRecord } from '~/utils/api-clients'
@@ -212,11 +213,12 @@ export function submissionView(stored: unknown, photos: ReadonlyArray<{ id: stri
 export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): string {
   const task = `json_object('task_id', t.id, 'status', t.status,
       'confirmed', t.accepted_member_id IS NOT NULL AND t.accepted_member_id = t.assigned_member_id,
+      'host_held', ${hostHoldsCleanSql('t')},
       'cleaner', CASE WHEN t.status = 'open' AND t.accepted_member_id = t.assigned_member_id THEN
         (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id) END,
       'short', CASE WHEN t.status = 'done' THEN EXISTS (SELECT 1 FROM messages m, json_each(m.payload_json, '$.checklist.items') item
       WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.flagged') END = 1) ELSE 0 END)`
-  if (phase === 'after') return `(SELECT json_object('status', t.status, 'cleaner',
+  if (phase === 'after') return `(SELECT json_object('status', t.status, 'offered', t.status = 'open' AND t.claim_role IS NOT NULL AND t.accepted_member_id IS NULL, 'cleaner',
     (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id)) FROM tasks t
     WHERE t.dedupe_key = 'turnover:' || ${booking}.id AND t.organization_id = ${booking}.organization_id)`
   return `(SELECT ${task}

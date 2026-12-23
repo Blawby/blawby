@@ -5,7 +5,7 @@ import { stayAccessFor } from '~/server/domain/stays'
 import { dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
-import { prepareStayHomeSetup, removeUnfinishedListing, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
+import { prepareStayHomeSetup, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -32,7 +32,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const draft = flow.draft
   const currency = flow.steps.find(step => step.id === 'pricing')!.currency
-  const defaults = { ...flow.defaults, ...address }
+  const defaults = { ...flow.defaults, ...address, timezone: flow.defaults.timezone! }
   const answers: Record<string, string | number> = { ...(draft?.answers ?? defaults) }
   const key = (name: string) => `answers.${name}`
   const text = (name: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'text', value: String(answers[name] ?? ''), trim: true, ...extra })
@@ -58,7 +58,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
           value: { country: String(answers.country ?? ''), lines: [String(answers.address ?? ''), String(answers.address_line_2 ?? '')], sublocality: answers.sublocality === undefined ? null : String(answers.sublocality),
             city: String(answers.city ?? ''), region: String(answers.state ?? ''), postal_code: String(answers.zip_code ?? '') },
           required: ['street_address', 'city'], confirm: true, targets: { pin: 'pin', timezone: key('timezone') },
-          clears: part => part === 'address_line_2' ? [] : [key('latitude'), key('longitude'), ...(part === 'country' || part === 'region' ? [key('timezone')] : [])],
+          clears: part => part === 'address_line_2' ? [] : ['pin', ...(part === 'country' || part === 'region' ? [key('timezone')] : [])],
           search: { key: key('address_query'), value: String(answers.address_query ?? ''), display_only: undefined },
           followed_by: [{ key: key('timezone'), label: t('time_zone'), kind: 'select', value: String(answers.timezone ?? ''),
             choices: [...new Set([String(answers.timezone ?? ''), ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) }],
@@ -144,8 +144,6 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step === 'address-search' ? 'address' : draft.step } : {}),
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
     back_to: returnTo,
-    // A saved draft can be removed from inside its setup, beside Save & exit.
-    ...(draft ? { footer_action: { id: 'remove-listing', label: t('remove_listing'), action: removeUnfinishedListing(locale, organization.slug, returnTo) } } : {}),
     commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/setup?org=${encodeURIComponent(organization.slug)}`, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', next_failed_label: t('the_server_did_not_return_a_setup_destination'), ...(draft ? {} : { idempotency_key: 'idempotency_key' }),
       base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...defaults } } } } }
 }

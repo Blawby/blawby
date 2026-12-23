@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:bd8717470e37d066c7f84b8aa36dc8f902a313391233bb8e18ea707de341cd92",
-  "documentationFingerprint": "sha256:5537bf27ec1d6e9771ca784c250d6baa869cd4f8135ae1dffa965f42db5bf9d1",
+  "fingerprint": "sha256:d933baae044ed7977afab43325ee0d53b1adc3ddf30a2039c612af07d400d40f",
+  "documentationFingerprint": "sha256:a3bcfe6b46f813c58fffd5a4d7462dd99e1a6205aa07078cbbb252921c1392ce",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -14432,12 +14432,14 @@
                 ]
               },
               "rating": {
+                "description": "The Google Maps listing’s rating, as last synced. The website shows the rating of the reviews the business approved.",
                 "type": [
                   "number",
                   "null"
                 ]
               },
               "review_count": {
+                "description": "How many ratings the Google Maps listing has, as last synced.",
                 "type": [
                   "number",
                   "null"
@@ -15523,7 +15525,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                        "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                         "type": "string"
                       },
                       "state": {
@@ -15604,6 +15606,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -16359,7 +16417,7 @@
       },
       "annotations": {
         "destructiveHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create blog author"
       },
@@ -42935,7 +42993,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                        "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                         "type": "string"
                       },
                       "state": {
@@ -43016,6 +43074,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -56677,12 +56791,14 @@
                 ]
               },
               "rating": {
+                "description": "The Google Maps listing’s rating, as last synced. The website shows the rating of the reviews the business approved.",
                 "type": [
                   "number",
                   "null"
                 ]
               },
               "review_count": {
+                "description": "How many ratings the Google Maps listing has, as last synced.",
                 "type": [
                   "number",
                   "null"
@@ -60416,7 +60532,7 @@
         "additionalProperties": false,
         "properties": {
           "airbnb_finish": {
-            "description": "Only when the host asks to apply a saved change in Airbnb: the fields, as airbnb_unsynced names them (check_in_method for check-in instructions).",
+            "description": "Fields from airbnb_unsynced (check_in_method for check-in instructions); the answer adds how to change each one in Airbnb. Nothing is saved.",
             "items": {
               "enum": [
                 "name",
@@ -83382,7 +83498,6 @@
                     "sending",
                     "sent",
                     "failed",
-                    "needs_review",
                     "cancelled",
                     "skipped"
                   ],
@@ -84177,7 +84292,7 @@
                                 "type": "array"
                               },
                               "label": {
-                                "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                                "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                                 "type": "string"
                               },
                               "state": {
@@ -84258,6 +84373,62 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "outcome": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "closed_at": {
+                                "type": "string"
+                              },
+                              "closed_by": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "photos": {
+                                "items": {
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "thumbnail_url": {
+                                      "type": "string"
+                                    },
+                                    "url": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "url",
+                                    "thumbnail_url"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "note",
+                              "photos",
+                              "closed_at",
+                              "closed_by"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
                       },
                       "overdue": {
                         "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -86019,12 +86190,14 @@
                 ]
               },
               "rating": {
+                "description": "The Google Maps listing’s rating, as last synced. The website shows the rating of the reviews the business approved.",
                 "type": [
                   "number",
                   "null"
                 ]
               },
               "review_count": {
+                "description": "How many ratings the Google Maps listing has, as last synced.",
                 "type": [
                   "number",
                   "null"
@@ -108774,7 +108947,7 @@
     {
       "name": "resend_scheduled_guest_message",
       "title": "Resend scheduled guest message",
-      "description": "Send a failed message again as it was saved. Only for provider or delivery failures; fix other causes first.",
+      "description": "Send a failed message again as it was saved.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -108890,7 +109063,6 @@
                   "sending",
                   "sent",
                   "failed",
-                  "needs_review",
                   "cancelled",
                   "skipped"
                 ],
@@ -110428,7 +110600,6 @@
                   "sending",
                   "sent",
                   "failed",
-                  "needs_review",
                   "cancelled",
                   "skipped"
                 ],
@@ -116351,7 +116522,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                        "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                         "type": "string"
                       },
                       "state": {
@@ -116432,6 +116603,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -126028,12 +126255,14 @@
                 ]
               },
               "rating": {
+                "description": "The Google Maps listing’s rating, as last synced. The website shows the rating of the reviews the business approved.",
                 "type": [
                   "number",
                   "null"
                 ]
               },
               "review_count": {
+                "description": "How many ratings the Google Maps listing has, as last synced.",
                 "type": [
                   "number",
                   "null"
@@ -136489,7 +136718,7 @@
     {
       "name": "update_site_page",
       "title": "Update site page",
-      "description": "Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed. A new path redirects the old one.",
+      "description": "Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed.",
       "inputSchema": {
         "$defs": {
           "content_block_media": {
@@ -140451,7 +140680,7 @@
             "type": "string"
           },
           "path": {
-            "description": "The saved path; it doesn’t change.",
+            "description": "A new path on a source page moves its language versions too and redirects the old path. System pages, the home page and language versions keep theirs.",
             "type": "string"
           },
           "product_id": {
@@ -145452,7 +145681,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                        "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                         "type": "string"
                       },
                       "state": {
@@ -145533,6 +145762,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -145844,7 +146129,7 @@
       },
       "toolContracts": {
         "create_product": "sha256:8e68a70b821e3ceb20d2a39a5d9b246fadde7c5166073484b889ad5c1c4baa41",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
@@ -145898,7 +146183,7 @@
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
         "create_product": "sha256:8e68a70b821e3ceb20d2a39a5d9b246fadde7c5166073484b889ad5c1c4baa41",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
@@ -145949,7 +146234,7 @@
         "remove_media": "sha256:3907de0d03968e339308f26060ffbdb5bca114bfad894e188b0d26a5a56f0a67",
         "reorder_media": "sha256:79e2dc0f5493247eacf443412cc189ac985f59b860492f66141e10965ce1dc1e",
         "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74",
-        "update_site_page": "sha256:1515bc40faee706b8951b5208afacc2d92a6440e872d3257d6f40d14e2db790d"
+        "update_site_page": "sha256:93ae703d3d956501f401d179a49757372b2c37886c80f82b1c7783a6650d427b"
       }
     },
     {
@@ -145962,9 +146247,9 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
-        "get_location": "sha256:22912fe17b1fd5cdd55f582609bfa94bab5bb22f478b4474e394d1556287f16d",
+        "get_location": "sha256:47ef57455c59cfa43ce73573dbb5bab8a7a3813b3ace26deaa60e61cece7d78e",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_site_page": "sha256:153759d8986626fa9eadcd8310b33883a06fb2743885cb75d0086c23f3697637",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:51359bae26325740133c4248390d3a2716ef98f3f8f2cce69508d11234b8e8a7",
@@ -145993,7 +146278,7 @@
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
         "update_organization_settings": "sha256:c72695d5d6ec2bfc578e3ffe2475726b4b9ecb7e563aa6f23c8259dd0937d29d",
-        "update_site_page": "sha256:1515bc40faee706b8951b5208afacc2d92a6440e872d3257d6f40d14e2db790d"
+        "update_site_page": "sha256:93ae703d3d956501f401d179a49757372b2c37886c80f82b1c7783a6650d427b"
       }
     },
     {
@@ -146005,8 +146290,8 @@
         "text": "Use get_workspace_context, list_products, get_product and list_product_booking_sessions to read the public offering, booking readiness and actual availability. Use list_locations and get_location for location hours; a restaurant's tables are a table product at each location, read with get_product like any offering. Identify what prevents guests from booking and ask for missing business facts. Use update_product with booking setup, set_product_booking_config or replace_product_weekly_schedule (a table's seatings are a start every interval through each service) for the changes the user requests. Read back readiness, available times and the public result."
       },
       "toolContracts": {
-        "get_location": "sha256:22912fe17b1fd5cdd55f582609bfa94bab5bb22f478b4474e394d1556287f16d",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_location": "sha256:47ef57455c59cfa43ce73573dbb5bab8a7a3813b3ace26deaa60e61cece7d78e",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
@@ -146033,7 +146318,7 @@
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
         "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74",
         "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c",
-        "update_site_page": "sha256:1515bc40faee706b8951b5208afacc2d92a6440e872d3257d6f40d14e2db790d"
+        "update_site_page": "sha256:93ae703d3d956501f401d179a49757372b2c37886c80f82b1c7783a6650d427b"
       }
     },
     {
@@ -146048,7 +146333,7 @@
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:664fba94edfb819d5021718d901bd590024f010e0bcdbc2ef83257959f07877e",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:138f13fe379c9005527b2d7e336c746cb72f2b941392e83078147bba1edd657a",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",

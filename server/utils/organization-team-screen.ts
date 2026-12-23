@@ -45,34 +45,35 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   }
   const team = prepareOrganizationMembersData({ query: BATCH_VIEWER.organization, params: [] })
   const settings = leaf === 'member' ? prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId) : undefined
-  const homes = leaf === 'role' ? undefined : { query: `SELECT p.id, COALESCE(NULLIF(s.internal_name, ''), p.name) AS name, b.assigned_member_id, g.member_id, m.role, g.access
+  // A member's homes are read for their own page; the list is who they are and what they do.
+  const homes = leaf === 'member' ? { query: `SELECT p.id, COALESCE(NULLIF(s.internal_name, ''), p.name) AS name, b.assigned_member_id, g.member_id, m.role, g.access
     FROM products p JOIN product_stay_configs s ON s.product_id = p.id AND s.organization_id = p.organization_id
     JOIN product_booking_configs b ON b.product_id = p.id AND b.organization_id = p.organization_id
     LEFT JOIN listing_message_members g ON g.listing_id = p.id AND g.organization_id = p.organization_id
     LEFT JOIN member m ON m.id = g.member_id AND m.organizationId = p.organization_id
-    WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' AND ${presentProductSql('p')} ORDER BY lower(name), p.id`, params: [] }
+    WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' AND ${presentProductSql('p')} ORDER BY lower(name), p.id`, params: [] } : undefined
   // A member is named as their approved public profile does, as guests and clients read them; the member's own screen reads it from their settings.
   const identities = leaf !== 'member' ? { query: `SELECT member_id, public_name, public_photo_url FROM member_scheduling
     WHERE organization_id = ${BATCH_VIEWER.organization} AND public_approved = 1 AND length(trim(public_name)) > 0`, params: [] } : undefined
   return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], ...identities ? [identities] : [], ...homes ? [homes] : []], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows, locale)
+    const published: PublishedMembers = new Map((identities ? rows[team.queries.length]!.results as Array<{ member_id: string; public_name: string; public_photo_url: string | null }> : []).map(row => [row.member_id, row]))
+    if (leaf === 'index') return teamIndexDocument(locale, slug, organization, data, published)
+    const screen = await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined, published)
+    if (!homes) return screen
     const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
-    const assignments = (homes ? rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }> : []).filter(home => canManage || home.member_id === organization.memberId || home.assigned_member_id === organization.memberId)
-    const published = new Map((identities ? rows[team.queries.length]!.results as Array<{ member_id: string; public_name: string; public_photo_url: string | null }> : []).map(row => [row.member_id, row]))
-    const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization, data, published)
-      : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined, published)
+    const assignments = (rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }>).filter(home => canManage || home.member_id === organization.memberId || home.assigned_member_id === organization.memberId)
     const homeRows = (memberId: string, available = false): CatalogRow[] => [...new Map(assignments.filter(home => available || home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, assignments.find(candidate => candidate.id === home.id && candidate.member_id === memberId) ?? home])).values()].map(home => ({
       id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'vertical.host') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale, organization.vertical) : platformText(locale, 'cms.unassigned'),
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(home.id)}/team`,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, home.id, 'team') },
     }))
-    if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: homeRows(row.id).map(home => `${home.label} · ${home.summary}`) })) }
-    if (leaf === 'member' && query.section === 'homes') {
+    if (query.section === 'homes') {
       if (!canManage) throw new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.not_allowed') })
       const held = new Set(homeRows(memberId).map(row => row.id))
       return { title: platformText(locale, 'cms.assign_to_a_home'), presentation: dashboardPresentation, fields: [], rows: homeRows(memberId, true).filter(row => !held.has(row.id)) }
     }
-    if (leaf === 'member' && assignments.length) return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId).map(row => ({ ...row, group: 'homes' })), ...(canManage && homeRows(memberId).length < new Set(assignments.map(home => home.id)).size ? [{ id: 'assign-home', group: 'homes', label: platformText(locale, 'cms.assign_to_a_home'), to: `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}/homes`, document: { kind: 'catalog_screen' as const, endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section: 'homes' }) } }] : [])] }
+    if (assignments.length) return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId).map(row => ({ ...row, group: 'homes' })), ...(canManage && homeRows(memberId).length < new Set(assignments.map(home => home.id)).size ? [{ id: 'assign-home', group: 'homes', label: platformText(locale, 'cms.assign_to_a_home'), to: `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}/homes`, document: { kind: 'catalog_screen' as const, endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section: 'homes' }) } }] : [])] }
     return screen
   } }
 }
@@ -144,14 +145,15 @@ function teamIndexDocument(locale: string, slug: string, organization: Dashboard
     return {
     id: member.id, group: 'members', label: name + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
     // Name and photo are one identity: an approved profile without a photo shows its own initial, not the account's photo.
-    image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, badge: { label: member.roleLabel, tone: 'neutral' },
+    image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, lines: [member.roleLabel],
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
     ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: name }),
       menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member, name) }] } : {},
   } })
   const invitations = data.invitations.map((invitation): CatalogRow => ({
     id: invitation.id, group: 'invitations', label: invitation.email, label_lines: 1, status: invitation.delivery.failed ? 'error' : 'neutral',
-    summary: `${invitation.roleLabel} · ${t('value_1_expires_value_2', { value_1: invitation.statusLabel, value_2: formatTimestamp(invitation.expiresAt, locale, organization.timezone, { dateStyle: 'medium' }) })} · ${invitation.delivery.sent_at ? t('invitation_sent_value_1', { value_1: formatTimestamp(invitation.delivery.sent_at, locale, organization.timezone, { dateStyle: 'medium' }) }) : t('invitation_not_sent')}`,
+    summary: t('value_1_expires_value_2', { value_1: [invitation.roleLabel, invitation.delivery.sent_at && t('sent_value_1', { value_1: formatTimestamp(invitation.delivery.sent_at, locale, organization.timezone, { dateStyle: 'medium' }) })].filter(Boolean).join(' · '), value_2: formatTimestamp(invitation.expiresAt, locale, organization.timezone, { dateStyle: 'medium' }) }),
+    lines: invitation.delivery.sent_at ? [] : [t('invitation_not_sent')],
     // What is done to an invitation is in its own •••: send it again, or take it back.
     ...invitation.canResend || invitation.canCancel ? { menu_label: t('options_for_value_1', { value_1: invitation.email }), menu: [
       ...invitation.canResend ? [{ id: 'resend', label: t('resend_invitation'), action: { kind: 'request' as const, label: t('resend_invitation'), return_to: base,

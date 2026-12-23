@@ -64,7 +64,8 @@ export function addressFields(locale: string, options: {
   const { keys, value } = options
   const lines = value.lines
   const field = (part: AddressPart, key: string, stored: string | null | undefined, extra: Partial<CatalogField> = {}): CatalogField => {
-    const clears = [...(options.clears?.(part) ?? []), ...(part === 'country' ? [keys.sublocality] : [])]
+    // An address changed by hand is no longer the business listing it was imported from.
+    const clears = [...(options.targets?.place_id ? [options.targets.place_id] : []), ...(options.clears?.(part) ?? []), ...(part === 'country' ? [keys.sublocality] : [])]
     const us = US_LABELS[part]
     return { key, label: t(ADDRESS_LABELS[part]), kind: 'text', value: stored ?? '', trim: true, joined: true, ...(options.required.includes(part) ? {} : { optional: true }),
       ...(us ? { per_choice: { field: keys.country, values: { US: { label: t(us) } } } } : {}),

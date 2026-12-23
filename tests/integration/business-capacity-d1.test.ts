@@ -310,13 +310,15 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     // A failure on the final home must leave all three commercially inactive.
     await updateStayHome(env, db, manager('grower'), drafts[2]!, { base_price_minor: null })
     await db.prepare("DELETE FROM media_placements WHERE id = ?").bind(`${drafts[1]!}-photo-4-placement`).run()
-    // It names the home each need belongs to.
+    // The host's profile is unpublished as well, so every home needs one; each is named once, with all it needs.
+    await db.prepare("UPDATE member_scheduling SET public_approved = 0 WHERE organization_id = 'grower'").run()
     const refused = await activate(review.terms)
-    assert.deepEqual([refused.status, (await refused.json() as { message: string }).message], [409, 'Set a nightly price to publish: Home g-4. Add at least 5 photos to publish: Home g-3.'])
+    assert.deepEqual([refused.status, (await refused.json() as { message: string }).message], [409, 'Home g-2: Publish your host profile\nHome g-3: Add 5 photos · Publish your host profile\nHome g-4: Add a nightly price · Publish your host profile'])
     await db.prepare("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order) VALUES (?, 'grower', 'product', ?, 'gallery', ?, 4)")
       .bind(`${drafts[1]!}-photo-4-placement`, drafts[1]!, `${drafts[1]!}-photo-4`).run()
     assert.deepEqual(await Promise.all(drafts.map(async id => (await getProduct(db, 'grower', id)).stay!.live)), [false, false, false])
     await updateStayHome(env, db, manager('grower'), drafts[2]!, { base_price_minor: 150_00 })
+    await db.prepare("UPDATE member_scheduling SET public_approved = 1 WHERE organization_id = 'grower'").run()
     const accepted = await activate(review.terms)
     assert.equal(accepted.status, 200)
     assert.deepEqual(await accepted.json(), { product_ids: drafts, sync_requested: false })

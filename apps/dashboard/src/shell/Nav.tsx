@@ -16,11 +16,12 @@ type Section = ShellWorkspace['sections'][number]
  * there it is the top bar, the wordmark at its start, the tabs' labels in its middle and the account and the Menu at its end. With no tabs it is the
  * top bar at every width, as identity only: the wordmark and the account.
  */
-export function ShellNav({ workspace, tabs, active, unread, ink, account, origin, go, intent }: {
+export function ShellNav({ workspace, tabs, active, unread, todayWork, ink, account, origin, go, intent }: {
   workspace: ShellWorkspace
   tabs: readonly Section[]
   active?: string
   unread?: boolean | 'unavailable'
+  todayWork?: boolean
   ink: Ink
   account?: { name: string; image: string | null }
   origin: string
@@ -45,13 +46,13 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
     : { accessibilityRole: 'tab' as const, accessibilityState: { selected }, onPress: () => go(section.to) }
   const label = (section: Section, selected: boolean, top: string) => <Text testID="dashboard-nav-label" style={{ color: pick(selected ? ink.accent : ink.secondary, top),
     fontFamily: nav.font_family, fontWeight: String(selected ? nav.selected_font_weight : nav.font_weight) as TextStyle['fontWeight'], fontSize: pick(nav.font_size, 14), lineHeight: pick(undefined, 20) }}>{section.label}</Text>
-  // The unread mark sits on a tab's picture in the bottom bar and after its label in the top bar.
+  // A tab's mark sits on a tab's picture in the bottom bar and after its label in the top bar.
   const mark = (section: Section, place: 'picture' | 'label') => {
-    const marked = section.indicator === 'unread_conversations' ? unread : false
+    const marked = section.indicator === 'unread_conversations' ? unread : section.indicator === 'today_work' && todayWork
     if (!marked) return null
     const style: ViewStyle = place === 'picture' ? { position: 'absolute' as const, right: -nav.badge_offset_x, top: nav.badge_offset_y } : { marginLeft: 6, display: shown(false, true) }
     return marked === 'unavailable' ? <View testID="dashboard-nav-unread-unavailable" role="img" accessibilityLabel={nav.unread_unavailable_label} style={style}><CircleAlert size={nav.badge_error_size} color={ink.accent} /></View>
-      : <View testID="dashboard-nav-unread" role="img" accessibilityLabel={nav.unread_label} style={[style, { width: nav.badge_size, height: nav.badge_size, borderRadius: nav.badge_size, backgroundColor: ink.accent }]} />
+      : <View testID={section.indicator === 'today_work' ? 'dashboard-nav-today-work' : 'dashboard-nav-unread'} role="img" accessibilityLabel={section.indicator === 'today_work' ? nav.today_work_label : nav.unread_label} style={[style, { width: nav.badge_size, height: nav.badge_size, borderRadius: nav.badge_size, backgroundColor: ink.accent }]} />
   }
   const picture = (section: Section, color: string) => {
     const Icon = icons[section.icon as keyof typeof icons]

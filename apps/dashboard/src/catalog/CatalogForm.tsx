@@ -6,7 +6,7 @@ import { resolveDashboardRoute } from '../../../../shared/dashboard-route'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View, ScrollView } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { catalogExitIsEmpty, catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
+import { applyClears, catalogExitIsEmpty, catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { approvalRoute, receiveRouteDraft, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -30,6 +30,7 @@ import { ColorField } from '../ColorField'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 import { PhotosControl } from './Photos'
 import { LibraryButton } from './MediaLibrary'
+import { pinFrame } from './pinShared'
 import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
 import { WebsiteAddress } from './WebsiteAddress'
@@ -85,11 +86,6 @@ function suggestedEnd(field: CatalogField, values: Record<string, string>): stri
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
-/** The last moment of a `YYYY-MM-DD` day where the reader's device is, as an instant. */
-function endOfLocalDay(day: string) {
-  const [year, month, date] = day.split('-').map(Number) as [number, number, number]
-  return new Date(year, month - 1, date, 23, 59, 59, 999).toISOString()
-}
 
 /**
  * Free words, Vue's `UInputTags` at `lg`: the chosen words sit inside the field as small chips, each with its own remove mark, and the text box
@@ -226,7 +222,7 @@ const HEX = /^#[0-9a-f]{6}$/i
 /** A control made of several parts carries its field's problem on the group that holds them, as Vue's `UFormField` does on a fieldset. */
 const COMPOSITE = new Set<CatalogField['kind']>(['navigation', 'palette', 'records', 'options', 'upload', 'pin', 'place', 'photos', 'tags'])
 const grouped = (field: CatalogField, problem: Problem | undefined, control: React.ReactNode) =>
-  COMPOSITE.has(field.kind) ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)}>{control}</View> : control
+  COMPOSITE.has(field.kind) ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)} style={{ flexGrow: pinFrame(field).fills ? 1 : 0 }}>{control}</View> : control
 const initialValue = (field: CatalogField) => field.figure?.money ? localizeMajorAmount(field.value, field.figure.money.locale) : field.value
 // The pair each role is judged by: text against the ground, the action color as a control boundary, and the labels on action and accent fills.
 const ROLE_PAIRS: Record<string, string[]> = {
@@ -572,6 +568,15 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       ...publish && { publish: { label: publish.label, disabled: !canPublish, run: () => publishNow.current() } } })
     return () => headerSave(undefined)
   }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy, publish?.label, canPublish])
+  const exit = commit?.kind === 'submit_request' ? commit.exit : undefined
+  const exitLabel = exit && (catalogExitIsEmpty(exit.empty, { ...draft, ...lists }) ? exit.empty?.label ?? exit.label : exit.label)
+  const leave = useRef(() => {})
+  leave.current = () => { void save(true) }
+  useEffect(() => {
+    if (!exitLabel) return
+    host.formExit?.({ label: exitLabel, disabled: busy || settling, run: () => leave.current() })
+    return () => host.formExit?.(undefined)
+  }, [host.formExit, exitLabel, busy, settling])
   if (!commit) return render()
   /** Show invalid saved input immediately and validate new input after interaction. */
   const fieldMessage = (field: CatalogField) => {
@@ -638,6 +643,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     const editedDraft = draft, editedLists = lists
     const savedForm: typeof saved = change => {
       touched.current.clear()
+      // What was typed is saved: the emptied form is a new one, checked again as it is filled in.
+      setChecked(new Set())
       return saved(change)
     }
     try {
@@ -674,7 +681,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.slug_preview ? slugifyTitle(text) : field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' && !(field.allow_internal_path && isInternalRoute(cleaned)) ? new URL(cleaned).toString() : cleaned
-        if (field.submit?.format === 'local_end_of_day') return { key: field.key, section: field.section, value: value ? endOfLocalDay(value) : null }
         if (field.figure?.money) {
           const amount = enteredFigureAmount(field, value)
           const currency = field.figure.money.currency
@@ -872,19 +878,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         else if (next) pinned.current.add(field.key)
       }
       let values: Record<string, string> = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets }
-      // What a field clears is cleared while any field that clears it differs from its saved value. Back at the saved values, a field it clears
-      // returns to its own saved value, whatever was chosen meanwhile; a key that is no field (a pin's coordinates) was never in the draft, so once
-      // cleared it leaves the draft again and is not sent, and one set meanwhile (a pin a search placed) stays.
       if (field.clears && current[field.key] !== next) {
-        const moved = formFields.some(other => other.clears && (values[other.key] ?? '') !== initialValue(other))
-        const unsent = new Set<string>()
-        for (const key of field.clears) {
-          const own = formFields.find(other => other.key === key)
-          if (moved) values[key] = ''
-          else if (own) { values[key] = initialValue(own); touched.current.delete(key) }
-          else if (values[key] === '') { unsent.add(key); touched.current.delete(key) }
-        }
-        if (unsent.size) values = Object.fromEntries(Object.entries(values).filter(([key]) => !unsent.has(key)))
+        const cleared = applyClears(formFields, field, values, initialValue)
+        values = cleared.values
+        for (const key of cleared.restored) touched.current.delete(key)
       }
       for (const other of fields) {
         if (!other.suggested_end || manualEnds.current.has(other.key) ||
@@ -958,7 +955,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
       </View>
       const focus = { onFocus: () => trackFocus(field.key, true), onBlur: () => trackFocus(field.key, false) }
-      return <View key={field.key} {...Platform.OS === 'web' && focus} style={{ gap: 4, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
+      return <View key={field.key} {...Platform.OS === 'web' && focus} style={{ gap: 4, flexGrow: pinFrame(field).fills ? 1 : 0, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
       {doc.field_summary?.before === field.key && (doc.field_summary.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true) ? <View style={{ paddingBottom: 12, gap: 4 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.field_summary.label}</Text>
         <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text>
@@ -1181,10 +1178,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
     save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={settling || !introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>
-      {/* Back alone: a form in steps is left by its header's Close, on every step. */}
+      {/* Back alone: a form in steps is left from its header, on every step. */}
       {stepsBack ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_step_label!} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
-      {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy || settling} label={catalogExitIsEmpty(commit.exit.empty, { ...draft, ...lists }) ? commit.exit.empty?.label ?? commit.exit.label : commit.exit.label} onPress={() => void save(true)} /> : null}
       {doc.cancel_label && !(steps && doc.back_step_label) ? <TextStep ink={ink} disabled={busy || settling} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
       {doc.footer_action && footerAction ? <TextStep ink={ink} disabled={busy || settling || Boolean(waiting)} label={doc.footer_action.label} onPress={() => footerAction(doc.footer_action!)} /> : null}
   </SheetFooter> : null)

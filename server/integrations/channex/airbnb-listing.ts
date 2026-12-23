@@ -471,21 +471,22 @@ function localToday(timezone: string): string {
 }
 
 /** Airbnb resolves date-range rules into each day's arrival minimum. Import all next 500 nights or none. */
-export async function listingCalendar(env: ChannexEnv, channelId: string, listingId: string, timezone: string): Promise<ListingNight[]> {
-  const from = localToday(timezone)
-  const to = addLocalDays(from, STAY_CALENDAR_DAYS - 1)
+export async function listingCalendar(env: ChannexEnv, channelId: string, listingId: string, timezone: string, from = localToday(timezone), to = addLocalDays(from, STAY_CALENDAR_DAYS - 1)): Promise<ListingNight[]> {
+  const count = (Date.parse(to) - Date.parse(from)) / 86400000 + 1
   const raw = await channexRequest(channexAccount(env, channelId), `/channels/${encodeURIComponent(channelId)}/action/get_listing_calendar?${new URLSearchParams({ listing_id: listingId, date_from: from, date_to: to })}`)
   return provided(() => {
     const calendar = object(object(raw.data, 'Calendar response').calendar, 'Listing calendar')
-    if (calendar.listing_id !== listingId || calendar.start_date !== from || calendar.end_date !== to || !Array.isArray(calendar.days) || calendar.days.length !== STAY_CALENDAR_DAYS) {
+    if (calendar.listing_id !== listingId || calendar.start_date !== from || calendar.end_date !== to || !Array.isArray(calendar.days) || calendar.days.length !== count) {
       throw new ChannexDataError('Airbnb did not return the complete calendar. Import stopped before changing availability.')
     }
-    const days = calendar.days.map(value => object(value, 'Calendar day'))
-    return Array.from({ length: STAY_CALENDAR_DAYS }, (_, offset) => {
+    const days = new Map(calendar.days.map(value => {
+      const day = object(value, 'Calendar day')
+      return [day.date, day]
+    }))
+    return Array.from({ length: count }, (_, offset) => {
       const date = addLocalDays(from, offset)
-      const matching = days.filter(day => day.date === date)
-      if (matching.length !== 1) throw new ChannexDataError('Airbnb returned missing or duplicate calendar dates')
-      const day = matching[0]!
+      const day = days.get(date)
+      if (!day) throw new ChannexDataError('Airbnb returned missing or duplicate calendar dates')
       // A bad day names its date and the value Airbnb sent, so the host and the
       // worker log both show which night stopped the import.
       try {

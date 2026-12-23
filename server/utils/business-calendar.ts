@@ -18,7 +18,7 @@ import { stayCancellationPolicies, stayLongTermCancellationPolicies } from '~/sh
 import { stayGuestFirstName } from '~/shared/bookings'
 import { calendarLocationAccessSql } from '~/server/domain/places'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
-import { prepareStayCalendar, stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
+import { applyChannelCalendarAvailability, prepareStayCalendar, stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -476,10 +476,11 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   if (product?.kind === 'stay' && homeView) {
     const access = await stayAccessFor(principal)
     // A stay moved partway through is drawn by its part at this home.
-    const { homes: listed, drawn: stays, records } = homeView.read(source.rows.slice(pages + slotCount), access.manage)
+    const { homes: listed, drawn: stays, records, channelMappings } = homeView.read(source.rows.slice(pages + slotCount), access.manage)
     const current = listed[0]
     if (!current) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this workspace calendar' })
     const { home, nights, can_edit_nights: canEditNights } = current
+    await applyChannelCalendarAvailability(env, [current], channelMappings, nights[0]!.date, addLocalDays(nights.at(-1)!.date, 1))
     const homeToday = localDateAt(now, home.timezone)
     screen.title = home.internal_name
     const minimumStay = (count: number) => platformText(locale, 'cms_metadata.stay.minimum_stay_count_night_minimum_stay_count_nights', { count })
@@ -571,7 +572,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
               : booking && byId.get(booking.booking_id)?.viewer_can_read_details ? { to: reservation(booking.booking_id) } : {}
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, unavailable: !booking && !night.available,
               entries, detail: [minimum, detail].filter(Boolean).join('\n') || undefined, selectable, note: [siblingReason, sync].filter(Boolean).join('\n') || undefined, ...nightLink,
-              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, night.closed ? siblingReason ?? text('blocked') : undefined, detail, minimum ? minimumStay(night.min_stay_arrival) : undefined, sync].filter(Boolean).join(', ') }
+              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, !night.available && !booking ? siblingReason ?? text('unavailable') : undefined, detail, minimum ? minimumStay(night.min_stay_arrival) : undefined, sync].filter(Boolean).join(', ') }
           }) }
       }),
     }

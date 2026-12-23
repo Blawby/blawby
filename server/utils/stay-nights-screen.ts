@@ -6,7 +6,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { dashboardCalendarNight } from '~/server/utils/dashboard-bookings'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { readRequiredBody, jsonResponse } from '~/server/utils/api-response'
-import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor, stayNightPriceTotal, type StayNight } from '~/server/domain/stays'
+import { applyChannelCalendarAvailability, prepareStayCalendar, setStayNightsAtHomes, stayAccessFor, stayNightPriceTotal, type StayNight } from '~/server/domain/stays'
 import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookedPolicyFor, bookedPolicyTerms, STAY_NIGHT_CANCELLATION_POLICIES } from '~/shared/stay-cancellation'
@@ -107,6 +107,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   if (calendar.homes.length !== ids.length || calendar.homes.some(row => !row.can_edit_nights)) {
     throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
   }
+  if (concern === 'summary') await applyChannelCalendarAvailability(env, calendar.homes, calendar.channelMappings, from, to)
   const picked = inSelection(chosenNights)
   const chosen = calendar.homes.flatMap(row => row.nights.filter(night => picked(night.date)).map(night => dashboardCalendarNight(night, locale)).map(night => ({ home: row.home, night })))
   // A night another home of the unit blocked is this home's to open too; one its reservation holds is not.
@@ -281,10 +282,10 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
 
   // The summary holds only what acts on the selected nights: whether they are open, their price, their custom settings and a stay on them.
   // The home's default price and name are the listing's (Calendar settings · Pricing, the listing editor), and its calendar is the one beside this sheet.
-  const closed = same(night => night.closed)
+  const available = same(night => night.available)
   const availability = !free.length ? [{ id: 'availability', label: chosen.some(entry => siblingBooked(entry.night) || entry.night.connected_calendar) ? t('unavailable') : chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
     : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }]
-    : closed === undefined ? [
+    : available === undefined ? [
       { id: 'availability', label: t('availability'), value: t('mixed_availability') },
       ...(access.manage ? [
         { id: 'open-all', label: t('open_all_value_1', { value_1: nouns }), action: request(t('open_all_value_1', { value_1: nouns }), { closed: false }, { title: t('mixed_availability'),
@@ -293,9 +294,9 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
           detail: platformText(locale, 'cms_semantics.block_selected_dates', { count: free.length }), confirm_label: t('block_all_value_1', { value_1: nouns }), cancel_label: t('keep_dates_open') }) },
       ] : []),
     ]
-      : [access.manage ? { id: 'availability', label: t(closed ? 'blocked' : 'available'), checked: !closed,
-        action: request(closed ? t('open_selected_value_1', { value_1: nouns }) : t('block_value_1', { value_1: nouns }), { closed: !closed }) }
-        : { id: 'availability', label: t('availability'), value: t(closed ? 'blocked' : 'available') }]
+      : [access.manage ? { id: 'availability', label: t(available ? 'available' : 'unavailable'), checked: available,
+        action: request(available ? t('block_value_1', { value_1: nouns }) : t('open_selected_value_1', { value_1: nouns }), { closed: available }) }
+        : { id: 'availability', label: t('availability'), value: t(available ? 'available' : 'unavailable') }]
   return finishCatalogDocument(event, {
     ...page, title: t('selected_nights'), fields: [], back_to: route, compact_sheet: true, done_label: t('done'),
     read_ahead: free.length && editable ? [...(prices ? [screen('price')] : []), screen('minimum')] : [],

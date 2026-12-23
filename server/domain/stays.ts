@@ -1762,6 +1762,12 @@ export function prepareStayCalendar(
       const records = bookingRows!.results as BookedRecordInRange[]
       const listed = homesWithPhotosFrom(rows.slice(nightQueries.length), (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
       const nights = homeNightsFrom(listed, rows.slice(0, nightQueries.length), window.from, window.to) as StayNight[][]
+      listed.forEach((home, index) => {
+        const bookingWindow = home.calendar_rules?.max_days_notice ?? -1
+        if (bookingWindow === -1) return
+        const last = addLocalDays(homeToday(home.timezone), Math.min(bookingWindow, STAY_CALENDAR_DAYS))
+        for (const night of nights[index]!) if (bookingWindow === 0 || night.date > last) night.available = false
+      })
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
       const stays = calendarStays(records, manage, { from: addLocalDays(window.from, -1), to: window.to },
@@ -2283,7 +2289,9 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
   return sections.booking || sections.cancellation || sections.availability || sections.discounts || sections.listing ? sections : null
 }
 
-type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy'>
+export const AIRBNB_CLOSED_WINDOW_MESSAGE = 'Choose an availability window before syncing with Airbnb. To close specific dates, block them in the calendar.'
+
+type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'calendar_rules'>
 
 /**
  * A home's Airbnb listing settings, or why one of its values cannot be one.
@@ -2294,6 +2302,9 @@ type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' |
  * Airbnb with the nightly calendar.
  */
 function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['details'], sections: AirbnbSettingSections): { booking: Record<string, unknown> } | { refusal: string; field: string } {
+  if (sections.listing && home.calendar_rules?.max_days_notice === 0) {
+    return { refusal: AIRBNB_CLOSED_WINDOW_MESSAGE, field: 'calendar_rules.max_days_notice' }
+  }
   const hours = sections.booking ? airbnbBookingSettings(home, details) : {}
   if ('refusal' in hours) return hours as { refusal: string; field: string }
   const cancellation = sections.cancellation ? airbnbCancellationSettings(home) : {}

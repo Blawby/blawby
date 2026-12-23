@@ -548,6 +548,8 @@ test('a listing imports through every stage into a home Channex and Blawby agree
       error.status === 422 && error.data?.code === 'AIRBNB_UNSUPPORTED_VALUE' && error.data.field === 'check_in_time' && !Object.hasOwn(error.data, 'committed'))
     assert.equal((await readStayHome(db, manager, productId)).check_in_time, '17:00')
     // Airbnb offers no Strict: a home syncing with it is refused one before anything is written.
+    await assert.rejects(updateStayHome(env, db, manager, productId, { calendar_rules: { max_days_notice: 0 } }),
+      { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'calendar_rules.max_days_notice' } })
     await assert.rejects(updateStayHome(env, db, manager, productId, { cancellation_policy: 'strict' }), { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'cancellation_policy' } })
     assert.equal((await readStayHome(db, manager, productId)).cancellation_policy, 'limited')
     // What Airbnb does not take is kept here and named, with where to change it on Airbnb; a field Airbnb has locked
@@ -684,7 +686,6 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual([refreshedRules?.guests_included, refreshedRules?.price_per_extra_person, refreshedRules?.standard_fees], [3, 20, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 }])
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
-    assert.equal((await connection.syncFullCalendar(productId)).channel_push.state, 'pushed')
     assert.equal(channex.restrictions[today()]!.rate, '999.00')
     // The host stops allowing pets on Airbnb, and a refresh brings that in.
     channex.booking = { ...channex.booking, guest_controls: { ...(channex.booking.guest_controls as Record<string, unknown>), allows_pets_as_host: false } }

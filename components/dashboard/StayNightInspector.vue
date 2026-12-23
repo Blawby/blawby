@@ -39,9 +39,9 @@
       <UCard class="rounded-xl bg-inverted text-inverted" :ui="{ body: 'p-3' }">
         <div class="flex items-center justify-between gap-4">
           <p class="text-sm">{{ availabilityLabel }}</p>
-          <USwitch v-if="nights.length && closed !== 'mixed'" :model-value="!closed" :aria-label="$t('cms.open_selected_value_1', { value_1: nouns.units })" color="neutral" :disabled="busy || !manage" @update:model-value="$emit('patch', { closed: !$event })" />
+          <USwitch v-if="nights.length && canEditAvailability && closed !== 'mixed'" :model-value="!closed" :aria-label="$t('cms.open_selected_value_1', { value_1: nouns.units })" color="neutral" :disabled="busy || !manage" @update:model-value="$emit('patch', { closed: !$event })" />
         </div>
-        <div v-if="nights.length && closed === 'mixed' && manage && pendingClosed === null" class="mt-4 flex gap-2">
+        <div v-if="nights.length && canEditAvailability && closed === 'mixed' && manage && pendingClosed === null" class="mt-4 flex gap-2">
           <UButton :label="$t('cms.open_dates')" color="neutral" variant="outline" :disabled="busy" @click="pendingClosed = false" />
           <UButton :label="$t('cms.block_value_1', { value_1: nouns.units })" color="neutral" variant="outline" :disabled="busy" @click="pendingClosed = true" />
         </div>
@@ -52,7 +52,7 @@
             <UButton :label="pendingClosed ? $t('cms.keep_dates_open') : $t('cms.keep_dates_blocked')" color="neutral" variant="link" class="text-inverted" :disabled="busy" @click="pendingClosed = null" />
           </div>
         </div>
-        <UButton v-if="nights.length && closed === true && manage" :label="$t('cms.open_dates')" color="neutral" variant="outline" class="mt-4" :disabled="busy" @click="$emit('patch', { closed: false })" />
+        <UButton v-if="nights.length && canEditAvailability && closed === true && manage" :label="$t('cms.open_dates')" color="neutral" variant="outline" class="mt-4" :disabled="busy" @click="$emit('patch', { closed: false })" />
         <p v-if="!nights.length && booked.length" class="mt-3 text-sm" data-testid="stay-night-held">{{ heldExplanation }}</p>
         <p v-else-if="!nights.length" class="mt-3 text-sm">{{ $t('cms.no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: nouns.unit }) }}</p>
         <p v-if="heldLine" class="mt-3 text-sm" data-testid="stay-night-booked">{{ heldLine }}</p>
@@ -220,6 +220,7 @@ function toggleWeekday(day: number) {
 const list = (words: string[]) => words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
 const weekdaySummary = computed(() => t('cms.value_1_value_2_of_value_3_value_4', { value_1: list(WEEK.filter(applies).map(day => WEEKDAY_NAMES[day]!)), value_2: props.dates.filter(date => applies(new Date(`${date}T00:00:00Z`).getUTCDay())).length, value_3: props.dates.length, value_4: props.nouns.units }))
 const stayNights = computed(() => props.nights.filter(isStayNight))
+const canEditAvailability = computed(() => !stayNights.value.some(night => !night.closed && !night.available))
 const stayBooked = computed(() => props.booked.filter(isStayNight))
 function common<K extends keyof StayNight>(field: K): StayNight[K] | 'mixed' {
   const first = stayNights.value[0]?.[field]

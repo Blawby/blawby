@@ -44,10 +44,11 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
       const t = (key: string) => platformText(applicationLocale(event), `cms.${key}`)
       const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
       const peers = homes.filter(other => other.product_id !== productId && home.unit_id && other.unit_id === home.unit_id)
-      const patch = (unit_with_product_id: string | null) => ({ kind: 'request' as const, label: t(unit_with_product_id === null ? 'remove' : 'save'), requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { unit_with_product_id } }], return_to: base })
+      const patch = (unit_with_product_id: string | null) => ({ kind: 'request' as const, label: t(unit_with_product_id === null ? 'remove' : 'add'), requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { unit_with_product_id } }], return_to: base })
       const canManage = Boolean(homes.find(other => other.product_id === productId)?.can_manage_unit)
       const rows: CatalogRow[] = [
-          ...peers.map(other => ({ id: `peer-${other.product_id}`, label: other.internal_name, summary: t('same_unit_as') })),
+          ...peers.map(other => ({ id: `peer-${other.product_id}`, label: other.internal_name, summary: t('same_unit_as'),
+            to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(other.product_id)}`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, other.product_id, 'index') } })),
           ...(canManage ? [
             ...homes.filter(other => !other.removed_at && other.can_manage_unit && other.timezone === home.timezone && other.product_id !== productId && !peers.some(peer => peer.product_id === other.product_id)).map(other => ({ id: other.product_id, label: other.internal_name, action: patch(other.product_id) })),
             ...(home.unit_id ? [{ id: 'remove', label: t('remove'), action: patch(null) }] : []),
@@ -96,10 +97,10 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const form = stayHomeForm(slug, productId, access, t)
   const text = (key: keyof typeof STAY_ARRIVAL_TEXT_LIMITS, label: string, kind: 'text' | 'textarea', extra: Partial<CatalogField> = {}) =>
-    ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key], ...extra } satisfies CatalogField)
+    ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key], ...(kind === 'textarea' ? { text_editor: {} } : {}), ...extra } satisfies CatalogField)
   // When a guest is given each part of the guide: their reservation shows it once the booking is confirmed (stays.ts showArrival),
   // and check-in instructions are also messaged the day before arrival (scheduled-guest-messages.ts planCheckInMessage).
-  const shared = { hint: t('shared_with_guests_who_book_directly_once_their_booking_is_confirmed') }
+  const shared = { sharing_note: t('shared_with_guests_who_book_directly_once_their_booking_is_confirmed') }
   const methods = stayCheckInMethods(locale)
   const checkIn = `${base}/check-in-method`
   const tasks = stayCheckoutTasks(locale)
@@ -125,7 +126,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     const existing = instructions.findIndex(entry => entry.task === task)
     const index = existing === -1 ? instructions.length : existing
     const others = instructions.filter(entry => entry.task !== task)
-    return form(tasks[task].label, checkout, [{ key: `checkout_instructions.${index}.details`, label: tasks[task].label, kind: 'textarea', value: instructions[existing]?.details ?? '', max_length: STAY_CHECKOUT_DETAILS_LIMIT,
+    return form(tasks[task].label, checkout, [{ key: `checkout_instructions.${index}.details`, label: tasks[task].label, kind: 'textarea', value: instructions[existing]?.details ?? '', max_length: STAY_CHECKOUT_DETAILS_LIMIT, text_editor: {},
       placeholder: t(task === 'additional' ? 'describe_your_request' : 'add_details_optional'), ...(task === 'additional' ? {} : { optional: true, empty_as_null: true }) }],
     { allow_unchanged: existing === -1 && task !== 'additional', rows: existing === -1 || !access.manage ? [] : [{ id: 'remove', label: t('remove_instruction'), summary: '', icon: 'i-lucide-trash-2', action: { kind: 'request', label: t('remove_instruction'),
       requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH', body: { checkout_instructions: others } }],
@@ -158,10 +159,10 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
         { lead: [sharedLocationLine(sharedHomes, place.title, locale), t('location_sharing_lead')].filter(Boolean).join(' ') })
     }
     case 'wifi':
-      return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text'), text('wifi_password', t('wifi_password'), 'text', shared)])
-    case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea', shared)])
+      return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text', { boxed: 'alone' }), text('wifi_password', t('wifi_password'), 'text', { boxed: 'alone' })], shared)
+    case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea', { placeholder: t('house_manual_placeholder') })], shared)
     case 'directions': return form(t('directions'), base, [text('directions', t('directions'), 'textarea',
-      { placeholder: t('let_guests_know_how_to_get_to_your_place_include_any_tips_for_parking'), ...shared })])
+      { placeholder: t('let_guests_know_how_to_get_to_your_place_include_any_tips_for_parking') })], shared)
     // Airbnb's method sheet: how guests get inside.
     case 'check-in-method/method':
       // An imported home may have no method yet: its instructions and photos still save, and the method stays empty until one is chosen.
@@ -170,12 +171,12 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     // Airbnb 135: the instructions are their own sheet, the words and the photos that go with them.
     case 'check-in-method/instructions':
       return form(t('check_in_instructions'), checkIn, [text('check_in_instructions', t('check_in_instructions'), 'textarea',
-        { hide_label: true, placeholder: t('add_the_details_guests_need_to_get_inside'), hint: t('shared_with_guests_who_book_directly_once_confirmed_and_messaged_to_every_confirmed_guest') }),
+        { hide_label: true, placeholder: t('add_the_details_guests_need_to_get_inside') }),
       // Airbnb's Add a photo beside the words: a picture of a hard-to-find door or lockbox, private to the guests who can read the instructions.
       { key: 'check_in_photo_ids', label: t('photos_5e3147'), kind: 'photos', value: '', optional: true, values: privatePhotos.photos.map(photo => photo.id), max_items: MAX_ORDERED_MEDIA_ASSETS,
         display_urls: Object.fromEntries(privatePhotos.photos.map(photo => [photo.id, photo.url])),
         upload: { ...photoUpload(locale, privatePhotos.organizationId), path: `/api/editor/organizations/${encodeURIComponent(privatePhotos.organizationId)}/media/upload?check_in_product_id=${encodeURIComponent(productId)}`,
-          choose_label: t('add_photo') } }], { allow_unchanged: false })
+          choose_label: t('add_photo') } }], { allow_unchanged: false, sharing_note: t('shared_with_guests_who_book_directly_once_confirmed_and_messaged_to_every_confirmed_guest') })
     case 'check-in-method': {
       const method = home.check_in_method ? methods[home.check_in_method] : null
       const instructions = home.check_in_instructions

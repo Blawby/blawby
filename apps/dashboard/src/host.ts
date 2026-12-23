@@ -12,7 +12,7 @@ export { isUnreachable, message, readRefused, Said } from './catalog/ink'
 export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'artwork_style' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
   step_heading?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
@@ -73,8 +73,8 @@ export interface DashboardHost {
     switchWorkspace(organizationId: string | null, to: string): Promise<void>
     /** Better Auth makes `organizationId` the active organization, then the post-login route opens it. */
     enterOrganization(organizationId: string, target: { plan?: string; redirect?: string }): Promise<void> }
-  /** Better Auth Stripe's subscription calls for this business: change plan (Stripe checkout), keep a cancelled plan, open Stripe's billing portal. A host without them names billing on the web. */
-  billing?: { startCheckout(plan: string, service?: 'managed-ads' | 'strategy'): Promise<void>; restoreSubscription(): Promise<void>; openBillingPortal(): Promise<void> }
+  /** Better Auth Stripe's subscription calls for this business: change plan (Stripe checkout), keep a cancelled plan, open Stripe's billing portal. A checkout paid without leaving the app resolves with `returnTo`, the screen to open next. A host without them names billing on the web. */
+  billing?: { startCheckout(plan: string, returnTo?: string): Promise<string | undefined>; restoreSubscription(): Promise<void>; openBillingPortal(): Promise<void> }
   /** An organization a form created, reported to the host's analytics. */
   organizationCreated?(organizationId: string): void
   /** The device clipboard, for copying a link. */

@@ -626,7 +626,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       if (split && commit.kind !== 'submit_request') throw new Said(split.field.rich_text!.labels.split_failed)
       if (commit.kind === 'start_checkout') {
         if (!host.billing || !draft.plan) return false
-        await host.billing.startCheckout(draft.plan, commit.service)
+        const next = await host.billing.startCheckout(draft.plan, commit.return_to)
+        if (next) await host.openRoute({ to: next, presentation: 'page', replace: true })
         return true
       }
       const sourceFields = step?.controls ? [...doc.fields, ...steps?.slice(0, stepIndex + 1).flatMap(entry => entry.controls ?? []) ?? []] : doc.fields

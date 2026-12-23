@@ -226,7 +226,7 @@ export const platform: Platform = {
     await printItinerary(itinerary, catalog, locale)
   },
   billing: organization => ({
-    startCheckout: async (plan, service) => (await import('./web/actions')).startOrganizationCheckout(api, organization(), plan, service),
+    startCheckout: async (plan, returnTo) => { await (await import('./web/actions')).startOrganizationCheckout(api, organization(), plan, returnTo); return undefined },
     restoreSubscription: async () => { await authClient.subscription.restore({ referenceId: organization().id, customerType: 'organization' }, { throw: true }) },
     openBillingPortal: async () => (await import('./web/actions')).openBillingPortal(organization().id),
   }),

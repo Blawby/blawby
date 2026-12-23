@@ -191,6 +191,8 @@ export function buildStripeConnectOnboardingUrls(
   platformOrigin: string,
   organizationSlug: string,
   livemode: boolean,
+  /** The screen payout setup was opened from, which its return keeps. */
+  from?: string,
 ): { returnUrl: string; refreshUrl: string } {
   // Stripe accepts localhost return and refresh URLs in test mode.
   const origin = platformOriginUrl(platformOrigin, !livemode)
@@ -202,6 +204,7 @@ export function buildStripeConnectOnboardingUrls(
   returnUrl.searchParams.set('stripe_connect', 'returned')
   const refreshUrl = new URL('/api/dashboard/connect/refresh', origin)
   refreshUrl.searchParams.set('org', organizationSlug)
+  if (from) for (const url of [returnUrl, refreshUrl]) url.searchParams.set('from', from)
   return { returnUrl: returnUrl.toString(), refreshUrl: refreshUrl.toString() }
 }
 

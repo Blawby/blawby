@@ -5,9 +5,12 @@ import { readDashboardMemberResources, type MemberResources } from '~/server/uti
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { BATCH_VIEWER, assertOrganizationWideAccess, assertRoleAllows, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareServices } from '~/server/utils/organization-services'
+import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
+import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
 import { strategyFromAgreement } from '~/server/utils/strategy-service'
 import { prepareOrganizationBillingScreen, type OrganizationBillingStatus } from '~/server/utils/billing'
 import { integrationsQuery, integrationsFromRows } from '~/server/utils/organization-integrations'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import type { OrganizationIntegration } from '~/shared/organization-settings'
 import { services as offers, billingServiceScreen, BUSINESS_PLAN_ID, isNewSalePlan } from '~/shared/billing-model'
 
@@ -30,12 +33,15 @@ export function prepareBillingDocument() {
   const plan = prepareOrganizationBillingScreen({ sql: BATCH_VIEWER.organization })
   const integrations = integrationsQuery({ sql: BATCH_VIEWER.organization })
   return {
-    queries: [...plan.queries, integrations, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],
+    queries: [...plan.queries, integrations, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }), stripeConnectedAccountQuery({ sql: BATCH_VIEWER.organization })],
     async read({ organization, rows }: Pick<MemberResources, 'organization' | 'rows'>) {
       await assertRoleAllows({ ...organization, permissions: { billing: ['read'] } })
-      const [integrationRows, featureRows] = rows.slice(plan.queries.length)
+      const [integrationRows, featureRows, accountRows] = rows.slice(plan.queries.length)
       const stored = await plan.stored(rows.slice(0, plan.queries.length), organization)
-      return { ...stored, google_ads: integrationsFromRows(integrationRows!.results).find(row => row.provider === 'google_ads') ?? null,
+      const account = stripeConnectedAccountFromRow(accountRows!.results[0])
+      return { ...stored, organization_name: organization.name, vertical: normalizeVertical(organization.vertical) as OrganizationVertical,
+        payments: { entitled: getPlanEntitlements(stored.status.plan).payments === true, status: account?.status ?? null, can_connect: await roleAllows({ ...organization, permissions: { payments: ['integration'] } }) },
+        google_ads: integrationsFromRows(integrationRows!.results).find(row => row.provider === 'google_ads') ?? null,
         features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]) }
     },
   }

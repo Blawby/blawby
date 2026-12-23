@@ -9,9 +9,10 @@ import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStr
 import { dashboardAuthorizationUrl } from '~/server/utils/auth'
 import { queryFirst } from '~/server/db'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
+import { openedFrom } from '~/shared/dashboard-route'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 
-// Stripe-hosted onboarding: { country?, return_to?: "app" }. The dashboard returns to Payments; the iPhone app
+// Stripe-hosted onboarding: { country?, return_to?: "app", from? }. The dashboard returns to Payments, keeping `from`; the iPhone app
 // (return_to "app") to /app/return/payouts, which hands back to krabiclaw://payouts/<outcome>.
 export default defineHandler(async (event) => {
   requireFinancialBrowserOrAppRequest(event)
@@ -27,10 +28,12 @@ export default defineHandler(async (event) => {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Your account needs an email address before Stripe onboarding', data: { code: 'ACCOUNT_EMAIL_REQUIRED' } })
   }
 
-  const body = await readBody(event) as { country?: unknown; return_to?: unknown; fee_mode?: unknown; accept_fee_terms?: unknown; fee_terms_version?: unknown } | undefined
+  const body = await readBody(event) as { country?: unknown; return_to?: unknown; fee_mode?: unknown; accept_fee_terms?: unknown; fee_terms_version?: unknown; from?: unknown } | undefined
   if (body?.return_to !== undefined && body.return_to !== 'app') {
     throw new HTTPError({ statusCode: 422, statusMessage: 'return_to must be "app" when given', data: { code: 'VALIDATION_ERROR', field: 'return_to' } })
   }
+  const from = typeof body?.from === 'string' && openedFrom(organization.slug, body.from) ? body.from : undefined
+  if (body?.from !== undefined && !from) throw new HTTPError({ statusCode: 422, message: 'from must name a dashboard screen', data: { code: 'VALIDATION_ERROR', field: 'from' } })
   if (body?.fee_mode !== undefined && !isPaymentsFeeMode(body.fee_mode)) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })
   }
@@ -57,7 +60,7 @@ export default defineHandler(async (event) => {
     country: typeof body?.country === 'string' ? body.country : null,
     urls: body?.return_to === 'app'
       ? buildAppPayoutsOnboardingUrls(env.NUXT_PUBLIC_PLATFORM_DOMAIN)
-      : buildStripeConnectOnboardingUrls(env.NUXT_PUBLIC_PLATFORM_DOMAIN, organization.slug, organizationPaymentsLivemode(env, organization)),
+      : buildStripeConnectOnboardingUrls(env.NUXT_PUBLIC_PLATFORM_DOMAIN, organization.slug, organizationPaymentsLivemode(env, organization), from),
   })
   return jsonResponse({ success: true, account, onboarding_url: url })
 })

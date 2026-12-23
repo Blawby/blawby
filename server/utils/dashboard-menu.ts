@@ -18,7 +18,11 @@ import { arrivedEarnings } from '~/shared/earnings-display'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { paymentMoney } from '~/shared/payment-display'
-import { offerDestination, offerRow, offerSummary, planOffers } from '~/shared/offers'
+import { nextOffer, offerCard, planUpgradeDestination } from '~/shared/offers'
+import { BUSINESS_PLAN_ID } from '~/shared/billing-model'
+import { prepareServices } from '~/server/utils/organization-services'
+import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { platformText } from '~/shared/platform-locales'
@@ -78,7 +82,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   }), { query: `SELECT role, name, image FROM user WHERE id = ${BATCH_VIEWER.user}`, params: [] }, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }),
   // Support access lists accounts in Blawby's own workspace, which the platform administrator belongs to.
   { query: `SELECT o.slug FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ${BATCH_VIEWER.user} AND o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')}) ORDER BY o.slug LIMIT 1`, params: [...PLATFORM_THEME_IDS] },
-  billing.query]
+  stripeConnectedAccountQuery({ sql: BATCH_VIEWER.organization }), prepareServices({ sql: BATCH_VIEWER.organization }).query, billing.query]
   return { queries, async read(organization: DashboardOrganizationRow, userId: string, rows: D1Result[], options: { help_url: string; impersonated: boolean }) {
   const principal = { organizationId: organization.id, role: organization.role }
   const earningsAllowed = await roleAllows({ ...principal, permissions: { payments: ['read'] } })
@@ -109,10 +113,18 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
     team: await roleAllows({ ...principal, permissions: { members: ['read'] } }), invite: await roleAllows({ ...principal, permissions: { members: ['invite'] } }),
   }
   const base = `/dashboard/${encodeURIComponent(organization.slug)}`
-  const offered = await roleAllows({ ...principal, permissions: { billing: ['update'] } })
-    ? planOffers(getPlanEntitlements(billing.read(rows.at(-1)!, organization.id)), locale)[0] : null
-  const promo = offered && 'plan' in offered.unlock ? { id: offered.id, headline: offered.headline, summary: offerSummary(offered, locale),
-    illustration: offered.illustration, to: offerDestination(offered, base) } : null
+  const connectsPayments = await roleAllows({ ...principal, permissions: { payments: ['integration'] } })
+  const paymentsEntitled = getPlanEntitlements(billing.read(rows.at(-1)!, organization.id)).payments === true
+  const agreed = (rows.at(-2)!.results as Array<{ service: string }>).map(row => row.service)
+  const offered = nextOffer({
+    vertical: normalizeVertical(organization.vertical) as OrganizationVertical, payments_entitled: paymentsEntitled,
+    payments_status: stripeConnectedAccountFromRow(rows.at(-3)!.results[0])?.status ?? null,
+    services: { managed_ads: agreed.includes('managed_ads'), strategy: agreed.includes('strategy') },
+    can: { update_billing: await roleAllows({ ...principal, permissions: { billing: ['update'] } }), connect_payments: connectsPayments },
+  }, locale)
+  // The released native Menus draw the offer from here, and Android opens only the billing and payments pages it has screens for.
+  const promo = offered ? { id: offered.id, headline: offered.name, summary: offered.line, illustration: offered.illustration,
+    to: offered.id !== 'payments' ? `${base}/${offered.path}` : paymentsEntitled ? `${base}/payments/payout-method` : planUpgradeDestination(base, BUSINESS_PLAN_ID) } : null
   const destination = (id: string, label: string, icon: string, symbol: string, native: string, to = `${base}/${id}`) => ({ id, label, icon, symbol, native, to })
   const groups: CatalogRow[] = [
     ...(await roleAllows({ ...principal, permissions: { content: ['read'] } }) ? [destination('website', text('website'), 'i-lucide-panels-top-left', 'globe', 'website')] : []),
@@ -128,7 +140,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const workspaces: CatalogRow = { id: 'workspaces', label: text('switch_workspace'), summary: organization.name, icon: 'i-lucide-repeat-2',
     symbol: 'arrow.left.arrow.right', native: 'workspaces', to: `${base}/menu/organizations`, document: accountScreenReference(ACCOUNT_WORKSPACE_PICKER.to) }
   const help: CatalogRow = { id: 'help', label: text('help'), icon: 'i-lucide-circle-help', symbol: 'questionmark.circle', native: 'help', external_url: options.help_url }
-  const payments = await roleAllows({ ...principal, permissions: { payments: ['integration'] } })
+  const payments = connectsPayments
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null
   // On Blawby's own workspace the Platform accounts row is already there.
   const platformSlug = (rows[earned + 4 + insights.queries.length]!.results[0] as { slug: string } | undefined)?.slug
@@ -159,11 +171,11 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
     cards: [
       ...cards.map((card): CatalogRow => ({ id: card.id, label: card.title, symbol: card.symbol, to: `${base}/${card.id}`, native: card.id, photos: card.photos,
         ...(card.id === 'insights' ? { summary: reviews.count ? `${card.value} · ${card.detail}` : card.value } : { value: card.value, value_style: 'figure' as const, summary: card.detail }) })),
+      ...(offered ? [offerCard(offered, base, 'menu')] : []),
       ...(primary_action ? [{
         ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, filled: true as const, image: '/images/offers/create-listing.webp',
         image_fit: 'contain' as const, image_size: 64,
       }] : []),
-      ...(promo && offered ? [offerRow(offered, locale, promo.to)] : []),
     ],
     header_actions: [{ id: 'profile', label: platformText(locale, 'cms_metadata.account.personal_information'), summary: user.name, native: 'profile', avatar: true, image: user.image,
       image_size: 40, to: profileTo, icon: 'i-lucide-user', symbol: 'person.crop.circle', document: accountScreenReference(profileTo) }],

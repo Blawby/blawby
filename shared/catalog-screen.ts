@@ -107,7 +107,9 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   /** A file the reader saves: a CSV the server wrote (`text`) or one an endpoint answers with (`path`). */
   z.object({ kind: z.literal('download'), label: z.string(), filename: z.string(), path: z.optional(z.string().check(z.startsWith('/api/'))), text: z.optional(z.string()) }),
   /** Better Auth Stripe's subscription calls, made by the host that holds the session: checkout (a plan change), restoring a cancelled plan, Stripe's billing portal. */
-  z.object({ kind: z.literal('start_checkout'), label: z.string(), plan: z.string(), service: z.optional(z.enum(['managed-ads', 'strategy'])) }),
+  z.object({ kind: z.literal('start_checkout'), label: z.string(), plan: z.string(),
+    /** The screen that follows the purchase; without one it is Plan and billing. Leaving Stripe unpaid returns to the screen the checkout was started on. */
+    return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))) }),
   z.object({ kind: z.literal('restore_subscription'), label: z.string() }),
   z.object({ kind: z.literal('open_stripe_billing_portal'), label: z.string() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
@@ -638,6 +640,8 @@ const catalogScreenSchema = z.object({
   intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
   /** A picture centred above the rows, as Airbnb's house over Listing status. */
   artwork: z.optional(z.string()),
+  /** The picture fills a tinted panel across the top, and the screen's title in large type and its lead follow it in place of the header's. */
+  artwork_style: z.optional(z.literal('panel')),
   /** Photos shown across the top, one to a page. */
   /** The photos the screen opens with, one to a page, with what its previous and next buttons are called. */
   gallery: z.optional(z.object({ image_ratio: z.optional(z.number().check(z.positive())), label: z.string(), urls: z.array(z.string()), preview_urls: z.optional(z.array(z.nullable(z.string()))), previous_label: z.string(), next_label: z.string() })),
@@ -656,6 +660,8 @@ const catalogScreenSchema = z.object({
   rows: z.array(catalogRowSchema), cards: z.optional(z.array(catalogRowSchema)), fields: z.array(catalogFieldSchema),
   /** The pane header's actions, last the primary: a picture alone is a round button (its `menu` opens choices), a label alone a text button. */
   footer_action: z.optional(catalogRowSchema),
+  /** The screen's one step, filled and full width, kept at the foot while the screen scrolls: it opens `to` or runs `action`, its `summary` the small print over it. */
+  pinned_action: z.optional(catalogRowSchema),
   header_actions: z.optional(z.array(catalogRowSchema)), insights: z.optional(z.nullable(insightsIndexSchema)),
   permissions: z.optional(z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() })),
   footer_links: z.optional(z.array(z.object({ label: z.string(), to: z.string() }))),
@@ -751,7 +757,7 @@ const catalogScreenSchema = z.object({
   notification_control: z.optional(notificationControlSchema),
   commit: z.optional(z.discriminatedUnion('kind', [
     /** The plan the form's `plan` choice names, bought through the host's Better Auth Stripe checkout. */
-    z.object({ kind: z.literal('start_checkout'), service: z.optional(z.enum(['managed-ads', 'strategy'])) }),
+    z.object({ kind: z.literal('start_checkout'), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))) }),
     z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
     /** The business settings operation `update_organization_settings` (MCP) shares: each field's key is a dotted path into its body, merged over `base`. */
     z.object({ kind: z.literal('save_organization_settings'), path: z.string().check(z.startsWith('/api/dashboard/settings?org=')), method: z.literal('PATCH'),
@@ -948,7 +954,7 @@ export function shippingScreenEndpoint(slug: string, leaf: ShippingLeaf, params:
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'shipping', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
-export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'strategy' | 'managed-ads'
+export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'payments' | 'strategy' | 'managed-ads'
 export function billingScreenEndpoint(slug: string, leaf: BillingLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'billing', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }

@@ -13,7 +13,7 @@ import { shippingScreenPane, SHIPPING_LEAVES } from '~/server/utils/shipping-scr
 import { locationsScreenPane } from '~/server/utils/locations-screen'
 import { contentScreenPane } from '~/server/utils/content-screens'
 import { PAYMENTS_LEAVES, paymentsScreenPane, type PaymentsLeaf } from '~/server/utils/payments-screen'
-import { airbnbScreenPane, googleMapsScreenPane, integrationProvider, integrationScreenPane, vrboScreenPane } from '~/server/utils/integration-screen'
+import { airbnbScreenPane, googleMapsScreenPane, integrationProvider, integrationScreenPane, managedAdsStep, vrboScreenPane } from '~/server/utils/integration-screen'
 import { teamConversationPane } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
@@ -167,7 +167,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'integration' && query.provider === 'vrbo' ? vrboScreenPane(event, slug)
     : query.view === 'integration' && query.provider === 'google-maps' ? googleMapsScreenPane(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true')
     : query.view === 'integration' && typeof query.provider === 'string' && integrationProvider(query.provider)
-      ? integrationScreenPane(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads')
+      ? integrationScreenPane(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, managedAdsStep(slug, query))
     : query.view === 'hostaway-migration' ? hostawayScreenPane(event, slug)
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.category === 'string' ? query.category : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf)

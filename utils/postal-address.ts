@@ -27,6 +27,9 @@ export interface PostalAddress {
   postalCode?: string
 }
 
+/** The countries whose postal format has a neighbourhood or sub-district line: those with `%D` in Google's address data (chromium-i18n.appspot.com/ssl-address/data). */
+export const SUBLOCALITY_REGIONS = ['BR', 'CN', 'CO', 'IE', 'IR', 'KR', 'MX', 'MY', 'NG', 'NZ', 'PH', 'PK', 'TH', 'ZA']
+
 export const POSTAL_REGION_CODE_PATTERN = '^[A-Z]{2}$'
 
 const OPTIONAL_TEXT = ['languageCode', 'locality', 'sublocality', 'administrativeArea', 'postalCode'] as const

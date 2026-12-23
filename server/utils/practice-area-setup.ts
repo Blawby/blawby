@@ -13,7 +13,7 @@ import { requireTrimmedProductString } from '~/server/utils/product-validation'
 import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { isValidTimezone, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 import { creationRequestHash } from '~/server/utils/organization-events'
-import { offeringAddressFields, offeringHasStreetAddress, saveOfferingAddress } from '~/server/utils/offering-address'
+import { answeredAddressFields, offeringAddressFields, offeringHasStreetAddress, saveOfferingAddress } from '~/server/utils/offering-address'
 import {
   currencySymbol, invalidOfferingAnswer, offeringDestination, offeringField, offeringScreen, offeringSetupChanged,
   offeringTimezone, offeringToday, submittedValue, type OfferingSetupContext,
@@ -154,7 +154,7 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       title: t('offering_setup_office_address_prompt'),
       fields: offeringAddressFields(context, office?.address ?? null, {
         country: officeIntake?.country, city: officeIntake?.city, region: officeIntake?.region, postalCode: officeIntake?.postal_code,
-      }),
+      }, progress.partial?.['office-address']?.scope_id === office?.id ? progress.partial?.['office-address']?.values : undefined),
     },
     attorney: { title: t('offering_setup_attorney_prompt'), fields: [
       offeringField('attorney', t('offering_setup_attorney'), 'choice', attorney?.id, { choices: members.map(row => ({ value: row.id, label: row.name })) }),
@@ -232,8 +232,9 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
 
   if (exit && fields.some(field => !field.optional && !submittedValue(answer, field.key))) {
     if (partialStep && partialScope) {
-      const values = Object.fromEntries(fields.map(field => [field.key, submittedValue(answer, field.key)]))
-      if (fields.some(field => values[field.key] !== field.value)) {
+      const answered = step === 'office-address' ? answeredAddressFields(fields, answer) : fields
+      const values = Object.fromEntries(answered.map(field => [field.key, submittedValue(answer, field.key)]))
+      if (answered.some(field => values[field.key] !== field.value)) {
         await saveProgress({ partial: { ...progress.partial, [partialStep]: { scope_id: partialScope, values } } })
       }
     }

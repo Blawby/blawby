@@ -16,6 +16,8 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compac
   step_heading?: boolean
   /** The screen is drawing its two steps beside each other, each under its own heading and the first with Back, over the whole frame. */
   steps_beside?: boolean
+  /** A form in steps: its header closes it at every width, since its footer's Back only returns to the step before. */
+  in_steps?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
@@ -57,6 +59,8 @@ export interface DashboardHost {
   titled?(screen: CatalogHead): void
   /** The form's Save in the pane's header; a form that publishes adds Publish beside it as the primary action. */
   formCommit?(action: { label: string; disabled: boolean; busy: boolean; run(): void; publish?: { label: string; disabled: boolean; run(): void } } | undefined): void
+  /** A setup's Save & exit, in the pane's header on every step, as Airbnb's. */
+  formExit?(action: { label: string; disabled: boolean; run(): void } | undefined): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
   account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void>
     linkProvider(provider: 'apple' | 'google', returnPath: string): Promise<void>; revokeSession(token: string): Promise<void>

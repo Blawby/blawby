@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_WORKSPACE_PICKER, accountAvailabilityPath } from '../../shared/account-screen'
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
+import { captureWholePage } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
@@ -484,14 +485,49 @@ test('Catalog searches beyond the first page and opens the matching listing', as
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const root = `/dashboard/${tenant.slug}/products`
   await page.goto(root)
-  await expect(visibleRow(page, 'add-home')).toHaveAttribute('href', `${root}/new?kind=stay&setup=guided`)
+  // The header's one Add offers a home beside every other offering, and Search opens the box.
+  await expect(page.getByRole('heading', { name: 'Your listings', exact: true })).toBeVisible()
+  await page.getByTestId('dashboard-action-add').filter({ visible: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Add home', exact: true })).toHaveAttribute('href', `${root}/new?kind=stay&setup=guided`)
+  await expect(page.getByRole('menuitem', { name: 'Add offering', exact: true })).toHaveAttribute('href', `${root}/new`)
+  await page.getByTestId('dashboard-action-add').filter({ visible: true }).click()
+  await page.getByRole('link', { name: 'Search listings', exact: true }).click()
   await page.getByRole('searchbox', { name: 'Search listings', exact: true }).fill('Cabin 64')
   const result = page.getByTestId(`selector-item-${tenant.products['cabin-64']!.id}`).filter({ visible: true })
   await expect(result).toBeVisible()
   await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
-  await picture(page, info, 'catalog-stays')
-  await result.click()
-  await expect(page.getByRole('heading', { name: 'Listing editor', exact: true })).toBeVisible()
+  await captureWholePage(page, info.outputPath('menu-parity-catalog-stays-375.png'))
+  // The search is still there on the way back from a result, by the header's Back and by the browser's, and under another filter, at both widths.
+  for (const size of [{ width: 375, height: 844 }, { width: 1280, height: 900 }]) {
+    await page.setViewportSize(size)
+    for (const back of [() => page.getByTestId('dashboard-navbar-back').filter({ visible: true }).click(), () => page.goBack()]) {
+      await result.click()
+      await expect(page.getByRole('heading', { name: 'Listing editor', exact: true })).toBeVisible()
+      await back()
+      await expect(page.getByRole('searchbox', { name: 'Search listings', exact: true })).toHaveValue('Cabin 64')
+      await expect(result).toBeVisible()
+      await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
+      for (const [filter, address] of [['Places to stay', `${root}?kind=stay`], ['All', root]] as const) {
+        await page.getByRole('tab', { name: filter, exact: true }).filter({ visible: true }).click()
+        await expect(page).toHaveURL(address)
+        await expect(page.getByRole('searchbox', { name: 'Search listings', exact: true })).toHaveValue('Cabin 64')
+        await expect(result).toBeVisible()
+      }
+    }
+  }
+  await page.getByRole('button', { name: 'Close search', exact: true }).click()
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toBeVisible()
+  // The browser's Back out of the search forgets what was typed: opened again, the box is empty over the full list.
+  await page.getByRole('link', { name: 'Search listings', exact: true }).click()
+  await page.getByRole('searchbox', { name: 'Search listings', exact: true }).fill('Cabin 64')
+  await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
+  await page.goBack()
+  await expect(page).toHaveURL(root)
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Search listings', exact: true }).click()
+  await expect(page.getByRole('searchbox', { name: 'Search listings', exact: true })).toHaveValue('')
+  await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toBeVisible()
 })
 
 test('the listing scroll clears View and other Catalog filters expose their tools', async ({ page, baseURL }, info) => {
@@ -512,9 +548,10 @@ test('the listing scroll clears View and other Catalog filters expose their tool
   for (const [kind, add, search] of [['experience', 'Add experience', 'Search experiences'], ['item', 'Add product', 'Search products']]) {
     await page.goto(`${root}?kind=${kind}`)
     // The header's Add, not the empty state's action that goes to the same place.
-    const addLink = page.getByTestId('catalog-add').filter({ visible: true })
+    const addLink = page.getByTestId('dashboard-action-add').filter({ visible: true })
     await expect(addLink).toHaveAccessibleName(add)
     await expect(addLink).toHaveAttribute('href', `${root}/new?kind=${kind}`)
+    await page.getByRole('link', { name: search, exact: true }).click()
     await expect(page.getByRole('searchbox', { name: search, exact: true })).toBeVisible()
     await picture(page, info, `catalog-${kind}`)
   }
@@ -624,7 +661,7 @@ test('Hostaway starts without validation errors before the host supplies the exp
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Check the value in this field.', { exact: true })).toHaveCount(0)
-  await picture(page, info, 'hostaway-pristine')
+  await captureWholePage(page, info.outputPath('menu-parity-hostaway-pristine-375.png'))
 })
 
 test('public profile edits all authored fields together and reloads the saved profile', async ({ page, baseURL }, info) => {

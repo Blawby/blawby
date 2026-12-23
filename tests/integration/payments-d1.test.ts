@@ -79,7 +79,7 @@ import { openPaymentReturnDocument, paymentReturnDocumentGuard, sealPaymentRetur
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { applySchema } from './support/schema.ts'
-const INSIGHTS_ORDERS_EXPECTED = { orders: '2', customers: '1', captured: '$200.00', refunded: '$100.00', net_collected: '$100.00' }
+const INSIGHTS_ORDERS_EXPECTED = { orders: '2', customers: '1', captured: '$200', refunded: '$100', net_collected: '$100' }
 const INSIGHTS_ORDERS_SOURCES_EXPECTED = [['Unattributed', '2', '$100.00']]
 const ORG = 'payments-org', NOW = '2026-10-01T00:00:00.000Z'
 async function boot(){

@@ -206,7 +206,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
           })),
           { id: 'replace', group: 'export-settings', label: replace, action: action(replace, { operation: 'replace_address' }, text('replace_calendar_link_detail')) },
         ],
-        groups: [{ id: 'connections', label: text('connected_calendars') }, { id: 'export-settings', label: '' }],
+        groups: [{ id: 'connections', label: text('connected_calendars'), before_fields: true }, { id: 'export-settings', label: '' }],
         commit: { kind: 'submit_request', method: 'POST', path, base: { operation: 'add' }, success_key: 'message' },
       })
     } }

@@ -669,6 +669,8 @@ const catalogScreenSchema = z.object({
       save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), confirm: z.optional(confirmationSchema) })) })),
   groups: z.optional(z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.optional(z.boolean()), phone_footer: z.optional(z.literal(true)),
+    /** Its rows stand over the form: what a save there added is on screen beside the word that it was. */
+    before_fields: z.optional(z.literal(true)),
     /** The picture over a group’s empty label when it has no rows. */
     empty_illustration: z.optional(z.string()),
     /** Where the heading leads, as a calendar list's day opens that day. */

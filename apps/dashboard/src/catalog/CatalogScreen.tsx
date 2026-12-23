@@ -374,6 +374,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const phone = useWindowDimensions().width < 768
   const footerGroups = phone ? doc?.groups?.filter(group => group.phone_footer) : undefined
   const scrollGroups = phone || host.titled ? doc?.groups?.filter(group => !group.phone_footer) : doc?.groups
+  const rowGroups = (doc: CatalogScreenDocument, ink: CatalogInk, groups: CatalogScreenDocument['groups']) => <RowGroups doc={{ ...doc, groups }} ink={ink} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
+    anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />
+  const leadingGroups = scrollGroups?.filter(group => group.before_fields)
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
@@ -399,6 +402,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} hideTitle={Boolean(doc.business_calendar?.header)} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
+      {leadingGroups?.length ? rowGroups(doc, ink, leadingGroups) : null}
       {doc.link_cards_before_fields && <LinkCards doc={doc} host={host} ink={ink} />}
       {form}
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
@@ -406,8 +410,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
       {provided.failure && unreadable ? <CatalogReadPlaceholder unread={unreadable.title} unreadable={unreadable}
         retry={provided.retry} scheme={scheme} origin={host.apiBaseUrl} /> : <RowsFromState state={provided} ink={ink} />}
-      {doc.row_style === 'tiles' ? <RowTiles doc={doc} ink={ink} busy={busy} press={press} /> : !doc.selection && <RowGroups doc={{ ...doc, groups: scrollGroups }} ink={ink} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
-        anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />}
+      {doc.row_style === 'tiles' ? <RowTiles doc={doc} ink={ink} busy={busy} press={press} /> : !doc.selection && rowGroups(doc, ink, scrollGroups?.filter(group => !group.before_fields))}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}

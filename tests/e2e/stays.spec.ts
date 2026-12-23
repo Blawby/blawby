@@ -1563,6 +1563,7 @@ test('calendar settings show the home link and the reason an external calendar c
   const link = page.getByText(address, { exact: true })
   await expect(link).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible()
+  await expect(page.getByText('Connected calendars', { exact: true })).toHaveCount(0)
   const feed = await page.request.get(new URL(address).pathname)
   expect(feed.status()).toBe(200)
   expect(feed.headers()['content-type']).toBe('text/calendar; charset=utf-8')
@@ -1590,9 +1591,9 @@ test('calendar settings show the home link and the reason an external calendar c
         'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`], { stdio: 'pipe' })
   await page.reload()
   const failure = page.getByText('The calendar must list each stay separately.', { exact: true })
-  await failure.scrollIntoViewIfNeeded()
-  await expect(failure).toBeVisible()
-  await expect(page.getByText('Other website', { exact: true })).toBeVisible()
+  // The connected calendars stand over the form, on screen as the sheet opens.
+  await expect(failure).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText('Other website', { exact: true })).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: testInfo.outputPath('calendar-failed-read-375.png'), animations: 'disabled',
     mask: [link], maskColor: '#e5e7eb' })
 })

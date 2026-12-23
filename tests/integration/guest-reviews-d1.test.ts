@@ -15,7 +15,7 @@ import { listOrganizationReviews, setReviewStatus } from '../../server/utils/org
 import validateRoute from '../../server/api/public/review-requests/validate.get.ts'
 import submitRoute from '../../server/api/public/review-requests/submit.post.ts'
 import googleClickRoute from '../../server/api/public/review-requests/google-click.post.ts'
-import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -318,6 +318,9 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
       (error: { statusCode?: number }) => error.statusCode === 403)
 
     // The responsible host is told about the review on their visit; the unrelated member is not.
+    const alert = await db.prepare("SELECT json_extract(email_json, '$.message') AS message FROM guest_thread_deliveries WHERE purpose = 'owner_alert' AND email_json LIKE ? LIMIT 1").bind(`%${dinnerReviewId}%`).first<string>('message')
+    const reviewedOn = localDateAt(new Date(), organization.timezone)
+    assert.ok(alert?.includes(`review=${dinnerReviewId}`) && alert.includes(`start_date=${addLocalDays(reviewedOn, -29)}`) && alert.includes(`end_date=${reviewedOn}`), 'the link holds the days its review is in')
     const alerted = (await db.prepare(`SELECT json_extract(email_json, '$.message.to') AS recipient FROM guest_thread_deliveries WHERE purpose = 'owner_alert' ORDER BY recipient`).all<{ recipient: string }>()).results.map(row => row.recipient)
     assert.ok(alerted.includes('owner@proof.example') && alerted.includes('host@proof.example'))
     assert.equal(alerted.includes('other@proof.example'), false)

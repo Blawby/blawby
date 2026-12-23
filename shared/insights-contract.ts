@@ -204,7 +204,7 @@ export const insightsPageSchema = z.object({
       heading: text,
       read_more: text,
       show_all: text,
-      /** The 5-star share of each home rated in the period. */
+      /** The 5-star share of each home the filters keep; none for a home not rated in the period. */
       homes: z.optional(rowsList),
       reviews: z.array(z.object({
         id: z.string(),

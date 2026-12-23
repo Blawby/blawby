@@ -11,6 +11,7 @@ import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, supportsInsightsListingFilters, type InsightsComparison, type InsightsListingFilter, type InsightsOverview } from '~/shared/insights-contract'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { firstName } from '~/server/domain/guest-threads/presentation'
+import { unnamedReviewerKey } from '~/utils/vertical-copy'
 import { isStayAmenity, stayAmenities } from '~/shared/stay-listing'
 import { lastYear, lastYearBoundary } from '~/shared/calendar-date'
 import { localDateBounds, parseAnalyticsRange } from '~/server/utils/analytics-calendar'
@@ -83,7 +84,7 @@ const businessQuery = (organization: InsightsScope, listings = false): BatchQuer
     (SELECT json_group_array(json_object('id', id, 'title', title)) FROM business_locations WHERE organization_id = o.id) AS locations
     ${listings ? `, CASE WHEN o.vertical = 'lodging' THEN (
       SELECT json_group_array(json_object('id', p.id, 'name', p.name, 'bedrooms', ${listingBedrooms}, 'region', ${listingRegion},
-        'amenities', json((SELECT json_group_array(code) FROM (${listingAmenities}))), 'unit_id', c.unit_id,
+        'amenities', json((SELECT json_group_array(code) FROM (${listingAmenities}))), 'unit_id', c.unit_id, 'location_id', c.location_id, 'active', p.active,
         'image_url', (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
           JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id
           WHERE mp.id = ${productCoverPlacementIdSql('c.organization_id', 'c.product_id')})))
@@ -93,7 +94,7 @@ const businessQuery = (organization: InsightsScope, listings = false): BatchQuer
     FROM organization o WHERE o.id = ${organization.sql}`,
   params: organization.params
 })
-type ListingHome = { id: string; name: string; bedrooms: string | null; region: string | null; amenities: string[]; unit_id: string | null; image_url: string | null }
+type ListingHome = { id: string; name: string; bedrooms: string | null; region: string | null; amenities: string[]; unit_id: string | null; location_id: string | null; active: number; image_url: string | null }
 interface Business { homes?: ListingHome[]; vertical?: string; booked: InsightsKind[]; hasMenu: boolean; takesOrders: boolean; locations: Array<{ id: string; title: string }> }
 function business(row: Row | undefined): Business {
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Organization not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
@@ -336,9 +337,9 @@ function days(context: PageContext, prior = context.comparing) {
   }
 }
 
-/** Groups rows by offering, in the order of the measure, largest first. */
-function byOffering<T extends { product_id: string; product_name: string }>(rows: T[], values: (rows: T[]) => Array<number | null>) {
-  const groups = new Map<string, { label: string; rows: T[] }>()
+/** Groups rows by offering, in the order of the measure, largest first; `offerings` are there with or without rows. */
+function byOffering<T extends { product_id: string; product_name: string }>(rows: T[], values: (rows: T[]) => Array<number | null>, offerings: ReadonlyArray<{ id: string; name: string }> = []) {
+  const groups = new Map<string, { label: string; rows: T[] }>(offerings.map(({ id, name }) => [id, { label: name, rows: [] }]))
   for (const row of rows) {
     const group = groups.get(row.product_id) ?? { label: row.product_name, rows: [] }
     group.rows.push(row)
@@ -399,6 +400,19 @@ function listingScope(context: PageContext, organization: string, product: strin
       ${filters.map(({ param }) => `AND ${predicates[param]}`).join(' ')})`,
     params: filters.map(({ selected }) => JSON.stringify(selected)),
   }
+}
+
+/** The active homes the page's filters keep, from the business read; someone who reads only their own visits' reviews is not shown the rest. */
+function filteredHomes({ business, kind, locationId, listings = [], reader }: PageContext): ListingHome[] {
+  if (!reader.analytics || (kind !== 'all' && kind !== 'stay')) return []
+  const keeps: Record<InsightsListingFilter, (home: ListingHome, selected: string[]) => boolean> = {
+    product_id: (home, selected) => selected.includes(home.id),
+    bedrooms: (home, selected) => home.bedrooms !== null && selected.includes(home.bedrooms),
+    region: (home, selected) => home.region !== null && selected.includes(home.region),
+    amenities: (home, selected) => selected.every(code => home.amenities.includes(code)),
+  }
+  return (business.homes ?? []).filter(home => home.active === 1 && (!locationId || home.location_id === locationId)
+    && listings.every(({ param, selected }) => keeps[param](home, selected)))
 }
 
 function listingOptions(context: PageContext): NonNullable<InsightsPage['filters']['listings']> {
@@ -887,7 +901,7 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
         if (!day.has(date)) return []
         const scores = overview ? [] : JSON.parse(String(row.categories)) as Array<{ category: ReviewCategory; rating: number }>
         const review = {
-          id: String(row.id), author: text(row.author_name) ? firstName(String(row.author_name)) : '',
+          id: String(row.id), author: text(row.author_name)?.trim() ? firstName(String(row.author_name)) : platformText(locale, unnamedReviewerKey(context.business.vertical)),
           image_url: text(row.image_url), rating: num(row.rating),
           rating_label: platformText(locale, 'site.reviews.stars_aria', { rating: num(row.rating) }),
           status: Object.hasOwn(REVIEW_STATUS, String(row.status)) ? platformText(locale, REVIEW_STATUS[row.status as keyof typeof REVIEW_STATUS]) : null,
@@ -916,7 +930,7 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
         list: { kind: 'reviews', reviews: reviews.map(item => item.review), homes: homes.size ? {
           heading: platformText(locale, 'cms.home'), columns: [{ label: platformText(locale, 'cms.insights_5_star_ratings'), format: 'percent' }], offerings: true,
           rows: byOffering(rated.flatMap(review => review.product_id && homes.has(review.product_id)
-            ? [{ ...review, product_id: review.product_id, product_name: homes.get(review.product_id)! }] : []), group => [fiveStar(group)]),
+            ? [{ ...review, product_id: review.product_id, product_name: homes.get(review.product_id)! }] : []), group => [fiveStar(group)], filteredHomes(context)),
         } : undefined },
       }
     },

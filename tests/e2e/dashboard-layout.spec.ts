@@ -1733,7 +1733,19 @@ test('Insights compares the current and previous periods on a phone', async ({ p
     await expect(row.getByText(change, { exact: true })).toBeVisible()
     await expect(row.getByText(rate, { exact: true })).toBeVisible()
   }
+  const unrated = page.getByTestId(`insights-offering-${tenant.products['cabin-03']!.id}`)
+  await expect(unrated.getByText('—', { exact: true })).toHaveCount(2)
   await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.reload()
+  await expect(unrated).toBeVisible()
+  await captureWholePage(page, '.github/pr-evidence/insights-filters-compare/overall-1280.png')
+  // Reviews are counted every week, so their line runs through all of them.
+  await page.getByTestId('insights-metric-reviews').click()
+  await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
+  await captureWholePage(page, '.github/pr-evidence/insights-filters-compare/overall-reviews-1280.png')
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await open(page, `/dashboard/${tenant.slug}/insights/quality/overall-rating`)
 
   // The glyph opens the page list; its name is not drawn.
   await expect(page.getByText('Insights pages', { exact: true })).toHaveCount(0)
@@ -1770,6 +1782,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   const reviews = page.getByTestId('insights-reviews')
   const cards = reviews.getByTestId(/^insights-review-/)
   await expect(cards).toHaveCount(2)
+  await expect(cards.nth(0).getByText('Guest', { exact: true })).toBeVisible()
   await expect(cards.nth(0).getByText('★ 2', { exact: true })).toBeVisible()
   await expect(cards.nth(1).getByText('★ 5', { exact: true })).toBeVisible()
   await expect(reviews.getByText('The floors needed another pass.').first()).toBeVisible()
@@ -1794,6 +1807,9 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate`)
   await expect(unbooked).toHaveCount(0)
   await expect(page.getByTestId('insights-metric-nights_unbooked')).toContainText('Unbooked nights')
+  // What is under a home's name keeps to one line.
+  const booked = page.getByTestId(`insights-offering-${tenant.products['cabin-01']!.id}`).getByText(/^Nights booked · /)
+  expect((await booked.boundingBox())!.height).toBeLessThan(24)
   // From four weeks up a point is a week from Monday, the first cut to the range.
   const points = (days: number) => days < 28 ? days : Array.from({ length: days }, (_, back) => addLocalDays(today, -back))
     .filter((date, back) => back === days - 1 || new Date(`${date}T00:00:00Z`).getUTCDay() === 1).length

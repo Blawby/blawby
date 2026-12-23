@@ -202,7 +202,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     {item.progress ? <View style={{ marginTop: 'auto', gap: 6, paddingTop: 12 }}>
       <View accessibilityRole="progressbar" accessibilityLabel={item.progress.label} accessibilityValue={{ min: 0, max: item.progress.total, now: item.progress.completed }}
         style={{ height: 5, backgroundColor: ink.border, borderRadius: 3 }}>
-        <View style={{ height: 5, width: `${Math.round(item.progress.completed / item.progress.total * 100)}%`, backgroundColor: ink.rating_accent, borderRadius: 3 }} />
+        <View style={{ height: 5, width: `${Math.round(item.progress.completed / item.progress.total * 100)}%`, backgroundColor: ink.accent, borderRadius: 3 }} />
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: ink.secondary, fontSize: 12 }}>{item.progress.label}</Text>
@@ -511,7 +511,7 @@ function ReviewCard({ review, title, readMore, privateFeedback, marked, target, 
     <View style={styles.reviewer}>
       <Avatar image={review.image_url ? image(review.image_url).uri : null} label={review.author} size={44} ink={marked ? { ...colors, muted: colors.background } : colors} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        {review.author ? <Text style={{ color: colors.text, ...strongText }}>{review.author}</Text> : null}
+        <Text style={{ color: colors.text, ...strongText }}>{review.author}</Text>
         <Text style={{ color: colors.secondary }}>{review.line}</Text>
       </View>
     </View>
@@ -539,15 +539,18 @@ function ReviewCard({ review, title, readMore, privateFeedback, marked, target, 
 /** Homes and other offerings show their photo, their change and their number, a share in a ring; other tables show every column. */
 function Table({ table, colors }: { table: Pick<Extract<NonNullable<InsightsPage['list']>, { kind: 'rows' }>, 'heading' | 'columns' | 'rows' | 'empty' | 'rate_label' | 'change_label'>; colors: Colors }) {
   const image = useImage()
+  const phone = useWindowDimensions().width < 768
   if (table.rate_label) {
-    const label = (words: string) => <Text style={[styles.offeringCell, { color: colors.secondary, fontSize: 12, textTransform: 'uppercase' }]}>{words}</Text>
+    // On a phone the numbers keep to the width they need, so what is under a home's name has a line of its own.
+    const change = { width: phone ? 64 : 76 }, rate = { width: table.rows.some(row => row.share === undefined) ? 88 : phone ? 56 : 76 }
+    const label = (words: string, column: { width: number }) => <Text style={[styles.offeringCell, column, { color: colors.secondary, fontSize: 12, textTransform: 'uppercase' }]}>{words}</Text>
     return <View accessibilityRole="table" testID="insights-list">
-      <View style={[styles.offeringRow, { borderColor: colors.border, alignItems: 'flex-end' }]}>
+      <View style={[styles.offeringRow, phone && { gap: 8 }, { borderColor: colors.border, alignItems: 'flex-end' }]}>
         <Text accessibilityRole="header" style={[styles.listTitle, { flex: 1, color: colors.text }]}>{table.heading}</Text>
-        {table.change_label ? label(table.change_label) : null}
-        {label(table.rate_label)}
+        {table.change_label ? label(table.change_label, change) : null}
+        {label(table.rate_label, rate)}
       </View>
-      {table.rows.map(row => <View key={row.key} testID={`insights-offering-${row.key}`} style={[styles.offeringRow, { borderColor: colors.border }]}>
+      {table.rows.map(row => <View key={row.key} testID={`insights-offering-${row.key}`} style={[styles.offeringRow, phone && { gap: 8 }, { borderColor: colors.border }]}>
         {row.image_url === undefined ? null : <View style={[styles.offeringPhoto, { backgroundColor: colors.muted }]}>
           {row.image_url ? <Image accessibilityIgnoresInvertColors source={image(row.image_url)} resizeMode="cover" style={styles.offeringPhoto} /> : null}
         </View>}
@@ -555,8 +558,8 @@ function Table({ table, colors }: { table: Pick<Extract<NonNullable<InsightsPage
           <Text numberOfLines={2} style={{ color: colors.text, ...strongText }}>{row.label}</Text>
           {table.columns.slice(1).map((column, index) => <Text key={column.label} style={{ color: colors.secondary, fontSize: 12 }}>{column.label} · {row.cells[index + 1]}</Text>)}
         </View>
-        {table.change_label ? <Text style={[styles.offeringCell, { color: colors.text }]}>{row.change}</Text> : null}
-        <View style={[styles.offeringCell, { alignItems: 'center' }]}>
+        {table.change_label ? <Text style={[styles.offeringCell, change, { color: colors.text }]}>{row.change}</Text> : null}
+        <View style={[rate, { alignItems: 'center' }]}>
           {row.share === undefined ? <Text style={{ color: colors.text, textAlign: 'center', ...strongText }}>{row.cells[0]}</Text>
             : <Ring share={row.share ?? 0} size={52} stroke={4} colors={colors}><Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{row.cells[0]}</Text></Ring>}
         </View>
@@ -688,7 +691,7 @@ const styles = StyleSheet.create({
   showAll: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderRadius: 8, paddingHorizontal: 20 },
   offeringRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, paddingVertical: 12 },
   offeringPhoto: { width: 48, height: 48, borderRadius: 8, overflow: 'hidden' },
-  offeringCell: { width: 76, textAlign: 'center' },
+  offeringCell: { textAlign: 'center' },
   box: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, gap: 12 },
   tableRow: { flexDirection: 'row', borderBottomWidth: 1, paddingVertical: 8, gap: 8 },
   cell: { flex: 1 },

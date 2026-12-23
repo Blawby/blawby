@@ -186,6 +186,16 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(choice('English')).toBeVisible()
   await expect(select('Time zone')).toHaveCount(0)
   await advance('Back', 3, 5)
+  // A business picked from Google Maps fills the address. Edited by hand, the address is no longer that listing's, so the draft saved below imports nothing from it.
+  await advance('Back', 2, 5)
+  await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'mall', name: 'Harbour Mall', address_label: 'Krabi', business: true }] } }))
+  await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'TH', addressLines: [], locality: 'Krabi' }, timezone: 'Asia/Bangkok' } }))
+  await page.getByRole('searchbox', { name: 'Import from Google Maps', exact: true }).fill('Harbour Mall')
+  await page.getByRole('button', { name: 'Harbour Mall Krabi', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue('Harbour Mall')
+  await page.getByRole('textbox', { name: 'Business name' }).fill(name)
+  await advance('Next', 3, 5)
+  await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Krabi')
   await page.getByRole('textbox', { name: 'City or town' }).clear()
   await pick('Country / region', 'United States')
   await advance('Next', 4)
@@ -395,7 +405,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
       await expect.poll(() => button.evaluate(element => getComputedStyle(element).boxShadow)).toContain(background)
     }
   } finally { await recipePage.close() }
-  expect(placesRequests).toEqual([])
+  // Only the import searched Google Maps: typing the business name does not.
+  expect(placesRequests.map(url => new URL(url).pathname)).toEqual(['/api/dashboard/google-places/autocomplete', '/api/dashboard/google-places/details'])
 })
 
 test('Today resumes the activated restaurant menu without borrowing another business location', async ({ request, playwright, page, baseURL }, testInfo) => {

@@ -23,6 +23,23 @@ export function catalogListField(field: CatalogField, entries: readonly string[]
   return { key: field.key, section: field.section, value }
 }
 
+/**
+ * The form's values once `field` has changed. A key it clears is empty while any field that clears that key differs from its saved value. Back at the
+ * saved values, a cleared field returns to its own saved value, whatever was chosen meanwhile; a key that is no field (a pin's coordinates) was never in
+ * the draft, so once cleared it leaves the draft again and is not sent, and one set meanwhile (a pin a search placed) stays.
+ */
+export function applyClears(fields: readonly CatalogField[], field: CatalogField, values: Record<string, string>, saved: (field: CatalogField) => string) {
+  let next = { ...values }
+  const restored: string[] = []
+  for (const key of field.clears ?? []) {
+    const own = fields.find(other => other.key === key)
+    if (fields.some(other => other.clears?.includes(key) && (values[other.key] ?? '') !== saved(other))) next[key] = ''
+    else if (own) { next[key] = saved(own); restored.push(key) }
+    else if (next[key] === '') { next = Object.fromEntries(Object.entries(next).filter(([other]) => other !== key)); restored.push(key) }
+  }
+  return { values: next, restored }
+}
+
 /** Serialize visible fields and the request fragments owned by their selected choices. */
 export function catalogRequestBody(base: Record<string, unknown> | undefined, fields: readonly CatalogField[],
   sent: ReadonlyArray<{ key: string; value: unknown }>, draft: Readonly<Record<string, string>>, shown: (field: CatalogField) => boolean = () => true) {

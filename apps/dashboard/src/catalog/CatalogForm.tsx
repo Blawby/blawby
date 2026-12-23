@@ -6,7 +6,7 @@ import { resolveDashboardRoute } from '../../../../shared/dashboard-route'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View, ScrollView } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { catalogExitIsEmpty, catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
+import { applyClears, catalogExitIsEmpty, catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { approvalRoute, receiveRouteDraft, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -871,19 +871,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         else if (next) pinned.current.add(field.key)
       }
       let values: Record<string, string> = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets }
-      // What a field clears is cleared while any field that clears it differs from its saved value. Back at the saved values, a field it clears
-      // returns to its own saved value, whatever was chosen meanwhile; a key that is no field (a pin's coordinates) was never in the draft, so once
-      // cleared it leaves the draft again and is not sent, and one set meanwhile (a pin a search placed) stays.
       if (field.clears && current[field.key] !== next) {
-        const moved = formFields.some(other => other.clears && (values[other.key] ?? '') !== initialValue(other))
-        const unsent = new Set<string>()
-        for (const key of field.clears) {
-          const own = formFields.find(other => other.key === key)
-          if (moved) values[key] = ''
-          else if (own) { values[key] = initialValue(own); touched.current.delete(key) }
-          else if (values[key] === '') { unsent.add(key); touched.current.delete(key) }
-        }
-        if (unsent.size) values = Object.fromEntries(Object.entries(values).filter(([key]) => !unsent.has(key)))
+        const cleared = applyClears(formFields, field, values, initialValue)
+        values = cleared.values
+        for (const key of cleared.restored) touched.current.delete(key)
       }
       for (const other of fields) {
         if (!other.suggested_end || manualEnds.current.has(other.key) ||

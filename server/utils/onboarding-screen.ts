@@ -174,7 +174,7 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
     ...addressFields(locale, {
       keys: { country: key('country'), line: at => key(at ? 'address_line_2' : 'street_address'), sublocality: key('sublocality'), city: key('city'), region: key('region'), postal_code: key('postal_code') },
       value: { country: answers.country, lines: [details?.street_address ?? '', details?.address_line_2 ?? ''], sublocality: details?.sublocality || null, city: details?.city, region: details?.region, postal_code: details?.postal_code },
-      required: [], confirm: true, targets: { timezone: key('timezone') }, search: { key: key('address_search') },
+      required: [], confirm: true, targets: { timezone: key('timezone'), place_id: key('place_id') }, search: { key: key('address_search') },
       clears: part => part === 'country' ? [key('timezone'), key('currency')] : [],
     }),
     { key: key('timezone'), label: t('time_zone'), kind: 'select', value: zone,

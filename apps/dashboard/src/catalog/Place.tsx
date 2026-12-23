@@ -22,6 +22,8 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
   opened: boolean; open(): void; disabled: boolean; ink: CatalogInk }) {
   const say = useMessage(undefined, host)
   const place = field.place!
+  // Only a search for the business itself names a listing to import from. An address search fills the address, even where Google knows a business there.
+  const listing = place.purpose !== 'address'
   const [text, setText] = useState(value)
   const [suggestions, setSuggestions] = useState<Suggestion[]>()
   const [busy, setBusy] = useState(false)
@@ -35,7 +37,7 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
   useEffect(() => () => { latest.current++; if (timer.current) clearTimeout(timer.current) }, [])
   function type(next: string) {
     setText(next)
-    setValues({ [field.key]: next.slice(0, 200), ...Object.fromEntries([place.targets.place_id, place.targets.pin].filter((key): key is string => Boolean(key)).map(key => [key, ''])) })
+    setValues({ [field.key]: next.slice(0, 200), ...Object.fromEntries([listing ? place.targets.place_id : undefined, place.targets.pin].filter((key): key is string => Boolean(key)).map(key => [key, ''])) })
     if (next === chosen.current) return
     chosen.current = null
     if (timer.current) clearTimeout(timer.current)
@@ -77,8 +79,7 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
       if (t.address) fill[t.address] = t.address_line_2 ? lines[0] ?? '' : lines.join(', ')
       if (t.address_line_2) fill[t.address_line_2] = lines.slice(1).join(', ')
       if (t.name && !here) fill[t.name] = name
-      // Only a business is a place to import from; an address, or the reader's position, leaves none behind.
-      if (t.place_id) fill[t.place_id] = 'business' in suggestion && suggestion.business ? suggestion.google_place_id : ''
+      if (t.place_id) fill[t.place_id] = listing && 'business' in suggestion && suggestion.business ? suggestion.google_place_id : ''
       if (t.city) fill[t.city] = typeof address.locality === 'string' ? address.locality : ''
       if (t.state) fill[t.state] = typeof address.administrativeArea === 'string' ? address.administrativeArea : ''
       if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
@@ -115,7 +116,7 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
     } catch { if (request === latest.current) setLocationMessage(control.failed) } finally { if (request === latest.current) setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
-    <SearchField label={field.label} placeholder={field.placeholder} value={text} setValue={type} autoFocus={!place.targets.place_id && !field.display_only} disabled={disabled} ink={ink} />
+    <SearchField label={field.label} placeholder={field.placeholder} value={text} setValue={type} autoFocus={!listing && !field.display_only} disabled={disabled} ink={ink} />
     {busy ? <ActivityIndicator /> : null}
     {place.current_location && !suggestions?.length && !(place.fields && opened) ? <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void currentLocation()} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <View style={{ width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}><Navigation size={20} color={ink.text} /></View>

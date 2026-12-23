@@ -284,7 +284,7 @@ export function stayPaymentTaskQueries(input: {
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, timezone, due_at, status, dedupe_key, version, created_at, updated_at)
       SELECT json_extract(value, '$.id'), ?, '${PAYMENT_TASK_KIND}', 'booking', ?, ?, ?, json_extract(value, '$.due_at'), 'open', ? || json_extract(value, '$.key'), 1, ?, ?
         FROM json_each(?) WHERE 1 = 1${guard}
-      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, due_at = excluded.due_at, version = tasks.version + 1, updated_at = excluded.updated_at
+      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, due_at = excluded.due_at, timezone = excluded.timezone, version = tasks.version + 1, updated_at = excluded.updated_at
         WHERE tasks.status <> 'open' OR tasks.due_at IS NOT excluded.due_at`,
     params: [organizationId, stay.id, stay.product_id, stay.timezone, prefix, now, now, rows, ...guardParams],
   }, {

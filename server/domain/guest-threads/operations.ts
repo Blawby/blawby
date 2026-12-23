@@ -528,7 +528,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   if (!thread) return { ok: false, status: 404, reason: 'thread_not_found' }
   if (thread.id !== threadId || thread.organization_id !== organizationId) throw new Error('The authorized conversation does not match the reply')
   const guard = conversationMessageGuard(thread, actorUserId, 'member')
-  if (scheduledId !== null && (!scheduled || !['sending', 'failed', 'needs_review', 'sent'].includes(scheduled.status)
+  if (scheduledId !== null && (!scheduled || !['sending', 'failed', 'sent'].includes(scheduled.status)
     || scheduled.body !== body || scheduled.author_user_id !== (recorded?.author_user_id ?? actorUserId)
     || (recorded && (recorded.conversation_id !== threadId || recorded.event_name !== MEMBER_REPLY_EVENT))
     || (scheduled.message_id !== null && scheduled.message_id !== recorded?.id))) {

@@ -22,7 +22,7 @@ export type AgendaScreen = z.infer<typeof agendaScreenSchema>
 export type NotificationSheet = NonNullable<AgendaScreen['sheet']>
 
 export const todayScreenResponseSchema = z.object({
-  screen: agendaScreenSchema,
+  screen: agendaScreenSchema, has_today_work: z.optional(z.boolean()),
 })
 export type TodayScreenResponse = z.infer<typeof todayScreenResponseSchema>
 export const TODAY_REFRESH_INTERVAL_SECONDS = 60

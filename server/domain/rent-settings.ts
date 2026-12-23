@@ -77,7 +77,9 @@ type RentSettingWrite = {
   value: NonNullable<RentSettings[keyof RentSettings]> | null; expectedSession?: string | null
 }
 
-/** One setting's write, for the batch of the operation it belongs to. It changes no row once the reservation has changed. */
+export const rentSettingRefused = () => new HTTPError({ statusCode: 409, message: 'The reservation changed. Reload it and try again.' })
+
+/** One rent setting as a statement for the batch of the operation that changes it; it writes no row when the reservation changed. */
 export function rentSettingQuery(input: RentSettingWrite): BatchQuery {
   const key = '$.' + input.key
   return { query: `UPDATE bookings SET rent_settings_json=CASE WHEN ? IS NULL
@@ -90,6 +92,5 @@ export function rentSettingQuery(input: RentSettingWrite): BatchQuery {
 
 export async function writeRentSetting(db: DbClient, input: RentSettingWrite) {
   const { query, params } = rentSettingQuery(input)
-  const result = await execute(db, query, params)
-  if (result.meta.changes !== 1) throw new HTTPError({ statusCode: 409, message: 'The reservation changed. Reload it and try again.' })
+  if ((await execute(db, query, params)).meta.changes !== 1) throw rentSettingRefused()
 }

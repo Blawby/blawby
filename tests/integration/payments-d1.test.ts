@@ -1621,7 +1621,7 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
     const outcome = await db.prepare('SELECT status,error_code,reason FROM scheduled_guest_messages WHERE id=?').bind(reminder.id)
       .first<{ status: string; error_code: string; reason: string }>()
     assert.equal(outcome?.status, 'failed')
-    assert.equal(outcome?.error_code, 'SCHEDULED_MESSAGE_DELIVERY_FAILED')
+    assert.equal(outcome?.error_code, 'DELIVERY_FAILED')
     assert.match(outcome?.reason ?? '', failure.message)
   }
  } finally { await runtime.dispose() }
@@ -1872,7 +1872,7 @@ test('a request that is refused changes nothing the guest has, and one the datab
   await db.prepare(`INSERT INTO scheduled_guest_messages(id,organization_id,product_id,booking_id,template_title,template_version,body,due_at,timezone,status,created_at,updated_at)
     VALUES(?,?,'ask-home',?,'Rent reminder',1,'Rent reminder',?,'UTC','pending',?,?)`).bind(reminder, ORG, bookingId, `${day(-1).slice(0, 8)}04T10:00:00.000Z`, NOW, NOW).run()
   assert.equal((await sendDueOutbox(db, env, ORG, new Date().toISOString())).failed, 1)
-  assert.deepEqual(await db.prepare('SELECT status, error_code, error_field FROM scheduled_guest_messages WHERE id=?').bind(reminder).first(), { status: 'failed', error_code: 'SCHEDULED_MESSAGE_DELIVERY_FAILED', error_field: 'invoice' })
+  assert.deepEqual(await db.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id=?').bind(reminder).first(), { status: 'failed', reason: 'Stripe closed the invoice for the money you requested. Request money again.' })
 
   // The guest pays the open request as another is about to replace it: the new one is closed, nothing is written, and the payment is recorded.
   await ask('third', 150000)

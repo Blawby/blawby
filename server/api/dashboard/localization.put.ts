@@ -4,6 +4,7 @@ import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { writeTranslation, type TranslationValues } from '~/server/utils/dashboard-localization'
 import { translationTarget } from '~/server/utils/dashboard-localization-request'
 import { assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { applicationLocale } from '~/server/utils/localization'
 import { isDemoOrganization } from '~/shared/demo'
 import { hasPlatformEventPermission } from '~/server/utils/platform-admin-users'
 import { isRecord } from '~/server/utils/type-guards'
@@ -18,6 +19,6 @@ export default defineHandler(async (event) => {
   }
   const body = await readRequiredBody<Record<string, unknown>>(event)
   if (!isRecord(body.values)) throw new HTTPError({ statusCode: 400, message: 'Values are required', data: { code: 'INVALID_LOCALIZATION_REQUEST' } })
-  await writeTranslation(context.env, context.db, translationTarget(context.organization.id, body), body.values as TranslationValues, typeof body.revision === 'string' ? body.revision : undefined, context.userId)
+  await writeTranslation(context.env, context.db, translationTarget(context.organization.id, body), body.values as TranslationValues, typeof body.revision === 'string' ? body.revision : undefined, context.userId, applicationLocale(event))
   return jsonResponse({ success: true })
 })

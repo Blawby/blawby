@@ -31,6 +31,10 @@ function identity(path: string): string {
     || view === 'locations' && leaf === 'index' || view === 'content' && leaf === 'reviews' || view === 'menu')) {
     return JSON.stringify([url.pathname, query.get('org'), view, leaf])
   }
+  // An article and each of its settings are one record.
+  if (url.pathname === '/api/dashboard/catalog' && view === 'content' && leaf === 'article') {
+    return JSON.stringify([url.pathname, query.get('org'), view, leaf, query.get('post_id')])
+  }
   if (url.pathname.startsWith('/api/dashboard/insights/')) {
     return JSON.stringify([url.pathname, query.get('org')])
   }

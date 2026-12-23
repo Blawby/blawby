@@ -3,7 +3,10 @@
     <header v-if="showHeader" class="blog-article-header mb-10">
       <!-- The category is the site's navigation, so the article does not repeat it. -->
       <h1 class="text-4xl font-bold leading-tight sm:text-5xl">{{ title }}</h1>
-      <ContentVideoEmbed v-if="leadVideo" :url="leadVideo.data.url" :title="String(leadVideo.data.title || '')" class="mt-6 rounded-2xl" />
+      <figure v-if="leadVideo" class="mt-6 space-y-3">
+        <ContentVideoEmbed :url="leadVideo.data.url" :title="String(leadVideo.data.title || '')" class="rounded-2xl" />
+        <figcaption v-if="leadVideo.data.caption" class="text-center text-sm opacity-70">{{ leadVideo.data.caption }}</figcaption>
+      </figure>
       <p v-if="excerpt" class="mt-5 text-xl leading-relaxed opacity-75">{{ excerpt }}</p>
       <!--
         Who wrote it, then one date and the read time, on one line. The date is
@@ -72,12 +75,15 @@
             <p v-if="step.text">{{ step.text }}</p>
           </li>
         </ol>
-        <div v-else-if="block.type === 'gallery'" class="grid gap-4 sm:grid-cols-2">
-          <figure v-for="(item, itemIndex) in galleryItems(block)" :key="item.asset_id || itemIndex" class="space-y-2">
-            <img v-if="item.public_url || item.thumbnail_url" :src="String(item.public_url || item.thumbnail_url)" :alt="String(item.alt_text || '')" class="aspect-video w-full rounded-lg object-cover">
-            <figcaption v-if="item.caption" class="text-sm opacity-70">{{ item.caption }}</figcaption>
-          </figure>
-        </div>
+        <figure v-else-if="block.type === 'gallery'" class="space-y-3">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <figure v-for="(item, itemIndex) in galleryItems(block)" :key="item.asset_id || itemIndex" class="space-y-2">
+              <img v-if="item.public_url || item.thumbnail_url" :src="String(item.public_url || item.thumbnail_url)" :alt="String(item.alt_text || '')" class="aspect-video w-full rounded-lg object-cover">
+              <figcaption v-if="item.caption" class="text-sm opacity-70">{{ item.caption }}</figcaption>
+            </figure>
+          </div>
+          <figcaption v-if="block.data.caption" class="text-center text-sm opacity-70">{{ block.data.caption }}</figcaption>
+        </figure>
         <TenantSubscribeBlock v-else-if="block.type === 'subscribe'" :block="subscribeBlock(block)" />
         <ContentAiAssistanceSection v-else-if="block.type === 'ai_assistance' && aiAssistanceProps(block)" v-bind="aiAssistanceProps(block)!" />
         <aside v-else-if="block.type === 'callout'" class="rounded-xl border border-current/15 bg-current/5 p-5">

@@ -820,6 +820,11 @@ function blockDefinitionWithMetadata(
 }
 
 
+/** A link a page cannot open, so an editor can say so in its own words. */
+export class InvalidSiteLinkError extends Error {
+  constructor() { super('Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.') }
+}
+
 export function validateContentBlockData(type: string, data: Record<string, unknown>): Record<string, unknown> {
   const fields = tenantPageBlockRegistry()[type as TenantPageBlockType]?.fields
   if (!fields) throw new Error(`Block type ${type} is not registered.`)
@@ -830,13 +835,14 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
         marked.walkTokens(marked.lexer(value), token => {
           if (token.type === 'link' && !isSiteLink(token.href)
             || token.type === 'html' && [...token.text.matchAll(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)].some(match => !isSiteLink(decodeHtmlEntities(match[1] ?? match[2] ?? match[3] ?? '')))) {
-            throw new Error('Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.')
+            throw new InvalidSiteLinkError()
           }
         })
       }
       if (field.kind === 'url' && typeof value === 'string' && value) {
         const video = key === 'video_url' || type === 'video' && key === 'url'
-        if (video ? !youTubeVideoId(value) : !isSiteLink(value)) throw new Error(video ? 'Enter a YouTube video link.' : 'Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.')
+        if (video && !youTubeVideoId(value)) throw new Error('Enter a YouTube video link.')
+        if (!video && !isSiteLink(value)) throw new InvalidSiteLinkError()
       }
       if (field.of && value && typeof value === 'object') {
         for (const item of Array.isArray(value) ? value : [value]) if (item && typeof item === 'object') checkLinks(field.of, item as Record<string, unknown>)

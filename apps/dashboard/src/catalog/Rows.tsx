@@ -40,9 +40,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         <Text style={inlineLink}>{row.label}</Text>
       </Pressable>
       <DocumentSheet visible={open} sheet={{ id: 'catalog-explanation', accessibility_label: title, close_label, compact_below: 768, max_width: 480, corner_radius: 20 }}
-        colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={() => setOpen(false)}>
-        {() => <View accessibilityViewIsModal style={{ width: '100%', padding: 24, gap: 12 }}>
-          <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, fontWeight: '600' as const }}>{title}</Text>
+        ink={ink} busy={false} dismiss={() => setOpen(false)}>
+        {() => <View style={{ width: '100%', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 24 }}>
           <Text style={{ ...bodyText, lineHeight: doc.presentation.body_size * 1.5 }}>{detail}</Text>
         </View>}
       </DocumentSheet>
@@ -81,6 +80,18 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, lineHeight: doc.presentation.body_size * 1.5, textAlign: last ? 'right' : 'left', marginTop: 4 }}>{column.value}</Text>
       </View> })}
   </Pressable>
+  if (doc.row_style === 'values') {
+    // A setting: what it is in grey, what it is set to in bold at the row's end, or only its name where the row is a deed.
+    const words = { fontSize: doc.presentation.body_size + 1, lineHeight: 22 }
+    const toned = row.status ? tones(ink)[row.status] : undefined
+    return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, row.value].filter(Boolean).join(' ')} disabled={busy || !row.to && !row.action} aria-disabled={busy} {...(row.to ? link(row.to, () => press(row)) : row.action ? { role: 'button' as const, onPress: () => press(row) } : {})}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, paddingVertical: 12, borderBottomWidth: row.value === undefined ? 0 : 1, borderBottomColor: ink.border }}>
+      <Text style={{ ...words, flexShrink: row.value === undefined ? 1 : 0, maxWidth: row.value === undefined ? undefined : '50%', color: row.value === undefined ? toned ?? ink.text : ink.secondary, fontWeight: row.value === undefined ? '500' as const : '400' as const }}>{row.label}</Text>
+      {row.value === undefined ? null : <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 16 }}>
+        {row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode="cover" style={{ width: 72, height: 48, borderRadius: 8, backgroundColor: ink.muted }} /> : null}
+        <Text numberOfLines={1} style={{ ...words, flexShrink: 1, textAlign: 'right', color: toned ?? ink.text, fontWeight: '600' as const, ...row.image !== undefined && { textDecorationLine: 'underline' as const } }}>{row.value}</Text></View>}
+    </Pressable>
+  }
   if (row.checked !== undefined) return <ToggleRow compact={doc.compact_sheet} label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)
@@ -118,7 +129,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <Clamped text={row.label} lines={row.clamp?.lines ?? 4} open={expanded} measured={setClipped} style={bodyText} />
     {row.clamp && clipped && !expanded ? <Pressable accessibilityRole="button" onPress={() => setExpanded(true)}><Text style={{ color: ink.text, textDecorationLine: 'underline', fontWeight: '600' }}>{row.clamp.more}</Text></Pressable> : null}
   </View>
-  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.accessible_label ? [row.accessible_label, waiting && shown].filter(Boolean).join(' ') : (row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label].filter(Boolean).join(' '))}
+  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : valueCard

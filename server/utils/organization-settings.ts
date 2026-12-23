@@ -192,8 +192,8 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
            CASE WHEN json_type(o.consultation_settings_json) = 'object' THEN json_extract(o.consultation_settings_json, '$.mode') END AS consultation_mode,
            strftime('%Y-%m-%dT%H:%M:%fZ', o."createdAt", 'unixepoch') AS created_at, o.updated_at,
            vertical, theme_id,
-           COALESCE(NULLIF((SELECT COUNT(*) FROM reviews WHERE organization_id = o.id AND status = 'approved'), 0), (SELECT SUM(review_count) FROM business_locations WHERE organization_id = o.id AND status = 'active'), 0) AS reviews_count,
-           COALESCE((SELECT ROUND(AVG(rating), 2) FROM reviews WHERE organization_id = o.id AND status = 'approved'), (SELECT ROUND(AVG(rating), 2) FROM business_locations WHERE organization_id = o.id AND status = 'active' AND rating > 0), 0) AS average_rating
+           (SELECT COUNT(*) FROM reviews WHERE organization_id = o.id AND status = 'approved') AS reviews_count,
+           (SELECT ROUND(AVG(rating), 2) FROM reviews WHERE organization_id = o.id AND status = 'approved') AS average_rating
     FROM organization o WHERE o.id = ${org}
   `, params },
   mediaPlacementsQuery({ organizationId, ownerType: 'organization', owners: { sql: `SELECT ${org}`, params } }),
@@ -284,8 +284,8 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       navigation_revision: siteNavigationRevision(navigation),
       integrations: connections.read(integrationRows),
       vertical: updatedOrganization.vertical,
-      reviews_count: Number(updatedOrganization.reviews_count || 0),
-      average_rating: Number(updatedOrganization.average_rating || 0),
+      reviews_count: Number(updatedOrganization.reviews_count),
+      average_rating: updatedOrganization.average_rating,
       created_at: updatedOrganization.created_at,
       updated_at: updatedOrganization.updated_at,
     }

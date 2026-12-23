@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:636178c5d7a24418846c579d11c2584d51a97d56be3e3a55c3801393c3c038bd",
-  "documentationFingerprint": "sha256:d3a8d3eb4cbb8d71be7f170fcd288f633b195f379e7c74d13dcdb8b224973794",
+  "documentationFingerprint": "sha256:a9dcb8a90e4cd82f5477167a4f51bb3819c17f614dfc404a714ad5628f75291d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -14170,12 +14170,14 @@
                 ]
               },
               "rating": {
+                "description": "The Google Maps listing’s rating, as last synced. The website shows the rating of the reviews the business approved.",
                 "type": [
                   "number",
                   "null"
                 ]
               },
               "review_count": {
+                "description": "How many ratings the Google Maps listing has, as last synced.",
                 "type": [
                   "number",
                   "null"
@@ -56154,12 +56156,14 @@
                 ]
               },
               "rating": {
+                "description": "The Google Maps listing’s rating, as last synced. The website shows the rating of the reviews the business approved.",
                 "type": [
                   "number",
                   "null"
                 ]
               },
               "review_count": {
+                "description": "How many ratings the Google Maps listing has, as last synced.",
                 "type": [
                   "number",
                   "null"
@@ -87103,12 +87107,14 @@
                 ]
               },
               "rating": {
+                "description": "The Google Maps listing’s rating, as last synced. The website shows the rating of the reviews the business approved.",
                 "type": [
                   "number",
                   "null"
                 ]
               },
               "review_count": {
+                "description": "How many ratings the Google Maps listing has, as last synced.",
                 "type": [
                   "number",
                   "null"
@@ -126158,12 +126164,14 @@
                 ]
               },
               "rating": {
+                "description": "The Google Maps listing’s rating, as last synced. The website shows the rating of the reviews the business approved.",
                 "type": [
                   "number",
                   "null"
                 ]
               },
               "review_count": {
+                "description": "How many ratings the Google Maps listing has, as last synced.",
                 "type": [
                   "number",
                   "null"
@@ -145728,7 +145736,7 @@
       },
       "toolContracts": {
         "attach_media": "sha256:07f1f9444ab9145a227d00f97b1792f67d99483cbb0437aa80b69cfe02bdff12",
-        "get_location": "sha256:928b15482adaf3caf6b866f0487682137eaaa23aa6d9b10dc19a7f7998d334cf",
+        "get_location": "sha256:507a6a9c7fe46c76f4ffaabbee690088632fc7f7e8ad463d7f494ee0dc12b941",
         "get_post": "sha256:f6ab9824ebd0888c3236b8001c14920d4eddd991381d17910c0f36cd25d53799",
         "get_product": "sha256:7e0b9185792db6f6570ddca50d79f08fa409a3fa8441c54b2a7410ee521588b4",
         "get_site_page": "sha256:6f9c89175c6e72d8c7412d9b808c26e3312e4e74a13a98a27693309caf99e687",
@@ -145771,7 +145779,7 @@
         "text": "Use get_workspace_context, list_products, get_product and list_product_booking_sessions to read the public offering, booking readiness and actual availability. Use list_locations and get_location for location hours; a restaurant's tables are a table product at each location, read with get_product like any offering. Identify what prevents guests from booking and ask for missing business facts. Use update_product with booking setup, set_product_booking_config or replace_product_weekly_schedule (a table's seatings are a start every interval through each service) for the changes the user requests. Read back readiness, available times and the public result."
       },
       "toolContracts": {
-        "get_location": "sha256:928b15482adaf3caf6b866f0487682137eaaa23aa6d9b10dc19a7f7998d334cf",
+        "get_location": "sha256:507a6a9c7fe46c76f4ffaabbee690088632fc7f7e8ad463d7f494ee0dc12b941",
         "get_product": "sha256:7e0b9185792db6f6570ddca50d79f08fa409a3fa8441c54b2a7410ee521588b4",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:089003b048f6fae35604baa828001a96970f0619d3fa3f0f83ded664c6cf6649",

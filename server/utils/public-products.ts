@@ -5,7 +5,8 @@ import type { GoogleReviewMetadata } from '~/shared/google-review'
 import type { PublicLocationDisclosure } from '~/types/public-location'
 import { projectPublicLocation, type PublicLocationPrivacySource } from '~/shared/location-sharing'
 import { projectPublicLocationReview, publicLocationPrivacySql } from '~/server/utils/public-location-privacy'
-import { queryAll, queryFirst, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { publicReviewAggregateQuery, readPublicReviewAggregate, type PublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { readPublicBookingSessions } from '~/server/utils/public-session-booking'
 import { hydrateProductMedia, listCollections, listLocationProducts, listOrganizationProducts, publicProduct } from '~/server/utils/product-management'
 import { assertProductKind } from '~/shared/product-details'
@@ -132,6 +133,7 @@ export interface PublicProductDetailPayload {
   vertical: string
   organization_name: string
   reviews: PublicProductReview[]
+  reviews_aggregate: PublicReviewAggregate | null
   booking: PublicProductBooking | null
   sessions: PublicProductSession[]
   collection_name: string
@@ -368,7 +370,7 @@ async function projectPublicOffering(
 export async function publicProductDetailPayload(db: DbClient, env: CloudflareEnv, detail: PublicProductDetail, previewAuthorized = false): Promise<PublicProductDetailPayload> {
   const memberships = new Set(detail.product.collections.map(entry => entry.collection_id))
   const collection = detail.collections.find(collection => memberships.has(collection.id))
-  const [reviews, sessions, staySetup, stayPolicy] = await Promise.all([
+  const [{ reviews, aggregate }, sessions, staySetup, stayPolicy] = await Promise.all([
     loadPublicProductReviews(db, detail),
     loadPublicProductSessions(db, detail, env, previewAuthorized),
     detail.product.kind === 'stay' ? readStripeCheckoutSetup(db, detail.organization.id, env) : null,
@@ -378,7 +380,7 @@ export async function publicProductDetailPayload(db: DbClient, env: CloudflareEn
     product: detail.product, location: detail.location, locations: detail.locations,
     scope_required: detail.scope_required, online_available: detail.online_available,
     currency: detail.currency, vertical: detail.organization.vertical, organization_name: detail.organization.name,
-    reviews,
+    reviews, reviews_aggregate: aggregate,
     booking: detail.booking, sessions,
     collection_name: collection?.name ?? '',
     collection_siblings: collection ? selectProductCollectionSiblings(detail.products, detail.product, collection.id, { currency: detail.currency, location_id: detail.location?.id ?? null, at: new Date().toISOString() }) : [],
@@ -463,19 +465,24 @@ export async function loadPublicProductSessions(
 export async function loadPublicProductReviews(
   db: DbClient,
   detail: PublicProductDetail,
-): Promise<PublicProductReview[]> {
-  const rows = await queryAll<Omit<PublicProductReview, 'google_review_metadata'> & { google_review_metadata: string | null }>(db, `
+): Promise<{ reviews: PublicProductReview[]; aggregate: PublicReviewAggregate | null }> {
+  const scope = `organization_id = ? AND location_id IS ?
+       AND (product_id = ? OR (? != 'item' AND product_id IS NULL AND source = 'google_places'))
+       AND author_name IS NOT NULL AND trim(author_name) <> ''
+       AND content IS NOT NULL AND trim(content) <> ''`
+  const params = [detail.organization.id, detail.location?.id ?? null, detail.product.id, detail.product.kind]
+  const [rows, ratings] = await executeBatch(db, [{ query: `
     SELECT id, author_name, rating, title, content, source, original_reference, google_review_metadata,
            original_review_date, created_at
      FROM reviews
-     WHERE organization_id = ? AND status = 'approved'
-       AND location_id IS ?
-       AND (product_id = ? OR (? != 'item' AND product_id IS NULL AND source = 'google_places'))
-       AND author_name IS NOT NULL AND trim(author_name) <> ''
-       AND content IS NOT NULL AND trim(content) <> ''
+     WHERE status = 'approved' AND ${scope}
      ORDER BY COALESCE(original_review_date, created_at) DESC, id DESC
      LIMIT 50
-  `, [detail.organization.id, detail.location?.id ?? null, detail.product.id, detail.product.kind])
+  `, params }, publicReviewAggregateQuery(scope, params)], { operation: 'Read public product reviews' })
   const protectedLocation = detail.organization.vertical === 'lodging' || (detail.location !== null && detail.location.stay_map_sharing !== null)
-  return rows.map(row => projectPublicLocationReview(row, protectedLocation))
+  return {
+    reviews: (rows!.results as Array<Omit<PublicProductReview, 'google_review_metadata'> & { google_review_metadata: string | null }>)
+      .map(row => projectPublicLocationReview(row, protectedLocation)),
+    aggregate: readPublicReviewAggregate(ratings!.results as Record<string, unknown>[]),
+  }
 }

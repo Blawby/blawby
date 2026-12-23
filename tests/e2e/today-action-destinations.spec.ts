@@ -60,7 +60,8 @@ test('a draft whose first save lost its answer goes on as that article, and its 
       { type: 'video', data: { url: 'https://youtu.be/abc123DEF45', title: 'The kitchen', caption: 'Filmed before service.' } },
       { type: 'gallery', data: { caption: 'The dining room, set for the evening.' }, media: [{ asset_id, slot: 'gallery' }] },
     ] })
-    const { post: published } = await call<Article>('publish_blog_post', { post_id: articleId, updated_at: post.updated_at })
+    await call('publish_blog_post', { post_id: articleId, updated_at: post.updated_at })
+    const { post: published } = await call<Article>('get_blog_post', { post_id: articleId })
     const anonymous = await browser.newContext()
     try {
       const visitor = await anonymous.newPage()

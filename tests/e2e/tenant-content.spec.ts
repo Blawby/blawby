@@ -612,7 +612,7 @@ for (const collection of ['blog', 'docs'] as const) {
         await page.getByTestId('block-more').filter({ visible: true }).click()
         await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click()
         await expect(page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })).toHaveText('Article keyword editing evidence.')
-        // Backspace at the start of its text runs it on into the block above, the cursor staying between the two; undo takes them apart again.
+        // Backspace at the start of its text runs it on into the block above, the cursor staying between the two; undo takes back the letter typed there, then takes the two apart again.
         const copy = page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })
         await copy.click()
         await copy.press('Home')
@@ -626,7 +626,8 @@ for (const collection of ['blog', 'docs'] as const) {
         await expect(body.first()).toBeFocused()
         await body.first().press('x')
         await expect(body.first()).toHaveText('Article keyword editing evidence.xArticle keyword editing evidence.')
-        await body.first().press('Backspace')
+        await page.getByTestId('editor-undo').click()
+        await expect(body.first()).toHaveText('Article keyword editing evidence.Article keyword editing evidence.')
         await page.getByTestId('editor-undo').click()
         await expect(copy).toHaveText('Article keyword editing evidence.')
         await copy.click()

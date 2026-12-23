@@ -447,9 +447,11 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     }
     // Someone who no longer has the job reads it as they had it, not its stay's dates since.
     const told = row.told_job === null ? null : JSON.parse(row.told_job) as JobFacts
-    const when = told ? null : row.record_unit === 'nights' && row.record_starts_at && row.record_stored_ends_at && row.record_timezone
-      ? stayWhen(bookingDay(row.record_starts_at, row.record_timezone), bookingDay(row.record_stored_ends_at, row.record_timezone), now, row.time_zone, locale)
-      : row.record_starts_at ? `${calendarDate(localDateKey(row.record_starts_at, row.time_zone), locale)}, ${clockTime(row.record_starts_at, row.time_zone, locale)}` : null
+    // A stay's dates, and the today they are counted from, are the booking's own zone's, as Today reads them.
+    const zone = row.record_timezone
+    const when = told || !row.record_starts_at || !zone ? null : row.record_unit === 'nights' && row.record_stored_ends_at
+      ? stayWhen(bookingDay(row.record_starts_at, zone), bookingDay(row.record_stored_ends_at, zone), now, zone, locale)
+      : `${calendarDate(localDateKey(row.record_starts_at, zone), locale)}, ${clockTime(row.record_starts_at, zone, locale)}`
     const time = listTime(message ? message.sentAt : row.created_at, opts.timezone ?? row.time_zone, now, locale)
     // Blawby's own notice: an event it recorded, or a team post it wrote with no event (a job). An opening, a scheduled message or a mirrored one is someone's words.
     const notice = Boolean(message && (isEventMessage({ author_kind: message.authorKind, event_name: message.eventName }) || isPlatformMessageAuthor(message.authorKind) && message.eventName === null))

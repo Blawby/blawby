@@ -535,7 +535,9 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     }
     // A stay that checks out on the first morning is in the window: without it the grid takes a stay it already had as cancelled.
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date >= shown.from
-    const stays = calendar.stays.filter(inWindow).map(labelled)
+    // `moved` says a stay has nights at more than one home, whether or not one of its parts is in these dates.
+    const moved = new Set(calendar.records.flatMap(record => record.segments_json ? [record.id] : []))
+    const stays = calendar.stays.filter(inWindow).map(stay => ({ ...labelled(stay), ...(moved.has(stay.booking_id) ? { moved: true as const } : {}) }))
     // A guest moved partway through a stay is drawn on each home they slept at; `bookings` keeps one row per stay for the released apps.
     const segments = calendar.segments.filter(inWindow).map(labelled)
     const inventory = { calendar: capabilities.read(rows.at(-1)!), from: shown.from, to: shown.to, homes, places: [],

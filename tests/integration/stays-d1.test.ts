@@ -2762,6 +2762,13 @@ test('a home with past stays is removed and kept for them, one with a stay to co
     }
     assert.equal(await db.prepare("SELECT status FROM business_locations WHERE id = 'cabin-site'").first('status'), 'inactive')
     assert(!(await places()).includes('cabin-site'))
+    // The business's first location, or one linked to Google, is not retired with a home, so one its owner turned off stays listed.
+    for (const [column, value] of [['google_place_id', 'cabin-place'], ['slug', 'main']]) {
+      const before = await db.prepare(`SELECT ${column} AS value FROM business_locations WHERE id = 'cabin-site'`).first('value')
+      await db.prepare(`UPDATE business_locations SET ${column} = ? WHERE id = 'cabin-site'`).bind(value).run()
+      assert((await places()).includes('cabin-site'), column)
+      await db.prepare(`UPDATE business_locations SET ${column} = ? WHERE id = 'cabin-site'`).bind(before).run()
+    }
 
     // A home with no history is deleted.
     assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: bare.id, actorId: OWNER }), { deleted: true })

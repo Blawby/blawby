@@ -84,7 +84,7 @@ test('overlapping stays keep a lane each for their whole length, with the other 
   assert.equal(third.parts[0]!.right, third.right)
 })
 
-test('a second move of a stay retires the parts read before it, and the parts kept take the stay\'s latest payment', () => {
+test('a second move of a stay, or a move back to one home, retires the parts read before it, and the parts kept take the stay\'s latest payment', () => {
   const part = (index: number, product_id: string, from: string, to: string, more: Partial<CalendarStay> = {}): CalendarStaySegment => ({
     ...stay('moved', from, to, { product_id, payment_status: 'unpaid', ...more }), segment_key: `moved:${index}`, continues_from: index > 0, continues_to: index === 0 })
   const read = (from: string, to: string, homes: string[], bookings: CalendarStay[], segments: CalendarStaySegment[]) => ({
@@ -92,15 +92,20 @@ test('a second move of a stay retires the parts read before it, and the parts ke
     calendar: { can_create_stay: true }, presentation: {}, price_labels: {} }) as unknown as HomeCalendarWindow
   const limit = { from: '2026-11-01', to: '2026-12-01' }
   const first = extendCache('key', undefined, read('2026-11-01', '2026-11-20', ['one', 'two', 'three'],
-    [stay('moved', '2026-11-02', '2026-11-16', { product_id: 'two', payment_status: 'unpaid' })],
+    [stay('moved', '2026-11-02', '2026-11-16', { product_id: 'two', payment_status: 'unpaid', moved: true })],
     [part(0, 'one', '2026-11-02', '2026-11-05'), part(1, 'two', '2026-11-05', '2026-11-16')]), limit)
   const drawn = (cache: typeof first) => [...cache.segments.values()].map(kept => [kept.segment_key, kept.product_id, kept.check_in_date, kept.check_out_date, kept.payment_status])
 
   // Moved again to a third home and read there alone: the part at the second home, on the same nights, is gone.
   const second = extendCache('key', first, read('2026-11-08', '2026-11-12', ['three'],
-    [stay('moved', '2026-11-02', '2026-11-16', { product_id: 'three', payment_status: 'paid' })],
+    [stay('moved', '2026-11-02', '2026-11-16', { product_id: 'three', payment_status: 'paid', moved: true })],
     [part(2, 'three', '2026-11-07', '2026-11-16', { payment_status: 'paid' })]), limit)
   assert.deepEqual(drawn(second), [['moved:0', 'one', '2026-11-02', '2026-11-05', 'paid'], ['moved:2', 'three', '2026-11-07', '2026-11-16', 'paid']])
+
+  // Moved back before a night was slept at the second home: its dates are the same, no part covers them, and the stay itself is drawn whole.
+  const back = extendCache('key', first, read('2026-11-08', '2026-11-12', ['one'],
+    [stay('moved', '2026-11-02', '2026-11-16', { product_id: 'one', payment_status: 'unpaid' })], []), limit)
+  assert.deepEqual([drawn(back), back.bookings.get('moved')?.product_id], [[], 'one'])
 
   // Its dates changed and it is at one home again: neither earlier part lies inside them, so the stay itself is drawn.
   const whole = extendCache('key', first, read('2026-11-20', '2026-11-26', ['three'],

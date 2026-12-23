@@ -32,7 +32,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const draft = flow.draft
   const currency = flow.steps.find(step => step.id === 'pricing')!.currency
-  const defaults = { ...flow.defaults, ...address }
+  const defaults = { ...flow.defaults, ...address, timezone: flow.defaults.timezone! }
   const answers: Record<string, string | number> = { ...(draft?.answers ?? defaults) }
   const key = (name: string) => `answers.${name}`
   const text = (name: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'text', value: String(answers[name] ?? ''), trim: true, ...extra })

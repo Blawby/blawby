@@ -105,12 +105,14 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
   }
   async function currentLocation() {
     const control = place.current_location!
+    const request = ++latest.current
     setLocationMessage(''); setBusy(true)
     try {
       const point = await host.currentLocation?.()
+      if (request !== latest.current) return
       if (point) await choose(point)
       else setLocationMessage(point === null ? control.denied : control.failed)
-    } catch { setLocationMessage(control.failed) } finally { setBusy(false) }
+    } catch { if (request === latest.current) setLocationMessage(control.failed) } finally { if (request === latest.current) setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
     <SearchField label={field.label} placeholder={field.placeholder} value={text} setValue={type} autoFocus={!place.targets.place_id && !field.display_only} disabled={disabled} ink={ink} />

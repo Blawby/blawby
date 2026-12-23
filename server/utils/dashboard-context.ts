@@ -1,6 +1,6 @@
 import { organizationLocationIndex } from '~/server/utils/workspace-description'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import type { LocationRecord } from '~/server/utils/location-management'
+import { unusedLocationSql, type LocationRecord } from '~/server/utils/location-management'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { timeRequestPhase } from '~/server/utils/request-metrics'
 import { HTTPError } from 'nitro'
@@ -348,10 +348,8 @@ export function prepareDashboardLocations(
   const params = [...(typeof organizationId === 'string' ? [organizationId] : []), ...assignment?.params ?? []]
   const visible = `FROM business_locations l
     WHERE l.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} ${includeInactive
-      // A location turned off with the home it was made for stays only for that home's history.
-      ? `AND (l.status = 'active' OR NOT EXISTS (SELECT 1 FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
-          WHERE pl.organization_id = l.organization_id AND pl.location_id = l.id AND p.removed_at IS NOT NULL) OR EXISTS (SELECT 1 FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
-          WHERE pl.organization_id = l.organization_id AND pl.location_id = l.id AND p.removed_at IS NULL))` : "AND l.status = 'active'"}
+      // A location turned off with the last home at it stays only for that home's history.
+      ? `AND (l.status = 'active' OR NOT ${unusedLocationSql('l')} OR NOT EXISTS (SELECT 1 FROM product_locations pl WHERE pl.location_id = l.id))` : "AND l.status = 'active'"}
       ${assignment ? `AND (${assignment.unrestricted} OR EXISTS (SELECT 1 FROM products p WHERE p.organization_id = l.organization_id AND (${assignment.sql})
         AND (EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = l.id)
           OR EXISTS (SELECT 1 FROM product_sessions ps WHERE ps.organization_id = p.organization_id AND ps.product_id = p.id AND ps.location_id = l.id))))` : ''}`

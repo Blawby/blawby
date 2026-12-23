@@ -45,7 +45,7 @@ export function stayCancellationRows(slug: string, productId: string, locale: st
   ]
 }
 
-function numberField(key: string, label: string, value: number | null, min: number, max: number, locale: string, extra: Partial<CatalogField> = {}): CatalogField {
+function numberField(key: string, label: string, value: number | null, min: number, max: number | undefined, locale: string, extra: Partial<CatalogField> = {}): CatalogField {
   return { key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...(value === null ? { placeholder: platformText(locale, 'cms.not_set') } : {}), ...extra }
 }
 
@@ -242,7 +242,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
       base: { updated_at: product.updated_at, ...write }, return_to: to },
   })
-  const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField => numberField(key, label, value, min, max, locale, extra)
+  const number = (key: string, label: string, value: number | null, min: number, max: number | undefined, extra: Partial<CatalogField> = {}): CatalogField => numberField(key, label, value, min, max, locale, extra)
   const link = (id: string, label: string, summary: string, to: string, group?: keyof ReturnType<typeof stayAmenityGroups>): CatalogRow =>
     ({ id, label, summary, to: group ? `${to}?${new URLSearchParams({ amenity_group: group })}` : to,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1) + (group ? `/${group}` : '')) } })
@@ -260,8 +260,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     const code = screen.slice('amenities/'.length)
     if (!isStayAmenity(code)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
     const amenity = stayAmenities(locale)[code], answer = stayAmenityAvailability(stay.amenity_answers, code)
-    return form(amenity.label, `${base}/amenities/unavailable`, [{ key: 'stay.amenity_answers.0.available', label: amenity.label, ...'description' in amenity ? { hint: amenity.description } : {}, kind: 'radio', value: answer === null ? 'unset' : answer ? 'yes' : 'no', choices: [
-      { value: 'yes', label: t('yes'), body: { code, available: true } }, { value: 'no', label: t('not_available'), body: { code, available: false } }, { value: 'unset', label: t('not_set'), body: { code, available: null } }] }])
+    return form(amenity.label, `${base}/amenities/unavailable`, [{ key: 'stay.amenity_answers.0.available', label: amenity.label, ...'description' in amenity ? { hint: amenity.description } : {}, kind: 'radio', value: answer === null ? 'unset' : answer ? 'yes' : 'no', pair: { none: 'unset' }, choices: [
+      { value: 'no', label: t('not_available'), icon: 'i-lucide-x', body: { code, available: false } }, { value: 'yes', label: t('yes'), icon: 'i-lucide-check', body: { code, available: true } }, { value: 'unset', label: t('not_set'), body: { code, available: null } }] }])
   }
   if (screen.startsWith('photo/rooms/')) {
     // A room's own facts (beds, bathroom, amenities, accessibility), saved through the home's room operation at the version read.
@@ -349,9 +349,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'arrival-time': case 'house-rules/arrival-time':
       // Airbnb takes check-in and checkout in whole hours, and an empty end of check-in is Flexible; a saved time between hours is still listed.
       return form(t('check_in_checkout'), screen === 'arrival-time' ? base : `${base}/house-rules`, [
-        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true, choices: wholeHours },
-        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true, placeholder: t('flexible'), choices: wholeHours },
-        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true, choices: wholeHours }])
+        { key: 'stay.check_in_time', section_heading: t('check_in_window'), label: t('start_time'), accessible_label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true, choices: wholeHours },
+        { key: 'stay.check_in_end_time', label: t('end_time'), accessible_label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true, placeholder: t('flexible'), choices: wholeHours },
+        { key: 'stay.check_out_time', section_heading: t('checkout'), label: t('time'), accessible_label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true, choices: wholeHours }])
     case 'house-rules': {
       const rules = Object.entries(stayHouseRuleToggles(locale))
       const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
@@ -370,22 +370,28 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         link('additional-rules', t('additional_rules'), typeof product.details.house_rules === 'string' ? product.details.house_rules : t('add_details'), `${base}/house-rules/additional-rules`)] })
     }
     case 'property-type': {
-      const groups = Object.entries(stayPropertyTypeGroups(locale)), types = stayPropertyTypes(locale)
-      // Airbnb's order in one picker: each property group, then the types within it. A type in several groups is chosen under the one it is saved with.
-      const chosen = stay.property_type_group && stay.property_type ? `${stay.property_type_group}/${stay.property_type}` : ''
-      // A count not given yet is an empty stepper at 0, as Airbnb's.
-      const count = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}) => number(key, label, value, min, max, { optional: true, placeholder: '0', ...extra })
+      const groups = Object.entries(stayPropertyTypeGroups(locale))
+      // A floor not given yet is an empty stepper at 0.
+      const floor = (key: string, label: string, value: number | null, extra: Partial<CatalogField> = {}) => number(key, label, value, 1, undefined, { optional: true, whole_number: true, placeholder: '0', invalid_label: t('enter_a_whole_number_from_1'), ...extra })
+      // Airbnb's sheet: the kind of place, the types that kind offers, what guests book, then the building. A home is saved with a kind and a type of it together, so another kind asks for its type again.
       return form(t('property_type'), base, [
-        { key: 'stay.property_type', label: t('which_is_most_like_your_place'), kind: 'radio', value: chosen, optional: true,
-          choices: groups.flatMap(([group, entry]) => entry.types.map(type => ({ value: `${group}/${type}`, label: types[type].label, group: entry.label, body: { property_type_group: group, property_type: type } }))) },
-        { key: 'stay.listing_type', label: t('listing_type'), kind: 'radio', choice_layout: 'cards', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
+        { key: 'stay.property_type_group', label: t('which_is_most_like_your_place'), kind: 'select', boxed: 'alone', value: stay.property_type_group ?? '', optional: true, empty_as_null: true, clears: ['stay.property_type'],
+          choices: groups.map(([value, entry]) => ({ value, label: entry.label })) },
+        { key: 'stay.property_type', label: t('property_type'), kind: 'select', boxed: 'alone', value: stay.property_type ?? '',
+          visible_when: [{ field: 'stay.property_type_group', values: groups.map(([value]) => value) }],
+          choices_by_field: { field: 'stay.property_type_group', values: Object.fromEntries(groups.map(([value, entry]) => [value, [...entry.types]])) },
+          choices: Object.entries(stayPropertyTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description })) },
+        { key: 'stay.listing_type', label: t('listing_type'), kind: 'select', boxed: 'alone', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
           choices: Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description })) },
-        count('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors, 1, 999),
-        count('stay.listing_floor', t('which_floor_is_the_listing_on'), stay.listing_floor, 1, 999),
-        count('stay.year_built', t('year_built'), stay.year_built, 1, 9999),
-        count('stay.property_size', t('property_size'), stay.property_size, 0, 1_000_000, { hint: t('the_amount_of_indoor_space_that_s_available_to_guests') }),
-        { key: 'stay.property_size_unit', label: t('size_unit'), kind: 'radio', choice_layout: 'compact', value: stay.property_size_unit ?? '', optional: true, empty_as_null: true,
-          choices: Object.entries(stayPropertySizeUnits(locale)).map(([value, entry]) => ({ value, label: entry.label })) }])
+        floor('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors),
+        floor('stay.listing_floor', t('which_floor_is_the_listing_on'), stay.listing_floor, { at_most: { field: 'stay.total_floors', label: t('listing_floor_above_the_building') } }),
+        number('stay.year_built', t('year_built'), stay.year_built, 1, undefined, { optional: true, whole_number: true, boxed: 'alone', invalid_label: t('enter_a_whole_year') }),
+        number('stay.property_size', t('property_size'), stay.property_size, 0, undefined, { optional: true, boxed: 'start', excluded_numbers: { values: [0], label: t('enter_a_size_above_0') }, invalid_label: t('enter_a_size_above_0'),
+          required_with: { field: 'stay.property_size_unit', label: t('enter_a_size_or_clear_the_unit') }, hint: t('the_amount_of_indoor_space_that_s_available_to_guests') }),
+        { key: 'stay.property_size_unit', label: t('unit'), kind: 'select', boxed: 'end', value: stay.property_size_unit ?? '', optional: true, empty_as_null: true,
+          required_with: { field: 'stay.property_size', label: t('choose_a_unit_for_this_size') },
+          choices: [{ value: '', label: t('not_set') }, ...Object.entries(stayPropertySizeUnits(locale)).map(([value, entry]) => ({ value, label: entry.label }))] }],
+      {}, { error_messages: { INVALID_STAY_FIELD: t('check_this_field_value') } })
     }
     case 'guest-safety': {
       const sections = staySafetySections(locale)
@@ -470,7 +476,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     }
     case 'additional-rules':
       return form(t('additional_rules'), base, [{ key: 'details.house_rules', label: t('additional_rules'), kind: 'textarea', value: typeof product.details.house_rules === 'string' ? product.details.house_rules : '',
-        optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {} }], { details_mode: 'merge' }, { allow_unchanged: false })
+        optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {}, placeholder: t('additional_rules_placeholder') }], { details_mode: 'merge' }, { allow_unchanged: false })
     case 'cancellation':
       return { title: t('cancellation_policy'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: stayCancellationRows(slug, productId, locale, stay) }
   }
@@ -513,12 +519,13 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       ...fields.map(field => preview(field.key, field.name, product.details[field.key]))] }
   }
   if (section === 'listing-description' && screen.startsWith('description/')) {
-    return form(t('listing_description'), `${base}/description`, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: {} }], {}, { allow_unchanged: false })
+    return form(t('listing_description'), `${base}/description`, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: { counted: true }, placeholder: t('listing_description_placeholder') }], {}, { allow_unchanged: false })
   }
   if (section === 'tagline' && screen.startsWith('description/')) return form(t('short_introduction'), `${base}/description`, [{ key: 'details.tagline', label: t('short_introduction'), kind: 'text', value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, empty_as_null: true, text_editor: {} }], { details_mode: 'merge' })
   const field = fields.find(entry => entry.key === section)
   if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const value = product.details[field.key]
-  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {} }], { details_mode: 'merge' }, { allow_unchanged: false })
+  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {},
+    placeholder: field.key === 'neighborhood_description' ? t('neighborhood_description_placeholder') : field.key === 'getting_around' ? t('getting_around_placeholder') : field.description }], { details_mode: 'merge' }, { allow_unchanged: false })
 }
 

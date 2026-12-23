@@ -254,7 +254,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
       {photoSteps(key, true, pick)}
     </View> }
 
-  function content(block: ArticleBlock, index: number) {
+  function content(block: ArticleBlock) {
     const key = keyOf(block), active = selected === key && !disabled
     if (block.type === 'markdown') {
       const written = blockText(block)
@@ -411,7 +411,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
         <BlockToolbar ink={ink} controls={block} floating /></View> : null}
       <View testID="article-block-body">
         {edged ? <View pointerEvents="none" style={{ position: 'absolute', inset: -8, borderWidth: 1.5, borderColor: ink.text, borderRadius: 8 }} /> : null}
-        {content(entry, index)}
+        {content(entry)}
       </View>
       {refused?.key === key && refused.sent === JSON.stringify(entry) ? <Text testID="article-block-problem" style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{refused.message}</Text> : null}
     </View>

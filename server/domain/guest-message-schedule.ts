@@ -99,6 +99,9 @@ export function isScheduledCancellationCode(value: unknown): value is ScheduledC
   return typeof value === 'string' && Object.hasOwn(SCHEDULED_CANCELLATION_REASONS, value)
 }
 
+/** The title the planner gives a home's check-in instructions; no template may take it. */
+export const CHECK_IN_MESSAGE_TITLE = 'Check-in instructions'
+
 export const SCHEDULED_FAILURE_REASONS: Record<ScheduledFailureCode, string> = {
   THREAD_NOT_FOUND: 'scheduled_failure_thread',
   SOURCE_NOT_FOUND: 'scheduled_failure_source',

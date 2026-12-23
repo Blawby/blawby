@@ -188,6 +188,12 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       await runOrganizationJobs(queue, env, db, ORG, when)
       assert.equal((await automatic(thread.id)).filter(message => message.key === key).length, 1, key)
     }
+    // Under its own job's card a reminder says only when the job is; its alert still names the job.
+    const said = async (kind: 'evening' | 'morning') => (await conversationPageFor(db, env, cleaner, thread.id)).entries
+      .filter(entry => entry.type === 'message' && entry.automatic).map(entry => 'body' in entry ? entry.body : null).filter(body => body === `Reminder · ${kind === 'evening' ? 'tomorrow' : 'today'}, 10:00 AM`).length
+    assert.deepEqual([await said('evening'), await said('morning')], [1, 1])
+    assert.deepEqual((await db.prepare("SELECT body FROM scheduled_guest_messages WHERE task_id = ? AND id LIKE 'reminder:%' ORDER BY due_at").bind(turnover.id).all()).results,
+      [{ body: 'Tomorrow: clean Cabin after the 10:00 AM checkout.' }, { body: 'Today: clean Cabin after the 10:00 AM checkout.' }])
     const warningId = await db.prepare("SELECT id FROM messages WHERE conversation_id = ? AND json_extract(payload_json, '$.key') = ?").bind(thread.id, `warning:${turnover.id}:${turnover.due_at}`).first<string>('id')
     assert.equal(await alerted(warningId!), 2, 'both hosts are warned')
     assert.equal(await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:05')), at(day(4), '18:00').toISOString(), 'only Lee’s turnover is still pending')
@@ -653,7 +659,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual(await halWords(), ['Offered to the home’s cleaners', 'Offered to the home’s cleaners'])
     assert.ok(!(await halDeparture())?.line?.includes('Clean scheduled'), 'nobody has the clean yet')
     const onOffer = (await getTask(db, ownerViewer, halClean.id)).card
-    assert.deepEqual([onOffer?.detail, onOffer?.state], ['Open the job', null])
+    assert.deepEqual([onOffer?.detail, onOffer?.state], ['', null])
     await acceptTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
     assert.equal((await getTask(db, ownerViewer, halClean.id)).confirmation?.label, 'Confirmed by Dot')
     assert.deepEqual(await halWords(), ['Dot accepted', 'Dot accepted'])

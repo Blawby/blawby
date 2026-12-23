@@ -9,7 +9,7 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { createTables } from './support/table-product.ts'
-import { cancelStay, createStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
@@ -242,14 +242,14 @@ test('Today shows every booking type as one card for its own business, with the 
 
     // Each business sees its own bookings and nothing of another's, in the business's own word.
     assert.deepEqual(law.cards.map(shape), [
-      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: 'Help Eva get ready' }, to: `/dashboard/law/messages/${evaConsultation}` },
-      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: 'See if they have any questions' }, to: `/dashboard/law/messages/${ianConsultation}` },
+      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: '' }, to: `/dashboard/law/messages/${evaConsultation}` },
+      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: '' }, to: `/dashboard/law/messages/${ianConsultation}` },
     ])
     assert.deepEqual([law.title, law.cards[0]!.when], ['You have 2 upcoming consultations', visit(estate.startsAt)])
     // A class is one card for everyone booked into it, and opens the date's own conversation to write to them all.
     const classConversation = String(await db.prepare("SELECT id FROM conversations WHERE kind = 'session' AND product_session_id = ?").bind(pottery.session.id).first('id'))
     assert.deepEqual(studio.cards.map(shape), [
-      { id: `class:${pottery.session.id}`, headline: 'Wheel Throwing Class', line: 'studio office · 3 guests', action: { title: 'Message guests', detail: 'Write once to everyone booked' },
+      { id: `class:${pottery.session.id}`, headline: 'Wheel Throwing Class', line: 'studio office · 3 guests', action: { title: 'Message guests', detail: '' },
         to: `/dashboard/studio/messages/${classConversation}` },
     ])
     assert.equal(studio.title, 'You have 1 upcoming class')
@@ -261,9 +261,9 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(nativeTurnover.kind, 'turnover')
     assert.equal(nativeTurnover.status, 'open')
     assert.deepEqual(inn.cards.map(shape), [
-      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: 'Help Diana get ready' }, to: `/dashboard/inn/messages/${stay.conversation_id}` },
+      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: '' }, to: `/dashboard/inn/messages/${stay.conversation_id}` },
       // The owner's own clean opens the job's conversation, where its Done is.
-      { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: 'Tap Done when it’s finished' },
+      { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: '' },
         to: `/dashboard/inn/messages/${await db.prepare("SELECT id FROM conversations WHERE kind = 'team' AND booking_id = ?").bind(stay.id).first('id')}` },
     ])
     assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
@@ -326,7 +326,7 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(hours?.lines, hoursEditor.rows.slice(1).map(row => `${row.label} · ${row.summary}`))
     // A restaurant has no host-written preparation, so its reservation has no welcome.
     assert.deepEqual(bistro.cards.map(shape), [
-      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: 'See if they have any questions' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
+      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: '' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
     ])
     assert.equal(bistro.title, 'You have 1 upcoming reservation')
     // Upcoming bookings are not today's: Today holds only the setup a business that cannot take payment has left.
@@ -560,15 +560,15 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     await changeBooking(db, env, { organizationId: 'law', bookingId: evaId, actorUserId: OWNER, body: { product_session_id: later!.id, party_size: 1, version }, apply: false, idempotencyKey: 'propose' }, 'en')
     await events.drain(env, 'booking.change')
     const proposal = await task('booking_change', evaId)
-    assert.deepEqual(await card('law', proposal, token!, 'upcoming'), ['Change proposed to Eva', 'Estate Planning Consultation', 'Change proposal waiting on the client', 'Open conversation'])
+    assert.deepEqual(await card('law', proposal, token!, 'upcoming'), ['Change proposed to Eva', 'Estate Planning Consultation', 'Change proposal waiting on the client', undefined])
     const proposed = (await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)
-    assert.deepEqual([proposed?.headline, proposed?.action], ['Change proposed to Eva', { title: 'Change proposal waiting on the client', detail: 'Open conversation' }])
+    assert.deepEqual([proposed?.headline, proposed?.action], ['Change proposed to Eva', { title: 'Change proposal waiting on the client', detail: '' }])
 
     // A consultation whose name was left blank is still about a client and a consultation.
     await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.name', '') WHERE organization_id = 'law' AND booking_id = ?").bind(evaId).run()
     assert.equal((await card('law', proposal, token!, 'upcoming'))[0], 'Change proposed to a client')
     assert.equal((await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)?.headline, 'Change proposed to a client')
-    assert.deepEqual((await today('law', 'upcoming')).cards.find(item => item.id === `booking:${evaId}`)?.action, { title: 'Open the consultation', detail: 'No client name was recorded' })
+    assert.deepEqual((await today('law', 'upcoming')).cards.find(item => item.id === `booking:${evaId}`)?.action, { title: 'Open the consultation', detail: '' })
 
     // A request Sam looks after is still the owner's to review.
     const review = await offering(db, env, 'law', { kind: 'service', name: 'Initial Case Review', day })
@@ -581,33 +581,43 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       body: { guest_name: 'Ian Reed', guest_email: 'ian@proof.example', product_session_id: requested!.id, party_size: 1 } })
     assert.equal(ian.status, 201, JSON.stringify(ian.body))
     assert.deepEqual(await card('law', await task('booking_review', String(ian.body.booking_id)), token!, 'upcoming'),
-      ['Ian wants to book', 'Initial Case Review · Assigned to Sam', 'Review the request', 'Accept or decline'])
-    assert.deepEqual((await today('law', 'today')).cards.find(item => item.id === `booking:${ian.body.booking_id}`)?.action, { title: 'Review the request', detail: 'Accept or decline' })
+      ['Ian wants to book', 'Initial Case Review · Assigned to Sam', 'Review the request', undefined])
+    assert.deepEqual((await today('law', 'today')).cards.find(item => item.id === `booking:${ian.body.booking_id}`)?.action, { title: 'Review the request', detail: '' })
 
-    // Diana's welcome could not reach her: nobody can send it from here.
+    // Diana was added with no email: her welcome is not stored, and her stay asks for the address it needs.
     const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
     const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
       kind: 'stay', name: 'Seaview Cottage', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
       stay: { location_id: 'inn-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1, assigned_member_id: 'inn-mia' },
     } })
     await saveMessageTemplate(db, env, manager, null, { title: 'Welcome', body: 'Thanks for booking.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [home.id] } })
-    const stay = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'diana', check_in_date: day, check_out_date: addLocalDays(day, 3), adults: 2, guest_name: 'Diana Lee', guest_email: 'diana@proof.example', total_minor: 45_000 })
-    // The contact as stored on a stay created before email was required.
-    await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.email', NULL) WHERE id = ?").bind(stay.conversation_id).run()
+    const stay = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'diana', check_in_date: day, check_out_date: addLocalDays(day, 3), adults: 2, guest_name: 'Diana Lee', total_minor: 45_000 })
     await events.drain(env, 'stay.changed')
-    await sendDueOutbox(db, env, 'inn', new Date(Date.now() + 10 * 60_000).toISOString())
-    const unsent = { title: 'Open conversation', detail: 'The recipient cannot be reached here. Check their contact details or try another channel.' }
-    const delivery = await task('message_delivery', stay.id)
-    assert.deepEqual(await card('inn', delivery), ['Welcome to Diana didn’t send', 'Seaview Cottage', unsent.title, unsent.detail])
-    assert.deepEqual((await today('inn', 'today')).cards.find(item => item.id === `task:${delivery}`)?.action, unsent)
+    const messages = () => db.prepare('SELECT template_title, status FROM scheduled_guest_messages WHERE booking_id = ? ORDER BY due_at').bind(stay.id).all().then(rows => rows.results)
+    assert.deepEqual(await messages(), [])
+    const contact = await task('message_delivery', stay.id)
+    assert.deepEqual(await card('inn', contact), ['Add Diana’s email', 'Seaview Cottage', 'Add email', 'Welcome'])
+    const asked = (await today('inn', 'today')).cards.find(item => item.id === `task:${contact}`)
+    assert.deepEqual([asked?.headline, asked?.line, asked?.action, asked?.to],
+      ['Add Diana’s email', 'Seaview Cottage', { title: 'Add email', detail: 'Welcome' }, `/dashboard/inn/bookings/${stay.id}/guest?${new URLSearchParams({ back: '/dashboard/inn' })}`])
+    // The welcome fell due while she could not be reached; with her email it is planned as her booking would have planned it, and goes.
+    const due = new Date(Date.now() + 10 * 60_000).toISOString()
+    assert.deepEqual(await sendDueOutbox(db, env, 'inn', due).then(({ sent, failed }) => ({ sent, failed })), { sent: 0, failed: 0 })
+    await updateStay(db, env, manager, stay.id, { version: stay.version, guest_email: 'diana@proof.example' }, 'en')
+    await events.drain(env, 'stay.changed')
+    assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'pending' }])
+    assert.equal(await db.prepare('SELECT status FROM tasks WHERE id = ?').bind(contact).first('status'), 'done')
+    assert.equal((await today('inn', 'today')).cards.some(item => item.id === `task:${contact}`), false)
+    await sendDueOutbox(db, env, 'inn', due)
+    assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'sent' }])
 
     // The clean Mia accepted says so to her, and to the owner names her.
     const clean = await task('turnover', stay.id)
     const mia = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: 'mia' })
     await acceptTask(db, await taskViewer(memberAccessPrincipal(mia!, { env })), clean,
       { version: await db.prepare('SELECT version FROM tasks WHERE id = ?').bind(clean).first('version') })
-    assert.deepEqual(await card('inn', clean, miaToken, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage · Confirmed by you', 'Open the job', 'Tap Done when it’s finished'])
-    assert.deepEqual(await card('inn', clean, token!, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Mia accepted', 'Open the job'])
+    assert.deepEqual(await card('inn', clean, miaToken, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage · Confirmed by you', 'Open the job', undefined])
+    assert.deepEqual(await card('inn', clean, token!, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Mia accepted', undefined])
 
     // MCP answers the same clean with the fields its schema declares, and none of how a card draws it.
     const membership = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })

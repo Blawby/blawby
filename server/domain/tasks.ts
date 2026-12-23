@@ -1,4 +1,4 @@
-import { SCHEDULED_FAILURE_REASONS } from '~/server/domain/guest-message-schedule'
+import { CHECK_IN_MESSAGE_TITLE, SCHEDULED_FAILURE_REASONS } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
@@ -19,7 +19,7 @@ import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePh
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
 import { ownerPicture } from '~/server/notifications/hero'
 import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
-import { addLocalDays, formatCalendarDate, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { BOOKING_RECORDS_SQL, bookingDay, type BookedRecord } from '~/server/domain/requests'
 import { guestGroup } from '~/shared/dashboard-today'
@@ -89,6 +89,10 @@ export function jobSubject(row: Pick<TaskRow, 'dedupe_key' | 'kind' | 'subject_t
 const JOB_POST_PREFIX = 'job:'
 const JOB_END_STATES = ['released', 'cancelled', 'closed'] as const
 export const jobKey = (task: Pick<TaskRow, 'id' | 'product_id'>, after?: string) => `${JOB_POST_PREFIX}${task.id}:${task.product_id}${after ? `:after:${after}` : ''}`
+/** A reminder posted under its job's card: the card names the job, so it says only when the job is. `at` is null for a job with no clock time. */
+export interface JobReminder { day: 'today' | 'tomorrow'; at: string | null; timezone: string }
+export const jobReminderText = (reminder: JobReminder, locale: string) => platformText(locale, 'cms.reminder_value_1', {
+  value_1: [platformText(locale, `cms_metadata.today.${reminder.day}`), reminder.at && formatTimestamp(reminder.at, locale, reminder.timezone, { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(', ') })
 /** An assignment post still carries the job only while no later release ended it. */
 export function jobPostMatchSql(task: string, message: string): string {
   const key = `json_extract(${message}.payload_json, '$.key')`
@@ -396,13 +400,39 @@ export function messageDeliveryTaskQueries(messageId: string, now: string, stay?
   }]
 }
 
+/** The key of the task that asks for a stay's guest's email, for as long as nothing can reach them. */
+export const guestContactKey = (bookingId: string) => `guest_contact:${bookingId}`
+
+/**
+ * A stay whose guest cannot be reached is the business's work while it has something to send them: `message` names the first of it.
+ * It is done once they can be reached, and withdrawn when nothing is left to send. One a person dismissed stays dismissed.
+ */
+export function guestContactTaskQueries(stay: BookedRecord, input: { message: string | null; reachable: boolean; now: string }): BatchQuery[] {
+  const { message, reachable, now } = input
+  const deadline = stayDeliveryDeadline(stay)
+  if (reachable || message === null || deadline <= now) return [{
+    query: `UPDATE tasks SET status = ?, closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
+      WHERE organization_id = ? AND dedupe_key = ? AND (status = 'open' OR status = 'skipped' AND ?)`,
+    params: [reachable ? 'done' : 'cancelled', now, now, stay.organization_id, guestContactKey(stay.id), Number(reachable)],
+  }]
+  return [{
+    query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, title, timezone, status, dedupe_key, version, created_at, updated_at)
+      VALUES (?, ?, 'message_delivery', 'booking', ?, ?, ?, ?, ?, 'open', ?, 1, ?, ?)
+      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, title = excluded.title,
+        product_id = excluded.product_id, location_id = excluded.location_id, version = tasks.version + 1, updated_at = excluded.updated_at
+        WHERE tasks.status IN ('done', 'cancelled') OR (tasks.status = 'open' AND (tasks.title IS NOT excluded.title OR tasks.product_id IS NOT excluded.product_id))`,
+    params: [crypto.randomUUID(), stay.organization_id, stay.id, stay.product_id, stay.location_id, message, stay.timezone, guestContactKey(stay.id), now, now],
+    event: { type: 'business.wake', organization_id: stay.organization_id, kind: 'outbox', due_at: Date.parse(deadline) },
+  }]
+}
+
 /** Open delivery tasks for a stay have the lifetime of that reservation. */
 const stayDeliveryTasksSql = `FROM tasks t
-  JOIN scheduled_guest_messages m ON m.organization_id = t.organization_id AND m.id = t.subject_id
-  JOIN bookings b ON b.organization_id = m.organization_id AND b.id = m.booking_id
+  LEFT JOIN scheduled_guest_messages m ON t.subject_type = 'scheduled_guest_message' AND m.organization_id = t.organization_id AND m.id = t.subject_id
+  JOIN bookings b ON b.organization_id = t.organization_id AND b.id = COALESCE(m.booking_id, t.subject_id)
   WHERE t.kind = 'message_delivery' AND t.status = 'open' AND b.product_session_id IS NULL`
 
-function stayDeliveryDeadline(stay: Pick<BookedRecord, 'timezone' | 'ends_at' | 'actual_check_out_date' | 'status'>): string {
+export function stayDeliveryDeadline(stay: Pick<BookedRecord, 'timezone' | 'ends_at' | 'actual_check_out_date' | 'status'>): string {
   // Releasing nights records that the guest has already left.
   if (stay.status === 'cancelled' || stay.actual_check_out_date) return '0000-01-01'
   return stay.ends_at.length === 10
@@ -551,45 +581,49 @@ interface TaskPhoto { id: string; url: string; thumbnail_url: string; preview_ur
 /** What a card about a task says to do next, on Today and in Tasks alike. */
 export interface TaskNextStep { title: string; detail: string }
 type TaskNextStepFacts = { manage: boolean; assignee: { name: string | null; you: boolean } | null; service: boolean } & (
-  | { kind: 'turnover'; claimable: boolean; offered: boolean; confirmed: boolean; /** The card opens the job's conversation, not its record. */ conversation: boolean; upcoming: boolean }
+  | { kind: 'turnover'; claimable: boolean; offered: boolean; confirmed: boolean; /** The card opens the job's conversation, not its record. */ conversation: boolean }
   | { kind: 'custom'; claimable: boolean; closable: boolean; notes: string | null }
   | { kind: 'maintenance'; notes: string | null }
   | { kind: 'booking_review' }
-  | { kind: 'booking_change'; proposal: 'waiting' | 'expired' | null; conversation: boolean }
-  | { kind: 'message_delivery'; guest: string | null; guest_unreachable: boolean; conversation: boolean }
-  | { kind: 'order_fulfillment'; pickup: boolean })
+  | { kind: 'booking_change'; proposal: 'waiting' | 'expired' | null }
+  | { kind: 'message_delivery'; conversation: boolean; /** The message a guest with no email will not get. */ unreached: string | null }
+  | { kind: 'order_fulfillment' })
 
+/** `detail` is a second line only for a fact the card does not show: what the person who gave the work wrote, or the message a guest is missing. */
 export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextStep {
   const tx = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.today.${key}`, values)
   const ct = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   const other = task.assignee && !task.assignee.you ? task.assignee.name?.trim().split(/\s+/)[0] || tx('a_teammate') : null
-  const opens = (conversation: boolean) => conversation ? ct('open_conversation') : tx(task.service ? 'open_the_consultation' : 'open_booking')
+  const step = (title: string, detail: string | null = null): TaskNextStep => ({ title, detail: detail ?? '' })
   switch (task.kind) {
     case 'turnover':
-      if (task.claimable) return { title: tx('available_to_accept'), detail: tx('the_first_cleaner_to_accept_has_it') }
+      if (task.claimable) return step(tx('available_to_accept'))
       // Nobody holds it yet, so there is nothing for a reader who cannot take it to finish.
-      if (task.offered) return { title: ct('task_offered_to_the_home_s_cleaners'), detail: tx('open_the_job') }
-      if (other) return { title: ct(task.confirmed ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: other }), detail: tx('open_the_job') }
-      if (!task.manage && !task.confirmed) return { title: tx('accept_or_hand_it_back'), detail: tx('open_the_job_to_confirm_you_can_clean') }
+      if (task.offered) return step(ct('task_offered_to_the_home_s_cleaners'))
+      if (other) return step(ct(task.confirmed ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: other }))
+      if (!task.manage && !task.confirmed) return step(tx('accept_or_hand_it_back'))
       // The host's own job has nobody to message: it opens the job, where its Done is.
-      return task.manage || !task.conversation ? { title: tx('open_the_job'), detail: tx('tap_done_when_it_s_finished') }
-        : { title: tx('message_the_host'), detail: tx(task.upcoming ? 'ask_anything_before_the_day' : 'send_photos_when_you_re_done') }
+      return step(tx(task.manage || !task.conversation ? 'open_the_job' : 'message_the_host'))
     case 'custom':
-      if (task.claimable) return { title: tx('available_to_claim'), detail: '' }
-      if (other) return { title: tx('name_has_it', { name: other }), detail: '' }
-      return task.closable ? { title: tx('mark_as_done'), detail: task.notes ?? tx('one_tap_when_it_s_finished') } : { title: ct('details'), detail: '' }
-    case 'maintenance':
-      return other ? { title: tx('name_has_it', { name: other }), detail: tx('open_the_job') }
-        : { title: tx('mark_as_done'), detail: task.notes ?? tx('add_a_note_and_photos_in_the_job_s_conversation') }
-    case 'booking_review': return { title: tx('review_the_request'), detail: tx('accept_or_decline') }
+      if (task.claimable) return step(tx('available_to_claim'))
+      if (other) return step(tx('name_has_it', { name: other }))
+      return task.closable ? step(tx('mark_as_done'), task.notes) : step(ct('details'))
+    case 'maintenance': return other ? step(tx('name_has_it', { name: other })) : step(tx('mark_as_done'), task.notes)
+    case 'booking_review': return step(tx('review_the_request'))
     // The business has nothing to answer in a change it proposed itself.
-    case 'booking_change': return task.proposal ? { title: changeStatus(task.proposal, task.service, locale), detail: opens(task.conversation) }
-      : { title: tx('review_the_change'), detail: tx('accept_or_decline') }
-    case 'message_delivery': return task.guest_unreachable ? { title: opens(task.conversation), detail: ct(SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE) }
-      : { title: tx('send_it_yourself'), detail: task.conversation ? tx('open_guest_s_conversation', { guest: task.guest ?? tx(task.service ? 'the_client' : 'the_guest') }) : tx(task.service ? 'open_the_consultation' : 'open_the_reservation') }
-    case 'order_fulfillment': return { title: tx('open_order'), detail: tx(task.pickup ? 'mark_as_collected_when_it_is_picked_up' : 'mark_as_shipped_with_its_tracking') }
+    case 'booking_change': return step(task.proposal ? changeStatus(task.proposal, task.service, locale) : tx('review_the_change'))
+    case 'message_delivery': return task.unreached ? step(tx('add_email'), task.unreached)
+      : step(task.conversation ? ct('open_conversation') : tx(task.service ? 'open_the_consultation' : 'open_booking'))
+    case 'order_fulfillment': return step(tx('open_order'))
   }
 }
+
+/** "Add Diana’s email": what a stay needs before its guest can be sent anything. */
+export const addEmailTitle = (guest: string | null, service: boolean, locale: string) => guest ? platformText(locale, 'cms_metadata.today.add_guest_s_email', { guest })
+  : platformText(locale, service ? 'cms_metadata.today.add_the_client_s_email' : 'cms_metadata.today.add_the_guest_s_email')
+
+/** A planned message by its title: the home's own check-in instructions are named in the reader's language, a template as its owner titled it. */
+export const plannedMessageName = (title: string, locale: string) => title === CHECK_IN_MESSAGE_TITLE ? platformText(locale, 'cms.check_in_instructions') : title
 
 /** A change task that has a start is the business's own proposal, which lapses then; one the guest asked for has none. */
 export const changeProposal = (startsAt: string | null, now: Date) => startsAt === null ? null : startsAt > now.toISOString() ? 'waiting' as const : 'expired' as const
@@ -909,7 +943,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const calendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
   const sameDay = (a: string, b: string) => localDateAt(new Date(a), zone) === localDateAt(new Date(b), zone)
   // Work about a booking names the home the booking is at now, as Today does; a clean is of the home it was made for.
-  const about = row.kind === 'message_delivery' ? context.messages.get(row.subject_id!)?.booking_id : row.kind === 'booking_review' || row.kind === 'booking_change' ? row.subject_id : null
+  const about = row.subject_type === 'scheduled_guest_message' ? context.messages.get(row.subject_id!)?.booking_id : row.kind === 'message_delivery' || row.kind === 'booking_review' || row.kind === 'booking_change' ? row.subject_id : null
   const product_id = (about && context.stay(about)?.product_id) || row.product_id
   const product = product_id ? context.product(product_id) : null
   const place = product?.name ?? (row.location_id ? context.locations.get(row.location_id) ?? null : null)
@@ -933,7 +967,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   let checklist: TaskChecklist | null = null
   let workDay: string | null = null
   // What only some kinds' next step depends on.
-  let guest: string | null = null, guest_unreachable = false
+  let unreached: string | null = null
   switch (row.kind) {
     case 'turnover': {
       const stay = context.stay(row.subject_id!)
@@ -963,11 +997,25 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       break
     }
     case 'message_delivery': {
+      if (row.subject_type === 'booking') {
+        const stay = context.stay(row.subject_id!)
+        if (!stay || !row.title) throw new Error(`Guest contact task ${row.id} has no stay or message`)
+        conversation_id = stay.conversation_id
+        const guest = stay.guest_name ? firstName(stay.guest_name) : null
+        title = addEmailTitle(guest, service, locale)
+        status_line = formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)
+        unreached = detail = plannedMessageName(row.title, locale)
+        path = `${bookingPath(stay.id)}/guest`
+        action = { type: 'open', label: 'Add email', path }
+        sheet = { heading: ct('guest'), title: who(stay.guest_name), date: null }
+        face = 'compact'
+        avatar = guest ? { initial: initialOf(guest), tone: 'cool' } : null
+        break
+      }
       const message = context.messages.get(row.subject_id!)
       if (!message) throw new Error(`Delivery task ${row.id} has no scheduled message`)
       conversation_id = message.conversation_id
       booking_id = message.booking_id
-      guest_unreachable = message.guest_unreachable === 1
       // Only what our own record knows: the message, and that it did not send.
       error = ct('task_message_didn_t_send', { message: message.template_title })
       // An unreachable guest reads as the conversation's sentence for that failure.
@@ -977,7 +1025,6 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       let subject = who(null)
       if (stay) {
         subject = who(stay.guest_name)
-        guest = stay.guest_name ? firstName(stay.guest_name) : null
         const arrival = stay.check_in_date > today
           ? ct('arriving_value_1', { value_1: stay.check_in_date === addLocalDays(today, 1) ? tx('tomorrow') : calendarDay(stay.check_in_date) })
           : stay.check_in_date === today ? ct('arriving_value_1', { value_1: tx('today') }) : stay.check_out_date > today ? ct('task_staying_now') : ct('task_checked_out_date', { date: calendarDay(stay.check_out_date) })
@@ -991,7 +1038,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
         const record = context.records.get(message.booking_id)
         if (!record) throw new Error(`Delivery task ${row.id} has no booking`)
         const request = record.conversation_id ? context.requests.get(record.conversation_id) : undefined
-        guest = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? null
+        const guest = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? null
         subject = guest ?? subject
         title = tx('message_to_guest_didn_t_send', { message: message.template_title, guest: guest ?? tx(service ? 'the_client' : 'the_guest') })
         avatar = guest ? { initial: initialOf(guest), tone: 'cool' } : null
@@ -1124,13 +1171,13 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const facts = { manage: viewer.manage, assignee: person, service }
   const step = (): TaskNextStep => {
     switch (row.kind) {
-      case 'turnover': return taskNextStep({ ...facts, kind: row.kind, claimable: available, offered, confirmed, conversation: false, upcoming: false }, locale)
+      case 'turnover': return taskNextStep({ ...facts, kind: row.kind, claimable: available, offered, confirmed, conversation: false }, locale)
       case 'custom': return taskNextStep({ ...facts, kind: row.kind, claimable: available, closable: can.complete, notes: row.notes }, locale)
       case 'maintenance': return taskNextStep({ ...facts, kind: row.kind, notes: row.notes }, locale)
       case 'booking_review': return taskNextStep({ ...facts, kind: row.kind }, locale)
-      case 'booking_change': return taskNextStep({ ...facts, kind: row.kind, proposal: changeProposal(row.starts_at, now), conversation: conversation_id !== null }, locale)
-      case 'message_delivery': return taskNextStep({ ...facts, kind: row.kind, guest, guest_unreachable, conversation: conversation_id !== null }, locale)
-      case 'order_fulfillment': return taskNextStep({ ...facts, kind: row.kind, pickup: context.orders.get(row.subject_id!)!.delivery_method === 'pickup' }, locale)
+      case 'booking_change': return taskNextStep({ ...facts, kind: row.kind, proposal: changeProposal(row.starts_at, now) }, locale)
+      case 'message_delivery': return taskNextStep({ ...facts, kind: row.kind, unreached, conversation: conversation_id !== null }, locale)
+      case 'order_fulfillment': return taskNextStep({ ...facts, kind: row.kind }, locale)
     }
   }
   // What the action does not say: a clean the reader accepted, a repair's kind, how an order goes, and whose the rest is.
@@ -1343,14 +1390,12 @@ export interface OpenWorkRow {
   message_title: string | null
   /** An order waiting to be sent or collected: its number, conversation, how it goes and who bought it. */
   order_number: number | null; order_conversation_id: string | null; order_delivery_method: 'shipping' | 'pickup' | null; order_guest_name: string | null
-  /** The message could not reach its guest: Today says so in the catalog sentence the conversation uses for that failure. */
-  guest_unreachable: 0 | 1
 }
 
 /**
  * The viewer's open work that Today shows beside its bookings, as one statement:
  * jobs (a turnover, a home to get ready, a repair),
- * a message that did not send, a change waiting on the business and a task
+ * a message that did not send, a guest nothing can reach, a change waiting on the business and a task
  * someone added, starting or due on or before `to` (an untimed turnover by its
  * checkout, an untimed make-ready by the arrival; a message, a change or an
  * undated task whenever). A booking's
@@ -1378,9 +1423,9 @@ export function openWorkQuery(viewer: ViewerTerms, to: string, now: string): Bat
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
           t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer,
           (SELECT u.name FROM user u WHERE u.id = t.created_by_user_id) AS creator_name, COALESCE(t.created_by_user_id = ${viewer.user}, 0) AS created_by_viewer,
-          CASE t.kind WHEN 'message_delivery' THEN g.booking_id
+          CASE t.kind WHEN 'message_delivery' THEN CASE t.subject_type WHEN 'booking' THEN t.subject_id ELSE g.booking_id END
             WHEN 'booking_change' THEN t.subject_id ELSE ${jobBookingIdSql('t')} END AS booking_id,
-          g.template_title AS message_title, COALESCE(g.error_code = 'GUEST_UNREACHABLE', 0) AS guest_unreachable,
+          g.template_title AS message_title,
           o.number AS order_number, o.conversation_id AS order_conversation_id, o.delivery_method AS order_delivery_method,
           (SELECT json_extract(oc.payload_json, '$.guest.name') FROM conversations oc WHERE oc.organization_id = o.organization_id AND oc.id = o.conversation_id) AS order_guest_name
         FROM tasks t

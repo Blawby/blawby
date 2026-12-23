@@ -11,8 +11,8 @@ import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { getStay, readStayHome, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { isValidInstant, localNow } from '~/utils/timezone'
 import { platformText } from '~/shared/platform-locales'
-import { isScheduledCancellationCode, scheduledCancellationReason, isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, SCHEDULE_LIMITS, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
-import { CHECK_IN_MESSAGE_TITLE, planTemplateMessages, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
+import { CHECK_IN_MESSAGE_TITLE, isScheduledCancellationCode, scheduledCancellationReason, isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, SCHEDULE_LIMITS, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
+import { planTemplateMessages, planUnreachableStays, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 
 export interface MessageTemplateRow {
@@ -223,6 +223,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
     messagingError(500, 'MESSAGE_TEMPLATE_READBACK_FAILED', 'The automatic message was saved but its value was not returned; reload before saving again', 'template')
   }
   if (schedule !== null) await planTemplateMessages(db, saved, now)
+  await planUnreachableStays(db, access.organizationId, now)
   const messages = await queryAllPages<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.template_id = ? ORDER BY m.id`, [access.organizationId, saved.id])
   try {
     for (const message of messages) await publishScheduledGuestMessageChange(db, env, message)
@@ -250,6 +251,7 @@ export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublica
     query: `DELETE FROM message_templates WHERE organization_id = ? AND id = ? AND version = ?`, params: [access.organizationId, templateId, current.version],
   }, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId, eventType: 'message_template.deleted', entityType: 'message_template', entityId: templateId, onlyIfPreviousChangedOneRow: true })], { operation: 'Delete message template' })
   if (results[1]?.meta.changes !== 1) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
+  await planUnreachableStays(db, access.organizationId, now)
   const ids = (results[0]?.results as Array<Pick<ScheduledGuestMessageRow, 'id'>>).map(({ id }) => id)
   try {
     const messages = ids.length ? await queryAll<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id IN (SELECT value FROM json_each(?))`, [access.organizationId, d1JsonStringSet(ids)]) : []

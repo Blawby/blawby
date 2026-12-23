@@ -306,7 +306,11 @@ export async function sendTaskSend(env: CloudflareEnv, db: DbClient, row: { id: 
       FROM conversations c LEFT JOIN bookings b ON b.organization_id = c.organization_id AND b.id = c.booking_id
       WHERE c.organization_id = ? AND c.id = ? AND (c.booking_id IS NULL) = (b.id IS NULL) AND COALESCE(c.booking_id, c.location_id) IS NOT NULL`, [row.organization_id, send.conversation_id])
   if (!conversation) throw new Error(`Job conversation ${send.conversation_id} of send ${row.id} is missing`)
+  // The newest card above it: under its own job's card a reminder says only when; under another's it names its job.
+  const card = reminder.kind === 'warning' ? null : await queryFirst<{ key: string }>(db, `SELECT json_extract(payload_json, '$.key') AS key FROM messages
+    WHERE conversation_id = ? AND author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND substr(json_extract(payload_json, '$.key'), 1, 4) = 'job:' ORDER BY sequence DESC LIMIT 1`, [send.conversation_id])
   const posted = await postAutomaticTeamMessage(env, db, { organizationId: row.organization_id, subject: conversation, seatMemberIds: [], body: send.body,
+    ...(card?.key.startsWith(`job:${row.task_id}:`) ? { reminder: { day: reminder.kind === 'evening' ? 'tomorrow' as const : 'today' as const, at: send.kind === 'turnover' ? send.starts_at : null, timezone: send.timezone } } : {}),
     idempotencyKey: row.id, alertUserIds: reminder.kind === 'warning' ? hosts : doing, criticalEmail: reminder.kind === 'warning',
     senderName: organization.name, threadId: send.conversation_id })
   await finish('sent', posted.messageId)

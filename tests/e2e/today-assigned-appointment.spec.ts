@@ -130,7 +130,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect([today.title, today.cards]).toEqual(['You have 1 request', [{
       id: `booking:${bookingId}`, // This read sends no viewer zone, as the released iOS app does not, so the time names the practice's zone (UTC here).
       when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, icon: 'i-lucide-scale', done: null,
-      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: 'Accept or decline' }, to: conversationPath, destination: null, draft: null,
+      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: '' }, to: conversationPath, destination: null, draft: null,
     }]])
 
     const memberPage = await memberContext.newPage()

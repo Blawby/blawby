@@ -99,6 +99,8 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   } }
 }
 
+const asksForContact = (task: Task) => task.kind === 'message_delivery' && task.path !== null && task.path.endsWith('/guest')
+
 function taskList(event: H3Event, slug: string, organizationId: string, list: TaskListQuery, { sections, next_cursor }: TaskList, origin: TaskListQuery | undefined): LayoutScreen {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
@@ -122,9 +124,11 @@ function taskList(event: H3Event, slug: string, organizationId: string, list: Ta
     empty: t('no_tasks_here') })
 
   function taskCard(task: Task, today = false): TodayItem {
+    // A guest nothing can reach is the one task whose work is another screen's: its card opens the contact it asks for.
+    const contact = task.status === 'open' && asksForContact(task) ? `${task.path}?${new URLSearchParams({ back: base })}` : null
     const mine = !task.assignee || task.assignee.you
     return { id: `task:${task.id}`, when: task.status === 'open' ? taskWhen(task, today) : task.status_line, image_url: task.image_url, icon: KIND_ICONS[task.kind], headline: task.title,
-      line: [task.place, task.card?.state].filter(Boolean).join(' · ') || null, to: `${base}/${encodeURIComponent(task.id)}${suffix}`, destination: null, draft: null,
+      line: [task.place, task.card?.state].filter(Boolean).join(' · ') || null, to: contact ?? `${base}/${encodeURIComponent(task.id)}${suffix}`, destination: null, draft: null,
       action: task.card ? { title: task.card.title, detail: task.card.detail } : { title: task.outcome?.closed_by ? t('closed_by_value_1', { value_1: task.outcome.closed_by }) : t('details'), detail: '' },
       done: task.card && mine && task.can.complete && (task.kind === 'custom' || task.kind === 'maintenance') ? { path: `${taskCollectionPath(organizationId)}/${encodeURIComponent(task.id)}/complete` } : null,
       ...task.claim ? { claim: { path: task.claim.path, version: task.claim.version, label: task.kind === 'turnover' ? t('accept') : platformText(locale, 'cms_metadata.today.claim') } } : {} }
@@ -208,7 +212,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   const opensConversation = task.conversation_id !== null && task.path === guestConversationPath(slug, task.conversation_id)
   const openBooking = (key: 'open_booking' | 'open_the_reservation') => platformText(locale, `cms_metadata.today.${organization.vertical === 'service' ? 'open_the_consultation' : key}`)
   const opens = task.kind === 'booking_change' && task.starts_at !== null ? openBooking('open_booking') : task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
-    : opensConversation ? t('open_conversation') : openBooking('open_the_reservation')
+    : opensConversation ? t('open_conversation') : asksForContact(task) ? platformText(locale, 'cms_metadata.today.add_email') : openBooking('open_the_reservation')
   if (task.path) items.push({ id: 'record', label: opens, to: task.path, ...task.action?.type === 'open' ? { group: 'next', button: 'primary' as const }
     : { group: 'links', pill_action: true as const, icon: task.kind === 'order_fulfillment' ? 'i-lucide-package' : opensConversation ? 'i-lucide-message-circle' : 'i-lucide-calendar' } })
   if (conversation && conversation !== task.path) items.push({ id: 'conversation', label: t('open_conversation'), group: 'links', to: conversation, pill_action: true, icon: 'i-lucide-message-circle' })

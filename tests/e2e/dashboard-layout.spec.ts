@@ -4643,7 +4643,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   expect(await page.evaluate(() => (window as unknown as { inboxSpinnerSeen: boolean }).inboxSpinnerSeen)).toBe(false)
 })
 
-test('a failed check-in send has the same reason in Today and its thread, where the host can refresh it', async ({ page, baseURL }, testInfo) => {
+test('a stay with no guest email asks for it in Today, and its check-in instructions go once it is added', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
@@ -4668,31 +4668,31 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     expect(saved.status()).toBe(200)
     const conversationId = (await saved.json()).booking.conversation_id as string
     expect(conversationId).toBeTruthy()
-    await expect.poll(async () => {
-      const outbox = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
-      expect(outbox.status(), await outbox.text()).toBe(200)
-      const { messages } = await outbox.json() as { messages: Array<{ booking_id: string; status: string; error_code: string | null }> }
-      const message = messages.find(item => item.booking_id === bookingId)
-      return message && { status: message.status, error_code: message.error_code }
-    }, { timeout: 30_000 }).toEqual({ status: 'failed', error_code: 'GUEST_UNREACHABLE' })
-    const history = await page.request.get(`/api/messages/${conversationId}`)
-    expect(history.status()).toBe(200)
-    const { failed_sends: failures } = await history.json() as { failed_sends: Array<{ title: string; reason: string }> }
-    expect(failures).toHaveLength(1)
-    const reason = failures[0]!.reason
-    expect(reason).toBeTruthy()
-    await page.goto(`/dashboard/${tenant.slug}`)
-    await expect(page.getByText(reason, { exact: true })).toBeVisible()
+    const outbox = async () => {
+      const response = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
+      expect(response.status(), await response.text()).toBe(200)
+      const { messages } = await response.json() as { messages: Array<{ booking_id: string; title: string; status: string }> }
+      return messages.filter(item => item.booking_id === bookingId).map(({ title, status }) => ({ title, status }))
+    }
+    const card = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: 'Add Delivery’s email' })
+    await expect(async () => {
+      await page.goto(`/dashboard/${tenant.slug}`)
+      await expect(card).toBeVisible({ timeout: 5_000 })
+    }).toPass({ timeout: 30_000 })
+    await expect(card).toContainText('Add email')
+    await expect(card).toContainText('Check-in instructions')
+    expect(await outbox()).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath('today-add-email-375.png') })
+    await card.getByText('Add email', { exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/bookings/${bookingId}/guest`))
+    await page.getByLabel(/^Email/).fill('delivery@playwright.example')
+    await page.getByTestId('catalog-save').click()
+    await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ title: 'Check-in instructions', status: 'sent' }])
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
-    const bubble = page.getByTestId('conversation-failed-send')
-    await expect(bubble).toContainText('Check-in instructions')
-    await expect(bubble).toContainText(reason)
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === `/api/messages/${conversationId}` && response.request().method() === 'GET')
-    await bubble.getByRole('button', { name: 'Refresh status', exact: true }).click()
-    expect((await refreshed).status()).toBe(200)
-    await expect(bubble).toContainText(reason)
-    await expect(bubble.getByRole('button', { name: 'Open booking', exact: true })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('stay-host-parity-failed-send-375.png') })
+    await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(page.locator('[data-testid^="today-item:"]').first()).toBeVisible()
+    await expect(card).toHaveCount(0)
   } finally {
     try {
       if (bookingId) {

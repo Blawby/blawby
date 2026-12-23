@@ -28,7 +28,7 @@ import { conversationHistorySql, conversationMessage, groupConversationEntries, 
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, parseGuestRequest, participantLabel } from './requests'
-import { jobAssigneeSql, jobBookingIdSql, jobPostMatchSql, taskScopeSql } from './tasks'
+import { jobAssigneeSql, jobBookingIdSql, jobPostMatchSql, jobReminderText, taskScopeSql, type JobReminder } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
@@ -169,7 +169,7 @@ function presentEntries(
     const unshownFiles = Math.max(links - photos, 0) + (Array.isArray(payload.unshownFiles) ? payload.unshownFiles.length : 0)
     const body = message.event_name === SUBMISSION_EVENT && contactAnswers.length
       ? [entryText(message.body), ...contactAnswers].filter(Boolean).join('\n\n') || null
-      : message.body
+      : payload.reminder ? jobReminderText(payload.reminder as JobReminder, locale) : message.body
     if (!entryText(body) && !photos && !history.files.get(message.id)?.length && !unshownFiles) continue
     const sentAt = mirrored && typeof payload.provider_inserted_at === 'string' ? providerInstant(payload.provider_inserted_at) : message.occurred_at
     const projected = presentMessage(message, history, { author, viewerRole: role, guestName, authorUserId, side, sentAt, body,

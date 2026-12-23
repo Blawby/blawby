@@ -11,6 +11,8 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { paymentsStripe, paymentsStripeKeys, validatedSurchargeBasisPoints } from '~/server/utils/stripe-connect'
 import { claimCheckoutReturn, originalCheckoutClaim, tokenHash } from './buyer'
+import { planSourceMessages } from '~/server/domain/scheduled-guest-messages'
+import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { approvedStayBooking, type Payment } from './index'
 import { isStayPurchase, type PaymentReview } from './checkout'
 import { orderSnapshotOf, quoteOrder, type OrderLineInput, type OrderSnapshot } from '~/server/domain/goods'
@@ -567,6 +569,11 @@ export async function completePaymentReturn(db: DbClient, env: CloudflareEnv, or
     }, guard)
   } else {
     await claimCheckoutReturn(db, userId ?? await buyer(), claim, payment, undefined, guard)
+  }
+  // The payer's account may be the first way to reach the booking's guest.
+  if (payment.subject_type === 'booking' && payment.subject_id && !payment.claimed_at && !payment.buyer_user_id) {
+    await planSourceMessages(db, payment.organization_id, payment.subject_id)
+    await scheduleBusinessWake(env, payment.organization_id, 'outbox', Date.now())
   }
   return receipt
 }

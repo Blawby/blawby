@@ -6,7 +6,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { changeProposal, changeTitle, prepareTaskList, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -201,9 +201,9 @@ async function presentToday(
     const welcome = record.conversation_id ? welcomes.get(record.conversation_id) : undefined
     const opens = record.conversation_id && record.viewer_seated
     const named = !guest
-      ? { title: openBooking, detail: record.owner === 'channel' ? platformText(locale, 'cms_metadata.today.no_guest_name_came_from_channel', { channel: STAY_CHANNEL_LABELS[record.channel] }) : platformText(locale, legal ? 'cms_metadata.today.no_client_name_was_recorded' : 'cms_metadata.today.no_guest_name_was_recorded') }
-      : opens ? { title: greeting(record), detail: platformText(locale, 'cms_metadata.today.see_if_they_have_any_questions') } : { title: openBooking, detail: platformText(locale, 'cms_metadata.today.see_what_guest_booked', { guest }) }
-    const action = welcome && opens ? { title: welcome.title, detail: welcome.detail } : named
+      ? { title: openBooking, detail: '' }
+      : opens ? { title: greeting(record), detail: '' } : { title: openBooking, detail: '' }
+    const action = welcome && opens ? { title: welcome.title, detail: '' } : named
     const base = { image_url: image, icon: todayIcon(record.product_kind), line, to, draft: welcome && opens ? welcome.message : null, bookings: [record.id], day: start }
     if (record.status === 'pending') {
       // A request waits for a decision whenever it is for; Today shows it until it is answered.
@@ -221,7 +221,7 @@ async function presentToday(
       const homeLine = (home: string | null, showReadiness: boolean) => [home, showReadiness ? readiness?.label : null].filter(Boolean).join(' · ') || null
       const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place, true), bookingMoneyLine].filter(Boolean).join(' · ') } : base
       // The arrival time is said once, on the card: the strip says only that the guests arrive today.
-      const ready = phase === 'before' && readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: platformText(locale, 'cms_metadata.today.guests_arrive_today') } : action
+      const ready = phase === 'before' && readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: '' } : action
       // A stay unnamed by its channel is "a group of 2 from Airbnb"; one added by hand without a name, "a group of 2 you added".
       const who = guest ? group : record.owner === 'channel' ? platformText(locale, 'cms_metadata.today.group_from_channel', { group, channel: STAY_CHANNEL_LABELS[record.channel] }) : platformText(locale, 'cms_metadata.today.group_you_added', { group })
       const Who = who.charAt(0).toUpperCase() + who.slice(1)
@@ -254,7 +254,7 @@ async function presentToday(
         const last = segments.at(-1)
         add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: [last?.name ?? place, clean].filter(Boolean).join(' · '),
           id: `departure:${record.id}`, noun: 'reservation', order: [0, checkout], when: timed(checkout),
-          headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: platformText(locale, 'cms_metadata.today.see_if_they_have_any_questions') } : named })
+          headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: '' } : named })
       } else if (start === day) {
         const firstHome = segments[0]
         add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place, phase === 'before'),
@@ -283,7 +283,7 @@ async function presentToday(
         to: thread ? guestConversationPath(viewer.slug, thread)
           : `/dashboard/${encodeURIComponent(viewer.slug)}/calendar/sessions/${encodeURIComponent(record.product_session_id)}?${new URLSearchParams({ date: start, product_id: record.product_id })}`,
         destination: thread ? null : { native: 'session', title: platformText(locale, 'cms.edit_availability'), query: { product_id: record.product_id, product_session_id: record.product_session_id, date: start } },
-        action: thread ? { title: platformText(locale, 'cms_metadata.today.message_guests'), detail: platformText(locale, 'cms_metadata.today.write_once_to_everyone_booked') } : { title: platformText(locale, 'cms_metadata.today.review_availability'), detail: platformText(locale, 'cms_metadata.today.see_this_scheduled_session') } })
+        action: thread ? { title: platformText(locale, 'cms_metadata.today.message_guests'), detail: '' } : { title: platformText(locale, 'cms_metadata.today.review_availability'), detail: '' } })
       byClass.set(record.product_session_id, { card, party: record.party_size })
       continue
     }
@@ -346,7 +346,7 @@ async function presentToday(
         when: pickup ? platformText(locale, 'cms.pickup') : shipBy, image_url: null, icon: 'i-lucide-list-checks',
         // The place is said only where it matters: where a pickup is collected.
         headline: pickup ? platformText(locale, 'cms_metadata.today.order_number_for_pickup_by_buyer', { number: work.order_number, buyer }) : platformText(locale, 'cms_metadata.today.ship_order_number_to_buyer', { number: work.order_number, buyer }), line: pickup ? work.location_title : null,
-        action: taskNextStep({ ...facts, kind: work.kind, pickup }, locale),
+        action: taskNextStep({ ...facts, kind: work.kind }, locale),
         to: guestConversationPath(viewer.slug, work.order_conversation_id), draft: null })
       continue
     }
@@ -377,14 +377,19 @@ async function presentToday(
       const place = [work.product_kind === 'table' ? null : work.product_name, work.booking_unit === 'nights' ? null : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title].filter(Boolean).join(' · ') || null
       const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
       const image = work.product_kind === 'table' ? picture('business_location', work.location_id) : picture('product', work.product_id)
-      if (work.kind === 'message_delivery') {
+      if (work.kind === 'message_delivery' && work.subject_type === 'booking') {
+        if (!work.title) throw new Error(`Guest contact task ${work.id} names no message`)
+        add({ id: `task:${work.id}`, noun: 'message', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, draft: null,
+          to: `${bookingEditorPath(viewer.slug, work.booking_id)}/guest?${new URLSearchParams({ back: `/dashboard/${encodeURIComponent(viewer.slug)}` })}`,
+          headline: addEmailTitle(guest, facts.service, locale), action: taskNextStep({ ...facts, kind: work.kind, unreached: plannedMessageName(work.title, locale), conversation: opens }, locale) })
+      } else if (work.kind === 'message_delivery') {
         if (!work.message_title) throw new Error(`Delivery task ${work.id} has no scheduled message`)
         add({ id: `task:${work.id}`, noun: 'message', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to, draft: null,
-          headline: platformText(locale, 'cms_metadata.today.message_to_guest_didn_t_send', { message: work.message_title, guest: guest ?? platformText(locale, legal ? 'cms_metadata.today.the_client' : 'cms_metadata.today.the_guest') }), action: taskNextStep({ ...facts, kind: work.kind, guest, guest_unreachable: work.guest_unreachable === 1, conversation: opens }, locale) })
+          headline: platformText(locale, 'cms_metadata.today.message_to_guest_didn_t_send', { message: work.message_title, guest: guest ?? platformText(locale, legal ? 'cms_metadata.today.the_client' : 'cms_metadata.today.the_guest') }), action: taskNextStep({ ...facts, kind: work.kind, unreached: null, conversation: opens }, locale) })
       } else {
         add({ id: `task:${work.id}`, noun: 'change', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to, draft: null,
           headline: changeTitle(group, { proposed: work.starts_at !== null, service: facts.service, nights: work.booking_unit === 'nights' }, locale),
-          action: taskNextStep({ ...facts, kind: 'booking_change', proposal: changeProposal(work.starts_at, now), conversation: opens }, locale) })
+          action: taskNextStep({ ...facts, kind: 'booking_change', proposal: changeProposal(work.starts_at, now) }, locale) })
       }
       continue
     }
@@ -393,7 +398,7 @@ async function presentToday(
     // the viewer's own job is its own card, which opens the job's conversation, where its Done is.
     const confirmed = work.accepted_member_id !== null && work.accepted_member_id === work.assigned_member_id
     const offered = work.kind === 'turnover' && work.claim_role !== null && !confirmed
-    const clean = (claimable: boolean) => taskNextStep({ ...facts, kind: 'turnover', claimable, offered, confirmed, conversation: true, upcoming: range === 'upcoming' }, locale)
+    const clean = (claimable: boolean) => taskNextStep({ ...facts, kind: 'turnover', claimable, offered, confirmed, conversation: true }, locale)
     if (input.document && manage && shows(day, work.timezone) && range === 'today' && work.kind === 'turnover' && work.show_cleaning_assignment) {
       if (!work.product_name || !work.assignee_name || !work.assigned_member_id) throw new Error(`Turnover ${work.id} is missing its home or assignee`)
       const key = offered ? 'available' : work.assigned_member_id
@@ -418,7 +423,7 @@ async function presentToday(
     }
     if (!work.assigned_to_viewer) {
       const held = work.kind === 'turnover' && work.booking_id ? byBooking.get(work.booking_id) : undefined
-      if (held?.day === day && !held.id.startsWith('staying:')) held.action = { title: clean(false).title, detail: guest && work.viewer_seated ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : held.action.detail }
+      if (held?.day === day && !held.id.startsWith('staying:')) held.action = clean(false)
       continue
     }
     const headline = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })
@@ -448,7 +453,7 @@ async function presentToday(
     if (due.length < fallen.length) {
       add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, fallen[0]!.due_at!], bookings: [], day: today(zone), when: null, image_url: null, icon: 'i-lucide-credit-card',
         headline: platformText(locale, 'cms_metadata.today.what_guest_owes_couldn_t_be_read', { guest: guest ?? platformText(locale, legal ? 'cms_metadata.today.this_consultation' : 'cms_metadata.today.this_booking') }), line: row?.product_name ?? work.product_name,
-        action: { title: openBooking, detail: platformText(locale, 'cms_metadata.today.its_payments_changed_since_this_was_written_check_them_there') },
+        action: { title: openBooking, detail: '' },
         to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
       continue
     }
@@ -471,7 +476,8 @@ async function presentToday(
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), icon: 'i-lucide-credit-card', headline,
       line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, oldest.period_end, locale) : amount].filter(Boolean).join(' · '),
       action: { title: rentPeriod ? platformText(locale, 'cms.send_payment_link') : opens && guest ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : openBooking,
-        detail: platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: rentPeriod ? formatMinorAmount(oldest.owed_minor, row.currency as CurrencyCode, locale) : amount }) },
+        // Rent's line is its period; every other card's line already ends in the amount.
+        detail: rentPeriod ? platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: formatMinorAmount(oldest.owed_minor, row.currency as CurrencyCode, locale) }) : '' },
       to: rentPeriod ? `${bookingEditorPath(viewer.slug, bookingId)}/payment?period_start=${rentPeriod}` : recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
   }
 
@@ -512,7 +518,7 @@ async function presentToday(
   const opportunities = (range === 'today' || quiet ? suggestions : []).filter(step => quiet || step.id.startsWith('payments.connect:') || step.id.startsWith('product.create:') || step.id.startsWith('product.readiness:')).slice(0, 3)
   for (const [index, step] of opportunities.entries()) {
     add({ id: step.id, noun: 'setup', order: [2, String(index).padStart(4, '0')], bookings: [], day: '', when: null, image_url: null, icon: step.icon,
-      headline: step.title, line: null, action: { title: step.detail.replace(/\.$/, ''), detail: step.status_line }, to: step.path, destination: step.destination, draft: null })
+      headline: step.title, line: null, action: { title: step.detail.replace(/\.$/, ''), detail: '' }, to: step.path, destination: step.destination, draft: null })
   }
 
   const plan = todaySections(cards, range, locale)

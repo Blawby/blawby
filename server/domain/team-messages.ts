@@ -9,7 +9,7 @@ import { notifyTeamMessage } from '~/server/utils/notifications'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
 import { getStay, stayAccessFor } from '~/server/domain/stays'
-import type { JobSubject } from '~/server/domain/tasks'
+import { jobReminderText, type JobReminder, type JobSubject } from '~/server/domain/tasks'
 import { appendMessage, participantGuard, readThroughQuery, type ConversationGuard, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { messagePhotoPlacements, messagePreview } from '~/server/domain/guest-threads/attachments'
 
@@ -405,6 +405,8 @@ export function jobThreadParticipantsKey(subject: JobSubject, seatMemberIds: rea
  */
 export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input: {
   organizationId: string; subject: JobSubject; seatMemberIds: readonly string[]; body: string; idempotencyKey: string
+  /** A reminder under its own job's card: the conversation says only when, and `body` is what its alert says. */
+  reminder?: JobReminder
   /** Who is told, by every channel they keep for team messages; the rest of the roster reads it in the conversation. */
   alertUserIds: readonly string[]
   /** Email them whatever they chose for team messages: a cleaning assignment or an arrival warning. */
@@ -420,8 +422,9 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   /** Who made the change the post reports: it is read for them as it is written, so it does not mark their conversation unread. */
   readByUserIds?: readonly string[]
 }): Promise<{ threadId: string; messageId: string; created: boolean }> {
-  const body = input.body.trim()
-  if (!body || body.length > MAX_BODY) throw new Error(`An automatic team message must be 1 to ${MAX_BODY} characters`)
+  const alert = input.body.trim()
+  const body = input.reminder ? jobReminderText(input.reminder, 'en') : alert
+  if (!alert || alert.length > MAX_BODY) throw new Error(`An automatic team message must be 1 to ${MAX_BODY} characters`)
   if (input.idempotencyKey.length < 1 || input.idempotencyKey.length > 200) throw new Error('An automatic team message key must be 1 to 200 characters')
   const seatIds = [...new Set(input.seatMemberIds)].sort()
   if (!seatIds.length && !input.threadId) throw new Error('An automatic team message needs a roster')
@@ -447,7 +450,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   const messageId = crypto.randomUUID()
   const row = await appendMessage(db, {
     id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
-    payload: { key: input.idempotencyKey }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
+    payload: { key: input.idempotencyKey, ...(input.reminder && { reminder: input.reminder }) }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
   }, [...messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()),
     ...(input.readByUserIds ?? []).map(userId => readThroughQuery({ conversationId: threadId, organizationId: input.organizationId, userId, messageId, now: new Date().toISOString() }))])
   const created = row.id === messageId
@@ -456,7 +459,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
       JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id WHERE seat.conversation_id = ? AND seat.role = 'member'`, [threadId])
     const recipients = seated.map(seat => seat.user_id).filter(userId => input.alertUserIds.includes(userId))
     try {
-      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: body, recipientUserIds: recipients, criticalEmail: input.criticalEmail })
+      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: alert, recipientUserIds: recipients, criticalEmail: input.criticalEmail })
     } catch (error) {
       // The alert is part of the message: one that could not be told is not kept, so the next post writes and tells it again.
       await executeBatch(db, [{ query: 'DELETE FROM messages WHERE organization_id = ? AND id = ?', params: [input.organizationId, row.id] }],

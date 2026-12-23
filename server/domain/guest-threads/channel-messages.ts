@@ -419,19 +419,21 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
   if (assignedBookingId !== undefined && thread.bookingId !== assignedBookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The assignment event does not match the provider conversation', 'payload.booking_id')
   const messages = await listChannexMessages(account, threadId)
   if (expectedMessageId !== undefined && !messages.some(message => message.id === expectedMessageId)) fail(409, 'CHANNEL_MESSAGE_NOT_READY', 'The provider conversation does not yet contain the webhook message', 'payload.id')
+  // A reservation's first thread is what makes its guest reachable.
+  const gained = thread.bookingId !== null && !await queryFirst(db, "SELECT 1 FROM channel_threads WHERE provider = 'channex' AND external_booking_id = ?", [thread.bookingId])
   const mapping = original ?? await adoptThread(db, env, home, thread)
-  // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
-  // ordering by converting offset-free timestamps through the server's timezone.
-  for (const message of messages) await mirrorMessage(db, env, mapping, message)
-  await publishConversationEvent(env, db, { conversationId: mapping.conversation_id, type: 'MESSAGE_CREATE' })
   // A booked conversation is the stay's conversation: its scheduled messages
   // follow the adopted conversation, and an open stay screen learns of the link.
   const stay = mapping.external_booking_id === null ? null : await queryFirst<{ id: string; version: number; product_id: string; location_id: string }>(db,
     `SELECT b.id, b.version, b.product_id, b.location_id FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id
       WHERE b.provider = 'channex' AND b.external_booking_id = ? AND b.organization_id = ? AND COALESCE(b.booked_product_id, b.product_id) = ? AND c.id = ?`,
     [original?.current_booking_id ?? mapping.external_booking_id, mapping.organization_id, mapping.product_id, mapping.conversation_id])
+  if (stay) await planSourceMessages(db, mapping.organization_id, stay.id, undefined, gained)
+  // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
+  // ordering by converting offset-free timestamps through the server's timezone.
+  for (const message of messages) await mirrorMessage(db, env, mapping, message)
+  await publishConversationEvent(env, db, { conversationId: mapping.conversation_id, type: 'MESSAGE_CREATE' })
   if (stay) {
-    await planSourceMessages(db, mapping.organization_id, stay.id)
     await publishStayInvalidation(env, { type: 'stay.changed', organization_id: mapping.organization_id, location_id: stay.location_id, product_id: stay.product_id, booking_id: stay.id }, { version: stay.version })
   }
   return { status: 'mirrored', conversation_id: mapping.conversation_id, messages: messages.length }

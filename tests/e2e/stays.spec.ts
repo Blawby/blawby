@@ -168,7 +168,8 @@ test('selected nights show the booking window without turning it into a manual b
   await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
   const availability = page.locator('#dashboard-panel-stay-nights').getByTestId('catalog-availability')
   await expect(availability).toContainText('Unavailable')
-  await expect(availability.getByRole('radio')).toHaveCount(0)
+  // Availability is chosen with radios; closed dates offer neither those nor the switch they replaced.
+  await expect(availability.getByRole('radio').or(availability.getByRole('switch'))).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('calendar-unavailable-booking-window.png'), animations: 'disabled' })
 })
 

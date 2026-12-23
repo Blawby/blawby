@@ -468,7 +468,7 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
   return homes.read(rows, { env, organization, userId })
 }
 
-/** A cleaner's calendar has no prices, booking rules or steps left to publish a home. */
+/** A cleaner's calendar has no prices, booking rules, channel outcomes (which name the minimums) or steps left to publish a home. */
 const readsPrices = async (principal: MemberAccessPrincipal) => await bookingOperationsScope(principal) !== null
 
 /** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
@@ -511,7 +511,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       return {
         home: prices ? home : { ...home, base_price_minor: null, calendar_rules: null, ...(native ? {} : { min_nights: undefined }) }, ...(prices && (status !== 'listed' || !website_published) ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
         nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => prices ? dashboardCalendarNight(night, locale)
-          : { ...dashboardCalendarNight({ ...night, price_minor: null, max_stay: null, minimum_gap: undefined }, locale), ...(native ? {} : { min_stay_arrival: undefined }) }), ...(to ? { to } : {}),
+          : { ...dashboardCalendarNight({ ...night, price_minor: null, max_stay: null, minimum_gap: undefined, channel: null }, locale), ...(native ? {} : { min_stay_arrival: undefined }) }), ...(to ? { to } : {}),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
           to: native ? route : `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,

@@ -25,6 +25,7 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
+import appVersion from '../../server/middleware/00.app-version.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { applySchema } from './support/schema.ts'
 import { prepareDashboardWorkspaceAccess } from '../../server/utils/dashboard-context-service.ts'
@@ -99,6 +100,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       stay: { location_id: 'cabin-site', check_in_time: '15:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-cleaner' },
     } })
     const manager: StayAccess = { organizationId: ORG, actorId: 'owner', manage: true }
+    const principal = (userId: string, role: string, memberId = 'm-' + userId) => memberAccessPrincipal({ userId, role, memberId, organizationId: ORG } as never, { env })
     // The cleaner opens the bookings Calendar. The owner also has Catalog and All Homes.
     await db.prepare(`INSERT INTO user (id, name, email, "emailVerified", createdAt, updatedAt) VALUES ('sweeper', 'Sam Sweeper', 'sweeper@example.test', 1, 0, 0)`).run()
     await db.prepare(`INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-sweeper', ?, 'sweeper', 'cleaner', 0)`).bind(ORG).run()
@@ -113,17 +115,37 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('sweeper-account', 'sweeper', 'credential', 'sweeper', ?, 0, 0)").bind(await hashPassword('sweeper-fixture-password')).run()
     const sweeperToken = (await createAuth(env).api.signInEmail({ body: { email: 'sweeper@example.test', password: 'sweeper-fixture-password' }, asResponse: true })).headers.get('set-auth-token')
     const calendarApp = new H3()
+    calendarApp.use(appVersion)
     calendarApp.get('/api/dashboard/bookings/calendar', calendarRoute)
+    const calendarResponse = (query: Record<string, string>, token = sweeperToken, headers: Record<string, string> = {}) => calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${new URLSearchParams(query)}`, {
+      headers: { authorization: `Bearer ${token}`, ...headers } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const calendarRead = async (query: Record<string, string>) => {
-      const response = await calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${new URLSearchParams(query)}`, {
-        headers: { authorization: `Bearer ${sweeperToken}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const response = await calendarResponse(query)
       const payload = await response.json() as { title?: string; data?: { code?: string } }
       return { status: response.status, title: payload.title, code: payload.data?.code }
     }
     assert.deepEqual(await calendarRead({ view: 'screen', path: `/dashboard/${ORG}/calendar`, pagination: 'grid' }), { status: 200, title: 'Calendar', code: undefined })
     assert.deepEqual(await calendarRead({ org: ORG, view: 'all_homes', unit: 'nights', from: '2026-01-01', to: '2026-01-08' }), { status: 403, title: undefined, code: 'FORBIDDEN' })
+    // Channex confirmed another minimum for a night of the home Sam cleans. The owner reads both numbers; Sam, on the web and in the released app, reads neither.
+    await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('owner-account', 'owner', 'credential', 'owner', ?, 0, 0)").bind(await hashPassword('owner-fixture-password')).run()
+    const ownerToken = (await createAuth(env).api.signInEmail({ body: { email: 'owner@example.test', password: 'owner-fixture-password' }, asResponse: true })).headers.get('set-auth-token')
+    await setListingAccess(db, env, principal('owner', 'owner'), { listingId: cabin.id, memberId: 'm-sweeper', access: 'tasks' })
+    await db.prepare("INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled) VALUES (?, ?, 'channex', 'property', 'room', 'rate', 'complete', 1)").bind(ORG, cabin.id).run()
+    await db.prepare("INSERT INTO channel_night_pushes (organization_id, product_id, provider, date, state, sent_json) VALUES (?, ?, 'channex', ?, 'pushed', '{\"min_stay_arrival\":3}')").bind(ORG, cabin.id, day(5)).run()
+    const channelOf = async (token: string | null, headers?: Record<string, string>) => {
+      const response = await calendarResponse({ org: ORG, view: 'all_homes', unit: 'nights', from: day(5), to: day(6) }, token, headers)
+      assert.equal(response.status, 200, await response.clone().text())
+      const { homes } = await response.json() as { homes: Array<{ home: { product_id: string }; nights: Array<{ date: string; channel: unknown }> }> }
+      return homes.map(({ home, nights }) => [home.product_id, nights.map(night => [night.date, night.channel])])
+    }
+    const installed = { 'x-blawby-app-version': '1.9.6 (74)' }
+    const confirmed = { state: 'needs_review', detail: 'Blawby has a 1-night minimum. Channex last confirmed a 3-night minimum.' }
+    for (const headers of [{}, installed]) {
+      assert.deepEqual(await channelOf(ownerToken, headers), [[cabin.id, [[day(5), confirmed]]]])
+      assert.deepEqual(await channelOf(sweeperToken, headers), [[cabin.id, [[day(5), null]]]])
+    }
+    await db.prepare('DELETE FROM product_channel_mappings WHERE product_id = ?').bind(cabin.id).run()
     await db.prepare("DELETE FROM member WHERE id = 'm-sweeper'").run()
-    const principal = (userId: string, role: string, memberId = 'm-' + userId) => memberAccessPrincipal({ userId, role, memberId, organizationId: ORG } as never, { env })
     const owner = principal('owner', 'owner', 'm-owner')
     const cleaner = principal('cleaner', 'member', 'm-cleaner')
     const cook = principal('cook', 'member', 'm-cook')

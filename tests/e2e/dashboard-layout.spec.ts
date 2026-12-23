@@ -706,14 +706,24 @@ test('each calendar setting of a home opens from its settings list', async ({ pa
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize({ width: 375, height: 812 })
   const settings = (path: string, category: string) => `/dashboard/${tenant.slug}/calendar/settings/stay${path}?product_id=${home.id}&category=${category}`
+  // Each editor by its own field, the first of its kind on the screen: the two last-minute editors each show the other's field below their own.
+  const editors = {
+    'minimum-nights': ['spinbutton', 'Minimum nights'], 'maximum-nights': ['spinbutton', 'Maximum nights'], 'advance-notice': ['radiogroup', 'Advance notice'],
+    'preparation-time': ['radiogroup', 'Preparation time'], 'availability-window': ['radiogroup', 'Availability window'], 'gap-nights': ['spinbutton', 'Gap nights'],
+    'last-minute-window': ['spinbutton', 'Last-minute window'], 'last-minute-minimum': ['spinbutton', 'Last-minute minimum'], 'check-in-day': ['spinbutton', 'Monday'],
+    'restricted-check-in-checkout': ['group', 'Restricted check-in'], 'non-refundable': ['radiogroup', 'Additional policy options'],
+  } as const
   for (const [name, section, category, control] of [
     ['pricing', '', 'pricing', 'catalog-nightly'], ['availability', '', 'availability', 'catalog-connected-calendars'], ['cancellations', '', 'cancellations', 'catalog-additional'],
-    ...['minimum-nights', 'maximum-nights', 'advance-notice', 'preparation-time', 'availability-window', 'gap-nights', 'last-minute-window', 'last-minute-minimum', 'check-in-day', 'restricted-check-in-checkout']
-      .map(id => [id, `/${id}`, 'availability', 'catalog-save'] as const),
-    ['non-refundable', '/cancellation-additional', 'cancellations', 'catalog-save'], ['discounts', '', 'discounts', 'catalog-trip-length'],
+    ...Object.keys(editors).map(id => id === 'non-refundable' ? [id, '/cancellation-additional', 'cancellations', 'catalog-save'] as const : [id, `/${id}`, 'availability', 'catalog-save'] as const),
+    ['discounts', '', 'discounts', 'catalog-trip-length'],
   ] as const) {
     await open(page, settings(section, category))
     await expect(page.getByTestId(control)).toBeVisible()
+    if (name in editors) {
+      const [role, label] = editors[name as keyof typeof editors]
+      await expect(page.getByRole(role).first()).toHaveAccessibleName(label)
+    }
     // A sheet that fits the phone is whole at its height; only what scrolls needs a taller window.
     const path = testInfo.outputPath(`calendar-settings-${name}-375.png`)
     if (section && name !== 'availability-window') await page.screenshot({ path })

@@ -600,6 +600,8 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     const asked = (await today('inn', 'today')).cards.find(item => item.id === `task:${contact}`)
     assert.deepEqual([asked?.headline, asked?.line, asked?.action, asked?.to],
       ['Add Diana’s email', 'Seaview Cottage', { title: 'Add email', detail: 'Welcome' }, `/dashboard/inn/bookings/${stay.id}/guest?${new URLSearchParams({ back: '/dashboard/inn' })}`])
+    // Nothing failed, so the day counts it as a task.
+    assert.equal((await today('inn', 'today')).title, 'You have 1 task')
     // The welcome fell due while she could not be reached; with her email it is planned as her booking would have planned it, and goes.
     const due = new Date(Date.now() + 10 * 60_000).toISOString()
     assert.deepEqual(await sendDueOutbox(db, env, 'inn', due).then(({ sent, failed }) => ({ sent, failed })), { sent: 0, failed: 0 })

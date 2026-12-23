@@ -357,15 +357,16 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     </View>
     if (block.type === 'gallery') {
       const photos = (block.media ?? []).filter(item => item.slot === 'gallery')
-      const set = (next: typeof photos) => update(key, current => ({ ...current, media: [...(current.media ?? []).filter(item => item.slot !== 'gallery'), ...next] }))
-      const pick = (choice: LibraryChoice) => { if (!photos.some(item => item.asset_id === choice.asset_id)) set([...photos, { asset_id: choice.asset_id, slot: 'gallery', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }]) }
+      // The gallery may have changed while a photo uploaded.
+      const pick = (choice: LibraryChoice) => update(key, current => current.media?.some(item => item.slot === 'gallery' && item.asset_id === choice.asset_id) ? current
+        : { ...current, media: [...current.media ?? [], { asset_id: choice.asset_id, slot: 'gallery', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }] })
       if (!photos.length) return photoBox(key, 'gallery', pick)
       return <View style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {photos.map((item, at) => { const url = item.public_url ?? item.thumbnail_url
+          {photos.map(item => { const url = item.public_url ?? item.thumbnail_url
             return <View key={item.asset_id} style={{ flexGrow: 1, flexBasis: '40%' }}>
               {url ? <Image source={{ uri: url }} accessibilityLabel={canvas.block_labels.gallery} resizeMode="cover" style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 8 }} /> : <View style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 8, backgroundColor: ink.muted }} />}
-              {active ? <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} onPress={() => set(photos.filter((_, position) => position !== at))} ink={ink} /></View> : null}
+              {active ? <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} onPress={() => update(key, current => ({ ...current, media: current.media?.filter(other => other.slot !== 'gallery' || other.asset_id !== item.asset_id) }))} ink={ink} /></View> : null}
             </View> })}
         </View>
         {caption(key, block)}

@@ -1,7 +1,7 @@
 'use dom'
 import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../shared/error-telemetry'
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
 import { Editor, Extension } from '@tiptap/core'
 import { Suggestion } from '@tiptap/suggestion'
@@ -96,11 +96,12 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
   const placedCursor = useRef(false)
   const [slash, setSlash] = useState<Slash | null>(null)
   const slashItems = useRef<SlashItem[]>([])
+  const menuId = useId(), option = slash ? `${menuId}-${slash.at}` : undefined
   const latest = useRef({ onChange, onFocusChange, onSplit, onBlockKey, slash })
   latest.current = { onChange, onFocusChange, onSplit, onBlockKey, slash }
 
   const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
-    ...describedBy ? { 'aria-describedby': describedBy } : {} })
+    ...describedBy ? { 'aria-describedby': describedBy } : {}, ...option ? { 'aria-controls': menuId, 'aria-activedescendant': option } : {} })
   const editorProps = () => ({ attributes: attributes(), handleKeyDown: (view: { state: { doc: { textContent: string; childCount: number; firstChild: { isTextblock: boolean } | null } } }, event: KeyboardEvent) => {
     const send = latest.current.onBlockKey
     if (!send) return false
@@ -169,7 +170,9 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
     reported.current = [value]
   }, [editor, value])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
-  useEffect(() => { editor?.setOptions({ editorProps: editorProps() }) }, [editor, label, invalid, required, describedBy])
+  useEffect(() => { editor?.setOptions({ editorProps: editorProps() }) }, [editor, label, invalid, required, describedBy, option])
+  // The cursor stays in the writing while the arrows move down the menu.
+  useEffect(() => { if (option) document.getElementById(option)?.scrollIntoView({ block: 'nearest' }) }, [option])
 
   const marked = JSON.stringify({ bold: Boolean(editor?.isActive('bold')), italic: Boolean(editor?.isActive('italic')), link: Boolean(editor?.isActive('link')) })
   useEffect(() => { void onMarks?.(JSON.parse(marked) as TextMarks) }, [marked])
@@ -264,8 +267,8 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
     {editable && !canvas ? linkForm : null}
     <div ref={element} className="rich-text" />
     {cursor ? <div style={{ ...floating, position: 'absolute', left: 0, right: 0, maxWidth: 420, top: cursor.at.bottom - cursor.frame.top + 6 }}>{linkForm}</div> : null}
-    {slash ? <div role="listbox" aria-label={labels.insert} style={{ ...floating, position: 'absolute', left: slash.left, top: slash.top, width: MENU_WIDTH, maxHeight: MENU_HEIGHT, overflowY: 'auto', padding: 6, boxShadow: '0 6px 16px rgb(0 0 0 / 0.1)', boxSizing: 'border-box' }}>
-      {slash.items.map((item, at) => <button key={item.label} type="button" role="option" aria-selected={at === slash.at} onMouseDown={event => event.preventDefault()} onClick={() => slash.choose(item)}
+    {slash ? <div id={menuId} role="listbox" aria-label={labels.insert} style={{ ...floating, position: 'absolute', left: slash.left, top: slash.top, width: MENU_WIDTH, maxHeight: MENU_HEIGHT, overflowY: 'auto', padding: 6, boxShadow: '0 6px 16px rgb(0 0 0 / 0.1)', boxSizing: 'border-box' }}>
+      {slash.items.map((item, at) => <button key={item.label} id={`${menuId}-${at}`} type="button" role="option" aria-selected={at === slash.at} onMouseDown={event => event.preventDefault()} onClick={() => slash.choose(item)}
         style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', height: 44, padding: '0 12px', border: 0, borderRadius: 6, cursor: 'pointer', textAlign: 'left', background: at === slash.at ? ink.text : 'transparent', color: at === slash.at ? ink.card : ink.text, font: 'inherit', fontSize: 15 }}>
         <item.icon size={20} strokeWidth={2} aria-hidden />{item.label}</button>)}
     </div> : null}

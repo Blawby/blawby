@@ -1592,7 +1592,7 @@ test('calendar settings show the home link and the reason an external calendar c
   await input.fill('https://raw.githubusercontent.com/Blawby/blawby/ab4534aec6877bdaf474e58a26dfe622881f95e5/tests/e2e/fixtures/connected-calendar.ics')
   await page.getByRole('textbox', { name: 'Calendar name' }).fill('Other site')
   await add.click()
-  await expect(page.getByTestId('catalog-succeeded')).toHaveText('Busy nights found: 3')
+  await expect(page.getByTestId('catalog-succeeded')).toHaveText('Calendar added')
   await expect(page.getByTestId('catalog-succeeded')).toBeInViewport({ ratio: 1 })
   await expect(page.getByText('Other site', { exact: true })).toBeInViewport({ ratio: 1 })
   await expect(input).toHaveValue('')

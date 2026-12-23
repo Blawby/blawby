@@ -35,7 +35,7 @@
   "cms.replace_calendar_link": "カレンダーリンクを変更",
   "cms.replace_calendar_link_detail": "古いリンクは無効になります。新しいリンクを別のサイトに追加してください。",
   "cms.calendar_link_copy_failed": "カレンダーリンクをコピーできませんでした。",
-  "cms.connected_calendar_read_count": "確認した利用不可の泊数：{value_1}",
+  "cms.calendar_added": "カレンダーを追加しました",
   "cms.blocked_by_connected_calendar": "{value_1} によりブロック済み",
   "cms.blocked_by_a_connected_calendar": "連携カレンダーによりブロック済み",
   "cms.change_nights_on_connected_calendar": "連携カレンダーでこの日程を変更してください。",

@@ -35,7 +35,7 @@
   "cms.replace_calendar_link": "Thay liên kết lịch",
   "cms.replace_calendar_link_detail": "Liên kết cũ sẽ ngừng hoạt động. Hãy thêm liên kết mới vào trang web kia.",
   "cms.calendar_link_copy_failed": "Không thể sao chép liên kết lịch.",
-  "cms.connected_calendar_read_count": "Số đêm bận tìm thấy: {value_1}",
+  "cms.calendar_added": "Đã thêm lịch",
   "cms.blocked_by_connected_calendar": "Bị chặn bởi {value_1}",
   "cms.blocked_by_a_connected_calendar": "Bị chặn bởi một lịch đã kết nối",
   "cms.change_nights_on_connected_calendar": "Thay đổi các đêm này trên lịch đã kết nối.",

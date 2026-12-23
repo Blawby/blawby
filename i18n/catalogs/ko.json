@@ -35,7 +35,7 @@
   "cms.replace_calendar_link": "캘린더 링크 교체",
   "cms.replace_calendar_link_detail": "기존 링크를 더 이상 사용할 수 없습니다. 새 링크를 다른 사이트에 추가하세요.",
   "cms.calendar_link_copy_failed": "캘린더 링크를 복사하지 못했습니다.",
-  "cms.connected_calendar_read_count": "확인된 이용 불가 숙박일: {value_1}",
+  "cms.calendar_added": "캘린더가 추가되었습니다",
   "cms.blocked_by_connected_calendar": "{value_1}에서 차단함",
   "cms.blocked_by_a_connected_calendar": "연결된 캘린더에서 차단함",
   "cms.change_nights_on_connected_calendar": "연결된 캘린더에서 이 날짜를 변경하세요.",

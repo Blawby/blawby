@@ -35,7 +35,7 @@
   "cms.replace_calendar_link": "Reemplazar enlace del calendario",
   "cms.replace_calendar_link_detail": "El enlace anterior dejará de funcionar. Añade el nuevo al otro sitio.",
   "cms.calendar_link_copy_failed": "No se pudo copiar el enlace del calendario.",
-  "cms.connected_calendar_read_count": "Noches ocupadas encontradas: {value_1}",
+  "cms.calendar_added": "Calendario añadido",
   "cms.blocked_by_connected_calendar": "Bloqueado por {value_1}",
   "cms.blocked_by_a_connected_calendar": "Bloqueado por un calendario conectado",
   "cms.change_nights_on_connected_calendar": "Cambia estas noches en el calendario conectado.",

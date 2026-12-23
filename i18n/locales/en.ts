@@ -2534,7 +2534,7 @@ export default {
     "replace_calendar_link": "Replace calendar link",
     "replace_calendar_link_detail": "The old link will stop working. Add the new link to the other website.",
     "calendar_link_copy_failed": "The calendar link could not be copied.",
-    "connected_calendar_read_count": "Busy nights found: {value_1}",
+    "calendar_added": "Calendar added",
     "blocked_by_connected_calendar": "Blocked by {value_1}",
     "blocked_by_a_connected_calendar": "Blocked by a connected calendar",
     "change_nights_on_connected_calendar": "Change these nights on the connected calendar.",

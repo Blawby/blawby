@@ -35,7 +35,7 @@
   "cms.replace_calendar_link": "Kalenderlink ersetzen",
   "cms.replace_calendar_link_detail": "Der alte Link funktioniert danach nicht mehr. Füge den neuen Link auf der anderen Website hinzu.",
   "cms.calendar_link_copy_failed": "Der Kalenderlink konnte nicht kopiert werden.",
-  "cms.connected_calendar_read_count": "Gefundene belegte Nächte: {value_1}",
+  "cms.calendar_added": "Kalender hinzugefügt",
   "cms.blocked_by_connected_calendar": "Gesperrt durch {value_1}",
   "cms.blocked_by_a_connected_calendar": "Durch einen verbundenen Kalender gesperrt",
   "cms.change_nights_on_connected_calendar": "Ändere diese Nächte im verbundenen Kalender.",

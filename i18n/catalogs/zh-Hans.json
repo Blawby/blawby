@@ -35,7 +35,7 @@
   "cms.replace_calendar_link": "更换日历链接",
   "cms.replace_calendar_link_detail": "旧链接将失效。请将新链接添加到另一个网站。",
   "cms.calendar_link_copy_failed": "无法复制日历链接。",
-  "cms.connected_calendar_read_count": "找到的不可用晚数：{value_1}",
+  "cms.calendar_added": "已添加日历",
   "cms.blocked_by_connected_calendar": "由 {value_1} 关闭",
   "cms.blocked_by_a_connected_calendar": "由已连接的日历关闭",
   "cms.change_nights_on_connected_calendar": "请在已连接的日历上更改这些日期。",

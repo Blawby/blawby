@@ -35,7 +35,7 @@
   "cms.replace_calendar_link": "เปลี่ยนลิงก์ปฏิทิน",
   "cms.replace_calendar_link_detail": "ลิงก์เดิมจะใช้ไม่ได้ เพิ่มลิงก์ใหม่ไปยังอีกเว็บไซต์",
   "cms.calendar_link_copy_failed": "คัดลอกลิงก์ปฏิทินไม่ได้",
-  "cms.connected_calendar_read_count": "จำนวนคืนที่ไม่ว่าง: {value_1}",
+  "cms.calendar_added": "เพิ่มปฏิทินแล้ว",
   "cms.blocked_by_connected_calendar": "ปิดโดย {value_1}",
   "cms.blocked_by_a_connected_calendar": "ปิดโดยปฏิทินที่เชื่อมต่อ",
   "cms.change_nights_on_connected_calendar": "เปลี่ยนคืนเหล่านี้ในปฏิทินที่เชื่อมต่อ",

@@ -43,8 +43,9 @@ import { router } from 'expo-router/build/imperative-api'
 import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
-import { announced, api } from './api'
-import { apiBaseUrl, authClient } from './auth'
+import { api } from './api'
+import { apiBaseUrl, authClient, requestInit } from './auth'
+import { createLive, createRealtime } from './realtime'
 import type { Platform } from './host'
 
 const dismissedKey = 'blawby.notifications.dismissed'
@@ -122,6 +123,28 @@ async function hosted(url: string | null | undefined) {
 /** The iOS and Android device: its pickers, push registration, share sheet and Stripe's hosted pages in an auth session. */
 /** Whether the internet is reachable: a network the device joined but that reaches nothing is offline. */
 const reachable = (state: Network.NetworkState) => Boolean(state.isConnected && state.isInternetReachable !== false)
+
+let organizationId: string | null = null
+let online = true
+Network.addNetworkStateListener(state => { online = reachable(state) })
+const realtime = createRealtime(() => organizationId, {
+  // The app sends the session and the origin a browser's handshake carries by itself.
+  async open(path) {
+    const { origin } = new URL(apiBaseUrl)
+    const { headers } = await requestInit()
+    // React Native's own constructor takes headers; the types here are the browser's.
+    const NativeSocket = WebSocket as unknown as new (url: string, protocols: undefined, options: { headers: Record<string, string> }) => WebSocket
+    return new NativeSocket(origin.replace(/^http/, 'ws') + path, undefined, { headers: { ...headers, origin } })
+  },
+  online: () => online,
+  hidden: () => AppState.currentState === 'background',
+  watch(on) {
+    const network = Network.addNetworkStateListener(state => { if (reachable(state)) on.online(); else on.offline() })
+    const app = AppState.addEventListener('change', on.visibility)
+    return () => { network.remove(); app.remove() }
+  },
+})
+const live = createLive(realtime)
 
 function pickedFile(file: { uri: string; name?: string | null; type?: string | null }) {
   const part = new File(file.uri)
@@ -219,8 +242,10 @@ export const platform: Platform = {
     // Back online, the screen reads again rather than keeping the failure it met offline, as the browser's does.
     let was: boolean | undefined
     const network = Network.addNetworkStateListener(state => { const now = reachable(state); if (now && was === false) fn(); was = now })
-    return () => { subscription.remove(); network.remove() }
+    const unlist = live.subscribeRefresh(fn)
+    return () => { subscription.remove(); network.remove(); unlist() }
   },
+  subscribeConversation: live.subscribeConversation,
   async printItinerary(itinerary) {
     const when = itinerary.schedule.unit === 'nights'
       ? `${itinerary.schedule.check_in_date} – ${itinerary.schedule.check_out_date}`
@@ -263,7 +288,7 @@ export const platform: Platform = {
     return result.type === 'success' ? result.url : undefined
   },
   // The signed-out app shows its sign-in screen (app/_layout.tsx).
-  async ended() {},
+  async ended() { realtime.scope(null, undefined) },
   // Another session or business starts its own stack: nothing the previous one had open, a sheet included, stays under it.
   async land(to) {
     if (router.canDismiss()) router.dismissAll()
@@ -286,10 +311,10 @@ export const platform: Platform = {
       },
     }
   },
-  // A screen reads again when the app returns to the foreground.
-  // The app listens for no echo, so what a write announced is let go.
-  changed() { announced.length = 0 },
-  useShell() {
+  changed: live.saved,
+  useShell(state) {
+    if (!state.covered) organizationId = state.organizationId
+    live.useConnection(state)
     const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'
     const [unread, setUnread] = useState(false)
     return { colorScheme: scheme, unread, loaded: (document) => { if (typeof document.has_unread === 'boolean') setUnread(document.has_unread) } }

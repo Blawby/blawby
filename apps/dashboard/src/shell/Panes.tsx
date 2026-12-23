@@ -6,6 +6,7 @@ import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Modal, dialogOpen } from '../Dialog'
+import { footInset } from '../KeyboardSpace'
 import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
@@ -589,7 +590,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: at('lg', 'flex', 'none') }}>
       <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
     </View> : null}
-    {web ? null : <Modal visible={sheetLevel >= 0} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
+    {web ? null : <Modal foot={footInset} visible={sheetLevel >= 0} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
       {sheetLevel >= 0 ? <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}

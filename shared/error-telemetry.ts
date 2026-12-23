@@ -47,7 +47,7 @@ const expoWebFrame = /\/_expo\/static\/js\/web\/[\w.+-]+-([a-f0-9]{32}\.js:\d{1,
 export interface ExpoErrorReport extends BrowserErrorReport {
   source: 'app_error'
   platform: typeof EXPO_ERROR_PLATFORMS[number]
-  /** The Expo app's own version. The dashboard hosted inside the native app leaves it out: the collector reads the host app's X-Blawby-App-Version. */
+  /** The web dashboard's own version. The apps leave it out: the collector reads their X-Blawby-App-Version. */
   app_version?: string
   page_path: typeof EXPO_ERROR_PATHS[number]
   context: typeof EXPO_ERROR_CONTEXTS[number]

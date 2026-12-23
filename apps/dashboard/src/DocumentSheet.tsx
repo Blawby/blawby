@@ -1,6 +1,7 @@
 import React, { useRef, useState, type ReactNode } from 'react'
-import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
+import { Platform, Pressable, View, useWindowDimensions } from 'react-native'
 import { Modal } from './Dialog'
+import { FieldScroll } from './KeyboardSpace'
 import { X } from './Glyphs'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import { Backdrop } from './Backdrop'
@@ -32,7 +33,7 @@ export function DocumentSheet({ visible, sheet: offered, colors: offeredColors, 
   const { sheet, colors: { background, foreground, scrim } } = drawn
   const compact = width < sheet.compact_below
   const radius = sheet.corner_radius
-  return <Modal visible={visible && Boolean(offered && offeredColors)} transparent animationType={compact ? 'slide' : 'fade'} presentationStyle="overFullScreen"
+  return <Modal visible={visible && Boolean(offered && offeredColors)} transparent animationType={compact ? 'slide' : 'fade'} presentationStyle="overFullScreen" foot={compact ? 20 : 0}
     accessibilityLabel={sheet.accessibility_label} onRequestClose={dismiss}
     onShow={() => { if (Platform.OS === 'web') closeButton.current?.focus() }}>
     {() => <View style={{ flex: 1, alignItems: 'center', justifyContent: compact ? 'flex-end' : 'center' }}>
@@ -43,7 +44,7 @@ export function DocumentSheet({ visible, sheet: offered, colors: offeredColors, 
         borderBottomLeftRadius: compact ? 0 : radius, borderBottomRightRadius: compact ? 0 : radius,
         overflow: 'hidden', paddingBottom: compact ? 20 : 4,
       }}>
-        <ScrollView style={footer ? { flexGrow: 0, flexShrink: 1 } : undefined} bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ alignItems: 'center' }}>{children()}</ScrollView>
+        <FieldScroll style={footer ? { flexGrow: 0, flexShrink: 1 } : undefined} bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ alignItems: 'center' }}>{children()}</FieldScroll>
         {footer?.()}
         <Pressable ref={closeButton} accessibilityRole="button" accessibilityLabel={sheet.close_label} testID="dashboard-sheet-close"
           onPress={dismiss} disabled={busy} style={{ position: 'absolute', right: 10, top: 10,

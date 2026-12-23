@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
-import { ActivityIndicator, Dimensions, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { type ScrollView, ActivityIndicator, Dimensions, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
@@ -40,6 +40,9 @@ import { Settings } from './Settings'
 import { Thread } from './Thread'
 import { SaveBar, SurfaceFit, SurfaceInset, TextStep } from '../SaveBar'
 import { PageSheet } from '../FormControls'
+import { InModal } from '../Dialog'
+import { FieldScroll } from '../KeyboardSpace'
+import { usePull } from '../pull'
 import { FailureCard } from '../FailureCard'
 import { inkOf } from '../ink'
 
@@ -467,13 +470,16 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const inset = useContext(SurfaceInset)
   // In a sheet as tall as its content, the screen and its scroll take the height of what they hold, and scroll only past the sheet's limit.
   const fitted = useContext(SurfaceFit)
+  // A pull reads a list again. A form keeps what is being typed, and a sheet's pull closes it.
+  const sheeted = useContext(InModal)
+  const pull = usePull(reload, ink?.secondary)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   const render = (doc: CatalogScreenDocument, ink: CatalogInk) => (form?: React.ReactNode, footer?: React.ReactNode) => <>
     {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
-      : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
+      : <FieldScroll ref={scroller} refreshControl={sheeted || doc.fields.length ? undefined : pull} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
         testID={cardPage ? 'catalog-card-scroll' : undefined}
         onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
         onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}
@@ -482,7 +488,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         } : undefined} scrollEventThrottle={cardPage ? 32 : undefined}
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: inset }}>
         <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink, form)}</View>
-      </ScrollView>}
+      </FieldScroll>}
     {footerGroups?.length ? <View style={{ paddingHorizontal: inset, borderTopWidth: 1, borderTopColor: ink.border }}>
       <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
     </View> : null}

@@ -1,5 +1,6 @@
 import React, { type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { Modal as NativeModal, Platform, type ModalProps } from 'react-native'
+import { KeyboardSpace } from './KeyboardSpace'
 
 /**
  * The dashboard's modal. When it closes, focus goes back to the control that opened it; when that control is gone or
@@ -37,14 +38,20 @@ const leave = (turn: Turn) => {
   changed()
 }
 const takesTurns = Platform.OS === 'ios'
-const InModal = createContext(false)
+/** Whether a view is drawn in a modal rather than on the screen itself. */
+export const InModal = createContext(false)
+/** A dialog is showing, so the keyboard is its own and not the screen's under it. */
+export const useDialogOpen = () => useSyncExternalStore(watch, dialogOpen)
 /** The screen a modal belongs to, so the screen can tell whether its own modal is still on screen or leaving. */
 export const ModalScope = createContext<object | undefined>(undefined)
 /** A modal of this screen has been handed to iOS and is not yet reported dismissed. */
 export const useScopeModalShown = (scope: object) => useSyncExternalStore(watch, () => line[0]?.scope === scope && line[0].handed)
 
-/** Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. */
-export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: Omit<ModalProps, 'children'> & { children?: ReactNode | (() => ReactNode) }) {
+/**
+ * Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. `foot` is the empty space the
+ * content keeps at the screen's foot, which the keyboard covers.
+ */
+export function Modal({ visible: requested = true, onDismiss, onShow, foot, children, ...props }: Omit<ModalProps, 'children'> & { foot?: number; children?: ReactNode | (() => ReactNode) }) {
   const hidden = useContext(DialogsHidden)
   const scope = useContext(ModalScope)
   const nested = useContext(InModal)
@@ -92,7 +99,8 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
   useLayoutEffect(() => {
     if (!visible) return
     showing.add(self)
-    return () => { showing.delete(self) }
+    changed()
+    return () => { showing.delete(self); changed() }
   }, [visible])
   const restore = (waitForEnabled = true) => {
     const from = opener.current
@@ -147,6 +155,6 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
       restore()
       onDismiss?.()
     }}>
-    <InModal.Provider value>{kept.current}</InModal.Provider>
+    <InModal.Provider value><KeyboardSpace pageSheet={props.presentationStyle === 'pageSheet'} foot={foot}>{kept.current}</KeyboardSpace></InModal.Provider>
   </NativeModal>
 }

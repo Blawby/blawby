@@ -7,6 +7,7 @@ import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
+import { pullControl } from '../pull'
 import { dialogSurface, Modal } from '../Dialog'
 import { OutlineButton, SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
@@ -38,6 +39,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   const [failure, setFailure] = useState<{ path: string; message: string }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(count => count + 1), [])
+  const [pulled, setPulled] = useState(false)
   const path = url.pathname + url.search
   useEffect(() => host.subscribeRefresh(retry), [host, retry])
   const served = useRef(initialDocument === undefined ? undefined : url.pathname + url.search)
@@ -48,11 +50,13 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     host.request(path, 'GET', undefined, controller.signal)
       .then(value => {
         if (controller.signal.aborted) return
+        setPulled(false)
         setReading({ path, value: overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) } })
         setFailure(undefined)
       })
       .catch(cause => {
         if (controller.signal.aborted) return
+        setPulled(false)
         setFailure({ path, message: say(cause, 'document') })
       })
     return () => controller.abort()
@@ -114,7 +118,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   }
   if (!slug) throw new Error('Insights needs the organization in its document path')
   if (error && !shown) return <CatalogReadPlaceholder unread={error} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />
-  return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
+  return <ScrollView refreshControl={pullControl(pulled, () => { setPulled(true); retry() }, colors.secondary)} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
     {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days}

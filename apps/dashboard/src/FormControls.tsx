@@ -2,6 +2,7 @@ import React, { createContext, useContext, useLayoutEffect, useRef, useState } f
 import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextStyle } from 'react-native'
 import { Figure, Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
+import { footInset } from './KeyboardSpace'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Plus, Search, X } from './Glyphs'
@@ -158,6 +159,9 @@ export function Popover({ anchor, open, close, width, ink, children }: {
   const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
   const [drawn, setDrawn] = useState({ width: 0, height: 0 })
   const height = drawn.height
+  // The space it floats in: the window, less the keyboard in the apps.
+  const [measured, setMeasured] = useState<number>()
+  const room = measured ?? screen.height
   useLayoutEffect(() => {
     if (!open) { setAt(undefined); setDrawn({ width: 0, height: 0 }); return }
     anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
@@ -172,11 +176,11 @@ export function Popover({ anchor, open, close, width, ink, children }: {
   const left = panel ? Math.max(8, Math.min(at.x, screen.width - panel - 8)) : 8
   const below = at.y + at.height + 8
   // Below the field where it fits, else above it, else as low as the screen lets it sit, over the field.
-  const top = !height || below + height <= screen.height - 8 ? below : at.y - 8 - height >= 8 ? at.y - 8 - height : Math.max(8, screen.height - 8 - height)
+  const top = !height || below + height <= room - 8 ? below : at.y - 8 - height >= 8 && at.y <= room ? at.y - 8 - height : Math.max(8, room - 8 - height)
   return <Modal transparent visible animationType="none" onRequestClose={close}>
-    <Pressable accessible={false} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
+    <Pressable accessible={false} onLayout={Platform.OS === 'web' ? undefined : event => setMeasured(event.nativeEvent.layout.height)} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
     <View onLayout={event => { const { width: w, height: h } = event.nativeEvent.layout; setDrawn(last => last.width === w && last.height === h ? last : { width: w, height: h }) }}
-      style={{ position: 'absolute', top, left, ...size, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
+      style={{ position: 'absolute', top, left, ...size, maxHeight: room - 16, opacity: height ? 1 : 0,
       padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
       shadowColor: ink.shadow, shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>{children}</ScrollView>
@@ -372,7 +376,7 @@ export function FieldLabel({ label, required, hint, ink }: { label: string; requ
 export function PageSheet({ visible = true, label, background, close, children }: {
   visible?: boolean; label?: string; background?: string; close: () => void; children: React.ReactNode | (() => React.ReactNode)
 }) {
-  return <Modal visible={visible} accessibilityLabel={label} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+  return <Modal foot={footInset} visible={visible} accessibilityLabel={label} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
     {() => <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{typeof children === 'function' ? children() : children}</SafeAreaView>}
   </Modal>
 }

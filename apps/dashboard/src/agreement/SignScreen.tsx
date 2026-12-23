@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { PageSheet } from '../FormControls'
+import { FieldScroll } from '../KeyboardSpace'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps } from '../host'
 import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
@@ -87,7 +88,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
       </View>
     </View>
     <PageSheet visible={dialog} background={ink.background} close={() => setDialog(false)}>
-      <ScrollView testID="signature-adoption-dialog" style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
+      <FieldScroll testID="signature-adoption-dialog" style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
         <Text style={{ color: ink.text, fontSize: 20, fontWeight: '700', textAlign: 'center' }}>{t('sign_agreement', { agreement: agreement.label })}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
           <View style={{ flex: 1 }}>
@@ -115,7 +116,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
         {error ? <Failure ink={ink} message={error} /> : null}
         <Button ink={ink} primary label={t('adopt_sign')} disabled={!ready} onPress={() => { setAdopted(true); setDialog(false) }} />
         <Button ink={ink} label={t('close')} onPress={() => setDialog(false)} />
-      </ScrollView>
+      </FieldScroll>
     </PageSheet>
   </View>
 }

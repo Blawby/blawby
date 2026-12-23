@@ -4,7 +4,7 @@ import { Stack } from 'expo-router/stack'
 import { Slot } from 'expo-router/build/views/Navigator'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { createDocuments, DashboardDocuments } from '@blawby/dashboard/native'
-import { api } from '../src/api'
+import { api, useUpdateRequired } from '../src/api'
 import { reportExpoError } from '../src/error-report'
 import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
@@ -14,7 +14,7 @@ import '../src/platform'
 import { useDashboardFonts } from '../src/fonts'
 import { usePushTap } from '../src/use-push-tap'
 import { isUnreachable } from '@blawby/dashboard/host'
-import { OfflineScreen } from '../src/AppStateScreen'
+import { OfflineScreen, UpdateRequiredScreen } from '../src/AppStateScreen'
 import { useDashboardPageUnavailable, DashboardScreen } from './dashboard/[...path]'
 
 // The browser draws the dashboard inside this layout, so its boundary is the dashboard's.
@@ -29,6 +29,7 @@ export default function Layout() {
   const dark = useColorScheme() === 'dark'
   const firstReadFailed = Boolean(useDashboardPageUnavailable()?.read_failure)
   const signedIn = Boolean(session.data)
+  const updateRequired = useUpdateRequired()
   const sessionRestored = useRef(false)
   useEffect(() => {
     if (!session.isPending) sessionRestored.current = true
@@ -40,6 +41,7 @@ export default function Layout() {
     if (signedOut) window.location.assign(buildLoginUrl({ redirect: window.location.pathname + window.location.search }))
   }, [signedOut])
   if (fontError) throw fontError
+  if (updateRequired && fontsReady) return <UpdateRequiredScreen />
   if (firstReadFailed) return fontsReady ? <><DashboardScreen /><Slot /></> : <ActivityIndicator />
   if (isUnreachable(session.error) && !session.data) return <OfflineScreen retry={session.refetch} />
   if (session.error && !isUnreachable(session.error)) throw session.error

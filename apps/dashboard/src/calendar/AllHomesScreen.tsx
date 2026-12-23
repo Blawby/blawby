@@ -21,6 +21,7 @@ import { markedToday } from '../../../../shared/year-calendar'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
+import { usePull } from '../pull'
 import { SearchField, SelectField } from '../FormControls'
 import { AnchoredMenu } from '../MenuPopover'
 import { EmptyPanel, RoundButton } from '../catalog/Chrome'
@@ -38,6 +39,8 @@ type Props = { host: DashboardHost; documentPath: string; initialDocument?: unkn
   scope?: HomeCalendarScope
   /** The calendar document's failed read, shown on the grid that hides it. */
   failure?: { message: string; retry: () => void }
+  /** Reads that document again, for a pull on the grid. */
+  reload?: () => Promise<void>
   /** The calendar document's views, each the calendar at another route, with the one shown; a native host without that document switches its own modes. */
   filters?: { label: string; location?: CalendarDocument['location_filter'] }
   views?: { choices: { value: string; label: string; icon?: string; to?: string }[]; active?: string } }
@@ -61,13 +64,13 @@ export function AllHomesScreen(props: Props) {
 }
 
 /** The grid inside the calendar's document: each read of that document is a new scope and its first dates. */
-function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, filters, views }: Props & { scope: HomeCalendarScope }) {
+function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, filters, views, reload }: Props & { scope: HomeCalendarScope }) {
   const calendar = useMemo(() => descriptor(scope), [scope])
   const [reads, setReads] = useState({ scope, revision: 0 })
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
   const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
   return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value} capabilities={calendar.capabilities}
-    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} filters={filters} views={views} />
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} filters={filters} views={views} reload={reload} />
 }
 
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route, unreadable }: Props) {
@@ -267,15 +270,16 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, filters, views }: {
+function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, filters, views, reload }: {
   host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; filters?: Props['filters']; views?: Props['views']
+  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; filters?: Props['filters']; views?: Props['views']; reload?: Props['reload']
 }) {
   const say = useMessage(undefined, host)
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
   const theme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
   const colors = inkOf(p.theme, theme)
+  const pull = usePull(async () => reload?.(), colors.secondary)
   const routeSearch = webRoute === undefined ? undefined : new URL(webRoute, host.apiBaseUrl).searchParams.get('q') ?? ''
   const documentDay = webRoute === undefined ? undefined : new URL(documentPath, host.apiBaseUrl).searchParams.get('from')
   const [restored] = useState(() => returnTo?.scope === scope
@@ -951,7 +955,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
               width: homeWidth, backgroundColor: colors.background,
             }]} />
           </View>
-          {rows.length > 0 && <FlatList ref={setList} data={rows} testID="all-homes-grid" nestedScrollEnabled
+          {rows.length > 0 && <FlatList ref={setList} data={rows} testID="all-homes-grid" nestedScrollEnabled refreshControl={reload && pull}
             getItemLayout={rowLayout}
             initialNumToRender={Math.max(1, Math.ceil(layout.height / rowHeight))}
             windowSize={3} keyExtractor={homeKey} onScroll={onRowScroll} scrollEventThrottle={16}

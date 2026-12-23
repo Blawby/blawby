@@ -2,34 +2,44 @@ import { affectedDocument } from '../../../shared/dashboard-document-change'
 import { changeDocuments, Said } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
-import type { Href } from 'expo-router'
-import { router } from 'expo-router/build/imperative-api'
 import { preloadScreen } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
-import { CONVERSATION_LEVEL_ID, resolveDashboardLevels } from '../../../shared/dashboard-route'
+import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
-import { afterWrites, announced, api, send } from './api'
+import { api, send } from './api'
 import { authClient } from './auth.web'
 import { reportExpoError } from './error-report'
 import type { Picked, PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
+import { businessChanged, createLive, createRealtime } from './realtime'
 import * as device from './web/device'
-import { businessChanged, createRealtime, createUnread, socketPath } from './web/realtime'
+import { createUnread } from './web/unread'
 import * as services from './web/services'
 
 const page = readDashboardPage()
 let organizationId: string | null = null
 let workspaceSlug: string | null = null
-const realtime = createRealtime(() => organizationId)
+const realtime = createRealtime(() => organizationId, {
+  open: async path => new WebSocket(window.location.origin.replace(/^http/, 'ws') + path),
+  online: () => navigator.onLine,
+  hidden: () => document.hidden,
+  watch(on) {
+    window.addEventListener('offline', on.offline)
+    window.addEventListener('online', on.online)
+    document.addEventListener('visibilitychange', on.visibility)
+    return () => {
+      window.removeEventListener('offline', on.offline)
+      window.removeEventListener('online', on.online)
+      document.removeEventListener('visibilitychange', on.visibility)
+    }
+  },
+})
+const live = createLive(realtime)
 const unread = createUnread(realtime, path => api(path), page)
-const refreshers = new Set<() => void>()
-const refresh = () => refreshers.forEach(fn => fn())
-// What this tab's last saves announced: every open screen read again when they were saved, so their echo on the socket reads nothing.
-let echoes = new Set<string>()
 
 // The documents the server read belong to the URL the page arrived at, the rows its screens open on arrival in that order, and the session it read
 // them for. Any other navigation, a saved change or a change of access drops them, and panes read their current document.
@@ -174,14 +184,13 @@ export const platform: Platform = {
     },
   },
   subscribeRefresh(fn) {
-    refreshers.add(fn)
+    const unlist = live.subscribeRefresh(fn)
     let listening = true
     const stop = realtime.subscribe((signal) => {
       if (signal.kind === 'reconnect' && signal.epoch > 0) return fn()
       if (signal.kind !== 'event' || signal.event.type === 'access.changed' || !businessChanged(signal.event)) return
-      const id = signal.event.event_id
       // This tab's own write is already drawn by the screen that made it; its event is known by the id that write's response named.
-      afterWrites(() => { if (listening && !echoes.has(id)) fn() })
+      live.heard(signal.event.event_id, () => { if (listening) fn() })
     })
     // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
     let away = document.visibilityState === 'hidden'
@@ -196,7 +205,7 @@ export const platform: Platform = {
     document.addEventListener('visibilitychange', visibility)
     return () => {
       listening = false
-      refreshers.delete(fn)
+      unlist()
       stop()
       window.removeEventListener('blur', leave)
       window.removeEventListener('focus', resume)
@@ -204,21 +213,10 @@ export const platform: Platform = {
       document.removeEventListener('visibilitychange', visibility)
     }
   },
-  // Messages of any conversation reach the socket; this one's, a change of access and a reconnect read the thread again.
-  subscribeConversation(conversationId, fn) {
-    return realtime.subscribe((signal) => {
-      if (signal.kind === 'reconnect' && signal.epoch > 0) fn()
-      if (signal.kind !== 'event') return
-      const event = signal.event
-      if (event.type === 'access.changed') fn()
-      else if ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId) {
-        afterWrites(() => { if (!echoes.has(event.event_id)) fn() })
-      }
-    })
-  },
+  subscribeConversation: live.subscribeConversation,
   changed(scope) {
     if (scope && documents) documents = Object.fromEntries(Object.entries(documents).filter(([path]) => !affectedDocument(scope, path)))
-    echoes = new Set(announced.splice(0))
+    live.saved()
   },
   async printItinerary(itinerary) {
     const locale = document.documentElement.lang || 'en'
@@ -259,10 +257,11 @@ export const platform: Platform = {
     },
     organizationCreated: (id) => { void services.trackOrganizationCreated(id) },
   }),
-  useShell({ pathname, url, levels, organizationId: business, userId, sessionId }) {
+  useShell(state) {
+    const { pathname, url, levels, organizationId: business, userId, sessionId } = state
     organizationId = business
     workspaceSlug = dashboardOrganizationSlug(pathname)
-    useEffect(() => { realtime.scope(socketPath(pathname, userId, sessionId === undefined), userId) }, [pathname, userId, sessionId])
+    live.useConnection(state)
     useEffect(() => { unread.scope(userId, business, pathname) }, [userId, business, pathname])
     // Like the app on launch: a browser already receiving push registers with this session.
     useEffect(() => { void device.resume() }, [sessionId])
@@ -276,22 +275,6 @@ export const platform: Platform = {
     useEffect(() => {
       if (section && business) void services.trackDashboardVisited(section, business)
     }, [section, business])
-    // An inbox reads again when a conversation of its mailbox changes; the conversation the reader has just left closes for its list.
-    useEffect(() => realtime.subscribe((signal) => {
-      if (signal.kind !== 'event' || !levels.some(level => level.tab === 'messages')) return
-      const event = signal.event
-      const slug = dashboardOrganizationSlug(pathname)
-      if (slug && event.organization_id !== business) return
-      if ('scheduled' in event && event.scheduled) return
-      if ((event.type === 'CONVERSATION_LEAVE' || event.type === 'MESSAGE_ACK') && event.user_id !== userId) return
-      if (event.type !== 'access.changed' && event.type !== 'CONVERSATION_LEAVE' && !('conversation_id' in event)) return
-      // The open conversation and the mailbox list it was opened from are levels of the route table, whichever mailbox that is.
-      const open = levels.findIndex(level => level.id === CONVERSATION_LEVEL_ID || level.id === 'account-message')
-      if (event.type === 'CONVERSATION_LEAVE' && open > 0 && decodeURIComponent(levels[open]!.path.split('/').at(-1)!) === event.conversation_id) {
-        router.replace((levels[open - 1]!.path + (url.includes('?') ? url.slice(url.indexOf('?')) : '')) as Href)
-      }
-      afterWrites(() => { if (!echoes.has(event.event_id)) refresh() })
-    }), [pathname, url, levels, business, userId])
     const shownUnread = useSyncExternalStore(unread.subscribe, unread.value)
     const colorScheme = useSyncExternalStore(services.followAppearance, services.colorScheme)
     return { unread: shownUnread, colorScheme, initialDocuments: arrive(url, sessionId), loaded: document => unread.loaded(document.has_unread) }

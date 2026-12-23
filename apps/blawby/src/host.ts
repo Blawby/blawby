@@ -26,6 +26,8 @@ export interface ShellState {
   organizationId: string | null
   userId: string | undefined
   sessionId: string | undefined
+  /** The apps have pushed another screen over this one; the browser has one screen. */
+  covered: boolean
 }
 
 /** The one file a single pick chose, or nothing when it was cancelled; a file it could not use is its error. */
@@ -47,7 +49,7 @@ export interface Platform {
   subscribeDevice: DashboardHost['subscribeDevice']
   subscribeRefresh: DashboardHost['subscribeRefresh']
   connectivity: NonNullable<DashboardHost['connectivity']>
-  subscribeConversation?: DashboardHost['subscribeConversation']
+  subscribeConversation: NonNullable<DashboardHost['subscribeConversation']>
   /** A screen saved a change other screens may show. */
   changed: NonNullable<DashboardHost['changed']>
   printItinerary: NonNullable<DashboardHost['printItinerary']>
@@ -157,7 +159,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     subscribeDevice: platform.subscribeDevice,
     subscribeRefresh: platform.subscribeRefresh,
     connectivity: platform.connectivity,
-    ...platform.subscribeConversation && { subscribeConversation: platform.subscribeConversation },
+    subscribeConversation: platform.subscribeConversation,
     changed: platform.changed,
     printItinerary: platform.printItinerary,
     ...platform.extras(context),

@@ -3,7 +3,7 @@ import React, { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useSt
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
 import { resolveDashboardRoute } from '../../../../shared/dashboard-route'
-import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View, ScrollView } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { catalogExitIsEmpty, catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'

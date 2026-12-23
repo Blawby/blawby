@@ -98,8 +98,10 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const started = { regionCode: 'US', addressLines: ['1 Road', 'Unit 2'], sublocality: 'Old Town', locality: 'Moab', administrativeArea: 'UT', postalCode: '84532' }
     await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, address) VALUES ('main', ?, 'main', 'Main', ?, ?)").bind(ORG, cabin.timezone, JSON.stringify(started)).run()
     assert.partialDeepStrictEqual((await call(owner, 'POST', {}, 'setup')).body.defaults, { address: '1 Road, Unit 2', city: 'Moab', location_id: 'main' })
-    const guide = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/catalog?org=org&view=stay_setup`, { headers: { cookie: owner, origin: BASE } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-    const guideFields = catalogScreenDocumentSchema.parse(await guide.json()).fields
+    const guide = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/catalog?org=org&view=stay_setup&document=true`, { headers: { cookie: owner, origin: BASE } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const guideBody = await guide.json()
+    assert.equal(guide.status, 200, JSON.stringify(guideBody))
+    const guideFields = catalogScreenDocumentSchema.parse(guideBody).fields
     assert.deepEqual(['address', 'address_line_2', 'sublocality'].map(name => guideFields.find(field => field.key === `answers.${name}`)?.value), ['1 Road', 'Unit 2', 'Old Town'])
     await db.prepare("DELETE FROM business_locations WHERE id = 'main'").run()
 

@@ -397,7 +397,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.equal((await updateLocation(db, 'starter', starterVilla, { status: 'active' }, OWNER, env)).status, 200)
     await assert.rejects(updateProduct(db, { env, organizationId: 'starter', productId: starterHomes[2]!.product_id, actor, patch: { active: true } }), homeLimit)
     assert.deepEqual(await counts('starter'), 1)
-    // Deleting a draft home leaves its location a plain location, which Basic never refuses.
+    // Deleting a draft home takes its own location with it and changes no bill.
     await deleteProduct(db, { organizationId: 'starter', productId: starterHomes[3]!.product_id, env, actorId: OWNER })
     assert.deepEqual(await counts('starter'), 1)
     assert.equal(reportsFor('cus_starter'), 0)

@@ -8,7 +8,7 @@ import test from 'node:test'
 import { prepareBookingValueReport } from '../../server/domain/payments/earnings.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import { accountTodayPane, listAgenda } from '../../server/utils/dashboard-agenda.ts'
-import type { AccountSession } from '../../server/utils/dashboard-context.ts'
+import { prepareDashboardLocations, type AccountSession } from '../../server/utils/dashboard-context.ts'
 import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
@@ -2751,11 +2751,27 @@ test('a home with past stays is removed and kept for them, one with a stay to co
     const corrected = await updateStay(db, env, manager, left.id, { version: left.version, check_out_date: '2026-11-04' }, 'en')
     assert.deepEqual([corrected.check_out_date, corrected.total_minor, corrected.extension?.from, corrected.extension?.nights], ['2026-11-04', left.total_minor, '2026-11-03', 1])
 
+    // Its location is kept for the stay, off the site and out of Locations.
+    const places = async () => {
+      const plan = prepareDashboardLocations(ORG, undefined, true)
+      return plan.read(await executeBatch(db, plan.queries)).locations.map(location => location.id)
+    }
+    assert.equal(await db.prepare("SELECT status FROM business_locations WHERE id = 'cabin-site'").first('status'), 'inactive')
+    assert(!(await places()).includes('cabin-site'))
+
     // A home with no history is deleted.
     assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: bare.id, actorId: OWNER }), { deleted: true })
     assert.equal(await db.prepare('SELECT count(*) AS n FROM products WHERE id = ?').bind(bare.id).first<number>('n'), 0)
     assert.deepEqual(await homes(), [coming.id])
     assert(!(await listed()).includes(bare.id))
+    // Another home is at its location, which stays; a location only it used goes with it.
+    assert.equal(await db.prepare("SELECT status FROM business_locations WHERE id = 'lake-site'").first('status'), 'active')
+    await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone) SELECT 'alone-site', organization_id, 'alone-site', 'Alone', timezone FROM business_locations WHERE id = 'lake-site'").run()
+    const alone = await home(db, env, { name: 'Alone loft', location: 'alone-site' })
+    assert((await places()).includes('alone-site'))
+    assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: alone.id, actorId: OWNER }), { deleted: true })
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM business_locations WHERE id = 'alone-site'").first<number>('n'), 0)
+    assert((await places()).includes('lake-site'))
   } finally {
     await runtime.dispose()
   }

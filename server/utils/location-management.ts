@@ -7,7 +7,7 @@ import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from '~/shared/reservation-hours'
 import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from "~/server/utils/organization-events";
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, queryFirst, type BatchQuery } from "~/server/db";
+import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from "~/server/db";
 import { isValidTimezone, normalizeTimezone } from "~/utils/timezone";
 import { toE164 } from "~/utils/phone";
 import type { CloudflareEnv } from "~/server/utils/auth";
@@ -726,21 +726,10 @@ export async function updateLocation(
   return { status: 200, data: { success: true, location } };
 }
 
-export async function deleteLocation(
-  env: SetupEnv,
-  db: D1Database,
-  organizationId: string,
-  locationIdOrSlug: string,
-) {
-  const existing = await loadLocation(db, organizationId, locationIdOrSlug);
-  if (!existing) {
-    return { status: 404, data: { error: "Location not found." } };
-  }
-  const locationId = existing.id;
-  const checkoutConflict = { status: 409, data: { error: "This location has an active checkout. Leave it in place until checkout finishes." } };
-  if (await queryFirst(db, "SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1", [organizationId, locationId])) return checkoutConflict;
+/** The writes that delete a location with what is only its own; refused, by its updated_at, while it has an active checkout. */
+async function locationDeletionQueries(organizationId: string, locationId: string): Promise<BatchQuery[]> {
   const now = new Date().toISOString();
-  const statements = [
+  return [
     { query: `UPDATE business_locations SET updated_at=NULL WHERE id=? AND organization_id=?
       AND EXISTS (SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, params: [locationId, organizationId, organizationId, locationId] },
     ...(await loadContentDocuments()).prepareContentDocumentDeletion({ locationId, organizationId}),
@@ -783,6 +772,50 @@ export async function deleteLocation(
       params: [locationId, organizationId],
     },
   ];
+}
+
+/**
+ * The location only this home uses, which goes with it when it is removed (`deleteProduct`); null when it stays: it is the business's first location or
+ * linked to Google, or another offering, a collection, a delivery zone, pickup, or its own page, questions or reviews use it. `history` says guests
+ * wrote or ordered at it, and `shared_history` that a home already removed is kept there: either way its row is still read.
+ */
+export async function readHomeOnlyLocation(db: DbClient, organizationId: string, productId: string) {
+  return await queryFirst<{ id: string; history: number; shared_history: number }>(db, `SELECT l.id,
+      (EXISTS (SELECT 1 FROM conversations x WHERE x.organization_id = l.organization_id AND x.location_id = l.id)
+        OR EXISTS (SELECT 1 FROM orders x WHERE x.organization_id = l.organization_id AND x.location_id = l.id)) AS history,
+      EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = l.organization_id AND pl.location_id = l.id AND pl.product_id <> c.product_id) AS shared_history
+    FROM product_stay_configs c JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
+    WHERE c.organization_id = ? AND c.product_id = ? AND l.slug <> 'main' AND l.google_place_id IS NULL AND l.pickup_enabled = 0
+      AND NOT EXISTS (SELECT 1 FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
+        WHERE pl.organization_id = l.organization_id AND pl.location_id = l.id AND pl.product_id <> c.product_id AND p.removed_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM product_sessions x WHERE x.organization_id = l.organization_id AND x.location_id = l.id AND x.product_id <> c.product_id)
+      AND NOT EXISTS (SELECT 1 FROM collections x WHERE x.organization_id = l.organization_id AND x.location_id = l.id)
+      AND NOT EXISTS (SELECT 1 FROM shipping_zones x WHERE x.organization_id = l.organization_id AND x.location_id = l.id)
+      AND NOT EXISTS (SELECT 1 FROM content_documents x WHERE x.location_id = l.id AND x.product_id IS NOT c.product_id)
+      AND NOT EXISTS (SELECT 1 FROM reviews x WHERE x.location_id = l.id AND x.product_id IS NOT c.product_id)`, [organizationId, productId]);
+}
+
+/** That location deleted, or, when its row is still read, turned off: Locations leaves out one whose only offerings are removed homes. */
+export async function homeOnlyLocationRemovalQueries(organizationId: string, locationId: string, kept: boolean): Promise<BatchQuery[]> {
+  return kept
+    ? [{ query: "UPDATE business_locations SET status = 'inactive', updated_at = ? WHERE organization_id = ? AND id = ?", params: [new Date().toISOString(), organizationId, locationId] }]
+    : await locationDeletionQueries(organizationId, locationId);
+}
+
+export async function deleteLocation(
+  env: SetupEnv,
+  db: D1Database,
+  organizationId: string,
+  locationIdOrSlug: string,
+) {
+  const existing = await loadLocation(db, organizationId, locationIdOrSlug);
+  if (!existing) {
+    return { status: 404, data: { error: "Location not found." } };
+  }
+  const locationId = existing.id;
+  const checkoutConflict = { status: 409, data: { error: "This location has an active checkout. Leave it in place until checkout finishes." } };
+  if (await queryFirst(db, "SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1", [organizationId, locationId])) return checkoutConflict;
+  const statements = await locationDeletionQueries(organizationId, locationId);
 
   let batchResults;
   try { batchResults = await executeBatch(db, statements); }

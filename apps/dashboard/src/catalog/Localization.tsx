@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { ReadFailure } from '../ReadFailure'
 import { Modal } from '../Dialog'
@@ -7,6 +7,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
+import { FieldScroll } from '../KeyboardSpace'
 import { SelectField } from '../FormControls'
 
 interface Language { locale: string; label: string | null; status: string; is_source: boolean | number }
@@ -99,7 +100,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <Backdrop onPress={close} color={ink.scrim} />
         <View accessibilityViewIsModal testID="translation-sheet" style={{ backgroundColor: ink.background, width: 720, maxWidth: '96%', maxHeight: '92%', borderRadius: 12, overflow: 'hidden' }}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
+          <FieldScroll keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.title!.replace('{label}', control.resource_label)}</Text>
             {source ? <Text style={{ color: ink.secondary }}>{labels.source!.replace('{language}', source)}</Text> : null}
             <Text style={{ color: ink.text }}>{labels.language}</Text>
@@ -129,7 +130,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
               <Pressable testID="localize-save" accessibilityRole="button" disabled={!locale || loading || !loaded || !dirty || saving} onPress={() => void save()}
                 style={{ padding: 12, borderRadius: 8, backgroundColor: !locale || loading || !loaded || !dirty || saving ? ink.disabled_fill : ink.text }}><Text style={{ color: !locale || loading || !loaded || !dirty || saving ? ink.disabled : ink.background }}>{labels.save}</Text></Pressable>
             </View>
-          </ScrollView>
+          </FieldScroll>
         </View>
       </View>
     </> : null}</Modal>

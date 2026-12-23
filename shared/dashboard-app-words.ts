@@ -19,6 +19,11 @@ export function dashboardAppWords(word: (key: string, english: string) => string
       action: word('your_businesses', en.your_businesses),
     },
     write_failed: word('dashboard_write_failed', en.dashboard_write_failed),
+    updateRequired: {
+      title: word('update_required_title', en.update_required_title),
+      detail: word('update_required_detail', en.update_required_detail),
+      action: word('update', en.update),
+    },
     unreachable: word('blawby_couldn_t_be_reached_check_your_connection_then_try_again', en.blawby_couldn_t_be_reached_check_your_connection_then_try_again),
   }
 }

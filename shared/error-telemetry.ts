@@ -32,7 +32,7 @@ export const EXPO_ERROR_PLATFORMS = ['web', 'ios', 'android'] as const
 export const EXPO_ERROR_PATHS = ['/', '/dashboard', '/sign-in', '/invitation'] as const
 export const EXPO_ERROR_CONTEXTS = [
   'Expo Router error boundary', 'Dashboard screen', 'Rich text editor', 'Saved form completion',
-  'Dashboard write', 'Dashboard background refresh', 'PDF viewer', 'CSV file picker',
+  'Dashboard write', 'Dashboard background refresh', 'Dashboard connection', 'PDF viewer', 'CSV file picker',
   'Browser notification offer', 'Check browser notifications', 'Enable browser notifications', 'Disable browser notifications',
 ] as const
 export const EXPO_ERROR_NAMES = [
@@ -47,7 +47,7 @@ const expoWebFrame = /\/_expo\/static\/js\/web\/[\w.+-]+-([a-f0-9]{32}\.js:\d{1,
 export interface ExpoErrorReport extends BrowserErrorReport {
   source: 'app_error'
   platform: typeof EXPO_ERROR_PLATFORMS[number]
-  /** The Expo app's own version. The dashboard hosted inside the native app leaves it out: the collector reads the host app's X-Blawby-App-Version. */
+  /** The web dashboard's own version. The apps leave it out: the collector reads their X-Blawby-App-Version. */
   app_version?: string
   page_path: typeof EXPO_ERROR_PATHS[number]
   context: typeof EXPO_ERROR_CONTEXTS[number]

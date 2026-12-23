@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { seededTenant } from './seed/manifest'
-import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { SeedClient } from './seed/client'
+import { subscribe } from './seed/seed'
+import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { captureWholePage } from './helpers'
@@ -8,7 +10,8 @@ import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './hel
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
-import { listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
+import { catalogScreenDocumentSchema, listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
+import { ALL_HOMES_VISIBLE_DESKTOP_DAYS } from '../../shared/home-calendar-viewport'
 import { publicArea } from '../../shared/public-area'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
@@ -46,6 +49,17 @@ async function commitListingLeaf(page: Page, status = 200) {
   await save.click()
   await expectStatus(await written, status)
   await expect.poll(async () => await save.count() === 0 || await save.isDisabled()).toBe(true)
+}
+
+/** The photos a home needs before it is listed. */
+async function addFivePhotos(request: APIRequestContext, baseURL: string, organizationId: string, productId: string) {
+  for (const name of ['room', 'venue', 'class', 'office', 'dish']) {
+    const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers: authRequestHeaders(baseURL),
+      multipart: { image: { name: `${name}.avif`, mimeType: 'image/avif', buffer: await readFile(`tests/e2e/seed/media/${name}.avif`) } } })
+    await expectStatus(uploaded, 200)
+    const attached = await tool(request, baseURL, organizationId, 'attach_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_id: (await uploaded.json() as { asset_id: string }).asset_id })
+    expect(attached.error).toBeNull()
+  }
 }
 
 async function createStayHome(page: Page, baseURL: string, options: { selectDifferentLocation?: boolean; internalName?: string; createInForm?: boolean } = {}) {
@@ -362,13 +376,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await page.goto(`${publicationPath}`)
   await expect(steps.getByTestId('catalog-photo')).toContainText('Add 5 photos')
   await expect(steps.getByTestId('catalog-visibility')).toHaveCount(0)
-  for (const name of ['room', 'venue', 'class', 'office', 'dish']) {
-    const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers,
-      multipart: { image: { name: `${name}.avif`, mimeType: 'image/avif', buffer: await readFile(`tests/e2e/seed/media/${name}.avif`) } } })
-    await expectStatus(uploaded, 200)
-    const attached = await call('attach_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_id: (await uploaded.json() as { asset_id: string }).asset_id })
-    expect(attached.error).toBeNull()
-  }
+  await addFivePhotos(request, baseURL!, organizationId, productId)
   const productEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}`
   const activationHandoff = { status: 409, code: 'HOME_ACTIVATION_REQUIRES_DASHBOARD', operation_completed: false, action_required: true, dashboard_url: `${baseURL}/dashboard/${slug}/products` }
   const unpublishedNativeRead = await request.get(`${baseURL}${productEndpoint}`)
@@ -712,6 +720,8 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
 test('All Homes draws a guest moved partway through a stay ending on the home they left and going on at the new one', async ({ page, baseURL }, info) => {
   test.setTimeout(180_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
+  const announced: Array<{ type: string; product_id?: string; booking_id?: string | null }> = []
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => { if (payload !== 'pong') announced.push(JSON.parse(String(payload)) as typeof announced[number]) }))
   const { request, headers, slug, organizationId, location, call, productId, ownerMemberId } = await createStayHome(page, baseURL!)
   const lake = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
     kind: 'stay', name: 'Lake House', active: true, idempotency_key: `${slug}-lake`, stay: { internal_name: 'Lake House', location_id: location.id, assigned_member_id: ownerMemberId,
@@ -736,6 +746,12 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   const moved = await call<{ product_id: string; check_in_date: string; check_out_date: string }>('move_stay', { booking_id: booked.data!.booking_id, version: booked.data!.version, product_id: lakeId })
   expect(moved.error).toBeNull()
   expect(moved.data).toMatchObject({ product_id: lakeId, check_in_date: localDay(-2), check_out_date: localDay(2) })
+  // An open dashboard reads its screen again on each change it is told of. The move's own, which the queue delivers up to a second later and ends
+  // with its conversation's update, arrive here, before the calendar opens and its reads are counted.
+  await expect.poll(() => {
+    const at = announced.findIndex(event => event.type === 'stay.changed' && event.product_id === lakeId && event.booking_id === booked.data!.booking_id)
+    return at === -1 ? [] : announced.slice(at).map(event => event.type)
+  }, { timeout: 15_000 }).toContain('MESSAGE_UPDATE')
   // Read back through the calendar: the slept nights stay on the cabin, the nights to come are the lake's.
   const cabinCalendar = await call<{ stays: Array<{ booking_id: string }>; segments: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string; continues_to: boolean }> }>('get_stay_calendar', { product_id: productId, from: localDay(-3), to: localDay(3) })
   expect(cabinCalendar.data!.segments).toEqual([expect.objectContaining({ booking_id: booked.data!.booking_id, product_id: productId, check_in_date: localDay(-2), check_out_date: localDay(0), continues_from: false, continues_to: true })])
@@ -749,6 +765,26 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:0`)).toHaveAccessibleName(/^Cliff Cabin, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
+  // The grid opens on dates that end where the stay does. Reading on from its checkout morning keeps both parts drawn and reads nothing again.
+  const from = localDay(2 - ALL_HOMES_VISIBLE_DESKTOP_DAYS)
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${from}`)
+  const parts = [0, 1].map(part => grid.getByTestId(`stay-${booked.data!.booking_id}:${part}`))
+  for (const part of parts) await expect(part).toBeInViewport()
+  const read: string[] = []
+  page.on('request', sent => {
+    const url = new URL(sent.url())
+    if (url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights') read.push(`${url.searchParams.get('from')} ${url.searchParams.get('to')}`)
+  })
+  const [first, second] = await Promise.all([from, localDay(3 - ALL_HOMES_VISIBLE_DESKTOP_DAYS)].map(day => page.getByTestId(`calendar-day-${day}`).boundingBox()))
+  await grid.hover()
+  for (const day of [2, 3]) {
+    await page.mouse.wheel(second!.x - first!.x, 0)
+    await expect(grid.getByTestId(`night-${productId}-${localDay(day)}`)).toBeInViewport()
+    await expect(grid.getByTestId(`night-${productId}-${localDay(day)}`)).not.toHaveText('…')
+    for (const part of parts) await expect(part).toBeInViewport()
+  }
+  expect(read).toEqual([2, 3].map(day => `${localDay(day)} ${localDay(day + 1)}`))
+  await page.screenshot({ path: info.outputPath('calendar-moved-stay-after-checkout-read.png') })
   const arrival = await call<{ booking_id: string }>('create_product_booking', { product_id: productId, idempotency_key: `${slug}-after-move`,
     check_in_date: localDay(0), check_out_date: localDay(2), adults: 1, guest_name: 'Next Guest', total_minor: 400_00 })
   expect(arrival.error).toBeNull()
@@ -1018,19 +1054,52 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   let flow = await read()
   expect(flow.draft).toBeNull()
   await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'studio-address', name: 'Ocean Avenue', address_label: 'Santa Monica' }] } }))
-  await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'US', addressLines: ['100 Ocean Avenue'], locality: 'Santa Monica', administrativeArea: 'CA', postalCode: '90401' }, timezone: 'America/Los_Angeles' } }))
+  await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'US', addressLines: ['100 Ocean Avenue'], locality: 'Santa Monica', administrativeArea: 'California', postalCode: '90401' }, timezone: 'America/Los_Angeles', latitude: 34.01, longitude: -118.49 } }))
   await page.goto(setup)
-  await page.getByRole('textbox').first().fill('Ocean Avenue')
+  const addressSearch = page.getByRole('searchbox', { name: 'Enter your address', exact: true })
+  await expect(addressSearch).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
+  await captureWholePage(page, testInfo.outputPath('account-setup-home-address-new-375.png'))
+  const located = page.getByRole('button', { name: 'Use my current location', exact: true })
+  await context.clearPermissions()
+  await context.grantPermissions([])
+  await located.click()
+  await expect(page.getByText('Location access was declined; you can still search for your address.', { exact: true })).toBeVisible()
+  await context.setGeolocation({ latitude: 34.01, longitude: -118.49 })
+  await context.grantPermissions(['geolocation'])
+  const [lookup] = await Promise.all([page.waitForRequest('**/api/dashboard/google-places/details'), located.click()])
+  expect(lookup.postDataJSON()).toMatchObject({ latitude: 34.01, longitude: -118.49, purpose: 'address' })
+  await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveValue('100 Ocean Avenue')
+  await context.clearPermissions()
+  await page.goto(setup)
+  await addressSearch.fill('Ocean Avenue')
+  await expect(page.getByRole('button', { name: 'Enter address manually', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true })).toBeVisible()
+  await captureWholePage(page, testInfo.outputPath('account-setup-home-address-suggestions-375.png'))
   await page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toBeVisible()
+  await captureWholePage(page, testInfo.outputPath('account-setup-home-address-us-375.png'))
+  await expect(page.getByRole('textbox', { name: 'ZIP code', exact: true })).toHaveValue('90401')
+  await page.getByRole('textbox', { name: 'Apt, suite, unit (if applicable)', exact: true }).fill('Unit 4')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toContainText('100 Ocean Avenue')
   await page.getByRole('link', { name: /Continue your listing/ }).click()
   await expect(page).toHaveURL(new URL(setup, baseURL).href)
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: /Street address/ })).toHaveValue('100 Ocean Avenue')
+  await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveValue('100 Ocean Avenue')
+  await expect(page.getByRole('textbox', { name: 'Apt, suite, unit (if applicable)', exact: true })).toHaveValue('Unit 4')
+  const placed = (await read()).draft!.answers
+  expect(placed).toMatchObject({ address: '100 Ocean Avenue', latitude: 34.01, longitude: -118.49 })
+  // Another street is another place: the pin saved for the old one goes with it.
+  await page.getByRole('textbox', { name: 'Street address', exact: true }).fill('200 Ocean Avenue')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   flow = await read()
+  expect(flow.draft!.answers).toMatchObject({ address: '200 Ocean Avenue' })
+  expect(flow.draft!.answers).not.toHaveProperty('latitude')
+  flow.draft!.answers = placed
   const key = flow.draft?.idempotency_key ?? crypto.randomUUID()
   // The photos step is one of the steps walked below, so its five-photo rule is checked.
   expect(flow.steps.map(step => step.id)).toContain('photos')
@@ -1064,19 +1133,9 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(weekly).toBeChecked()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-discounts-${entrance}-375.png`) })
       }
-      await expect(page.getByRole('heading', { name: step.title, exact: true })).toBeVisible()
-      if (step.id === 'address-search') {
-        await context.clearPermissions()
-        await context.grantPermissions([])
-        await page.getByRole('button', { name: 'Use my current location', exact: true }).click()
-        await expect(page.getByText('Location access was declined; you can still search for your address.', { exact: true })).toBeVisible()
-        await expect(page.getByRole('textbox').first()).toBeEditable()
-        await page.screenshot({ path: testInfo.outputPath(`account-setup-address-${entrance}-375.png`) })
-        await context.setGeolocation({ latitude: 34.01, longitude: -118.49 })
-        await context.grantPermissions(['geolocation'])
-        await page.getByRole('button', { name: 'Use my current location', exact: true }).click()
-        await expect(page.getByText('Your location pin is selected. Enter your street address to continue.', { exact: true })).toBeVisible()
-      }
+      // The released apps' search and confirm steps are one step here.
+      await expect(page.getByRole('heading', { name: step.id === 'address-search' || step.id === 'address' ? 'Address' : step.title, exact: true })).toBeVisible()
+      if (step.id === 'address-search') await page.screenshot({ path: testInfo.outputPath(`account-setup-address-${entrance}-375.png`) })
       if (step.id === 'highlights') {
         for (const name of ['Peaceful', 'Unique']) {
           const choice = page.getByRole('checkbox', { name, exact: true })
@@ -1093,17 +1152,18 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
       }
       if (step.id === 'pin') {
-        await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })
+        await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-map-drawn', 'true', { timeout: 30_000 })
         await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
-        await expect(page.getByText('Drag the map to reposition the pin.', { exact: true })).toBeVisible()
-        await expect(page.getByText(/^100 Ocean Avenue, /)).toBeVisible()
-        await page.screenshot({ path: testInfo.outputPath(`account-setup-pin-${entrance}-375.png`) })
+        await expect(page.getByText('Drag the map to reposition the pin', { exact: true })).toBeVisible()
+        await expect(page.getByText("Your address is only shared with guests after they’ve made a reservation.", { exact: true })).toBeVisible()
+        await expect(page.getByText('100 Ocean Avenue, Santa Monica, California, 90401, US', { exact: true })).toBeVisible()
+        await captureWholePage(page, testInfo.outputPath(`account-setup-pin-${entrance}-375.png`))
       }
       if (step.id === 'visibility') {
         const precise = page.getByRole('switch', { name: 'Show the specific location', exact: true })
         if (entrance === 'direct') await precise.click()
         await expect(precise).toHaveAttribute('aria-checked', 'true')
-        await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })
+        await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-map-drawn', 'true', { timeout: 30_000 })
         await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-visibility-${entrance}-375.png`) })
       }
@@ -1126,9 +1186,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     if (step.id === 'discounts') expect(flow.draft?.answers).toMatchObject({ weekly_percent_enabled: 1, weekly_percent: 10 })
   }
 
-  // The unfinished listing is removed from its card's menu, asked first; inside the setup the same Remove listing sits beside Save & exit.
-  await page.goto(setup)
-  await expect(page.getByRole('button', { name: 'Remove listing', exact: true })).toBeVisible()
+  // The unfinished listing is removed from its card's menu, asked first.
   await page.goto(catalog)
   await page.getByTestId('catalog-intro').getByRole('button', { name: 'More options', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Remove listing', exact: true }).click()
@@ -1138,6 +1196,76 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await confirm.getByRole('button', { name: 'Remove listing', exact: true }).click()
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
   expect((await read()).draft).toBeNull()
+})
+
+test('a manager turns on every draft from Catalog after reviewing what they add to the plan', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(180_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
+  const { request, headers, slug, organizationId, location, productId: cabin, ownerMemberId } = await createStayHome(page, baseURL!)
+  const owner = await SeedClient.signedIn(baseURL!, findE2eAuthFixture('user-e2e-lodging-host').email, E2E_PASSWORD)
+  try {
+    await owner.auth('organization/set-active', { organizationId })
+    await subscribe(baseURL!, owner, organizationId, 'growth')
+  } finally { await owner.dispose() }
+  await publishOwnHostProfile(request, baseURL!, organizationId, 'Cliff Cabin host')
+  const added = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
+    kind: 'stay', name: 'Lake House', active: true, idempotency_key: `${slug}-lake`, stay: { internal_name: 'Lake House', location_id: location.id, assigned_member_id: ownerMemberId,
+      check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
+  } })
+  await expectStatus(added, 201)
+  const lake = (await added.json() as { product: { id: string } }).product.id
+  for (const id of [cabin, lake]) await expectStatus(await request.patch(`/api/dashboard/stay-homes/${id}?org=${slug}`, { headers, data: { base_price_minor: 150_00 } }), 200)
+  for (const id of [cabin, lake]) await addFivePhotos(request, baseURL!, organizationId, id)
+  // Each read goes through its own path: the product, the list's document and the plan's count of homes.
+  const read = async () => {
+    const listed = await Promise.all([cabin, lake].map(async id => {
+      const response = await request.get(`/api/editor/organizations/${organizationId}/products/${id}`)
+      await expectStatus(response, 200)
+      const { product } = await response.json() as { product: Product }
+      return { published: product.publications.find(item => item.organization_id === organizationId)!.published, live: product.stay!.live }
+    }))
+    const screen = await request.get('/api/dashboard/catalog', { params: { org: slug, document: 'true', pagination: 'grid' } })
+    await expectStatus(screen, 200)
+    const document = catalogScreenDocumentSchema.parse(await screen.json())
+    const billing = await request.get(`/api/organizations/${organizationId}/billing/homes?adding=2`)
+    await expectStatus(billing, 200)
+    const quote = await billing.json() as { plan: string; homes: { used: number; drafts: number }; adding: Record<string, unknown>; billing: { period_end: string; trial_end: string | null } }
+    return { listed, badges: document.cards!.map(card => [card.label, card.badge?.label]).sort(), actions: document.toolbar?.filter(item => item.id === 'activate-drafts').map(item => item.label), homes: { used: quote.homes.used, drafts: quote.homes.drafts }, quote }
+  }
+  const before = await read()
+  expect(before).toMatchObject({
+    listed: [{ published: false, live: false }, { published: false, live: false }], badges: [['Cliff Cabin', 'Draft'], ['Lake House', 'Draft']], actions: ['Turn on 2 drafts'],
+    homes: { used: 0, drafts: 2 }, quote: { plan: 'growth', adding: { count: 2, additional_homes: 2, amount_minor: 800, allowed: true }, billing: { trial_end: null } },
+  })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await page.goto(`/dashboard/${slug}/products`)
+  await page.getByRole('button', { name: 'Turn on 2 drafts', exact: true }).click()
+  const review = page.getByRole('group', { name: 'Turn on 2 homes?', exact: true })
+  const periodEnd = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: TIME_ZONE }).format(new Date(before.quote.billing.period_end))
+  await expect(review.getByText(`2 × $4.00 per month, $8.00 in total. Billed on your next invoice for the period ending ${periodEnd}.`, { exact: true })).toBeInViewport()
+  await expect(review.getByText('• Cliff Cabin', { exact: true })).toBeVisible()
+  await expect(review.getByText('• Lake House', { exact: true })).toBeVisible()
+  const confirm = review.getByRole('button', { name: 'Turn on 2 homes', exact: true })
+  await expect(confirm).toBeInViewport({ ratio: 1 })
+  await captureWholePage(page, testInfo.outputPath('menu-parity-turn-on-drafts-review-375.png'))
+  // Cancel leaves the drafts as they were.
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(review).toHaveCount(0)
+  expect(await read()).toEqual(before)
+  await page.getByRole('button', { name: 'Turn on 2 drafts', exact: true }).click()
+  const activated = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/stay-homes/activate')
+  await confirm.click()
+  await expectStatus(await activated, 200)
+  await expect(review).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Turn on 2 drafts', exact: true })).toHaveCount(0)
+  for (const id of [cabin, lake]) await expect(page.getByTestId(`selector-item-${id}`).filter({ visible: true }).getByText('Listed', { exact: true })).toBeVisible()
+  await captureWholePage(page, testInfo.outputPath('menu-parity-turn-on-drafts-listed-375.png'))
+  const after = await read()
+  expect({ ...after, quote: undefined }).toEqual({
+    listed: [{ published: true, live: true }, { published: true, live: true }], badges: [['Cliff Cabin', 'Listed'], ['Lake House', 'Listed']], actions: [],
+    homes: { used: 2, drafts: 0 }, quote: undefined,
+  })
 })
 
 test('homes that share availability close each other\'s nights in both calendars at 375 px', async ({ page, baseURL }, testInfo) => {
@@ -1683,6 +1811,7 @@ test('a villa location-sharing preview shows the general area without its pin at
   await expect(page.getByTestId('map-area')).toHaveCount(2)
   await expect(page.locator('[inert]').getByTestId('map-area')).toHaveCount(1)
   await expect(page.getByTestId('map-pin')).toHaveCount(0)
+  await expect(sheet.getByTestId('stay-setup-map')).toHaveAttribute('data-map-drawn', 'true', { timeout: 30_000 })
   await expect(page.locator('iframe')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('listing-location-sharing-general-375.png') })
   await sheet.getByText('Show specific location', { exact: true }).click()

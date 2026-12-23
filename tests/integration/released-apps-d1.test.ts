@@ -410,6 +410,10 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   const kept = (rows: Array<{ id: string }>) => rows.map(row => row.id)
   assert.deepEqual(kept(board.offering.rows).filter(id => !kept(product.offering.rows).includes(id)), ['team'])
   await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'found', guest_name: 'Dylan', check_in_date: addLocalDays(NOW.slice(0, 10), 400), check_out_date: addLocalDays(NOW.slice(0, 10), 402), adults: 1, total_minor: 30_000 })
+  // The morning a stay checks out belongs to it, and the next day does not.
+  const leaving = async (days: number) => (await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=homes_page&unit=nights&from=${addLocalDays(NOW.slice(0, 10), days)}&to=${addLocalDays(NOW.slice(0, 10), days + 1)}`, undefined, 200, 'dashboard'))
+    .bookings.map((stay: { guest_name: string }) => stay.guest_name)
+  assert.deepEqual([await leaving(402), await leaving(403)], [['Dylan'], []])
   const opens = async (from: 'app' | 'dashboard') => {
     const found = (await call('GET', `/api/dashboard/bookings/search?org=${ORG}&q=Dylan`, undefined, 200, from)).bookings[0]
     const all = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=all_homes&unit=nights&from=2026-12-01&to=2026-12-31`, undefined, 200, from)

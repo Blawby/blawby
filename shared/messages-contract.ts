@@ -6,6 +6,8 @@ export type GuestThreadDeliveryStatus = 'pending' | 'sending' | 'accepted' | 'se
 export type InboxThreadKind = 'guest' | 'support' | 'team'
 /** What Blawby's help page names itself as when it sends a support case. */
 export const HELP_FORM_SOURCE = 'help_agent'
+/** A `support` conversation with Airbnb's agents, whom nobody can be named behind; any other is a person who wrote from the help page. */
+export const isAirbnbSupport = (conversation: Pick<ConversationHeader, 'kind' | 'composer'>) => conversation.kind === 'support' && conversation.composer.channel === 'airbnb'
 export interface InboxPhoto {
   id: string
   url: string

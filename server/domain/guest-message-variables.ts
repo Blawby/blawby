@@ -327,15 +327,20 @@ function fillGuestMessage(body: string, guestName: string | null, booking: Guest
   const optional = (index: number) => OPTIONAL.includes(tokens[index]![1]!.trim() as Variable)
   const missing = replacements.findIndex((value, index) => !value?.trim() && !optional(index))
   if (missing !== -1) return { failure: { statusCode: 422, code: 'MESSAGE_VARIABLE_VALUE_REQUIRED', message: `The booking has no value for ${tokens[missing]![0]}`, field: 'body' } }
-  // An absent name takes one space with it: the one before it, or at the start of a line the one after.
+  // An absent name leaves no trace: brackets that held only it go too, and one opening a line or a clause takes the comma after it. Elsewhere that comma is the sentence's.
   let filled = '', from = 0
   for (const [index, token] of tokens.entries()) {
     filled += body.slice(from, token.index)
     from = token.index + token[0].length
     const value = replacements[index]
-    if (value?.trim()) filled += value
-    else if (filled.endsWith(' ')) filled = filled.slice(0, -1)
-    else if ((!filled || filled.endsWith('\n')) && body[from] === ' ') from++
+    if (value?.trim()) { filled += value; continue }
+    if (/\([^\S\n]*$/.test(filled) && body[from] === ')') {
+      filled = filled.replace(/\([^\S\n]*$/, '')
+      from++
+    }
+    const opens = /(?:^|[\n.!?:;,(])[^\S\n]*$/.test(filled), closes = /^(?:[.!?:;)\n]|$)/.test(body.slice(from))
+    if (opens && !closes) from += /^,? ?/.exec(body.slice(from))![0].length
+    else filled = filled.replace(/,? ?$/, '')
   }
   filled += body.slice(from)
   // A message of nothing but names its guest has not given has no text to send.

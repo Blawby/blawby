@@ -1073,7 +1073,12 @@ export class ChannexConnection {
         : { quiet_hours: true, quiet_hours_start: content.quietHours.start, quiet_hours_end: content.quietHours.end })
     }
     // The import guard below preserves host edits; unknown provider values stay null.
-    Object.assign(body, { check_in_time: content.check_in_time, check_in_end_time: content.check_in_end_time, check_out_time: content.check_out_time })
+    body.check_in_end_time = content.check_in_end_time
+    // A home keeps its time where Airbnb gives none, as it keeps a text.
+    for (const field of ['check_in_time', 'check_out_time'] as const) {
+      if (content[field] !== null) body[field] = content[field]
+      else if (home[field] !== null) report.kept_host_edits.push(field)
+    }
     const arrival: Record<keyof typeof STAY_ARRIVAL_TEXT_LIMITS, string | null> = {
       check_in_instructions: paragraphs(content.checkInOption?.instruction),
       house_manual: paragraphs(content.houseManual), directions: paragraphs(content.directions),

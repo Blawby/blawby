@@ -19,7 +19,7 @@ import { assignedMemberSql, bookingOperationsScope, roleAllows } from '~/server/
 import {
   conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery, conversationParticipantsSql, guestVisibleSql, isEventMessage, MEMBER_REPLY_EVENT, messageRole,
   channelSenderName, MIRRORED_EVENT, OPENING_EVENT, parseMessagePayload, participantGuard, SCHEDULED_MESSAGE_EVENT, SUBMISSION_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL,
-  type ConversationAccessRow, type ConversationParticipantRow, type ConversationRow, type ConversationWindow, type MessageRow,
+  isHelpFormCase, type ConversationAccessRow, type ConversationParticipantRow, type ConversationRow, type ConversationWindow, type MessageRow,
 } from './conversations'
 import { conversationDeliveryReceipt, conversationReplyDeliveries, conversationGuestName } from './guest-threads/inbox'
 import { conversationGroupCapabilities } from './team-messages'
@@ -35,7 +35,9 @@ import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
 type TranscriptViewer = BatchedViewer & { conversationId: string; userId: string }
 /** The reader and conversation as values, or as the SQL that reads them in the batch the page's statements ride in. */
-type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string }
+type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string
+  /** The page the installed iPhone and Android apps read. They title every `support` conversation Airbnb Support, so a help-page case is a guest's there. */
+  installedApp?: boolean }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'> & Partial<Pick<ConversationHistory, 'files'>>
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
@@ -208,7 +210,7 @@ export async function loadConversationPage(
 }
 
 /** A conversation page's two statements, and how their rows read for the reader. */
-export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en' }: BatchedViewer, window: ConversationWindow) {
+export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', installedApp }: BatchedViewer, window: ConversationWindow) {
   const head = window.before === null
   const user = bound(userId)
   const access = conversationAccessQuery(userId, conversationId, organizationId)
@@ -322,6 +324,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     if (!context) conversationAccessDenied()
     const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
     const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
+    const helpCase = !installedApp && role === 'member' && conversation.kind === 'contact' && isHelpFormCase(conversation.payload_json)
     const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
     const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
     const sessionGuests = context.session_guests === null ? [] : JSON.parse(context.session_guests) as { booking_id: string; user_id: string | null; name: string | null }[]
@@ -391,7 +394,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       || roster.filter(person => person.id !== userId).map(person => person.name).join(', ') || context.location_title || platformText(locale, 'cms.you_08b041')
     return {
       conversation: {
-        id: conversation.id, organization_id: conversation.organization_id, title, kind: conversation.kind === 'team' ? 'team' : context.support ? 'support' : 'guest',
+        id: conversation.id, organization_id: conversation.organization_id, title, kind: conversation.kind === 'team' ? 'team' : context.support || helpCase ? 'support' : 'guest',
         name: conversation.name, is_group: conversation.is_group === 1,
         created_by_user_id: role === 'member' ? conversation.created_by_user_id : null,
         booking_id: canReadBooking ? conversation.booking_id : null,
@@ -404,7 +407,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         participants: roster.map(({ invitation_id, ...person }) => {
           const can_remove = managesBookingGuests && person.role === 'guest' && (invitation_id !== null
             || (role === 'member' && person.id !== null && person.id !== conversation.user_id))
-          return { ...person, can_remove, ...(can_remove && invitation_id !== null ? { invitation_id } : {}) }
+          return { ...person, ...(helpCase && person.role === 'guest' ? { title: platformText(locale, 'cms.support') } : {}), can_remove, ...(can_remove && invitation_id !== null ? { invitation_id } : {}) }
         }),
         composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : context.social ?? 'email' },
         session: sessionInThread(context.session, locale),

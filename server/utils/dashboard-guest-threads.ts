@@ -98,11 +98,12 @@ export function guestThreadListPage(inbox: { threads: InboxRow[]; has_unread: bo
   return { threads, pagination, has_unread: inbox.has_unread }
 }
 
-/** The list response the dashboard and the app read. */
+/** The list response the installed apps read. */
 export async function memberInbox(db: DbClient, organizationId: string, userId: string, query: DashboardGuestThreadListQuery, locale = 'en', native = false): Promise<InboxListPage> {
   const options = {
     locale,
     releasedApp: native,
+    installedApp: true,
     conversationIds: query.conversationIds,
     includeSortKey: query.includeSortKey,
     limit: (query.limit ?? 100) + 1,

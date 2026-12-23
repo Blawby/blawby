@@ -112,4 +112,6 @@ export interface ListGuestThreadsOptions {
   offset?: number
   /** The list is read by a released iPhone app, which draws a dated row without its title. */
   releasedApp?: boolean
+  /** The list the installed iPhone and Android apps read. They draw every `support` row as Airbnb's, so a help-page case is a guest's there. */
+  installedApp?: boolean
 }

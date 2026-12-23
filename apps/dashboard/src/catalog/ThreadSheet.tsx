@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
-import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
+import { isAirbnbSupport, type ConversationDetails, type ConversationPage, type ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { Avatar as SupportAvatar, type ThreadWords } from './Thread'
@@ -191,7 +191,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
           <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.remove'), () => void removeParticipant(), true)}{button(L('cms.cancel'), () => setRemoving(null))}</View>
         </View> : null}
       </View>)}
-      {conversation.kind === 'support' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><SupportAvatar name={L('cms.airbnb_support')} image={null} ink={ink} size={48} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
+      {isAirbnbSupport(conversation) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><SupportAvatar name={L('cms.airbnb_support')} image={null} ink={ink} size={48} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
       {reservationTo ? row(L('cms.show_reservation'), 'i-lucide-calendar-days', () => { close(); void host.openRoute({ to: reservationTo, presentation: 'page' }) }, { opens: true }) : null}
       {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), 'i-lucide-users', () => { setManage(!manage); setRemoving(null) }) : null}
       {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>

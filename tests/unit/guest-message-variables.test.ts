@@ -32,6 +32,19 @@ test('a name nobody gave is left out with its space, and only a message of nothi
   const oneName = { ...booking, guest_name: 'Dana' }
   assert.equal(renderGuestMessage('Hi {{guest_first_name}} {{guest_last_name}}, see you soon.\n{{guest_last_name}} party of {{nights}}', oneName, 'en-US'), 'Hi Dana, see you soon.\nparty of 3')
   assert.equal(renderGuestMessage('Hi {{guest_name}}, welcome', { ...booking, guest_name: null }, 'en-US'), 'Hi, welcome')
+  const noName = { ...booking, guest_name: null }
+  for (const [body, sent] of [
+    ['{{guest_first_name}}, welcome', 'welcome'],
+    ['Thanks for booking.\n{{guest_first_name}}, welcome', 'Thanks for booking.\nwelcome'],
+    ['Welcome! {{guest_first_name}}, enjoy', 'Welcome! enjoy'],
+    ['Welcome, {{guest_first_name}}!', 'Welcome!'],
+    ['Thanks, {{guest_first_name}}, see you soon', 'Thanks, see you soon'],
+    ['Your booking ({{guest_last_name}}) is ready', 'Your booking is ready'],
+    ['Your booking ({{guest_first_name}} {{guest_last_name}}), as asked', 'Your booking, as asked'],
+    ['({{guest_last_name}}) Welcome', 'Welcome'],
+    ['We hope {{guest_first_name}} enjoys it', 'We hope enjoys it'],
+  ] as const) assert.equal(renderGuestMessage(body, noName, 'en-US'), sent)
+  assert.throws(() => renderGuestMessage('({{guest_last_name}})', oneName, 'en-US'), { statusCode: 422, data: { code: 'MESSAGE_VARIABLE_VALUE_REQUIRED', field: 'body' } })
   assert.throws(() => renderGuestMessage('{{guest_last_name}}', oneName, 'en-US'), { statusCode: 422, data: { code: 'MESSAGE_VARIABLE_VALUE_REQUIRED', field: 'body' } })
 })
 

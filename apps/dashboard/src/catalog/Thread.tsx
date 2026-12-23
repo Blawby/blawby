@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 
 import { Text, TextInput } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
-import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, isAirbnbSupport, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { groupConversationEntries, messageTimes } from '../../../../shared/message-times'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
@@ -177,7 +177,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       // An older page the reader loads while this read is in flight changes the count: read again so that page stays.
       do {
         count = olderCount.current
-        const first = await host.request(data.api_path)
+        const first = await host.request(`${data.api_path}?view=thread`)
         if (!isPage(first)) throw new Error('Invalid conversation page')
         head = first; pages = []
         let cursor = head.page.before
@@ -249,7 +249,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const channel = conversation.composer.channel
   const maxPhotos = channel === 'airbnb' ? 1 : 10
   const guestThread = conversation.kind !== 'team'
-  const latestGuestMessage = guestThread && conversation.kind === 'guest' ? (() => { const last = page.entries.findLast(entry => entry.type === 'message'); return last?.type === 'message' && last.side === 'guest' ? last.id : null })() : null
+  const airbnbSupport = isAirbnbSupport(conversation)
+  const latestGuestMessage = guestThread && !airbnbSupport ? (() => { const last = page.entries.findLast(entry => entry.type === 'message'); return last?.type === 'message' && last.side === 'guest' ? last.id : null })() : null
   const suggestionsOn = host.suggestedReplies?.read() === true && Boolean(latestGuestMessage) && !data.personal
   useEffect(() => { setSuggestions([]); setSuggestFailure('') }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
@@ -410,7 +411,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }
 
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
-  const headerPeople = conversation.kind !== 'guest' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
+  const headerPeople = conversation.kind === 'team' || airbnbSupport ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' })
   // The conversation is gone from this reader's list: the list reads again, then it opens.
   // Leaving returns to the mailbox the conversation was opened from.
@@ -465,7 +466,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
-        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={conversation.kind === 'support'} /></View>}
+        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={airbnbSupport} /></View>}
 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
@@ -511,10 +512,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 56, borderBottomWidth: 1, borderColor: ink.border }}>
       {back}
       <View testID="conversation-header" style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -10 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} size={28} support={conversation.kind === 'support'} /></View>)}</View>
+        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -10 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} size={28} support={airbnbSupport} /></View>)}</View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text role="heading" aria-level={1} tabIndex={-1} numberOfLines={1} style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
           {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{conversation.session.when}</Text> : null}
+          {conversation.kind === 'support' && !airbnbSupport ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{L('cms.support')}</Text> : null}
         </View>
       </View>
       <Pressable accessibilityRole="button" onPress={() => setSheet(true)}

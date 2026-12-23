@@ -510,7 +510,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       id: row.id,
       ...opts.includeSortKey && { last_message_at: row.last_message_at },
       // Its sender reads a help case as any conversation of theirs.
-      kind: row.support_case === 1 && !opts.buyerAudience ? 'support' : 'guest',
+      kind: support || row.support_case === 1 && !opts.buyerAudience && !opts.installedApp ? 'support' : 'guest',
       title: shownName,
       avatar_initial: initial(shownName),
       image_url: support ? null : row.record_image_url,

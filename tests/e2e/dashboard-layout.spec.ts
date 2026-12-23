@@ -2878,7 +2878,7 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   const month = addLocalDays(today.slice(0, 7) + '-01', 40).slice(0, 7)
   await open(page, `${path}?${new URLSearchParams({ view: 'homes', product_id: home.id, month })}`)
   await expect(page.getByTestId('calendar-home-' + home.id)).toBeInViewport({ ratio: 1 })
-  await expect(page.getByTestId(`night-${home.id}-${month}-01`)).toBeInViewport()
+  await expect(page.getByTestId(`calendar-day-${month}-01`)).toBeInViewport({ ratio: 1 })
 
   // The night opens as the sheet its document fills, titled by its date, with one read of it and the screens it reads ahead.
   await open(page, `${path}?${new URLSearchParams({ view: 'homes', product_id: home.id, date: night.date })}`)

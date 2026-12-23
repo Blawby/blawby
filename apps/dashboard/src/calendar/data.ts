@@ -238,6 +238,7 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
   const [wanted, setWanted] = useState<{ key: string; count: number }>()
   const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController; message: string }>()
   const pending = useRef<AbortController | null>(null)
+  const rereading = useRef(false)
   const error = failure?.key === key ? failure : undefined
   const [refresh, setRefresh] = useState<{ key: string; window: CalendarWindow; index: number }>()
   const nextCursor = pages.at(-1)?.next_cursor
@@ -260,7 +261,13 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
   useEffect(() => () => {
     pending.current?.abort()
     pending.current = null
-  }, [key, from, to])
+  }, [key])
+  // A read for dates no longer in view is dropped; one that reads saved dates again is of those dates wherever the view moves.
+  useEffect(() => () => {
+    if (rereading.current) return
+    pending.current?.abort()
+    pending.current = null
+  }, [from, to])
 
   useEffect(() => {
     // Keep the request in flight until its page or failure is committed.
@@ -282,12 +289,15 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
     if (cursor) query.set('cursor', cursor)
     const controller = new AbortController()
     pending.current = controller
+    rereading.current = refreshNow !== undefined
+    // Dates read again keep the others already read: a panel beside the grid narrows the view, and closing it shows them.
+    const held = [visible, window, ...refreshNow ? pages[index]!.windows : []]
+    const limit = { from: held.map(dates => dates.from).sort()[0]!, to: held.map(dates => dates.to).sort().at(-1)! }
     async function load() {
       try {
         const result = await read(endpoint.split('?')[0] + '?' + query, controller.signal)
         if (controller.signal.aborted) return
         const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(result), window!, root, product, todayByTimezone)
-        const limit = { from: visible.from < window!.from ? visible.from : window!.from, to: visible.to > window!.to ? visible.to : window!.to }
         setSaved(current => {
           const loaded = current?.key === key ? [...current.pages] : [...seeded]
           const prior = loaded[index]

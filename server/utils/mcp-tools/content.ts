@@ -41,7 +41,7 @@ import { createRedirects, deleteRedirect, listRedirects, MAX_REDIRECTS_PER_BATCH
 // Page writes provide complete required metadata; omitted optional values retain
 // their stored values on update.
 export const TENANT_PAGE_METADATA_SCHEMA = {
-  path: { type: 'string', description: 'The saved path; it doesn’t change.' },
+  path: { type: 'string', description: 'A new path on a source page moves its language versions too and redirects the old path. System pages, the home page and language versions keep theirs.' },
   title: { type: 'string', description: 'e.g. About; the site name is added. Always send it.' },
   summary: { type: ['string', 'null'], description: 'Omit to keep; null clears.' },
   page_type: { type: 'string', enum: ['custom', 'recipe', 'legal', 'system'], description: 'Send it as last read.' },
@@ -250,7 +250,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_site_page',
-      description: 'Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed. On a custom source page, a new path redirects from the old one.',
+      description: 'Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {

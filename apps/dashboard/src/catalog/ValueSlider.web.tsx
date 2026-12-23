@@ -9,7 +9,7 @@ export function ValueSlider({ label, position, min, max, stepSize, disabled, set
     <View style={{ width: '100%', maxWidth: 420 }}>
       <input type="range" aria-label={label} min={min} max={max} step={stepSize} value={position}
         disabled={disabled} onChange={event => setValue(String(event.currentTarget.valueAsNumber))}
-        style={{ accentColor: ink.rating_accent, width: '100%', height: 44, margin: 0 }} />
+        style={{ accentColor: ink.accent, width: '100%', height: 44, margin: 0 }} />
       <View aria-hidden style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: ink.secondary }}>{min}{suffix}</Text>
         <Text style={{ color: ink.secondary }}>{max}{suffix}</Text>

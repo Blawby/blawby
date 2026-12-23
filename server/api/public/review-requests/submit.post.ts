@@ -4,6 +4,7 @@ import { getClientIp, hashClientIp, incrementHourlyRateLimit } from '~/server/ut
 import { getReviewRequestByToken, hashReviewRequestToken } from '~/server/utils/review-requests'
 import { notifyReviewReceived } from '~/server/utils/notifications'
 import { reviewCategories } from '~/shared/review-questions'
+import { localDateAt } from '~/utils/timezone'
 
 function batchAssertion(condition: string, params: unknown[], message: string): BatchQuery {
   return {
@@ -166,7 +167,7 @@ export default defineHandler(async (event) => {
 
   await notifyReviewReceived(env, db, {
     organizationId: result.context.organization_id, organizationName: result.context.organization_name, locationId: result.context.location_id, reviewId, authorName, rating,
-    content: publish ? content : null, hasPrivateFeedback: privateFeedback !== null, visitRequestId: result.context.request_id, })
+    content: publish ? content : null, hasPrivateFeedback: privateFeedback !== null, visit: { requestId: result.context.request_id, reviewedOn: localDateAt(new Date(now), result.context.organization_timezone) }, })
 
   return jsonResponse({ success: true, review_id: reviewId, status: publish ? 'pending' : 'private' }, { status: 201 })
 })

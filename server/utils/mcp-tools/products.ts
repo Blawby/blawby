@@ -25,7 +25,8 @@ import {
   deleteProduct,
   getProduct,
   requireOrganizationProduct,
-  hydrateProductMedia,
+  prepareProductsById,
+  prepareProductsPresentation,
   listCollectionProducts,
   listCollections,
   listLocationProducts,
@@ -46,6 +47,7 @@ import { mcpPageInfo, mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { listOrganizationsForUser } from '~/server/utils/mcp-workflows'
 import type { McpExecutorContext } from './execution'
+import { executeBatch } from '~/server/db'
 import { NOT_HANDLED, objectArray, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
 
@@ -354,7 +356,7 @@ const productWrite = {
 } as const
 
 const productResult = { type: 'object', properties: { product: productObject }, required: ['product'] } as const
-const getProductResult = { ...productResult, properties: { ...productResult.properties, airbnb_finish: AIRBNB_FINISH_SCHEMA } } as const
+const getProductResult = { type: 'object', properties: { product: productObject, products: { type: 'array', items: productObject }, airbnb_finish: AIRBNB_FINISH_SCHEMA } } as const
 const productMutationObject = { ...productObject, properties: { ...productObject.properties, channel_push: CHANNEL_PUSH_SCHEMA }, required: [...productObject.required, 'channel_push'] } as const
 const productUpdateResult = { type: 'object', properties: { product: { ...productMutationObject, properties: { ...productMutationObject.properties, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA, airbnb_finish: AIRBNB_FINISH_SCHEMA }, required: [...productMutationObject.required, 'airbnb_unsynced'] } }, required: ['product'] } as const
 
@@ -406,7 +408,7 @@ export const PRODUCTS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'set_product_booking_config', description: 'Set how an offering is booked: duration, places, notice, party size, confirmation, online payment and questions. Fields left out stay.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, ...questionsWrite, duration_minutes: { type: ['integer', 'null'], minimum: 1, description: 'Minutes one visit takes; null clears it.' }, seating_interval_minutes: seatingInterval, default_capacity: { type: ['integer', 'null'], minimum: 0, description: 'null: unlimited; 0 closes seats.' }, ...bookingPolicyFields, ...advanceNoticeField, ...guestTermsFields, ...depositField }, required: ['product_id'], outputSchema: { type: 'object', properties: { config: bookingConfigObject }, required: ['config'] } }),
   organizationTool({ name: 'replace_product_weekly_schedule', description: 'Replace an offering’s weekly times at a location, in its timezone; empty clears them. Cancels unbooked future sessions that no longer fit. Not for tables (opening hours) or online offerings (set_member_scheduling).', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, location_id: { type: 'string', description: 'A saved location ID.' }, slots: { type: 'array', items: weeklySlot } }, required: ['product_id', 'location_id', 'slots'], outputSchema: weeklyScheduleResult }),
   organizationTool({ name: 'list_products', description: 'List products, unpublished ones included. location_id keeps those offered at one location.', domain: 'products', minimumRole: 'member', inputSchema: { location_id: { type: 'string' }, kind: { type: 'string', enum: [...PRODUCT_KINDS] }, featured: { type: 'boolean' }, published_only: { type: 'boolean' }, ...paginationInputSchema }, required: [], outputSchema: productListResultObject }),
-  organizationTool({ name: 'get_product', description: 'Read a product: variants, prices, media, publication, locations, facts, booking settings, and for a home its stay settings, rooms and photos.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, airbnb_finish: AIRBNB_FINISH_FIELDS_INPUT }, required: ['product_id'], outputSchema: getProductResult }),
+  organizationTool({ name: 'get_product', description: 'Read a product: variants, prices, media, publication, locations, facts, booking settings, and for a home its stay settings, rooms and photos. product_ids reads up to 50 in one call, as products.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, product_ids: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: { type: 'string' }, description: 'Instead of product_id.' }, airbnb_finish: { ...AIRBNB_FINISH_FIELDS_INPUT, description: 'With product_id only.' } }, outputSchema: getProductResult }),
   organizationTool({ name: 'create_product', description: 'Add a dish or drink, physical item, experience or class, practice area or consultation, a restaurant location’s tables (kind table, one per location), or a home (kind stay). With booking it is published and bookable at once. A home needs stay and is priced per night by its variant price; it can be published once online payments are set up.' , domain: 'products', minimumRole: 'admin', inputSchema: { ...productWrite, booking: bookingSetup, stay: staySetup, page: { type: 'object', description: 'Creates its page in the same call. Omit for none.', properties: { ...TENANT_PAGE_METADATA_SCHEMA, path: { type: 'string', description: 'service may omit it for /services/<slug>.' }, blocks: TENANT_PAGE_BLOCKS_SCHEMA }, required: ['title', 'blocks'], additionalProperties: false }, idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'Reuse only to retry.' } }, required: ['name', 'kind', 'idempotency_key'], outputSchema: productResult }),
   organizationTool({ name: 'get_product_agreement_template', domain: 'products', minimumRole: 'member',
     description: 'Read a listing’s own agreement text, with {{field}} placeholders; null when it has none.',
@@ -464,13 +466,24 @@ function mcpCollection(collection: Collection) {
   return { id, organization_id, location_id, name, slug, description, image, sort_order }
 }
 
-/** Every full MCP product response includes this site's canonical media. */
+/**
+ * Full MCP products with this site's canonical media, readiness and links, in
+ * one D1 batch: by id, or for products a write already returned.
+ */
+async function presentProducts(ctx: McpExecutorContext, target: { ids: readonly string[] } | { products: Product[] }) {
+  const { db, env, organizationId, organizationSlug: slug } = ctx.organization
+  const ids = 'ids' in target ? target.ids : target.products.map(product => product.id)
+  const read = 'ids' in target ? prepareProductsById(organizationId, ids) : null
+  const presentation = prepareProductsPresentation(organizationId, ids)
+  const rows = await executeBatch(db, [...read?.queries ?? [], ...presentation.queries], { operation: 'Read products for MCP' })
+  const products = read ? read.read(rows.slice(0, read.queries.length)) : (target as { products: Product[] }).products
+  const presented = await presentation.read(rows.slice(read?.queries.length ?? 0), db, env, products)
+  return presented.map(({ product, readiness, publicUrl }) => ({ ...mcpProduct(product), booking_readiness: readiness ? { ready: readiness.ready, missing: readiness.missing } : null, public_url: publicUrl, admin_edit_url: slug ? productEditorPath(slug, product.id) : null }))
+}
+
 async function productResponse(ctx: McpExecutorContext, product: Product) {
-  const [hydrated] = await hydrateProductMedia(ctx.organization.db, ctx.organization.organizationId, [product])
-  const slug = ctx.organization.organizationSlug
-  const value = hydrated!
-  const { readiness, publicUrl } = await productPublicPresentation(ctx.organization.db, ctx.organization.env, ctx.organization.organizationId, value)
-  return { product: { ...mcpProduct(value), booking_readiness: readiness ? {ready:readiness.ready,missing:readiness.missing} : null, public_url: publicUrl, admin_edit_url: slug ? productEditorPath(slug, value.id) : null } }
+  const [presented] = await presentProducts(ctx, { products: [product] })
+  return { product: presented! }
 }
 
 /** One page of products, with the extra row the query asked for removed. */
@@ -577,15 +590,21 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       return productPage(products, window, pageScope, { organization_id: organization.organizationId, ...(locationId ? { location_id: locationId } : {}), kind: kind ?? 'all', ...(featured === undefined ? {} : { featured }), published_only: publishedOnly })
     }
     case 'get_product': {
-      const product = await requireOrganizationProduct(organization.db, { ...scope, productId: requiredString(args, 'product_id') })
-      const response = await productResponse(ctx, product)
       const fields = args.airbnb_finish as AirbnbOnlyField[] | undefined
+      if ((args.product_id === undefined) === (args.product_ids === undefined)) throw new HTTPError({ statusCode: 400, message: 'Send product_id or product_ids, not both', data: { code: 'INVALID_REQUEST', field: 'product_ids' } })
+      if (args.product_ids !== undefined) {
+        if (fields) throw new HTTPError({ statusCode: 400, message: 'airbnb_finish reads one home: send it with product_id', data: { code: 'INVALID_REQUEST', field: 'airbnb_finish' } })
+        return { products: await presentProducts(ctx, { ids: requiredStringArray(args.product_ids, 'product_ids') }) }
+      }
+      const productId = requiredString(args, 'product_id')
+      const [product] = await presentProducts(ctx, { ids: [productId] })
+      const response = { product: product! }
       if (!fields) return response
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
-      if (product.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
+      if (product!.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
       const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
       requireManager(access)
-      return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, product.id), fields) }
+      return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), fields) }
     }
 
     case 'create_product': {

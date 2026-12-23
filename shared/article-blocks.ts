@@ -13,12 +13,19 @@ export interface ArticleBlock {
   media?: Array<{ asset_id: string; slot: string; sort_order?: number; public_url?: string | null; thumbnail_url?: string | null; kind?: string | null }>
 }
 
-/** What a writer can add to an article, in the order its menu offers them. */
-export const ARTICLE_INSERTS = ['image', 'video', 'faq', 'how_to', 'cta', 'subscribe', 'divider', 'transcript'] as const
+/** A text block's own shapes: its Markdown holds them, so choosing one shapes the line rather than adding a block of another type. */
+export const TEXT_SHAPES = ['paragraph', 'quote', 'bulleted_list', 'numbered_list'] as const
+export type TextShape = typeof TEXT_SHAPES[number]
+/** What a writer can add to an article, in the order "/" offers them. */
+export const ARTICLE_INSERTS = ['image', 'heading', 'how_to', 'callout', 'gallery', 'video', 'quote', 'bulleted_list', 'numbered_list', 'faq', 'cta', 'subscribe', 'transcript', 'divider', 'paragraph'] as const
 export type ArticleInsert = typeof ARTICLE_INSERTS[number]
+export const isTextShape = (type: ArticleInsert): type is TextShape => (TEXT_SHAPES as readonly string[]).includes(type)
 
-const STARTS: Record<ArticleInsert, () => Record<string, unknown>> = {
+const STARTS: Record<Exclude<ArticleInsert, TextShape>, () => Record<string, unknown>> = {
   image: () => ({ caption: '' }),
+  heading: () => ({ text: '' }),
+  callout: () => ({ title: null, body: null }),
+  gallery: () => ({ caption: null }),
   video: () => ({ url: '', title: '', caption: '' }),
   faq: () => ({ source: 'page_qa' }),
   how_to: () => ({ steps: [{ name: '', text: '' }] }),
@@ -29,10 +36,11 @@ const STARTS: Record<ArticleInsert, () => Record<string, unknown>> = {
 }
 
 let made = 0
-const create = (type: string, data: Record<string, unknown>): ArticleBlock => ({ key: `new-${++made}`, type, data, ...type === 'image' ? { media: [] } : {} })
+const create = (type: string, data: Record<string, unknown>): ArticleBlock => ({ key: `new-${++made}`, type, ...type === 'heading' ? { level: 2 } : {}, data, ...type === 'image' || type === 'gallery' ? { media: [] } : {} })
 /** A text block's words, edited as Markdown source once they hold a table or HTML the rich editor cannot keep. */
 export const markdownData = (markdown: string, mode: unknown = 'rich') => ({ markdown, editor_mode: mode === 'source' || markdownRequiresSourceMode(markdown) ? 'source' : 'rich' })
 const text = (markdown = '') => create('markdown', markdownData(markdown))
+const start = (type: ArticleInsert) => isTextShape(type) ? text() : create(type, STARTS[type]())
 
 /** A block the writer types into. */
 export const isTextBlock = (block: ArticleBlock | undefined) => block?.type === 'markdown' || block?.type === 'heading'
@@ -49,9 +57,10 @@ export function withTrailingText(blocks: ArticleBlock[]): ArticleBlock[] {
 export const parseArticleBlocks = (value: string) => JSON.parse(value) as ArticleBlock[]
 
 /** What keeps a block from being saved, named as the canvas's words for it. */
-export type ArticleBlockProblem = 'missing_image' | 'missing_transcript' | 'missing_heading' | 'missing_step' | 'incomplete_video' | 'invalid_duration' | 'invalid_link' | 'refused_section'
+export type ArticleBlockProblem = 'missing_image' | 'missing_callout' | 'missing_transcript' | 'missing_heading' | 'missing_step' | 'incomplete_video' | 'invalid_duration' | 'invalid_link' | 'refused_section'
 export function blockProblem({ type, data, media }: ArticleBlock): ArticleBlockProblem | undefined {
-  if (type === 'image' && !media?.length) return 'missing_image'
+  if ((type === 'image' || type === 'gallery') && !media?.length) return 'missing_image'
+  if (type === 'callout' && ![data.title, data.body].some(written) && ![data.items, data.buttons].some(list => Array.isArray(list) && list.length)) return 'missing_callout'
   if (type === 'transcript' && !written(data.markdown)) return 'missing_transcript'
   if (type === 'heading' && !written(data.text)) return 'missing_heading'
   if (type === 'how_to' && !(Array.isArray(data.steps) && data.steps.length && data.steps.every(step => written(step?.name)))) return 'missing_step'
@@ -76,16 +85,16 @@ export const hasArticleBody = (blocks: ArticleBlock[]) => blocks.some(block => !
 
 /** Puts a new block at an empty text block, or after one with text in it. */
 export function insertBlock(blocks: ArticleBlock[], index: number, type: ArticleInsert): ArticleBlock[] {
-  const block = create(type, STARTS[type]())
+  const block = start(type)
   return withTrailingText(isEmptyText(blocks[index]) ? splice(blocks, index, 1, block) : splice(blocks, index + 1, 0, block))
 }
 export const addCoverBlock = (blocks: ArticleBlock[]): ArticleBlock[] => [create('image', STARTS.image()), ...blocks]
 export const addTextAfter = (blocks: ArticleBlock[], index: number): ArticleBlock[] => splice(blocks, index + 1, 0, text())
 
-/** Puts a block at the cursor of a text block: the text before it stays, and the text after it follows the new block. */
+/** Puts a block at the cursor of a text block: the text before it stays, and the text after it follows the new block. On an empty line the block takes its place. */
 export function splitBlock(blocks: ArticleBlock[], index: number, type: ArticleInsert, before: string, after: string): ArticleBlock[] {
   const block = blocks[index]!
-  return withTrailingText(splice(blocks, index, 1, { ...block, data: { ...block.data, ...markdownData(before, block.data.editor_mode) } }, create(type, STARTS[type]()), ...after ? [text(after)] : []))
+  return withTrailingText(splice(blocks, index, 1, ...before.trim() ? [{ ...block, data: { ...block.data, ...markdownData(before, block.data.editor_mode) } }] : [], start(type), ...after ? [text(after)] : []))
 }
 
 export function moveBlock(blocks: ArticleBlock[], index: number, direction: -1 | 1): ArticleBlock[] {

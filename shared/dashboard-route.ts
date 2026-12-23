@@ -327,7 +327,7 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {

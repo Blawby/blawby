@@ -82,6 +82,18 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, lineHeight: doc.presentation.body_size * 1.5, textAlign: last ? 'right' : 'left', marginTop: 4 }}>{column.value}</Text>
       </View> })}
   </Pressable>
+  if (doc.row_style === 'values') {
+    // A setting: what it is in grey, what it is set to in bold at the row's end, or only its name where the row is a deed.
+    const words = { fontSize: doc.presentation.body_size + 1, lineHeight: 22 }
+    const toned = row.status ? tones(ink)[row.status] : undefined
+    return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, row.value].filter(Boolean).join(' ')} disabled={busy || !row.to && !row.action} aria-disabled={busy} {...(row.to ? link(row.to, () => press(row)) : row.action ? { role: 'button' as const, onPress: () => press(row) } : {})}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, paddingVertical: 12, borderBottomWidth: row.value === undefined ? 0 : 1, borderBottomColor: ink.border }}>
+      <Text style={{ ...words, flexShrink: row.value === undefined ? 1 : 0, maxWidth: row.value === undefined ? undefined : '50%', color: row.value === undefined ? toned ?? ink.text : ink.secondary, fontWeight: row.value === undefined ? '500' as const : '400' as const }}>{row.label}</Text>
+      {row.value === undefined ? null : <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 16 }}>
+        {row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode="cover" style={{ width: 72, height: 48, borderRadius: 8, backgroundColor: ink.muted }} /> : null}
+        <Text numberOfLines={1} style={{ ...words, flexShrink: 1, textAlign: 'right', color: toned ?? ink.text, fontWeight: '600' as const, ...row.image !== undefined && { textDecorationLine: 'underline' as const } }}>{row.value}</Text></View>}
+    </Pressable>
+  }
   if (row.checked !== undefined) return <ToggleRow compact={doc.compact_sheet} label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)

@@ -3666,40 +3666,42 @@ test.describe('dashboard pane hierarchy', () => {
     const legal = seededTenant('legal')
     const articleList = `/dashboard/${legal.slug}/website/blog`
     await open(page, `${articleList}/new`)
-    await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled()
     await expect(page.getByRole('textbox', { name: 'Post title', exact: true })).toHaveCSS('font-family', 'Poppins')
-    await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeAttached()
-    await page.getByRole('button', { name: 'Add author', exact: true }).click()
-    await expect(page.getByRole('textbox', { name: 'Author name', exact: true })).toBeVisible()
     await saveDashboardFixesEvidence(page, testInfo, 'website-new-article-375.png', true)
-    const collection = page.getByRole('combobox', { name: 'Collection', exact: true })
-    await collection.scrollIntoViewIfNeeded()
-    await saveDashboardFixesEvidence(page, testInfo, 'website-article-collection-375.png')
-    const authorName = `Editorial byline ${crypto.randomUUID()}`
-    await page.getByRole('textbox', { name: 'Author name', exact: true }).fill(authorName)
-    await page.getByRole('button', { name: 'Add author', exact: true }).click()
-    await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toContainText(authorName)
     await page.getByRole('textbox', { name: 'Post title', exact: true }).fill('Documents to bring to a consultation')
     const articleBody = page.getByRole('textbox', { name: 'Article body', exact: true })
     await articleBody.fill('Bring the letters and forms you have received about your case.')
     await expectDashboardFont(articleBody)
-    await page.getByRole('combobox', { name: 'Category', exact: true }).click()
-    await page.getByRole('option', { name: 'Client guides', exact: true }).click()
     const articleAPI = `/api/editor/organizations/${legal.organizationId}/blog`
     const articleCreated = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `${articleAPI}/posts`)
-    await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    // Publish keeps the writing as a draft, then asks for what it still needs.
+    await page.getByTestId('catalog-publish').click()
     const response = await articleCreated
     expect(response.status()).toBe(200)
     const { id } = await response.json()
     try {
+      const check = page.locator('#dashboard-panel-blog-article-publish')
+      await expect(page).toHaveURL(`${articleList}/${id}/publish`)
+      await check.getByTestId('catalog-setting-category').click()
+      await page.getByRole('combobox', { name: 'Category', exact: true }).click()
+      await page.getByRole('option', { name: 'Client guides', exact: true }).click()
+      await page.locator('#dashboard-panel-blog-article-category').getByRole('button', { name: 'Save', exact: true }).click()
+      await check.getByRole('button', { name: 'Publish', exact: true }).click()
       await expect(page).toHaveURL(`${articleList}/${id}`)
-      // The article's own screen reads it with its author, and its settings menu says it is published.
-      const read = await page.request.get(resolveDashboardRoute(`${articleList}/${id}`)!.documentPath)
-      expect(read.status(), await read.text()).toBe(200)
-      const article = catalogScreenDocumentSchema.parse(await read.json())
-      const author = article.fields.find(field => field.key === 'site_author_id')
-      expect(author?.choices?.find(choice => choice.value === author.value)?.label).toBe(authorName)
-      expect(article.header_actions?.flatMap(action => action.menu ?? []).find(item => item.id === 'setting-publishing')?.label).toBe('Visibility · Published')
+      // Its byline is one of its settings, and a new author is added where one is chosen.
+      const authorName = `Editorial byline ${crypto.randomUUID()}`
+      await page.getByTestId('editor-settings').click()
+      await expect(page.getByTestId('catalog-status')).toContainText('Published')
+      await page.getByTestId('catalog-setting-author').click()
+      await page.getByRole('button', { name: 'Add author', exact: true }).click()
+      await page.getByRole('textbox', { name: 'Author name', exact: true }).fill(authorName)
+      await page.getByRole('button', { name: 'Add author', exact: true }).click()
+      await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toContainText(authorName)
+      await page.locator('#dashboard-panel-blog-article-author').getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page).toHaveURL(`${articleList}/${id}/settings`)
+      await open(page, `${articleList}/${id}/settings`)
+      await expect(page.getByTestId('catalog-setting-author')).toContainText(authorName)
     } finally {
       expect((await page.request.delete(`${articleAPI}/${id}`)).status()).toBe(200)
     }

@@ -507,23 +507,28 @@ for (const collection of ['blog', 'docs'] as const) {
       expect((await page.goto(`${root}/new?collection=${collection}`))?.status()).toBe(200)
       await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(title)
       await page.getByRole('textbox', { name: 'Article body', exact: true }).fill('Article keyword editing evidence.')
-      await page.getByLabel('SEO keywords', { exact: true }).fill('Consultation requests, school law')
       await page.getByRole('button', { name: 'Save draft', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`${root}/(?!new)[^/?]+$`))
       id = new URL(page.url()).pathname.split('/').at(-1)!
-      expect(await call('get_blog_post', { post_id: id })).toMatchObject({ id, collection, seo_keywords: 'Consultation requests, school law' })
+      expect(await call('get_blog_post', { post_id: id })).toMatchObject({ id, collection })
 
-      // A saved article's keywords are one of its settings, opened from the header's settings menu.
-      await page.getByRole('button', { name: 'Article settings', exact: true }).click()
-      await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
-      await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
-      const keywords = page.getByLabel('SEO keywords', { exact: true })
-      // The article stays open behind its setting with a Save of its own.
+      // Everything about the article but its writing is one row each of its settings, opened from the bar.
+      const settings = page.getByTestId('editor-settings')
+      const row = (name: string) => page.getByTestId(`catalog-setting-${name}`)
+      await settings.click()
+      await expect(page).toHaveURL(`${root}/${id}/settings`)
+      const keywords = page.getByRole('textbox', { name: 'SEO keywords', exact: true })
       const saveKeywords = page.locator('#dashboard-panel-blog-article-seo-keywords').getByRole('button', { name: 'Save', exact: true })
-      await expect(keywords).toHaveValue('Consultation requests, school law')
-      await keywords.fill('Editor saved keywords')
-      await saveKeywords.click()
-      await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBe('Editor saved keywords')
+      for (const [stored, typed] of [['', 'Consultation requests, school law'], ['Consultation requests, school law', 'Editor saved keywords']] as const) {
+        await row('seo-keywords').click()
+        await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
+        await expect(keywords).toHaveValue(stored)
+        await keywords.fill(typed)
+        await saveKeywords.click()
+        await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBe(typed)
+        await expect(page).toHaveURL(`${root}/${id}/settings`)
+        await expect(row('seo-keywords')).toContainText(typed)
+      }
 
       expect((await call('update_blog_post', { post_id: id, seo_keywords: 'MCP saved keywords' })).seo_keywords).toBe('MCP saved keywords')
       expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
@@ -534,31 +539,45 @@ for (const collection of ['blog', 'docs'] as const) {
       expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
       await expect(keywords).toHaveValue('')
 
-      // The article is written in place: "/" puts a block at the cursor, an empty line offers the blocks by their pictures, and the keyboard moves the block it is on.
+      // The article is written in place: "/" puts a block at the cursor, the bar's + offers the blocks by name, and the keyboard moves the block it is on.
       type Written = Post & { title: string; excerpt: string | null; updated_at: string; content_blocks: Array<{ id: string; type: string; data: Record<string, unknown>; media?: Array<{ asset_id: string }> }> }
       const article = async () => await call('get_blog_post', { post_id: id! }) as Written
       const body = page.getByRole('textbox', { name: 'Article body', exact: true })
-      const save = page.getByRole('button', { name: 'Save', exact: true })
+      const save = page.getByRole('button', { name: 'Save draft', exact: true })
+      const insert = page.getByTestId('editor-insert')
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
       await expect(save).toBeDisabled()
       await body.click()
-      // Selected text offers its formatting; the toolbar closing again shows the editor has read the cursor at the end, before Enter acts on it.
+      // The chosen block's tools format its text.
       const bold = page.getByRole('button', { name: 'Bold', exact: true })
       await body.press('ControlOrMeta+a')
-      await expect(bold).toBeVisible()
+      await bold.click()
+      await expect(body.locator('strong')).toHaveText('Article keyword editing evidence.')
+      await bold.click()
+      await expect(body.locator('strong')).toHaveCount(0)
+      // A letter typed at the end and taken back shows the editor has read the cursor there, before Enter acts on it.
       await body.press('End')
-      await expect(bold).toHaveCount(0)
+      await body.press('x')
+      await expect(body).toHaveText('Article keyword editing evidence.x')
+      await body.press('Backspace')
+      await expect(body).toHaveText('Article keyword editing evidence.')
       await body.press('Enter')
-      await body.pressSequentially('/how')
+      await body.pressSequentially('/ste')
       await expect(page.getByRole('option')).toHaveCount(1)
-      await page.getByRole('option').click()
+      await page.getByRole('option', { name: 'Steps', exact: true }).click()
       await page.getByRole('textbox', { name: 'Step name', exact: true }).fill('Bring the letters')
       await body.last().click()
-      await page.getByRole('button', { name: /^Insert an image, video/ }).click()
-      await page.getByRole('button', { name: 'Divider', exact: true }).click()
+      await insert.click()
+      await page.getByTestId('add-a-block').getByRole('button', { name: 'Divider', exact: true }).click()
       await expect(page.getByTestId('article-block-2')).toBeFocused()
       await page.keyboard.press('ControlOrMeta+Shift+ArrowUp')
+      const stepsAt = (place: number) => page.getByTestId(`article-block-${place}`).getByRole('textbox', { name: 'Step name', exact: true })
+      await expect(stepsAt(2)).toHaveValue('Bring the letters')
+      await page.getByTestId('editor-undo').click()
+      await expect(stepsAt(1)).toHaveValue('Bring the letters')
+      await page.getByTestId('editor-redo').click()
+      await expect(stepsAt(2)).toHaveValue('Bring the letters')
       await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
       await save.click()
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
@@ -573,41 +592,41 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect.poll(async () => (await article()).title).toBe(`${title} edited`)
       expect((await article()).content_blocks.map(block => block.id)).toEqual(composed.content_blocks.map(block => block.id))
 
-      // On a phone the article's header reads its title whole beside its actions: two, so they stay there with Translate and the settings open from their own button.
+      if (collection === 'blog') {
+        await page.setViewportSize({ width: 1280, height: 900 })
+        expect((await page.goto(`${root}/${id}/settings`))?.status()).toBe(200)
+        await expect(row('seo-keywords')).toBeVisible()
+        await body.first().click()
+        await expect(page.getByTestId('block-toolbar-floating')).toBeVisible()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-1280.png', true)
+      }
+
+      // On a phone the bar holds its save, the settings and Publish on one line inside the screen.
       await page.setViewportSize({ width: 375, height: 844 })
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
-      const heading = page.getByRole('heading', { name: 'Article', level: 1, exact: true })
-      await expect(heading).toBeVisible()
-      const drawn = await heading.evaluate(element => {
-        const style = getComputedStyle(element)
-        const letters = document.createRange()
-        letters.selectNodeContents(element)
-        const box = element.getBoundingClientRect(), text = letters.getBoundingClientRect()
-        return { opacity: style.opacity, whole: element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight, inside: text.left >= box.left - 1 && text.right <= box.right + 1, right: box.right }
-      })
-      expect(drawn.opacity).toBe('1')
-      expect(drawn.whole).toBe(true)
-      expect(drawn.inside).toBe(true)
-      const translations = page.getByTestId('dashboard-translate')
-      await expect(translations).toBeVisible()
-      expect(drawn.right).toBeLessThanOrEqual((await translations.boundingBox())!.x)
-      const settings = page.getByRole('button', { name: 'Article settings', exact: true })
+      const boxes = await Promise.all([insert, save, settings, page.getByTestId('catalog-publish')].map(async control => { await expect(control).toBeVisible(); return (await control.boundingBox())! }))
+      for (const [at, box] of boxes.entries()) {
+        expect(box.x + box.width).toBeLessThanOrEqual(boxes[at + 1]?.x ?? 375)
+        expect(Math.abs(box.y + box.height / 2 - boxes[0]!.y - boxes[0]!.height / 2)).toBeLessThanOrEqual(2)
+      }
       await settings.click()
-      for (const name of ['Category · Not set', 'Excerpt', 'SEO keywords', 'Visibility · Draft']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible()
-      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-menu-375.png', true)
-      await page.getByRole('menuitem', { name: 'Excerpt', exact: true }).click()
+      for (const name of ['Status Draft', 'Visibility Listed', 'Category Not set', 'Excerpt (no excerpt)', 'SEO keywords None']) await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
+      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-375.png', true)
+      await row('excerpt').click()
       await expect(page).toHaveURL(`${root}/${id}/excerpt`)
       // An article with no excerpt of its own is introduced by how it opens.
       const excerpt = page.getByRole('textbox', { name: 'Excerpt', exact: true })
       await expect(excerpt).toHaveAttribute('placeholder', 'Article keyword editing evidence.')
-      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-excerpt-375.png', true)
       await excerpt.fill('What to bring to a school law consultation.')
       await page.locator('#dashboard-panel-blog-article-excerpt').getByRole('button', { name: 'Save', exact: true }).click()
       await expect.poll(async () => (await article()).excerpt).toBe('What to bring to a school law consultation.')
-      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
-      await expect(page.getByTestId('article-canvas').getByText('What to bring to a school law consultation.', { exact: true })).toBeVisible()
+      await expect(page).toHaveURL(`${root}/${id}/settings`)
+      await expect(row('excerpt')).toContainText('What to bring to a school law consultation.')
       if (collection === 'blog') {
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-article-375.png', true)
+        expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+        await body.first().click()
+        await expect(page.getByTestId('block-toolbar')).toBeVisible()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-writing-375.png', true)
         // Its first translation carries every section's words; one left blank is named and nothing is saved.
         await call('add_organization_language', { locale: 'es' })
         expect((await page.goto(`${root}/${id}?editMode=translations&locale=es`))?.status()).toBe(200)
@@ -617,7 +636,6 @@ for (const collection of ['blog', 'docs'] as const) {
         await expect(page.getByRole('alert')).toHaveText('Translate “Name · Bring the letters” before saving.')
         await page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`).fill('Traiga las cartas')
         await expect(page.getByRole('alert')).toHaveCount(0)
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-translate-375.png', true)
         await page.getByTestId('localize-save').click()
         await expect(page.getByTestId('translation-sheet')).toHaveCount(0)
         const translated = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_resource_localization', args: { organization_id: tenant.organizationId, resource_type: 'content_document', resource_id: id, locale: 'es' } })
@@ -627,9 +645,30 @@ for (const collection of ['blog', 'docs'] as const) {
           { source_block_id: composed.content_blocks[2]!.id, type: 'how_to', data: { steps: [{ name: 'Traiga las cartas' }] } }
         ] })
         // The empty line under the last section offers what can be added.
-        await page.getByRole('textbox', { name: 'Article body', exact: true }).last().click()
-        await page.getByRole('button', { name: /^Insert an image, video/ }).click()
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-insert-menu-375.png', true)
+        expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+        await body.last().click()
+        await insert.click()
+        const sheet = page.getByTestId('add-a-block')
+        await expect(sheet.getByRole('heading', { name: 'Add a block', exact: true })).toBeVisible()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-add-a-block-375.png', true)
+        await sheet.getByTestId('dashboard-sheet-close').click()
+        await expect(sheet).toHaveCount(0)
+        // "/" on that line offers the same, its first ready for Enter.
+        await body.last().click()
+        await body.last().press('/')
+        await expect(page.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-slash-375.png', true)
+        await body.last().press('ArrowDown')
+        await expect(page.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true')
+        await body.last().press('ArrowUp')
+        await expect(page.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+        await body.last().press('Enter')
+        const photo = page.getByTestId('article-block-3')
+        await expect(photo.getByRole('button', { name: 'Upload', exact: true })).toBeVisible()
+        await expect(photo).toBeFocused()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-photo-375.png', true)
+        await photo.press('Backspace')
+        await expect(photo.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0)
         // Moving a section takes its translation with it.
         await page.getByTestId('article-block-0').getByRole('textbox', { name: 'Article body', exact: true }).click()
         for (const place of [1, 2]) {
@@ -646,7 +685,6 @@ for (const collection of ['blog', 'docs'] as const) {
         await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`)).toHaveValue('Traiga las cartas')
         expect((await page.goto(`${root}/${id}/category`))?.status()).toBe(200)
         await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeVisible()
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-category-375.png', true)
         // A callout and a gallery written elsewhere are edited here like the rest.
         const { office, attorney } = tenant.media
         const callout = 'Bring every letter the school sent you.'
@@ -657,12 +695,12 @@ for (const collection of ['blog', 'docs'] as const) {
         expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
         await page.getByRole('textbox', { name: 'Message', exact: true }).fill(callout)
         const gallery = page.getByTestId('article-block-1')
+        await gallery.click({ position: { x: 20, y: 20 } })
         await gallery.getByRole('button', { name: 'Remove photo', exact: true }).first().click()
-        await gallery.getByRole('button', { name: 'Browse your media library', exact: true }).click()
+        await gallery.getByRole('button', { name: 'Media library', exact: true }).click()
         await page.getByRole('button', { name: 'The waiting room', exact: true }).click()
         await expect(page.getByRole('heading', { name: 'Browse your media library', exact: true })).toHaveCount(0)
         await expect(gallery.getByRole('button', { name: 'Remove photo', exact: true })).toHaveCount(2)
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-callout-gallery-375.png', true)
         await save.click()
         await expect(page.getByText('Saved', { exact: true })).toBeVisible()
         const illustrated = await article()
@@ -670,15 +708,15 @@ for (const collection of ['blog', 'docs'] as const) {
         expect(illustrated.content_blocks[1]!.media!.map(item => item.asset_id)).toEqual([attorney!.id, tenant.media['family-gallery-2']!.id])
         expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
         await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(callout)
+        await gallery.click({ position: { x: 20, y: 20 } })
         await expect(gallery.getByRole('button', { name: 'Remove photo', exact: true })).toHaveCount(2)
-        expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+        expect((await page.goto(`${root}/${id}/settings`))?.status()).toBe(200)
+        await expect(page.getByTestId('catalog-languages')).toContainText(/English · \d of \d translated/)
       }
-      await settings.click()
-      await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
+      await row('seo-keywords').click()
       await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
       // On a phone the keywords screen is a sheet named as its field is, so the field is found as the text box it is.
       await expect(page.getByRole('textbox', { name: 'SEO keywords', exact: true })).toHaveValue('')
-      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-seo-keywords-375.png', true)
     } finally {
       if (id) {
         const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)

@@ -15,12 +15,13 @@ import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { Picture } from '../Picture'
 import { Avatar } from '../catalog/Rows'
 import { LinkOrigin, useLink } from '../catalog/link'
-import { MenuPopover, type MenuChoice } from '../MenuPopover'
+import { MenuPopover } from '../MenuPopover'
 import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { FailureCard, NotFound } from '../FailureCard'
 import { SheetCover, SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
+import { BlockToolbar, EditorBar } from '../EditorBar'
 import { Round, SheetHandle, SheetTitle } from '../SheetHeader'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
@@ -359,7 +360,14 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
   const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
-  const header = head?.step_heading ? null : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
+  // A screen that is only writing has its own bar, and the chosen block's tools under it where they do not fit over the block.
+  const block = formCommit?.editor?.block
+  const writing = head?.editor_bar ? <>
+    <Text {...titleProps} style={hidden}>{head.title}</Text>
+    <EditorBar ink={ink} bar={head.editor_bar} commit={formCommit} back={back} open={open} settingsOpen={mode !== 'index'} closeSettings={() => void host.dismiss(level.path).catch(report)} />
+    {block ? <View style={{ zIndex: 1, display: at('lg', 'flex', 'none') }}><BlockToolbar ink={ink} controls={block} /></View> : null}
+  </> : null
+  const header = head?.step_heading ? null : writing ? writing : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
     : leaf ? <View style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8, paddingHorizontal: gutter, ...(head?.compact_sheet
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
       <SheetTitle ink={ink} title={head?.title ?? ''} leave={stepBack ?? close} compact={head?.compact_sheet} heading={titleProps} />

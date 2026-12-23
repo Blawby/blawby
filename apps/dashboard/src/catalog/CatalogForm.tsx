@@ -8,7 +8,7 @@ import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { catalogExitIsEmpty, catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
 import { errorFromTelemetry, responseStatus } from '../../../../shared/error-telemetry'
-import { approvalRoute, receiveRouteDraft, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
+import { approvalRoute, receiveRouteDraft, refusal, refusedField, type DashboardHost, type EditorControls, type FormCommit, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
@@ -24,6 +24,7 @@ import { TextLeafEditor, textCount } from './TextLeafEditor'
 import { enteredFigureAmount, HeroValueEditor } from './HeroValueEditor'
 import { localizeMajorAmount, minorAmount, minorAmountToMajor } from '../../../../shared/prices'
 import { isCurrencyCode } from '../../../../shared/currencies'
+import { useAt } from '../shell/breakpoints'
 import { ChoiceCards } from './ChoiceCards'
 import { GroupedFields } from './GroupedFields'
 import { ColorField } from '../ColorField'
@@ -46,7 +47,7 @@ import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
 import { useImage, useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
-import { articleBlocksRequest, articleOf, blockProblem, hasArticleBody, parseArticleBlocks, reconcileBlocks, withTrailingText, type ArticleBlock, type ArticleBlockProblem } from '../../../../shared/article-blocks'
+import { articleBlocksRequest, articleOf, blockProblem, parseArticleBlocks, reconcileBlocks, withTrailingText, type ArticleBlock, type ArticleBlockProblem } from '../../../../shared/article-blocks'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
 const RichText = lazy(() => import('./RichText'))
@@ -343,6 +344,7 @@ function formCommit(doc: CatalogScreenDocument) {
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
 export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitle, unsaved, waiting, runSave, reveal, footerAction, render }: { route?: string; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
+  const at = useAt()
   // Cancel returns to the sheet this one was opened from (a setting of Selected nights to its summary); a screen opened from an index closes.
   const cancelsTo = doc.back_to && resolveDashboardRoute(doc.back_to)?.index === false ? doc.back_to : undefined
   const link = useLink()
@@ -514,7 +516,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const requireValid = !sends || doc.require_valid_save || step?.controls || commit?.kind === 'submit_request' && commit.method === 'POST'
   // A failed submission can be retried when the server already persisted the edit.
   const canSubmit = (sends || dirty || Boolean(failure)) && !conflict
-  const saveDisabled = Boolean(waiting) || Boolean(doc.publish?.with_save && doc.publish.disabled) || Boolean(Object.keys(broken).length) || Boolean(requireValid && !valid) || !canSubmit
+  const saveDisabled = Boolean(waiting) || Boolean(doc.save_blocked) || Boolean(Object.keys(broken).length) || Boolean(requireValid && !valid) || !canSubmit
   const saveLabel = (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const publish = doc.publish
   function countField(field: CatalogField) {
@@ -533,7 +535,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       return { length: body.length, limit: Math.min(...providerLimits), invalid: true }
     }
   }
-  const canPublish = !publish?.disabled && hasContent(publish?.any_content) && formFields.every(field => !field.article_blocks || hasArticleBody(articleBlocks(field, draft))) && valid && !busy && !waiting && (!publish?.required_field || Boolean(draft[publish.required_field])) &&
+  const canPublish = hasContent(publish?.any_content) && valid && !busy && !waiting && (!publish?.required_field || Boolean(draft[publish.required_field])) &&
     (!publish?.targets || Boolean(lists[publish.targets.field]?.length)) &&
     formFields.every(field => { const count = countField(field); return !count.invalid && count.length <= count.limit })
   const headerSave = doc.save_in_header ? host.formCommit : undefined
@@ -544,12 +546,23 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   submit.current = () => { void save() }
   const publishNow = useRef(() => {})
   publishNow.current = () => { void save(false, false, true) }
+  // An editor's bar opens a screen about what is written: the writing is saved first where the screen is of the saved record.
+  const [writing, setWriting] = useState<EditorControls>()
+  const openFromBar = useRef<NonNullable<FormCommit['editor']>['open']>(() => {})
+  openFromBar.current = (to, saved) => {
+    if (!to.includes('{id}') && !(saved && dirty)) go(to)
+    else if (canSubmit) void save(false, false, false, to)
+    else check(titleField)
+  }
+  const titleField = doc.fields.find(field => field.article_blocks)?.article_blocks?.title_field ?? ''
+  const writtenTitle = doc.editor_bar ? draft[titleField] ?? '' : ''
   useEffect(() => {
     if (!commit || !headerSave || !saveLabel) return
     headerSave({ label: saveLabel, disabled: saveDisabled, busy, run: () => submit.current(),
-      ...publish && !publish.with_save && { publish: { label: publish.label, disabled: !canPublish, run: () => publishNow.current() } } })
+      ...doc.editor_bar && writing && { editor: { ...writing, title: writtenTitle, open: (to, saved) => openFromBar.current(to, saved) } },
+      ...publish && { publish: { label: publish.label, disabled: !canPublish, run: () => publishNow.current() } } })
     return () => headerSave(undefined)
-  }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy, publish?.label, canPublish])
+  }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy, publish?.label, canPublish, Boolean(doc.editor_bar), writing, writtenTitle])
   if (!commit) return render()
   /** Show invalid saved input immediately and validate new input after interaction. */
   const fieldMessage = (field: CatalogField) => {
@@ -604,9 +617,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
-  async function save(leaving = false, overriding = false, publishing = Boolean(doc.publish?.with_save)): Promise<boolean> {
+  async function save(leaving = false, overriding = false, publishing = false, opens?: string): Promise<boolean> {
     if (!commit || waiting || Object.keys(broken).length || (!publishing && !canSubmit) || busy || publishing && !canPublish) return false
-    return runSave(() => performSave(commit, leaving, overriding, publishing))
+    return runSave(() => performSave(commit, leaving, overriding, publishing, opens))
   }
 
   /** An article's block that cannot be saved, said at the block until what it holds is another. */
@@ -616,7 +629,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     setFailure(message)
   }
 
-  async function performSave(commit: NonNullable<ReturnType<typeof formCommit>>, leaving: boolean, overriding: boolean, publishing: boolean): Promise<boolean> {
+  async function performSave(commit: NonNullable<ReturnType<typeof formCommit>>, leaving: boolean, overriding: boolean, publishing: boolean, opens?: string): Promise<boolean> {
     setBusy(true)
     setFailure('')
     setOverride(null)
@@ -687,7 +700,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         if (commit.step_key && step) body[commit.step_key] = step.id
         if (leaving && commit.exit) Object.assign(body, commit.exit.base)
         if (overriding && commit.override) Object.assign(body, commit.override.base)
-        if (publishing && publish?.save_key) body[publish.save_key] = true
         let response: unknown
         if (photoParts && pendingPhotos.length) {
           if (commit.method !== 'POST' || !host.photos) throw new Error('Photo parts require a POST and a photo transport')
@@ -699,7 +711,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           response = await host.photos.post(commit.path, fields, pendingPhotos.map(photo => [photoParts.field, photo]))
           setPhotoDraft(current => current?.path === commit.path ? null : current)
         } else response = await host.request(commit.path, commit.method, body)
-        if (publishing && publish?.path && publish.id_key && publish.revision_key) {
+        if (publishing && publish) {
           const id = isRecord(response) ? getPath(response, publish.id_key) : undefined
           const revision = isRecord(response) ? getPath(response, publish.revision_key) : undefined
           if (typeof id !== 'string' || typeof revision !== 'string') throw new Error(commit.path)
@@ -744,8 +756,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         const createdOrganization = commit.created_organization_key && isRecord(response) ? response[commit.created_organization_key] : undefined
         if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
         if (commit.return_key && typeof named !== 'string') throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
-        const to = typeof named === 'string' ? named : commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
-        if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
+        const to = typeof named === 'string' ? named : (opens ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
+        // What the bar opens over a saved record is left with Back; a record just created takes the place of its blank form.
+        const replaces = !opens || opens.includes('{id}')
+        if (!announce(response, () => { if (to) go(to, replaces) }) && to) go(to, replaces)
         return true
       }
       if (commit.kind === 'save_notification_preferences') {
@@ -986,7 +1000,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.article_blocks || field.kind === 'number' || field.pair || field.canvas || field.joined || field.boxed || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} link={field.manage_link && { ...field.manage_link,
-        open: () => { const { to, new_tab } = field.manage_link!; if (new_tab) void host.openRoute({ to, presentation: 'external' }).catch((cause: unknown) => setFailure(say(cause))); else go(to) } }} />}
+        open: () => go(field.manage_link!.to) }} />}
       {description ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{description}</Text> : null}
       {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - length}/{limit} {field.remaining_label}</Text> : null}
       {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
@@ -1011,7 +1025,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
         : field.article_blocks && field.upload ? <EditorBoundary failed={cause => editorFailed(field.key, cause)}><Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-          <ArticleCanvas refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
+          <ArticleCanvas controls={setWriting} cover={new URLSearchParams(route?.split('?')[1]).get('editMode') === 'cover' ? () => { void host.openRoute({ to: route!.split('?')[0]!, presentation: 'page', replace: true }).catch((cause: unknown) => setFailure(say(cause))) } : undefined} refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
             title={{ value: draft[field.article_blocks.title_field] ?? '', change: next => change(canvasTitle!, next), problem: canvasTitle && problemOf(canvasTitle) }}
             source={{ keys: source, add: key => setSource(current => new Set(current).add(key)) }} failed={cause => editorFailed(field.key, cause)} />
         </Suspense></EditorBoundary>
@@ -1116,7 +1130,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
     {doc.save_status ? <View style={{ gap: 8 }}>
       {failure && !conflict ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
-      <Text role="status" style={{ color: conflict || failure ? ink.accent : ink.secondary, fontSize: 12, lineHeight: 16 }}>
+      <Text role="status" style={{ color: conflict || failure ? ink.accent : ink.secondary, fontSize: 12, lineHeight: 16, textAlign: at('lg', 'left', 'center') }}>
         {busy ? doc.save_status.saving : conflict ? doc.save_status.conflict : failure ? doc.save_status.failed : dirty ? doc.save_status.unsaved : doc.save_status.saved}</Text>
     </View> : null}
     {introduction ? <View style={{ gap: 24 }}><Image testID="setup-introduction-art" source={image(introduction.image)} resizeMode="contain" style={{ width: '100%', height: 280 }} /><View>{introduction.progress ? <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{introduction.progress.label}</Text> : null}<SetupStepHeading title={introduction.title} detail={introduction.detail} ink={ink} /></View></View> : stepShell ? <SetupStepHeading title={step.title} detail={step.detail} ink={ink} /> : step ? <View style={{ gap: 10 }}>
@@ -1176,7 +1190,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
+  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} blocked={doc.save_blocked} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
     save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={!introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>

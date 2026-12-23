@@ -16,7 +16,7 @@ const same = <T extends object>(a: T, b: T) => (Object.keys(a) as (keyof T)[]).e
  * dismissal before another modal presents (Dialog.tsx), and builds its content and footer only while it is open. Until it has a sheet and an ink
  * to draw with, it draws nothing.
  */
-export function DocumentSheet({ visible, sheet: offered, ink: offeredInk, surface = 'background', busy, dismiss, footer, children }: {
+export function DocumentSheet({ visible, sheet: offered, ink: offeredInk, surface = 'background', busy, dismiss, dismissed, footer, children }: {
   visible: boolean
   sheet: Sheet | undefined
   ink: Ink | undefined
@@ -24,6 +24,8 @@ export function DocumentSheet({ visible, sheet: offered, ink: offeredInk, surfac
   surface?: 'background' | 'card'
   busy: boolean
   dismiss(): void
+  /** Told once it has left and the keyboard is back where it opened from. */
+  dismissed?(): void
   footer?: () => ReactNode
   children: () => ReactNode
 }) {
@@ -37,7 +39,7 @@ export function DocumentSheet({ visible, sheet: offered, ink: offeredInk, surfac
   const compact = width < sheet.compact_below
   const radius = sheet.corner_radius
   return <Modal visible={visible && Boolean(offered && offeredInk)} transparent animationType={compact ? 'slide' : 'fade'} presentationStyle="overFullScreen"
-    accessibilityLabel={sheet.accessibility_label} onRequestClose={dismiss}
+    accessibilityLabel={sheet.accessibility_label} onRequestClose={dismiss} onDismiss={dismissed}
     onShow={() => { if (Platform.OS === 'web') closeButton.current?.focus() }}>
     {() => <View style={{ flex: 1, alignItems: 'center', justifyContent: compact ? 'flex-end' : 'center' }}>
       <Backdrop disabled={busy} onPress={dismiss} color={ink.scrim} />

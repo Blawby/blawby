@@ -332,8 +332,8 @@ const catalogFieldSchema = z.object({
   playback_url: z.optional(z.nullable(z.string())), hint: z.optional(z.string()), timezone: z.optional(z.string()),
   /** What the field is for, between its label and its control; keyed by the field's own value where each choice means something else. */
   description: z.optional(z.union([z.string(), z.record(z.string(), z.string())])),
-  /** Beside the label, the screen its choices are managed on; `new_tab` for a form whose writing is not saved yet, saying so to a screen reader. */
-  manage_link: z.optional(z.object({ label: z.string(), to: z.string(), new_tab: z.optional(z.string()) })),
+  /** Beside the label, the screen its choices are managed on. */
+  manage_link: z.optional(z.object({ label: z.string(), to: z.string() })),
   /** A line under the control: the zone its times are in. */
   note: z.optional(z.string()),
   /** A number's common values as chips above it, each setting the number; an empty value clears it. */
@@ -460,24 +460,20 @@ const catalogFieldSchema = z.object({
     labels: richTextLabelsSchema,
     section_choices: z.optional(z.array(z.object({ value: z.enum(SPLIT_BLOCK_TYPES), label: z.string(), to: z.string() }))),
   })),
-  /**
-   * An article written in place: its value is its blocks as JSON (shared/article-blocks.ts), drawn on one sheet in the site's own colours under the title
-   * held by `title_field` and the article's excerpt.
-   */
+  /** An article written in place: its value is its blocks as JSON (shared/article-blocks.ts), drawn as they read under the title held by `title_field`. */
   article_blocks: z.optional(z.object({
-    title_field: z.string(), title_label: z.string(), excerpt: z.nullable(z.string()),
-    colors: z.nullable(z.object({ ground: z.string(), text: z.string(), action: z.string(), surface: z.string(), muted: z.string() })),
-    /** The name of each kind of block, and the pictures of the kinds the writer can add. */
+    title_field: z.string(), title_label: z.string(), title_placeholder: z.string(),
+    /** The name of each kind of block, and the kinds the writer can add, under their headings. */
     block_labels: z.record(z.string(), z.string()),
-    inserts: z.array(z.object({ value: z.enum(ARTICLE_INSERTS), label: z.string(), icon: z.string() })),
+    insert_groups: z.array(z.object({ label: z.string(), inserts: z.array(z.object({ value: z.enum(ARTICLE_INSERTS), label: z.string(), icon: z.string() })) })),
     subscribe_fields: z.array(z.object({ key: z.string(), label: z.string() })),
     rich_text: richTextLabelsSchema, placeholder: z.string(), today: z.string(), transcript_label: z.string(),
-    labels: z.object({ add_cover: z.string(), choose_cover: z.string(), choose_image: z.string(), remove_image: z.string(), photo_not_ready: z.string(), caption: z.string(), open_inserts: z.string(), close_inserts: z.string(), remove_block: z.string(),
+    labels: z.object({ add_block: z.string(), close: z.string(), turn_into: z.string(), more: z.string(), move_up: z.string(), move_down: z.string(), photo: z.string(), photo_detail: z.string(), upload: z.string(), media_library: z.string(), remove_image: z.string(), photo_not_ready: z.string(), caption: z.string(), remove_block: z.string(),
       paste_video: z.string(), video_link: z.string(), video_title: z.string(), upload_date: z.string(), upload_date_notice: z.string(), duration: z.string(), incomplete_video: z.string(),
       faq_title: z.string(), faq_detail: z.string(), step_name: z.string(), step_text: z.string(), step_text_label: z.string(), remove_step: z.string(), add_step: z.string(),
       callout_title: z.string(), callout_body: z.string(), cta_title: z.string(), cta_detail: z.string(), button_text: z.string(), button_link: z.string(), transcript_name: z.string(), transcript_text: z.string(),
       /** What keeps a block from being saved, said at the block. */
-      missing_image: z.string(), missing_transcript: z.string(), missing_heading: z.string(), missing_step: z.string(), invalid_duration: z.string(), invalid_link: z.string(), refused_section: z.string() }),
+      missing_image: z.string(), missing_callout: z.string(), missing_transcript: z.string(), missing_heading: z.string(), missing_step: z.string(), invalid_duration: z.string(), invalid_link: z.string(), refused_section: z.string() }),
   })),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.optional(z.literal(true)),
@@ -712,7 +708,8 @@ const catalogScreenSchema = z.object({
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.optional(z.string()),
   filter_label: z.optional(z.string()), active_filter: z.optional(z.string()), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
-  row_style: z.optional(z.enum(['cards', 'grid'])), filter_style: z.optional(z.literal('segmented')),
+  /** `values`: a record's settings, each its name in grey and its value in bold at the row's end, opening its editor. */
+  row_style: z.optional(z.enum(['cards', 'grid', 'values'])), filter_style: z.optional(z.literal('segmented')),
   revision: z.optional(z.string()), save_in_header: z.optional(z.literal(true)),
   /** A single-value editor that closes with its X, as Airbnb's: no Cancel, and its Save spans the footer. */
   save_full_width: z.optional(z.literal(true)), save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), close_on_save: z.optional(z.boolean()),
@@ -842,13 +839,19 @@ const catalogScreenSchema = z.object({
     /** A save that met a change to something else on the record, which saving again keeps, and one the server refused. */
     changed: z.string(), refused: z.string() })),
   require_valid_save: z.optional(z.literal(true)),
+  /** Why the form cannot be sent yet: its save waits, and this is said above it. */
+  save_blocked: z.optional(z.string()),
+  /**
+   * The bar of a screen that is only writing, in place of its header: Back, what adds a block, undo and redo, the title with what it is, the form's save, the
+   * preview, the settings and Publish. A `to` that names `{id}`, and every one but the preview while there are changes, is opened once the form is saved.
+   */
+  editor_bar: z.optional(z.object({
+    kind_label: z.string(), untitled_label: z.string(), insert_label: z.string(), undo_label: z.string(), redo_label: z.string(),
+    settings: z.object({ label: z.string(), to: z.string() }), publish: z.optional(z.object({ label: z.string(), to: z.string() })), preview: z.optional(z.object({ label: z.string(), to: z.string() })),
+  })),
   require_one_of: z.optional(z.array(z.string())),
   publish: z.optional(z.object({
-    /** The form's own save publishes, for a form that says so; `disabled` while the record is not ready to be. */
-    with_save: z.optional(z.literal(true)), disabled: z.optional(z.literal(true)),
-    label: z.string(),
-    /** The request that publishes the saved record, or the key that has the save itself publish it. */
-    path: z.optional(z.string().check(z.startsWith('/api/'))), id_key: z.optional(z.string()), revision_key: z.optional(z.string()), save_key: z.optional(z.string()),
+    label: z.string(), path: z.string().check(z.startsWith('/api/')), id_key: z.string(), revision_key: z.string(),
     required_field: z.optional(z.string()),
     any_content: z.optional(z.array(z.string())),
     targets: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.record(z.string(), z.string())) })),

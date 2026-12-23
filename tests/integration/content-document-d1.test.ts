@@ -340,14 +340,6 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
     assert.deepEqual([(await gallery()).data.caption, (await gallery()).media.map(item => item.asset_id)], ['The shop', ['photo-a', 'photo-b']])
     await setBody([{ id: galleryId, type: 'gallery', data: { caption: 'The shop' }, media: [] }])
     assert.deepEqual((await gallery()).media, [])
-
-    // The editor publishes a new article in the write that creates it: refused, it leaves nothing.
-    const publishNew = (key: string, extra: Record<string, unknown>) => createBlogPost(db, 'slug-author', { idempotency_key: key, title: 'Live at once', content_blocks: [], ...extra } as never, { organization_id: 'slug-org' }, env, true)
-    await assert.rejects(publishNew('live', {}), (error: unknown) => error instanceof HTTPError && error.statusCode === 400)
-    assert.equal(await db.prepare("SELECT count(*) AS n FROM content_documents WHERE title = 'Live at once'").first('n'), 0)
-    const live = await publishNew('live', { category_id: category.id })
-    assert.equal(await db.prepare('SELECT status FROM content_documents WHERE id = ? AND published_at = first_published_at').bind(live.id).first('status'), 'published')
-    assert.deepEqual(await attribution(), { created_by: 'slug-author', site_author_id: null })
   } finally {
     await miniflare.dispose()
   }

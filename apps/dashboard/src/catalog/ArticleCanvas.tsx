@@ -1,45 +1,49 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, View, type TextStyle, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, View, type TextStyle } from 'react-native'
 import { Text } from '../Typography'
 import { Picture } from '../Picture'
+import { Button } from '../agreement/ui'
+import { BlockToolbar } from '../EditorBar'
 import { DateTimeField, dateKind } from '../DateTimeField'
+import { DocumentSheet } from '../DocumentSheet'
 import { IconButton, OutlineButton, TextField, type Problem } from '../FormControls'
 import { Plus, X } from '../Glyphs'
-import { addCoverBlock, addTextAfter, blockText, insertBlock, isEmptyText, isTextBlock, markdownData, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
+import { ARTICLE_INSERTS, addCoverBlock, addTextAfter, blockProblem, blockText, insertBlock, isEmptyText, isTextBlock, isTextShape, markdownData, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
 import { videoClock, videoUploadDate, youTubeThumbnailUrl, youTubeVideoId } from '../../../../shared/youtube-video'
-import type { DashboardHost } from '../host'
+import type { BlockControls, DashboardHost, EditorControls } from '../host'
+import { useAt } from '../shell/breakpoints'
 import { EditorBoundary } from './EditorBoundary'
-import { alpha, type CatalogInk } from './ink'
-import { LibraryButton, VideoMark } from './MediaLibrary'
+import type { CatalogInk } from './ink'
+import { LibraryButton, uploadChoice, VideoMark, type LibraryChoice } from './MediaLibrary'
+import type { TextCommand, TextMarks } from './RichText.dom'
 
 const RichText = lazy(() => import('./RichText'))
 
 const web = Platform.OS === 'web'
 const keyOf = (block: ArticleBlock) => block.key ?? block.id!
-/** A press that leaves the keyboard where it is: Safari would otherwise move it off the block the button belongs to, and the button with it. */
-const keepsFocus = web ? { onMouseDown: (event: { preventDefault(): void }) => event.preventDefault() } as object : {}
+/** What a step back or forward returns to. */
+type Moment = { value: string; title: string }
+/** Changes of one kind this close together are one step back. */
+const ONE_CHANGE_MS = 1000
 
-/** The article's sheet in the site's own colours; Blawby's own articles are drawn in the dashboard's. */
-function sheetInk(ink: CatalogInk, colors: NonNullable<CatalogField['article_blocks']>['colors']): CatalogInk {
-  if (!colors) return ink
-  const line = alpha(colors.text, 0.25)
-  return { ...ink, background: colors.ground, card: colors.surface, muted: colors.surface, text: colors.text, secondary: colors.muted, border: line, field_border: line, disabled_fill: line }
+/** A kind of block the writer can add: its picture over its name, three to a row. */
+function InsertTile({ ink, icon, label, onPress }: { ink: CatalogInk; icon: string; label: string; onPress(): void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    style={({ hovered }: { hovered?: boolean }) => ({ width: '33.333%', minHeight: 92, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 6, paddingVertical: 10, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
+    <Picture name={icon} size={24} color={ink.text} /><Text style={{ color: ink.text, fontSize: 13, lineHeight: 17, fontWeight: '500', textAlign: 'center' }}>{label}</Text></Pressable>
 }
 
-/** A round button beside a block: the picture is its only face, so its name is read to a screen reader. */
-function RoundButton({ label, icon, open, ink, onPress }: { label: string; icon: string; open?: boolean; ink: CatalogInk; onPress(): void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} aria-expanded={open} onPress={onPress} hitSlop={6} {...keepsFocus}
-    style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', ...open && { transform: [{ rotate: '45deg' }] } }}>
-    <Picture name={icon} size={16} color={ink.secondary} /></Pressable>
-}
-
-/** An article written where it is read: its title, its excerpt, its cover and its blocks on one sheet, each edited in place. */
-export default function ArticleCanvas({ field, value, title, change, host, disabled, source, problem, refused, ink: page, failed }: {
+/** An article written where it is read: its title and its blocks as they read on the page, each edited in place. */
+export default function ArticleCanvas({ field, value, title, change, controls, cover, host, disabled, source, problem, refused, ink, failed }: {
   field: CatalogField & { article_blocks: NonNullable<CatalogField['article_blocks']>; upload: NonNullable<CatalogField['upload']> }
   value: string; title: { value: string; change(next: string): void; problem?: Problem }; change(next: string): void; host: DashboardHost; disabled: boolean
+  /** Tells the bar over the page what it can do here. */
+  controls(next: EditorControls | undefined): void
+  /** Opened to change the cover: the picture the article begins with is chosen, and this is told once it is. */
+  cover?(): void
   /** The blocks edited as their Markdown source, by key: what the rich editor cannot keep. */
   source: { keys: ReadonlySet<string>; add(key: string): void }
   problem?: Problem
@@ -49,228 +53,354 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
 }) {
   const canvas = field.article_blocks
   const { labels } = canvas
-  const ink = sheetInk(page, canvas.colors)
+  const at = useAt()
   const blocks = parseArticleBlocks(value)
   // The blocks as last changed, so two changes in one turn (a word typed as a block is moved) both land.
   const latest = useRef(blocks)
-  useLayoutEffect(() => { latest.current = parseArticleBlocks(value) }, [value])
-  const [focused, setFocused] = useState<string>()
-  const [inserting, setInserting] = useState<string>()
-  const [width, setWidth] = useState(0)
+  const [, redraw] = useState(0)
+  const [selected, setSelected] = useState<string>()
+  const [adding, setAdding] = useState(false)
+  const [uploading, setUploading] = useState<string>()
+  const [marks, setMarks] = useState<Record<string, TextMarks>>({})
+  const [run, setRun] = useState<{ key: string; n: number; command: TextCommand }>()
+  const runs = useRef(0)
   const sections = useRef(new Map<string, React.ComponentRef<typeof View>>())
-  // The block that takes the keyboard once it is drawn: one that moved, or the one beside a block that was added to or removed.
-  const wanted = useRef<string>(undefined)
+  // What takes the keyboard once it is drawn: a block that moved, the one beside a block that was added to or removed, or one of a block's steps.
+  const wanted = useRef<{ key: string; step?: number }>(undefined)
+  const chosen = useRef<ArticleInsert>(undefined)
+
+  // Steps back and forward. A value from outside (the article as it was saved, or as someone else changed it) starts them again.
+  const past = useRef<Moment[]>([]), future = useRef<Moment[]>([])
+  const own = useRef(value)
+  const last = useRef<{ kind: string; time: number }>(undefined)
+  useLayoutEffect(() => {
+    latest.current = parseArticleBlocks(value)
+    if (value === own.current) return
+    own.current = value; past.current = []; future.current = []; last.current = undefined
+    redraw(count => count + 1)
+  }, [value])
+  /** `kind` joins a run of changes, as the letters of a word, into one step. */
+  function remember(kind?: string) {
+    const now = Date.now()
+    if (!kind || last.current?.kind !== kind || now - last.current.time > ONE_CHANGE_MS) past.current.push({ value: own.current, title: title.value })
+    last.current = kind ? { kind, time: now } : undefined
+    future.current = []
+  }
+  function travel(from: Moment[], to: Moment[]) {
+    const moment = from.pop()
+    if (!moment) return
+    to.push({ value: own.current, title: title.value })
+    last.current = undefined
+    setRun(undefined)
+    own.current = moment.value
+    latest.current = parseArticleBlocks(moment.value)
+    if (moment.title !== title.value) title.change(moment.title)
+    change(moment.value)
+    redraw(count => count + 1)
+  }
+
   useEffect(() => {
-    const key = wanted.current
-    if (!key || !web) return
-    const section = sections.current.get(key) as unknown as HTMLElement | undefined
-    const caret = section?.querySelector<HTMLElement>('[contenteditable="true"], textarea, input') ?? section
+    const target = wanted.current
+    if (!target || !web) return
+    const section = sections.current.get(target.key) as unknown as HTMLElement | undefined
+    const caret = section?.querySelector<HTMLElement>(target.step === undefined ? '[contenteditable="true"], textarea, input' : `[data-testid="article-step-${target.step}"]`) ?? section
     if (!caret) return
     wanted.current = undefined
     caret.focus()
     if (caret instanceof HTMLTextAreaElement) caret.setSelectionRange(caret.value.length, caret.value.length)
   })
+  const show = (key: string) => { if (web) (sections.current.get(key) as unknown as HTMLElement | undefined)?.scrollIntoView({ block: 'center' }) }
+  useEffect(() => { if (refused) show(refused.key) }, [refused])
+  useEffect(() => {
+    if (!cover) return
+    if (latest.current[0]?.type !== 'image') apply(addCoverBlock(latest.current))
+    const key = keyOf(latest.current[0]!)
+    wanted.current = { key }
+    setSelected(key)
+    show(key)
+    cover()
+  }, [Boolean(cover)])
 
-  useEffect(() => { if (web && refused) (sections.current.get(refused.key) as unknown as HTMLElement | undefined)?.scrollIntoView({ block: 'center' }) }, [refused])
-
-  const at = (key: string) => latest.current.findIndex(block => keyOf(block) === key)
-  const apply = (next: ArticleBlock[]) => { latest.current = next; change(JSON.stringify(next)) }
-  const update = (key: string, edit: (block: ArticleBlock) => ArticleBlock) => apply(latest.current.map(block => keyOf(block) === key ? edit(block) : block))
-  const setData = (key: string, data: Record<string, unknown>) => update(key, block => ({ ...block, data: { ...block.data, ...data } }))
+  const indexOf = (key: string | undefined) => latest.current.findIndex(block => keyOf(block) === key)
+  const focusOn = (block: ArticleBlock | undefined) => { if (block) { wanted.current = { key: keyOf(block) }; setSelected(keyOf(block)); redraw(count => count + 1) } }
+  function apply(next: ArticleBlock[], kind?: string) {
+    remember(kind)
+    latest.current = next
+    own.current = JSON.stringify(next)
+    change(own.current)
+  }
+  const update = (key: string, edit: (block: ArticleBlock) => ArticleBlock, kind?: string) => apply(latest.current.map(block => keyOf(block) === key ? edit(block) : block), kind)
+  const setData = (key: string, data: Record<string, unknown>) => update(key, block => ({ ...block, data: { ...block.data, ...data } }), `${key} ${Object.keys(data).join()}`)
   function write(key: string, markdown: string) {
     const data = markdownData(markdown)
     // The block turns into its source field, and the writer goes on typing in it.
-    if (data.editor_mode === 'source') wanted.current = key
+    if (data.editor_mode === 'source') wanted.current = { key }
     setData(key, data)
   }
   function move(key: string, direction: -1 | 1) {
-    wanted.current = key
-    apply(moveBlock(latest.current, at(key), direction))
+    wanted.current = { key }
+    apply(moveBlock(latest.current, indexOf(key), direction))
   }
   function remove(key: string, direction: 'back' | 'forward') {
-    const index = at(key)
-    if (isTextBlock(latest.current[index]) && !latest.current[index + (direction === 'back' ? -1 : 1)]) return
+    const index = indexOf(key)
+    if (isTextBlock(latest.current[index]) && !latest.current[index + (direction === 'back' ? -1 : 1)] && isEmptyText(latest.current[index])) return
     const next = removeBlock(latest.current, index)
-    const beside = next[direction === 'back' ? Math.max(0, index - 1) : Math.min(index, next.length - 1)]
-    wanted.current = beside && keyOf(beside)
     apply(next)
+    focusOn(next[direction === 'back' ? Math.max(0, index - 1) : Math.min(index, next.length - 1)])
   }
-  function insert(key: string, type: ArticleInsert) {
-    const index = at(key), empty = isEmptyText(latest.current[index])
+  function tell(key: string, command: TextCommand) { setRun({ key, n: ++runs.current, command }) }
+  /** Puts a block after the chosen one, or at the end of the article: in place of an empty line. */
+  function insert(type: ArticleInsert) {
+    const found = indexOf(selected), index = found < 0 ? latest.current.length - 1 : found
+    const empty = isEmptyText(latest.current[index])
     const next = insertBlock(latest.current, index, type)
-    wanted.current = keyOf(next[empty ? index : index + 1]!)
-    setInserting(undefined)
+    const added = next[empty ? index : index + 1]!
     apply(next)
+    focusOn(added)
+    if (isTextShape(type) && type !== 'paragraph') tell(keyOf(added), type)
   }
   function split(key: string, type: ArticleInsert, before: string, after: string) {
-    const index = at(key)
+    const index = indexOf(key)
     const next = splitBlock(latest.current, index, type, before, after)
-    wanted.current = keyOf(next[index + 1]!)
     apply(next)
+    focusOn(next[before.trim() ? index + 1 : index])
   }
 
-  const box = { gap: 8, borderWidth: 1, borderStyle: 'dashed' as const, borderColor: ink.border, borderRadius: 12, padding: 16 }
-  const muted: TextStyle = { color: ink.secondary, fontSize: 14, lineHeight: 20 }
-  const text = (key: string, name: string, block: ArticleBlock, label: string, options: { rows?: number; placeholder?: string; url?: boolean } = {}) => <TextField ink={ink} accessibilityLabel={label}
-    placeholder={options.placeholder ?? label} value={String(block.data[name] ?? '')} editable={!disabled} multiline={Boolean(options.rows)} rows={options.rows}
-    inputMode={options.url ? 'url' : undefined} autoCapitalize={options.url ? 'none' : undefined} onChangeText={next => setData(key, { [name]: next || null })} />
+  const rich = (block: ArticleBlock) => block.type === 'markdown' && block.data.editor_mode !== 'source' && !source.keys.has(keyOf(block))
+  const inserts = canvas.insert_groups.flatMap(group => group.inserts)
+  function blockControls(): BlockControls | undefined {
+    const index = blocks.findIndex(block => keyOf(block) === selected), block = blocks[index]
+    if (!block || disabled) return undefined
+    const key = keyOf(block), text = rich(block), words = canvas.rich_text
+    const kind = inserts.find(entry => entry.value === (block.type === 'markdown' ? 'paragraph' : block.type))
+    const turn = (id: TextCommand, label: string, icon: string) => ({ id, label, icon, group: labels.turn_into })
+    const paragraph = inserts.find(entry => entry.value === 'paragraph')!
+    return { label: kind?.label ?? canvas.block_labels[block.type] ?? block.type, icon: kind?.icon ?? 'i-lucide-text',
+      ...index > 0 && { up: () => move(key, -1) }, ...index < blocks.length - 1 && { down: () => move(key, 1) },
+      ...text && { marks: marks[key] ?? { bold: false, italic: false, link: false } },
+      menu: [
+        ...text ? [turn('paragraph', paragraph.label, paragraph.icon)] : [],
+        ...text || block.type === 'heading' ? [turn('heading_2', words.heading_2, 'i-lucide-heading-2'), turn('heading_3', words.heading_3, 'i-lucide-heading-3')] : [],
+        ...text ? [turn('quote', words.quote, 'i-lucide-quote'), turn('bulleted_list', words.bulleted_list, 'i-lucide-list'), turn('numbered_list', words.numbered_list, 'i-lucide-list-ordered')] : [],
+        { id: 'remove', label: labels.remove_block, icon: 'i-lucide-trash-2' },
+      ],
+      run: command => {
+        if (command === 'remove') remove(key, index === 0 ? 'forward' : 'back')
+        else if (block.type === 'heading') update(key, current => ({ ...current, level: command === 'heading_2' ? 2 : 3 }))
+        else tell(key, command as TextCommand)
+      },
+      labels: { move_up: labels.move_up, move_down: labels.move_down, bold: words.bold, italic: words.italic, link: words.link, more: labels.more } }
+  }
+  const block = blockControls()
+  const offered: EditorControls = disabled ? {} : { insert: () => setAdding(true), ...past.current.length && { undo: () => travel(past.current, future.current) }, ...future.current.length && { redo: () => travel(future.current, past.current) }, block }
+  // The bar is told again only when what it draws changes; what it runs is always the latest.
+  const live = useRef(offered)
+  live.current = offered
+  const drawn = JSON.stringify([Boolean(offered.insert), Boolean(offered.undo), Boolean(offered.redo), block && [selected, Boolean(block.up), Boolean(block.down), block]])
+  useEffect(() => {
+    controls({ ...offered.insert && { insert: () => live.current.insert?.() }, ...offered.undo && { undo: () => live.current.undo?.() }, ...offered.redo && { redo: () => live.current.redo?.() },
+      ...block && { block: { ...block, ...block.up && { up: () => live.current.block?.up?.() }, ...block.down && { down: () => live.current.block?.down?.() }, run: command => live.current.block?.run(command) } } })
+  }, [drawn])
+  useEffect(() => () => controls(undefined), [])
 
-  const library = (pick: React.ComponentProps<typeof LibraryButton>['pick']) => <LibraryButton host={host} uploadPath={field.upload.path} accept="image" disabled={disabled} ink={page} pick={pick}
-    upload={{ ...field.upload, label: field.upload.choose_label, unavailable: field.upload.unavailable_label!, failed: field.upload.unverified_label!, notReady: labels.photo_not_ready }} />
+  const muted: TextStyle = { color: ink.secondary, fontSize: 14, lineHeight: 20 }
+  const frame = { gap: 8, borderWidth: 1, borderColor: ink.border, borderRadius: 12, padding: 16 }
+  /** Words typed where they read: no box, only the text. */
+  const words = (key: string, name: string, block: ArticleBlock, label: string, { style, url, lines, placeholder = label }: { style?: TextStyle; url?: boolean; lines?: boolean; placeholder?: string } = {}) => <TextField ink={ink} frame="plain" accessibilityLabel={label}
+    placeholder={placeholder} value={String(block.data[name] ?? '')} editable={!disabled} multiline={!url} rows={1} inputMode={url ? 'url' : undefined} autoCapitalize={url ? 'none' : undefined}
+    onChangeText={next => setData(key, { [name]: (lines || url ? next : next.replace(/[\r\n]+/g, ' ')) || null })} style={{ paddingHorizontal: 0, paddingVertical: 2, minHeight: 28, borderBottomWidth: 0, fontSize: 16, lineHeight: 24, ...style }} />
+  const strong: TextStyle = { fontWeight: '600' }
+  const caption = (key: string, block: ArticleBlock) => selected === key || block.data.caption ? words(key, 'caption', block, labels.caption, { style: { ...muted, textAlign: 'center' } }) : null
+
+  const upload = { ...field.upload, label: field.upload.choose_label, unavailable: field.upload.unavailable_label!, failed: field.upload.unverified_label!, notReady: labels.photo_not_ready }
+  async function send(key: string, pick: (choice: LibraryChoice) => void) {
+    setUploading(key)
+    try {
+      const choice = await uploadChoice(host, field.upload.path, upload)
+      if (choice) pick(choice)
+    } catch (cause) { failed(cause) } finally { setUploading(undefined) }
+  }
+  const photoSteps = (key: string, primary: boolean, pick: (choice: LibraryChoice) => void) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+    <Button ink={ink} primary={primary} label={labels.upload} disabled={disabled} busy={uploading === key} onPress={() => { void send(key, pick) }} />
+    <LibraryButton host={host} uploadPath={field.upload.path} accept="image" disabled={disabled || uploading === key} ink={ink} pick={pick} label={labels.media_library} upload={upload} />
+  </View>
+  const photoBox = (key: string, type: 'image' | 'gallery', pick: (choice: LibraryChoice) => void) => { const kind = inserts.find(entry => entry.value === type)!
+    return <View style={{ gap: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: ink.border, borderRadius: 12, padding: 20 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Picture name={kind.icon} size={20} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600' }}>{kind.label}</Text></View>
+      <Text style={{ color: ink.secondary, fontSize: 15, lineHeight: 22 }}>{labels.photo_detail}</Text>
+      {photoSteps(key, true, pick)}
+    </View> }
 
   function content(block: ArticleBlock, index: number) {
-    const key = keyOf(block)
+    const key = keyOf(block), active = selected === key && !disabled
     if (block.type === 'markdown') {
       const written = blockText(block)
-      if (block.data.editor_mode === 'source' || source.keys.has(key)) return <TextField ink={ink} accessibilityLabel={field.label} placeholder={canvas.placeholder} value={written} editable={!disabled} multiline rows={3} frame="plain"
+      if (!rich(block)) return <TextField ink={ink} accessibilityLabel={field.label} placeholder={canvas.placeholder} value={written} editable={!disabled} multiline rows={3} frame="plain"
         onChangeText={next => setData(key, markdownData(next, 'source'))} style={{ paddingHorizontal: 0, borderBottomWidth: 0, fontSize: 16, lineHeight: 28 }} />
       return <EditorBoundary failed={failed}><Suspense fallback={<ActivityIndicator color={ink.text} style={{ minHeight: 28 }} />}>
-        <RichText label={field.label} canvas menus={web} invalid={false} required={false} value={written} placeholder={canvas.placeholder} editable={!disabled} labels={canvas.rich_text}
-          ink={{ text: ink.text, secondary: ink.secondary, border: ink.border, accent: canvas.colors?.action ?? ink.accent, muted: ink.muted, card: ink.card }}
-          inserts={canvas.inserts.flatMap(({ value: type, label }) => type === 'image' || type === 'faq' || type === 'how_to' || type === 'subscribe' ? [{ value: type, label }] : [])}
+        <RichText label={field.label} canvas invalid={false} required={false} value={written} placeholder={canvas.placeholder} editable={!disabled} labels={canvas.rich_text}
+          ink={{ text: ink.text, secondary: ink.secondary, border: ink.border, accent: ink.accent, muted: ink.muted, card: ink.card }}
+          inserts={slashInserts} run={run?.key === key ? { n: run.n, command: run.command } : undefined} onMarks={async next => setMarks(current => ({ ...current, [key]: next }))}
           onChange={async next => write(key, next)} onSplit={async (type, before, after) => split(key, type, before, after)}
           onBlockKey={async pressed => { if (pressed === 'up' || pressed === 'down') move(key, pressed === 'up' ? -1 : 1); else remove(key, pressed) }}
-          onFocusChange={async active => { if (active) setFocused(key) }}
+          onFocusChange={async focused => { if (focused) setSelected(key) }}
           onSource={async () => source.add(key)} onFailure={async cause => failed(errorFromTelemetry(cause))} dom={{ matchContents: true, scrollEnabled: false }} />
       </Suspense></EditorBoundary>
     }
-    if (block.type === 'heading') return <TextField ink={ink} accessibilityLabel={canvas.block_labels.heading} value={blockText(block)} editable={!disabled} multiline rows={1} frame="plain" submitBehavior="submit"
-      onSubmitEditing={() => { const next = addTextAfter(latest.current, at(key)); wanted.current = keyOf(next[at(key) + 1]!); apply(next) }}
+    if (block.type === 'heading') return <TextField ink={ink} accessibilityLabel={canvas.block_labels.heading} placeholder={canvas.block_labels.heading} value={blockText(block)} editable={!disabled} multiline rows={1} frame="plain" submitBehavior="submit"
+      onSubmitEditing={() => { const next = addTextAfter(latest.current, indexOf(key)); apply(next); focusOn(next[indexOf(key) + 1]) }}
       onKeyPress={event => {
         const { key: pressed, metaKey, ctrlKey, shiftKey, altKey } = event.nativeEvent as unknown as KeyboardEvent
         if ((metaKey || ctrlKey) && shiftKey) { if (pressed !== 'ArrowUp' && pressed !== 'ArrowDown') return; event.preventDefault(); move(key, pressed === 'ArrowUp' ? -1 : 1) }
         else if (!metaKey && !ctrlKey && !altKey && isEmptyText(block) && (pressed === 'Backspace' || pressed === 'Delete')) { event.preventDefault(); remove(key, pressed === 'Backspace' ? 'back' : 'forward') }
       }}
-      onChangeText={next => setData(key, { text: next.replace(/[\r\n]+/g, ' ') })} style={{ paddingHorizontal: 0, paddingVertical: 4, minHeight: 40, borderBottomWidth: 0, fontSize: 24, lineHeight: 32, fontWeight: '600' }} />
+      onChangeText={next => setData(key, { text: next.replace(/[\r\n]+/g, ' ') })} style={{ paddingHorizontal: 0, paddingVertical: 4, minHeight: 40, borderBottomWidth: 0, fontWeight: '600', ...block.level === 3 ? { fontSize: 20, lineHeight: 28 } : { fontSize: 24, lineHeight: 32 } }} />
     if (block.type === 'image') {
       const picture = block.media?.find(item => item.slot === 'media')
       const url = picture && (mediaStillUrl(picture as Parameters<typeof mediaStillUrl>[0]) ?? picture.thumbnail_url ?? picture.public_url)
-      const cover = index === 0
       const set = (next: ArticleBlock['media']) => update(key, current => ({ ...current, media: [...(current.media ?? []).filter(item => item.slot !== 'media'), ...next ?? []] }))
+      const pick = (choice: LibraryChoice) => set([{ asset_id: choice.asset_id, slot: 'media', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }])
+      if (!picture) return photoBox(key, 'image', pick)
       return <View style={{ gap: 12 }}>
-        {url ? <View>
-          <Image source={{ uri: url }} accessibilityLabel={canvas.block_labels.image} resizeMode={cover ? 'cover' : 'contain'} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: cover ? 16 : 0 }} />
-          {picture!.kind === 'video' ? <VideoMark ink={ink} /> : null}
-          <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} disabled={disabled} onPress={() => set([])} ink={ink} /></View>
-        </View> : <View style={{ minHeight: 192, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Text style={muted}>{cover ? labels.choose_cover : labels.choose_image}</Text></View>}
-        {library(choice => set([{ asset_id: choice.asset_id, slot: 'media', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }]))}
-        {text(key, 'caption', block, labels.caption)}
+        <View>
+          {url ? <Image source={{ uri: url }} accessibilityLabel={canvas.block_labels.image} resizeMode={index === 0 ? 'cover' : 'contain'} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12 }} />
+            : <View style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Text style={muted}>{labels.photo_not_ready}</Text></View>}
+          {picture.kind === 'video' ? <VideoMark ink={ink} /> : null}
+          {active ? <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} onPress={() => set([])} ink={ink} /></View> : null}
+        </View>
+        {caption(key, block)}
+        {active ? photoSteps(key, false, pick) : null}
       </View>
     }
     if (block.type === 'video') {
       const id = youTubeVideoId(block.data.url)
       const dated = Boolean(videoUploadDate(block.data.upload_date))
       return <View style={{ gap: 8 }}>
-        {id ? <View style={{ marginBottom: 4 }}>
-          <Image source={{ uri: youTubeThumbnailUrl(id) }} accessibilityLabel={String(block.data.title ?? '') || canvas.block_labels.video} resizeMode="cover" style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 16 }} />
+        {id ? <View>
+          <Image source={{ uri: youTubeThumbnailUrl(id) }} accessibilityLabel={String(block.data.title ?? '') || canvas.block_labels.video} resizeMode="cover" style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12 }} />
           <VideoMark ink={ink} />
-        </View> : <View style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted, marginBottom: 4 }}><Text style={muted}>{labels.paste_video}</Text></View>}
-        {text(key, 'url', block, labels.video_link, { url: true })}
-        {text(key, 'title', block, labels.video_title)}
-        <DateTimeField {...dateKind('date', canvas.today)} label={labels.upload_date} placeholder={labels.upload_date} value={videoUploadDate(block.data.upload_date)?.slice(0, 10) ?? ''} setValue={next => setData(key, { upload_date: next || null })}
-          disabled={disabled} optional clearable ink={ink} />
-        {dated ? null : <Text style={muted}>{labels.upload_date_notice}</Text>}
-        <TextField ink={ink} accessibilityLabel={labels.duration} placeholder="12:30" value={videoClock(block.data.duration)} editable={!disabled} onChangeText={next => setData(key, { duration: next || null })} />
-        {text(key, 'caption', block, labels.caption)}
+        </View> : <View style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Text style={muted}>{labels.paste_video}</Text></View>}
+        {active || blockProblem(block) ? <>
+          <TextField ink={ink} accessibilityLabel={labels.video_link} placeholder={labels.video_link} value={String(block.data.url ?? '')} editable={!disabled} inputMode="url" autoCapitalize="none" onChangeText={next => setData(key, { url: next || null })} />
+          <TextField ink={ink} accessibilityLabel={labels.video_title} placeholder={labels.video_title} value={String(block.data.title ?? '')} editable={!disabled} onChangeText={next => setData(key, { title: next || null })} />
+          <DateTimeField {...dateKind('date', canvas.today)} label={labels.upload_date} placeholder={labels.upload_date} value={videoUploadDate(block.data.upload_date)?.slice(0, 10) ?? ''} setValue={next => setData(key, { upload_date: next || null })}
+            disabled={disabled} optional clearable ink={ink} />
+          {dated ? null : <Text style={muted}>{labels.upload_date_notice}</Text>}
+          <TextField ink={ink} accessibilityLabel={labels.duration} placeholder="12:30" value={videoClock(block.data.duration)} editable={!disabled} onChangeText={next => setData(key, { duration: next || null })} />
+        </> : null}
+        {caption(key, block)}
       </View>
     }
-    if (block.type === 'faq') return <View style={{ gap: 4, borderRadius: 8, padding: 16, backgroundColor: ink.muted }}>
-      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' }}>{labels.faq_title}</Text><Text style={muted}>{labels.faq_detail}</Text></View>
+    if (block.type === 'faq') return <View style={{ gap: 4, borderRadius: 12, padding: 16, backgroundColor: ink.muted }}>
+      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600' }}>{labels.faq_title}</Text><Text style={muted}>{labels.faq_detail}</Text></View>
     if (block.type === 'how_to') {
       const steps = block.data.steps as Array<{ name: string; text?: string | null }>
-      const setSteps = (next: typeof steps) => setData(key, { steps: next })
-      const step = (index: number, edit: Partial<typeof steps[number]>) => setSteps(steps.map((entry, position) => position === index ? { ...entry, ...edit } : entry))
-      return <View style={{ gap: 8 }}>
-        {steps.map((entry, index) => <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={{ ...muted, width: 20, textAlign: 'right' }}>{index + 1}.</Text>
-          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
-            <TextField ink={ink} accessibilityLabel={labels.step_name} placeholder={labels.step_name} value={entry.name} editable={!disabled} onChangeText={name => step(index, { name })} />
-            <TextField ink={ink} accessibilityLabel={labels.step_text_label} placeholder={labels.step_text} value={entry.text ?? ''} editable={!disabled} multiline rows={2} onChangeText={next => step(index, { text: next })} />
+      const setSteps = (next: typeof steps, focus?: number) => {
+        apply(latest.current.map(current => keyOf(current) === key ? { ...current, data: { ...current.data, steps: next } } : current))
+        if (focus !== undefined) wanted.current = { key, step: focus }
+      }
+      const step = (at: number, edit: Partial<typeof steps[number]>) => update(key, current => ({ ...current, data: { ...current.data, steps: (current.data.steps as typeof steps).map((entry, position) => position === at ? { ...entry, ...edit } : entry) } }), `${key} step ${at} ${Object.keys(edit).join()}`)
+      const drop = (at: number) => setSteps(steps.filter((_, position) => position !== at), Math.max(0, at - 1))
+      const plain = { paddingHorizontal: 0, paddingVertical: 0, minHeight: 28, borderBottomWidth: 0, fontSize: 16, lineHeight: 28 }
+      return <View style={{ gap: 12 }}>
+        {steps.map((entry, at) => <View key={at} style={{ flexDirection: 'row', gap: 8 }}>
+          <Text style={{ width: 24, color: ink.text, fontSize: 16, lineHeight: 28, fontWeight: '600' }}>{at + 1}.</Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <TextField testID={`article-step-${at}`} ink={ink} frame="plain" accessibilityLabel={labels.step_name} placeholder={labels.step_name} value={entry.name} editable={!disabled} multiline rows={1} submitBehavior="submit"
+              onSubmitEditing={() => setSteps([...steps.slice(0, at + 1), { name: '', text: '' }, ...steps.slice(at + 1)], at + 1)}
+              onKeyPress={event => { if (event.nativeEvent.key === 'Backspace' && !entry.name && !entry.text && steps.length > 1) { event.preventDefault(); drop(at) } }}
+              onChangeText={name => step(at, { name: name.replace(/[\r\n]+/g, ' ') })} style={{ ...plain, fontWeight: '600' }} />
+            {active || entry.text ? <TextField ink={ink} frame="plain" accessibilityLabel={labels.step_text_label} placeholder={labels.step_text} value={entry.text ?? ''} editable={!disabled} multiline rows={1} onChangeText={next => step(at, { text: next })}
+              style={{ ...plain, color: ink.secondary }} /> : null}
           </View>
-          <IconButton icon={X} label={labels.remove_step} disabled={disabled} onPress={() => setSteps(steps.filter((_, position) => position !== index))} ink={ink} />
+          {active && steps.length > 1 ? <IconButton icon={X} label={labels.remove_step} onPress={() => drop(at)} ink={ink} /> : null}
         </View>)}
-        <OutlineButton icon={Plus} label={labels.add_step} disabled={disabled} onPress={() => setSteps([...steps, { name: '', text: '' }])} ink={ink} />
+        {active ? <View style={{ paddingLeft: 32 }}><OutlineButton icon={Plus} label={labels.add_step} onPress={() => setSteps([...steps, { name: '', text: '' }], steps.length)} ink={ink} /></View> : null}
       </View>
     }
-    if (block.type === 'subscribe') return <View style={{ ...box, gap: 12 }}>
-      {canvas.subscribe_fields.map(entry => <View key={entry.key} style={{ gap: 4 }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20 }}>{entry.label}</Text>{text(key, entry.key, block, entry.label, { rows: 2, placeholder: '' })}</View>)}
+    if (block.type === 'subscribe') return <View style={frame}>
+      {canvas.subscribe_fields.map((entry, at) => <View key={entry.key}>{words(key, entry.key, block, entry.label, { style: at ? undefined : strong })}</View>)}
     </View>
-    if (block.type === 'cta') return <View style={box}>
-      {text(key, 'title', block, labels.cta_title)}
-      {text(key, 'description', block, labels.cta_detail, { rows: 2 })}
-      {text(key, 'label', block, labels.button_text)}
-      {text(key, 'url', block, labels.button_link, { url: true, placeholder: 'https://' })}
+    if (block.type === 'cta') return <View style={frame}>
+      {words(key, 'title', block, labels.cta_title, { style: { ...strong, fontSize: 20, lineHeight: 28 } })}
+      {words(key, 'description', block, labels.cta_detail, { lines: true, style: { color: ink.secondary } })}
+      <View style={{ alignSelf: 'flex-start', width: 240, maxWidth: '100%', borderWidth: 1, borderColor: ink.text, borderRadius: 8, paddingHorizontal: 16, paddingVertical: 4 }}>{words(key, 'label', block, labels.button_text, { style: { ...strong, textAlign: 'center' } })}</View>
+      {active || blockProblem(block) ? words(key, 'url', block, labels.button_link, { url: true, style: muted }) : null}
     </View>
-    if (block.type === 'transcript') return <View style={box}>
-      {text(key, 'label', block, labels.transcript_name, { placeholder: canvas.transcript_label })}
-      <TextField ink={ink} accessibilityLabel={labels.transcript_text} placeholder={labels.transcript_text} value={String(block.data.markdown ?? '')} editable={!disabled} multiline rows={6} onChangeText={markdown => setData(key, { markdown })} />
+    if (block.type === 'transcript') return <View style={frame}>
+      {words(key, 'label', block, labels.transcript_name, { style: strong, placeholder: canvas.transcript_label })}
+      {words(key, 'markdown', block, labels.transcript_text, { lines: true })}
     </View>
-    if (block.type === 'divider') return <View style={{ height: 1, marginVertical: 8, backgroundColor: ink.border }} />
-    if (block.type === 'callout') return <View style={{ gap: 8, borderWidth: 1, borderColor: ink.border, borderRadius: 12, padding: 20, backgroundColor: ink.muted }}>
-      {text(key, 'title', block, labels.callout_title)}
-      {text(key, 'body', block, labels.callout_body, { rows: 3 })}
+    if (block.type === 'divider') return <View style={{ height: 1, marginVertical: 12, backgroundColor: ink.border }} />
+    if (block.type === 'callout') return <View style={{ borderRadius: 12, padding: 16, backgroundColor: ink.muted }}>
+      {words(key, 'title', block, labels.callout_title, { style: strong })}
+      {words(key, 'body', block, labels.callout_body, { lines: true })}
     </View>
     if (block.type === 'gallery') {
       const photos = (block.media ?? []).filter(item => item.slot === 'gallery')
       const set = (next: typeof photos) => update(key, current => ({ ...current, media: [...(current.media ?? []).filter(item => item.slot !== 'gallery'), ...next] }))
-      return <View style={{ gap: 16 }}>
-        {photos.map((item, index) => { const url = item.public_url ?? item.thumbnail_url
-          return <View key={item.asset_id}>
-            {url ? <Image source={{ uri: url }} accessibilityLabel={canvas.block_labels.gallery} resizeMode="cover" style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 8 }} /> : <View style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 8, backgroundColor: ink.muted }} />}
-            <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} disabled={disabled} onPress={() => set(photos.filter((_, position) => position !== index))} ink={ink} /></View>
-          </View> })}
-        {library(choice => { if (!photos.some(item => item.asset_id === choice.asset_id)) set([...photos, { asset_id: choice.asset_id, slot: 'gallery', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }]) })}
-        {text(key, 'caption', block, labels.caption)}
+      const pick = (choice: LibraryChoice) => { if (!photos.some(item => item.asset_id === choice.asset_id)) set([...photos, { asset_id: choice.asset_id, slot: 'gallery', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }]) }
+      if (!photos.length) return photoBox(key, 'gallery', pick)
+      return <View style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {photos.map((item, at) => { const url = item.public_url ?? item.thumbnail_url
+            return <View key={item.asset_id} style={{ flexGrow: 1, flexBasis: '40%' }}>
+              {url ? <Image source={{ uri: url }} accessibilityLabel={canvas.block_labels.gallery} resizeMode="cover" style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 8 }} /> : <View style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 8, backgroundColor: ink.muted }} />}
+              {active ? <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} onPress={() => set(photos.filter((_, position) => position !== at))} ink={ink} /></View> : null}
+            </View> })}
+        </View>
+        {caption(key, block)}
+        {active ? photoSteps(key, false, pick) : null}
       </View>
     }
-    return <View style={box}><Text style={muted}>{canvas.block_labels[block.type] ?? block.type}</Text></View>
+    return <View style={frame}><Text style={muted}>{canvas.block_labels[block.type] ?? block.type}</Text></View>
   }
 
-  // Beside the blocks where the sheet leaves room for them, above the block where it does not.
-  const beside: ViewStyle | undefined = width >= 976 ? { position: 'absolute', right: '100%', top: 0, marginRight: 8 } : undefined
-  const section = (block: ArticleBlock, index: number) => {
-    const key = keyOf(block), caret = isTextBlock(block)
-    const open = inserting === key
-    const active = focused === key && !disabled
+  // "/" offers what the bar's + does, but for the line it is typed on.
+  const slashInserts = [...inserts].filter(entry => entry.value !== 'paragraph').sort((one, other) => ARTICLE_INSERTS.indexOf(one.value) - ARTICLE_INSERTS.indexOf(other.value)).map(({ value: type, label }) => ({ value: type, label }))
+  const section = (entry: ArticleBlock, index: number) => {
+    const key = keyOf(entry), active = selected === key && !disabled
     const watch = web ? {
-      // Focusing the block draws its bin above it where there is no room beside, which would move a button out from under the press on it.
+      // Choosing a block draws what can be done to it, which would move a button out from under the press on it.
       onMouseDown: (event: { target: unknown; preventDefault(): void }) => { if ((event.target as Element).closest('button, [role="button"]')) event.preventDefault() },
-      onFocus: () => setFocused(key),
-      onBlur: (event: { currentTarget: unknown; relatedTarget?: unknown; nativeEvent?: { relatedTarget?: unknown } }) => {
-        const to = (event.relatedTarget ?? event.nativeEvent?.relatedTarget) as Node | null
-        if ((event.currentTarget as Node).contains?.(to)) return
-        setFocused(current => current === key ? undefined : current)
-        setInserting(current => current === key ? undefined : current)
-      },
-      ...caret ? {} : { tabIndex: disabled ? -1 as const : 0 as const, onKeyDown: (event: { target: unknown; currentTarget: unknown; preventDefault(): void; nativeEvent: KeyboardEvent }) => {
+      onFocus: () => setSelected(key),
+      ...isTextBlock(entry) ? {} : { tabIndex: disabled ? -1 as const : 0 as const, onKeyDown: (event: { target: unknown; currentTarget: unknown; preventDefault(): void; nativeEvent: KeyboardEvent }) => {
         // A field inside a block is not the block: an empty caption's backspace leaves the image.
         if (disabled || event.target !== event.currentTarget) return
         const { key: pressed, metaKey, ctrlKey, shiftKey, altKey } = event.nativeEvent
         if ((metaKey || ctrlKey) && shiftKey && (pressed === 'ArrowUp' || pressed === 'ArrowDown')) { event.preventDefault(); move(key, pressed === 'ArrowUp' ? -1 : 1) }
         else if (!metaKey && !ctrlKey && !altKey && (pressed === 'Backspace' || pressed === 'Delete')) { event.preventDefault(); remove(key, pressed === 'Backspace' ? 'back' : 'forward') }
       } },
-    } : { onTouchStart: () => setFocused(key) }
-    return <View key={key} testID={`article-block-${index}`} ref={(node: React.ComponentRef<typeof View> | null) => { if (node) sections.current.set(key, node); else sections.current.delete(key) }} {...watch as object} style={{ gap: 8, ...web && { outlineColor: 'transparent' } }}>
-      {active && (open || isEmptyText(block)) ? <View style={beside}><RoundButton icon="i-lucide-plus" open={open} label={open ? labels.close_inserts : labels.open_inserts} ink={ink} onPress={() => setInserting(open ? undefined : key)} /></View> : null}
-      {active && !caret ? <View style={beside}><RoundButton icon="i-lucide-trash-2" label={labels.remove_block} ink={ink} onPress={() => remove(key, index === 0 ? 'forward' : 'back')} /></View> : null}
-      {active && open ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {canvas.inserts.map(item => <RoundButton key={item.value} icon={item.icon} label={item.label} ink={ink} onPress={() => insert(key, item.value)} />)}</View> : null}
-      {content(block, index)}
-      {refused?.key === key && refused.sent === JSON.stringify(block) ? <Text testID="article-block-problem" style={{ color: page.accent, fontSize: 14, lineHeight: 20 }}>{refused.message}</Text> : null}
+    } : { onTouchStart: () => setSelected(key) }
+    // An empty line, or one that is only "/" and what is looked for, is not a block yet: it has no edge.
+    const edged = active && !(entry.type === 'markdown' && /^\/?\S*$/.test(blockText(entry)) && (isEmptyText(entry) || blockText(entry).startsWith('/')))
+    return <View key={key} testID={`article-block-${index}`} ref={(node: React.ComponentRef<typeof View> | null) => { if (node) sections.current.set(key, node); else sections.current.delete(key) }} {...watch as object}
+      style={{ gap: 8, zIndex: active ? 1 : 0, ...web && { outlineColor: 'transparent' } }}>
+      {edged ? <View pointerEvents="none" style={{ position: 'absolute', inset: -8, borderWidth: 1.5, borderColor: ink.text, borderRadius: 8 }} /> : null}
+      {edged && block ? <View style={{ display: at('lg', 'none', 'flex'), height: 0, marginBottom: -8, zIndex: 2, ...web ? { position: 'sticky' as 'absolute', top: 60 } : {} }}>
+        <View style={{ position: 'absolute', bottom: 14, left: -8 }}><BlockToolbar ink={ink} controls={block} floating /></View></View> : null}
+      {content(entry, index)}
+      {refused?.key === key && refused.sent === JSON.stringify(entry) ? <Text testID="article-block-problem" style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{refused.message}</Text> : null}
     </View>
   }
 
-  return <View testID="article-canvas" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ borderRadius: 8, backgroundColor: canvas.colors?.ground ?? page.muted, paddingHorizontal: 16, paddingVertical: 40 }}>
-    <View style={{ width: '100%', maxWidth: 896, alignSelf: 'center', gap: 16 }}>
-      <TextField ink={ink} accessibilityLabel={canvas.title_label} placeholder={canvas.title_label} aria-required value={title.value} editable={!disabled} multiline rows={1} submitBehavior="blurAndSubmit" frame="plain" problem={title.problem}
-        onChangeText={next => title.change(next.replace(/[\r\n]+/g, ' '))} style={{ paddingHorizontal: 0, paddingVertical: 0, minHeight: 45, fontSize: 36, lineHeight: 45, fontWeight: '700', ...!title.problem && { borderBottomWidth: 0 } }} />
-      {title.problem ? <Text nativeID={title.problem.id} style={{ color: page.accent, fontSize: 14, lineHeight: 20 }}>{title.problem.message}</Text> : null}
-      {canvas.excerpt ? <Text style={{ color: ink.text, opacity: 0.75, fontSize: 20, lineHeight: 32 }}>{canvas.excerpt}</Text> : null}
-      {blocks[0]?.type !== 'image' ? <Pressable accessibilityRole="button" disabled={disabled} onPress={() => { const next = addCoverBlock(latest.current); wanted.current = keyOf(next[0]!); apply(next) }}
-        style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 16, borderWidth: 1, borderStyle: 'dashed', borderColor: ink.border, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' }}>
-        <Picture name="i-lucide-image-plus" size={20} color={ink.secondary} /><Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24 }}>{labels.add_cover}</Text></Pressable> : null}
-      {blocks.map(section)}
-      {problem ? <Text nativeID={problem.id} style={{ color: page.accent, fontSize: 14, lineHeight: 20 }}>{problem.message}</Text> : null}
-    </View>
+  return <View testID="article-canvas" style={{ width: '100%', maxWidth: 680, alignSelf: 'center', gap: 16, paddingBottom: 40 }}>
+    <TextField ink={ink} accessibilityLabel={canvas.title_label} placeholder={canvas.title_placeholder} aria-required value={title.value} editable={!disabled} multiline rows={1} submitBehavior="submit" frame="plain" problem={title.problem}
+      onFocus={() => setSelected(undefined)} onSubmitEditing={() => focusOn(latest.current.find(isTextBlock))} onChangeText={next => { remember('title'); redraw(count => count + 1); title.change(next.replace(/[\r\n]+/g, ' ')) }}
+      style={{ paddingHorizontal: 0, paddingVertical: 0, minHeight: at('lg', 34, 46), fontSize: at('lg', 27, 38), lineHeight: at('lg', 34, 46), fontWeight: '700', ...!title.problem && { borderBottomWidth: 0 } }} />
+    {title.problem ? <Text nativeID={title.problem.id} style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{title.problem.message}</Text> : null}
+    {blocks.map(section)}
+    {problem ? <Text nativeID={problem.id} style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{problem.message}</Text> : null}
+    <DocumentSheet busy={false} visible={adding} sheet={{ id: 'add-a-block', accessibility_label: labels.add_block, close_label: labels.close, compact_below: 768, max_width: 420, corner_radius: 20 }} ink={ink}
+      dismiss={() => setAdding(false)} dismissed={() => { const type = chosen.current; chosen.current = undefined; if (type) insert(type) }}>
+      {() => <View style={{ width: '100%', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 20, gap: 8 }}>
+        {canvas.insert_groups.map(group => <View key={group.label} role="group" aria-label={group.label} style={{ gap: 4 }}>
+          <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{group.label}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {group.inserts.map(entry => <InsertTile key={entry.value} ink={ink} icon={entry.icon} label={entry.label} onPress={() => { setAdding(false); if (web) chosen.current = entry.value; else insert(entry.value) }} />)}
+          </View>
+        </View>)}
+      </View>}
+    </DocumentSheet>
   </View>
 }

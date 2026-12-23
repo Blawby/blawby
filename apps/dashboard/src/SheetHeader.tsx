@@ -19,7 +19,7 @@ export const SheetHandle = ({ ink, display, compact }: { ink: Ink; display?: Vie
   <View style={{ display, alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: compact ? 8 : 16, backgroundColor: ink.border }} />
 
 /** A sheet's title, centred, after the control that leaves it. */
-export function SheetTitle({ ink, title, leave, compact, heading }: { ink: Ink; title: string; leave: ReactNode; compact?: boolean; heading: React.ComponentProps<typeof Text> }) {
+export function SheetTitle({ ink, title, leave, compact, heading }: { ink: Ink; title: string; leave: ReactNode; compact?: boolean; heading: React.ComponentProps<typeof Text> & { 'aria-level'?: number } }) {
   return <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: compact ? 8 : 12 }}>
     {leave}
     <Text {...heading} style={{ color: ink.text, outlineStyle: 'solid', outlineWidth: 0, fontWeight: '600', flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minWidth: 0, textAlign: 'center', fontSize: 16 }}>{title}</Text>

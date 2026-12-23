@@ -2,17 +2,22 @@
 import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../shared/error-telemetry'
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { DOMProps } from 'expo/dom'
 import { Editor, Extension } from '@tiptap/core'
-import { BubbleMenu } from '@tiptap/extension-bubble-menu'
 import { Suggestion } from '@tiptap/suggestion'
-import type { SplitBlockType } from '../../../../shared/catalog-screen'
+import { isTextShape, type ArticleInsert } from '../../../../shared/article-blocks'
 import { richTextExtensions } from './rich-text-extensions'
 import type { LucideIcon } from 'lucide-react'
 import Bold from 'lucide-react/dist/esm/icons/bold.js'
+import Captions from 'lucide-react/dist/esm/icons/captions.js'
+import Heading from 'lucide-react/dist/esm/icons/heading.js'
 import Heading2 from 'lucide-react/dist/esm/icons/heading-2.js'
 import Heading3 from 'lucide-react/dist/esm/icons/heading-3.js'
+import Images from 'lucide-react/dist/esm/icons/images.js'
+import Info from 'lucide-react/dist/esm/icons/info.js'
+import MousePointerClick from 'lucide-react/dist/esm/icons/mouse-pointer-click.js'
+import Pilcrow from 'lucide-react/dist/esm/icons/pilcrow.js'
+import Video from 'lucide-react/dist/esm/icons/video.js'
 import ImageIcon from 'lucide-react/dist/esm/icons/image.js'
 import Italic from 'lucide-react/dist/esm/icons/italic.js'
 import Link from 'lucide-react/dist/esm/icons/link.js'
@@ -35,19 +40,28 @@ type SlashItem = { label: string; icon: LucideIcon; run(): void }
 /** The "/" menu while it is open: what matches what was typed after the slash, and where it hangs. */
 type Slash = { items: SlashItem[]; at: number; left: number; top: number; choose(item: SlashItem): void }
 
-/** The block a writer can put at the cursor: the text after the cursor moves below it. */
-const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq: MessagesSquare, how_to: ListOrdered, subscribe: MailPlus }
+/** What a writer can put at the cursor: the text after the cursor moves below it. */
+const BLOCK_ICONS: Record<ArticleInsert, LucideIcon> = { image: ImageIcon, heading: Heading, how_to: ListOrdered, callout: Info, gallery: Images, video: Video, quote: Quote, bulleted_list: List, numbered_list: ListOrdered,
+  faq: MessagesSquare, cta: MousePointerClick, subscribe: MailPlus, transcript: Captions, divider: Minus, paragraph: Pilcrow }
+
+/** What the toolbar outside the editor has it do to the text at the cursor. */
+export type TextCommand = 'bold' | 'italic' | 'link' | 'paragraph' | 'heading_2' | 'heading_3' | 'quote' | 'bulleted_list' | 'numbered_list'
+export interface TextMarks { bold: boolean; italic: boolean; link: boolean }
+const MENU_WIDTH = 216, MENU_HEIGHT = 276
 
 /**
  * Markdown written as formatted text. TipTap with the extensions in rich-text-extensions, stored as the same Markdown, so a value opened and saved untouched is the value
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, menus, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss }: {
+export default function RichText({ label, canvas, run, onMarks, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss }: {
   label: string
+  /** Drawn as the text it is, with no frame or toolbar: "/" on an empty line lists `inserts`, and the formatting is run from outside. */
   canvas?: boolean
-  /** The formatting shows over selected text, and "/" lists what can be added at the cursor, in place of a toolbar. */
-  menus?: boolean
+  /** The last command from outside, run once for each `n`. */
+  run?: { n: number; command: TextCommand }
+  /** The formatting at the cursor, as it changes. */
+  onMarks?(marks: TextMarks): Promise<void>
   onBlockKey?(key: BlockKey): Promise<void>
   required: boolean
   /** The id of the words said under the field: its error. */
@@ -59,12 +73,12 @@ export default function RichText({ label, canvas, menus, onBlockKey, invalid, re
   editable: boolean
   labels: RichTextLabels
   ink: RichTextInk
-  inserts: Array<{ value: SplitBlockType; label: string }>
+  inserts: Array<{ value: ArticleInsert; label: string }>
   sectionBoundaries?: boolean
   onChange(markdown: string): Promise<void>
   onFocusChange?(active: boolean): Promise<void>
   /** Opens the section form with a draft split at the end of the selected top-level block. */
-  onSplit(block: SplitBlockType, before: string, after: string): Promise<void>
+  onSplit(block: ArticleInsert, before: string, after: string): Promise<void>
   /** The stored Markdown holds what this editor cannot keep (a table, raw HTML, a heading below 3): it is edited as its source instead. */
   onSource(): Promise<void>
   /** The editor could not start: the field says so and cannot be saved. */
@@ -80,7 +94,6 @@ export default function RichText({ label, canvas, menus, onBlockKey, invalid, re
   const [, redraw] = useState(0)
   const [linking, setLinking] = useState<string | null>(null)
   const placedCursor = useRef(false)
-  const [bubble] = useState(() => menus ? document.createElement('div') : null)
   const [slash, setSlash] = useState<Slash | null>(null)
   const slashItems = useRef<SlashItem[]>([])
   const latest = useRef({ onChange, onFocusChange, onSplit, onBlockKey, slash })
@@ -102,10 +115,12 @@ export default function RichText({ label, canvas, menus, onBlockKey, invalid, re
   const slashMenu = () => Extension.create({ name: 'slashMenu', addProseMirrorPlugins() {
     const place = (props: { items: SlashItem[]; command(item: SlashItem): void; clientRect?: (() => DOMRect | null) | null }) => {
       const cursor = props.clientRect?.(), frame = element.current?.getBoundingClientRect()
-      setSlash(cursor && frame && props.items.length ? { items: props.items, at: 0, choose: props.command, top: cursor.bottom - frame.top + 4, left: Math.max(0, Math.min(cursor.left - frame.left, frame.width - 224)) } : null)
+      setSlash(cursor && frame && props.items.length ? { items: props.items, at: 0, choose: props.command, top: cursor.bottom - frame.top + 4, left: Math.max(0, Math.min(cursor.left - frame.left, frame.width - MENU_WIDTH)) } : null)
     }
-    return [Suggestion<SlashItem, SlashItem>({ editor: this.editor, char: '/',
-      items: ({ query }) => slashItems.current.filter(item => item.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())),
+    return [Suggestion<SlashItem, SlashItem>({ editor: this.editor, char: '/', startOfLine: true,
+      // Only a line that holds nothing else offers it, so a "/" typed before words stays a "/".
+      allow: ({ state }) => { const { $from } = state.selection; return $from.depth === 1 && $from.parent.type.name === 'paragraph' && $from.parentOffset === $from.parent.content.size },
+      items: ({ query }) => slashItems.current.filter(item => item.label.toLocaleLowerCase().startsWith(query.toLocaleLowerCase())),
       command: ({ editor: current, range, props }) => { current.chain().focus().deleteRange(range).run(); props.run() },
       render: () => ({ onStart: place, onUpdate: place, onExit: () => setSlash(null), onKeyDown: ({ event }) => {
         const open = latest.current.slash
@@ -125,7 +140,7 @@ export default function RichText({ label, canvas, menus, onBlockKey, invalid, re
       contentType: 'markdown',
       editable,
       editorProps: editorProps(),
-      extensions: [...richTextExtensions({ accent: ink.accent, placeholder }), ...bubble ? [BubbleMenu.configure({ element: bubble, updateDelay: 0, options: { placement: 'top', offset: 8, flip: true, shift: true } }), slashMenu()] : []],
+      extensions: [...richTextExtensions({ accent: ink.accent, placeholder }), ...canvas ? [slashMenu()] : []],
       onUpdate: ({ editor: current, transaction, appendedTransactions }) => {
         if (!transaction.docChanged && !appendedTransactions.some(appended => appended.docChanged)) return
         const markdown = current.getMarkdown()
@@ -156,7 +171,17 @@ export default function RichText({ label, canvas, menus, onBlockKey, invalid, re
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
   useEffect(() => { editor?.setOptions({ editorProps: editorProps() }) }, [editor, label, invalid, required, describedBy])
 
-  async function split(block: SplitBlockType) {
+  const marked = JSON.stringify({ bold: Boolean(editor?.isActive('bold')), italic: Boolean(editor?.isActive('italic')), link: Boolean(editor?.isActive('link')) })
+  useEffect(() => { void onMarks?.(JSON.parse(marked) as TextMarks) }, [marked])
+  const ran = useRef(0)
+  useEffect(() => {
+    if (!editor || !run || run.n === ran.current) return
+    ran.current = run.n
+    if (run.command === 'link') setLinking(current => current === null ? String(editor.getAttributes('link').href ?? '') : null)
+    else shape(run.command)
+  }, [editor, run?.n])
+
+  async function split(block: ArticleInsert) {
     if (!editor) return
     const { doc, selection } = editor.state
     const cursor = sectionBoundaries
@@ -182,25 +207,18 @@ export default function RichText({ label, canvas, menus, onBlockKey, invalid, re
     </button>
   const on = (name: string, attributes?: Record<string, unknown>) => Boolean(editor?.isActive(name, attributes))
   const chain = () => editor!.chain().focus()
+  function shape(command: Exclude<TextCommand, 'link'>) {
+    if (command === 'bold') chain().toggleBold().run()
+    else if (command === 'italic') chain().toggleItalic().run()
+    else if (command === 'heading_2' || command === 'heading_3') chain().toggleHeading({ level: command === 'heading_2' ? 2 : 3 }).run()
+    else if (command === 'quote') chain().toggleBlockquote().run()
+    else if (command === 'bulleted_list') chain().toggleBulletList().run()
+    else if (command === 'numbered_list') chain().toggleOrderedList().run()
+    else chain().clearNodes().run()
+  }
 
-  if (editor && menus) slashItems.current = [
-    { label: labels.heading_2, icon: Heading2, run: () => chain().toggleHeading({ level: 2 }).run() },
-    { label: labels.heading_3, icon: Heading3, run: () => chain().toggleHeading({ level: 3 }).run() },
-    { label: labels.quote, icon: Quote, run: () => chain().toggleBlockquote().run() },
-    { label: labels.bulleted_list, icon: List, run: () => chain().toggleBulletList().run() },
-    { label: labels.numbered_list, icon: ListOrdered, run: () => chain().toggleOrderedList().run() },
-    { label: labels.divider, icon: Minus, run: () => chain().setHorizontalRule().run() },
-    ...inserts.map(insert => ({ label: insert.label, icon: BLOCK_ICONS[insert.value], run: () => void split(insert.value) })),
-  ]
-  const marks = <>
-    {button(labels.bold, Bold, on('bold'), () => chain().toggleBold().run())}
-    {button(labels.italic, Italic, on('italic'), () => chain().toggleItalic().run())}
-    {button(labels.link, Link, on('link') || linking !== null, () => setLinking(linking === null ? String(editor?.getAttributes('link').href ?? '') : null))}
-    {button(labels.heading_2, Heading2, on('heading', { level: 2 }), () => chain().toggleHeading({ level: 2 }).run())}
-    {button(labels.heading_3, Heading3, on('heading', { level: 3 }), () => chain().toggleHeading({ level: 3 }).run())}
-    {button(labels.quote, Quote, on('blockquote'), () => chain().toggleBlockquote().run())}
-  </>
-  const linkForm = linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, ...menus ? {} : { borderBottom: `1px solid ${ink.border}` } }}>
+  if (editor && canvas) slashItems.current = inserts.map(({ value: insert, label }) => ({ label, icon: BLOCK_ICONS[insert], run: () => { if (isTextShape(insert)) shape(insert); else void split(insert) } }))
+  const linkForm = linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, ...canvas ? {} : { borderBottom: `1px solid ${ink.border}` } }}>
     <input autoFocus type="url" inputMode="url" aria-label={labels.link_url} placeholder="https://" value={linking} onChange={event => setLinking(event.target.value)}
       style={{ flex: 1, minWidth: 0, height: 32, padding: '0 8px', border: `1px solid ${ink.border}`, borderRadius: 6, background: ink.card, color: ink.text, font: 'inherit', fontSize: 16 }} />
     <button type="submit" style={{ height: 32, padding: '0 12px', border: 0, borderRadius: 6, background: ink.text, color: ink.card, font: 'inherit', fontSize: 14, cursor: 'pointer' }}>{labels.apply}</button>
@@ -209,9 +227,13 @@ export default function RichText({ label, canvas, menus, onBlockKey, invalid, re
   </form> : null
   const floating = { background: ink.card, color: ink.text, border: `1px solid ${ink.border}`, borderRadius: 8, fontFamily: dashboardFontFamily, zIndex: 3 }
 
-  return <div style={{ position: 'relative', border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: dashboardFontFamily }}>
+  // The web view of the apps is as tall as its content: it grows by the menu while one is open, so the menu is not cut off.
+  const overhang = 'ReactNativeWebView' in window && (slash || canvas && linkForm) ? MENU_HEIGHT : undefined
+  const cursor = canvas && linkForm && editor && element.current ? { at: editor.view.coordsAtPos(editor.state.selection.from), frame: element.current.getBoundingClientRect() } : undefined
+
+  return <div style={{ paddingBottom: overhang, position: 'relative', border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: dashboardFontFamily }}>
     <style>{`${fontCss ?? ''}
-      .rich-text .ProseMirror { outline: none; min-height: ${menus ? '28px' : '128px'}; padding: ${menus ? 0 : canvas ? '12px 0' : '12px 16px'}; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
+      .rich-text .ProseMirror { outline: none; min-height: ${canvas ? '28px' : '128px'}; padding: ${canvas ? 0 : '12px 16px'}; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
       .rich-text .ProseMirror > * + * { margin-top: 0.75em; }
       .rich-text .ProseMirror p { margin: 0; }
       .rich-text .ProseMirror h2 { font-size: 1.5em; line-height: 1.3; margin: 1em 0 0; font-weight: 700; }
@@ -226,23 +248,26 @@ export default function RichText({ label, canvas, menus, onBlockKey, invalid, re
       .rich-text .ProseMirror hr { border: 0; border-top: 1px solid ${ink.border}; margin: 1em 0; }
       .rich-text .ProseMirror .is-empty::before { content: attr(data-placeholder); color: ${ink.secondary}; float: left; height: 0; pointer-events: none; }
     `}</style>
-    {editable && !menus ? <div role="toolbar" aria-label={labels.insert} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, padding: 4, borderBottom: `1px solid ${ink.border}` }}>
-      {marks}
+    {editable && !canvas ? <div role="toolbar" aria-label={labels.insert} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, padding: 4, borderBottom: `1px solid ${ink.border}` }}>
+      {button(labels.bold, Bold, on('bold'), () => chain().toggleBold().run())}
+      {button(labels.italic, Italic, on('italic'), () => chain().toggleItalic().run())}
+      {button(labels.link, Link, on('link') || linking !== null, () => setLinking(linking === null ? String(editor?.getAttributes('link').href ?? '') : null))}
+      {button(labels.heading_2, Heading2, on('heading', { level: 2 }), () => chain().toggleHeading({ level: 2 }).run())}
+      {button(labels.heading_3, Heading3, on('heading', { level: 3 }), () => chain().toggleHeading({ level: 3 }).run())}
+      {button(labels.quote, Quote, on('blockquote'), () => chain().toggleBlockquote().run())}
       {button(labels.bulleted_list, List, on('bulletList'), () => chain().toggleBulletList().run())}
       {button(labels.numbered_list, ListOrdered, on('orderedList'), () => chain().toggleOrderedList().run())}
       {button(labels.divider, Minus, false, () => chain().setHorizontalRule().run())}
       {inserts.length ? <span aria-hidden style={{ width: 1, height: 20, margin: '0 4px', background: ink.border }} /> : null}
       {inserts.map(insert => button(insert.label, BLOCK_ICONS[insert.value], false, () => void split(insert.value), insert.label))}
     </div> : null}
-    {editable && !menus ? linkForm : null}
-    {bubble && editable ? createPortal(<div role="toolbar" aria-label={labels.insert} style={floating}>
-      <div style={{ display: 'flex', gap: 2, padding: 4 }}>{marks}</div>{linkForm}
-    </div>, bubble) : null}
+    {editable && !canvas ? linkForm : null}
     <div ref={element} className="rich-text" />
-    {slash ? <div role="listbox" aria-label={labels.insert} style={{ ...floating, position: 'absolute', left: slash.left, top: slash.top, width: 224, maxHeight: 288, overflowY: 'auto', padding: 4, boxSizing: 'border-box' }}>
+    {cursor ? <div style={{ ...floating, position: 'absolute', left: 0, right: 0, maxWidth: 420, top: cursor.at.bottom - cursor.frame.top + 6 }}>{linkForm}</div> : null}
+    {slash ? <div role="listbox" aria-label={labels.insert} style={{ ...floating, position: 'absolute', left: slash.left, top: slash.top, width: MENU_WIDTH, maxHeight: MENU_HEIGHT, overflowY: 'auto', padding: 6, boxShadow: '0 6px 16px rgb(0 0 0 / 0.1)', boxSizing: 'border-box' }}>
       {slash.items.map((item, at) => <button key={item.label} type="button" role="option" aria-selected={at === slash.at} onMouseDown={event => event.preventDefault()} onClick={() => slash.choose(item)}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 8px', border: 0, borderRadius: 6, cursor: 'pointer', textAlign: 'left', background: at === slash.at ? ink.muted : 'transparent', color: ink.text, font: 'inherit', fontSize: 14 }}>
-        <item.icon size={16} strokeWidth={2} aria-hidden />{item.label}</button>)}
+        style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', height: 44, padding: '0 12px', border: 0, borderRadius: 6, cursor: 'pointer', textAlign: 'left', background: at === slash.at ? ink.text : 'transparent', color: at === slash.at ? ink.card : ink.text, font: 'inherit', fontSize: 15 }}>
+        <item.icon size={20} strokeWidth={2} aria-hidden />{item.label}</button>)}
     </div> : null}
   </div>
 }

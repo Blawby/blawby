@@ -361,12 +361,12 @@ export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testI
 /** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
 export function FieldLabel({ label, required, hint, link, ink }: { label: string; required: boolean; hint?: string; ink: Ink
   /** Opposite the label, the screen its choices are managed on. */
-  link?: { label: string; to: string; new_tab?: string; open(): void } }) {
+  link?: { label: string; to: string; open(): void } }) {
   const anchor = useLink()
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
     <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
     {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
-    {link ? <Pressable {...anchor(link.to, link.open)} accessibilityLabel={link.new_tab ?? link.label} hitSlop={8}>
+    {link ? <Pressable {...anchor(link.to, link.open)} hitSlop={8}>
       <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline' }}>{link.label}</Text></Pressable> : null}
   </View>
 }

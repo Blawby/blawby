@@ -1,7 +1,7 @@
 import type { DocumentChange } from '../../../shared/dashboard-document-change'
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
-import type { CatalogItinerary, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
+import type { CatalogItinerary, CatalogRow, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -12,10 +12,37 @@ export { isUnreachable, message, readRefused, Said } from './catalog/ink'
 export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette' | 'editor_bar'> & { owns_header?: boolean
   step_heading?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
+/** One of the choices a menu lists. */
+export type MenuChoice = NonNullable<CatalogRow['menu']>[number] & {
+  /** The group the choice belongs to, named over its choices; a group is set off from what is before it by a rule. */
+  group?: string
+  /** The test id the choice had where it was drawn before it moved into this menu. */
+  testID?: string
+}
+/** What a form gives the header it is saved from. */
+export interface FormCommit {
+  label: string; disabled: boolean; busy: boolean; run(): void
+  publish?: { label: string; disabled: boolean; run(): void }
+  /** The writing under an editor's bar (`editor_bar`). */
+  editor?: EditorControls & {
+    title: string
+    /** Opens a screen about what is written, once it is saved where the screen needs it to be. */
+    open(to: string, saved?: boolean): void
+  }
+}
+/** What a writing canvas lets its bar do; a step that has nothing to do is absent. */
+export interface EditorControls { insert?(): void; undo?(): void; redo?(): void; block?: BlockControls }
+/** The chosen block, and what can be done to it: `run` takes a mark or the id of one of `menu`. */
+export interface BlockControls {
+  label: string; icon: string; up?(): void; down?(): void
+  marks?: { bold: boolean; italic: boolean; link: boolean }
+  menu: MenuChoice[]; run(command: string): void
+  labels: { move_up: string; move_down: string; bold: string; italic: string; link: string; more: string }
+}
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
 export type CameraPhotoErrors = { permissionDenied: string; unavailable: string }
@@ -54,7 +81,7 @@ export interface DashboardHost {
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
   /** The form's Save in the pane's header; a form that publishes adds Publish beside it as the primary action. */
-  formCommit?(action: { label: string; disabled: boolean; busy: boolean; run(): void; publish?: { label: string; disabled: boolean; run(): void } } | undefined): void
+  formCommit?(action: FormCommit | undefined): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
   account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void>
     linkProvider(provider: 'apple' | 'google', returnPath: string): Promise<void>; revokeSession(token: string): Promise<void>

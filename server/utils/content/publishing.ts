@@ -35,7 +35,6 @@ import { normalizeBlogSlug } from '~/server/utils/blog-editor'
 import { creationDedupeKey, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
-import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
 import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs, insertInitialMediaPlacements } from '~/server/utils/media-asset-manager'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql } from '~/server/utils/content/cover'
 import { attachPageQa } from '~/server/utils/location-qa'
@@ -351,12 +350,12 @@ async function contentReviewUrls(
 }
 
 const ARTICLE_SITE_COLUMNS = `o.slug AS editor_slug, o.subdomain AS editor_subdomain, o.name AS editor_name,
-  o.theme_id AS editor_theme, json_extract(o.settings_json, '$.config.palette') AS editor_palette,
+  o.theme_id AS editor_theme,
   CASE WHEN ${publicTenantVisibilitySql('o', false)} THEN
     (SELECT d.domain FROM organization_domains d WHERE d.organization_id = o.id AND d.role = 'canonical' AND d.status = 'active')
   END AS editor_domain`
 
-type ArticleSite = { editor_slug: string; editor_subdomain: string | null; editor_name: string; editor_theme: string | null; editor_palette: string | null; editor_domain: string | null }
+type ArticleSite = { editor_slug: string; editor_subdomain: string | null; editor_name: string; editor_theme: string | null; editor_domain: string | null }
 
 function articleSiteContext(site: ArticleSite, env?: CloudflareEnv): ContentReviewContext | undefined {
   if (!env) throw new Error('CloudflareEnv is required to resolve tenant organization context')
@@ -613,8 +612,8 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
   async function read(rows: D1Result[], env?: CloudflareEnv) {
     const { article, document, rawBlocks, blocks } = readBlogSnapshot(rows)
     const { organization_id, kind: _kind, row_role: _rowRole, root_id: _rootId, locale: _locale, editor_slug, editor_subdomain,
-      editor_name, editor_theme, editor_palette, editor_domain, ...post } = article
-    const context = articleSiteContext({ editor_slug, editor_subdomain, editor_name, editor_theme, editor_palette, editor_domain }, env)
+      editor_name, editor_theme, editor_domain, ...post } = article
+    const context = articleSiteContext({ editor_slug, editor_subdomain, editor_name, editor_theme, editor_domain }, env)
     const surface = resolvePublicSite({ themeId: editor_theme }).slug
     return {
       ...await contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(post, Boolean(post.published_at)))),
@@ -623,7 +622,6 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
       body: renderContentBlocksToMarkdown(rawBlocks),
       content_document: { document, blocks },
       editor_surface: surface,
-      editor_colors: surface === 'platform' ? null : resolveSitePalette(editor_palette == null ? undefined : parseSitePalette(JSON.parse(editor_palette))).light,
       editor_organization_name: editor_name,
     }
   }
@@ -754,7 +752,6 @@ export async function createBlogPost(
   input: PlatformBlogCreateInput & { idempotency_key?: string },
   scope: BlogScope = {},
   env?: CloudflareEnv,
-  publish = false,
 ) {
   const { idempotency_key: rawKey, ...article } = input
   const idempotencyKey = typeof rawKey === 'string' ? rawKey.trim() : ''
@@ -764,7 +761,7 @@ export async function createBlogPost(
   if (!organizationId) badRequest('organization_id is required')
   if (!env?.PREVIEW_SECRET) throw new HTTPError({ statusCode: 500, statusMessage: 'Article preview signing is not configured' })
   await loadOrganizationSite(db, organizationId)
-  const requestHash = await creationRequestHash(publish ? { ...article, publish } : article)
+  const requestHash = await creationRequestHash(article)
   const dedupeKey = creationDedupeKey('article', organizationId, idempotencyKey)
   const replay = async () => {
     const record = await readCreationRecord(db, dedupeKey)
@@ -790,8 +787,6 @@ export async function createBlogPost(
     collection = articleCollectionOf(article.collection)
     customSlug = typeof article.slug === 'string' && article.slug.trim() ? normalizeBlogSlug(article.slug) : null
     if (!Array.isArray(article.content_blocks)) badRequest('content_blocks are required')
-    // A published article is always in a category: its index, sidebar and breadcrumb are built from them.
-    if (publish && article.category_id === undefined) badRequest('Choose a category before publishing.')
     const prepared = await prepareTenantBlogContentBlocks(db, article.content_blocks, organizationId, now)
     canonicalBlocks = prepared.blocks
     additionalQueriesAfter = [
@@ -799,8 +794,6 @@ export async function createBlogPost(
       ...prepared.placementQueries,
       organizationEventQuery({ organizationId, actorId, eventType: 'article.created', entityType: 'article', entityId: id,
         metadata: { request_hash: requestHash, evidence_basis: 'persisted_change', public_visibility: 'unverified' }, dedupeKey }),
-      ...publish ? [organizationEventQuery({ organizationId, actorId, eventType: 'article.published', entityType: 'article', entityId: id,
-        afterState: { status: 'published', published_at: now }, metadata: { evidence_basis: 'persisted_change', public_visibility: 'unverified' } })] : [],
     ]
   } catch (error) {
     if (HTTPError.isError(error)) throw new HTTPError({ cause: error, body: error.body,
@@ -816,7 +809,7 @@ export async function createBlogPost(
     try {
       await createContentDocumentWithBlocks(db, {
         id, rowRole: 'root', locale: await getSourceLocale(db, organizationId), kind: 'article', organizationId,
-        title: article.title, slug, summary: article.excerpt ?? null, status: publish ? 'published' : 'draft', ...publish ? { publishedAt: now, firstPublishedAt: now } : {}, visibility: article.visibility ?? 'listed',
+        title: article.title, slug, summary: article.excerpt ?? null, status: 'draft', visibility: article.visibility ?? 'listed',
         createdBy: actorId, updatedBy: actorId, site_author_id: article.site_author_id, seoKeywords: article.seo_keywords,
         metadata: { collection },
       }, canonicalBlocks, { bodyMarkdown: canonicalBody, additionalQueriesAfter })

@@ -23,12 +23,22 @@ export const MediaLibraryLabels = createContext<CatalogScreenDocument['media_lib
 
 interface Asset { id: string; kind: string; thumbnail_url?: string | null; public_url?: string; category?: string | null; file_name?: string; alt_text?: string }
 export interface LibraryChoice { asset_id: string; url: string | null; public_url: string | null; kind?: string; category?: string | null }
-type LibraryUpload = UploadLimit & { label: string; unavailable: string; failed: string; notReady: string }
+export type LibraryUpload = UploadLimit & { label: string; unavailable: string; failed: string; notReady: string }
 const isAssets = (value: unknown): value is { media: Asset[] } => typeof value === 'object' && value !== null && Array.isArray((value as { media?: unknown }).media)
   && (value as { media: unknown[] }).media.every(item => typeof item === 'object' && item !== null && typeof (item as { id?: unknown }).id === 'string')
 
+/** The device's photo chooser, its file added to the library: the choice it makes, or nothing where nothing was chosen. */
+export async function uploadChoice(host: DashboardHost, uploadPath: string, config: LibraryUpload): Promise<LibraryChoice | undefined> {
+  if (!host.upload) throw new Said(config.unavailable)
+  const response = await host.upload(uploadPath, 'image', config, 'image')
+  if (response === undefined) return undefined
+  const uploaded = response as { asset_id?: unknown; public_url?: unknown; thumbnail_url?: unknown } | null
+  if (typeof uploaded?.asset_id !== 'string' || typeof uploaded.public_url !== 'string') throw new Error(config.failed)
+  return { asset_id: uploaded.asset_id, public_url: uploaded.public_url, url: typeof uploaded.thumbnail_url === 'string' ? uploaded.thumbnail_url : uploaded.public_url }
+}
+
 /** Choose a photo already in the business's library, through the media list the upload beside it adds to: shared by every photo field. */
-export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, disabled, ink, pick }: { host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; videoLabel?: string; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
+export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, disabled, ink, pick, label }: { /** The button's words, where the sheet's own do not suit it. */ label?: string; host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; videoLabel?: string; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
   const includeVideo = Boolean(videoLabel)
   const say = useMessage(undefined, host)
   const labels = useContext(MediaLibraryLabels)
@@ -60,16 +70,12 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
     setUploading(true)
     setFailure('')
     try {
-      if (!host.upload) throw new Said(config.unavailable)
-      const response = await host.upload(uploadPath, 'image', config, 'image')
-      if (response === undefined) return
-      const uploaded = response as { asset_id?: unknown; public_url?: unknown; thumbnail_url?: unknown } | null
-      if (typeof uploaded?.asset_id !== 'string' || typeof uploaded.public_url !== 'string') throw new Error(config.failed)
-      choose({ asset_id: uploaded.asset_id, public_url: uploaded.public_url, url: typeof uploaded.thumbnail_url === 'string' ? uploaded.thumbnail_url : uploaded.public_url })
+      const choice = await uploadChoice(host, uploadPath, config)
+      if (choice) choose(choice)
     } catch (cause) { setFailure(say(cause)) } finally { setUploading(false) }
   }
   return <>
-    <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
+    <OutlineButton label={label ?? labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
     {/* The library is a sheet over the one it opens from, as every nested sheet: the dimmed page behind it, its title and its Close. */}
     <DocumentSheet visible={open} sheet={{ id: 'media-library', accessibility_label: labels.label, close_label: labels.close, compact_below: 768, max_width: 640, corner_radius: 20 }}
       ink={ink} busy={uploading} dismiss={close}>

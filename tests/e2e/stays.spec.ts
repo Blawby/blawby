@@ -1336,7 +1336,18 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
     return cards.find(card => card.id === `task:${jobId}`) ?? cards.map(card => card.id)
   }
   await expect.poll(jobCard).toMatchObject({ id: `task:${jobId}`, to: expect.stringMatching(new RegExp(`^/dashboard/${slug}/messages/`)) })
+  await page.goto(`/dashboard/${slug}/tasks?range=upcoming`)
+  await expect(page.getByTestId(`today-item:task:${jobId}`)).toContainText('Open the job')
+  await page.screenshot({ path: info.outputPath('today-tasks-upcoming-375.png') })
+  // Nobody accepts their own home's clean: its page has Mark as done.
+  await page.goto(`/dashboard/${slug}/tasks/${jobId}`)
+  const own = page.locator('#dashboard-panel-organization-task')
+  await expect(own.getByText('Mark as done', { exact: true })).toBeVisible()
+  await expect(own).not.toContainText(/Accept|Can’t do it|Not confirmed yet/)
+  await page.screenshot({ path: info.outputPath('today-task-own-clean-375.png') })
   await page.goto(((await jobCard()) as { to: string }).to)
+  await expect(page.getByTestId('conversation-job-done')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('today-job-conversation-375.png') })
   await page.getByTestId('conversation-job-done').click()
   const sheet = page.getByTestId('turnover-checklist-sheet')
   await expect(sheet.getByText('/ 6', { exact: true })).toBeVisible()

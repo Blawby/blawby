@@ -4673,6 +4673,7 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
     await expect(card).toContainText('Add email')
     await expect(card).toContainText('Check-in instructions')
     expect(await outbox()).toEqual([])
+    await card.scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath('today-add-email-375.png') })
     await card.getByText('Add email', { exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/bookings/${bookingId}/guest`))

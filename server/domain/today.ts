@@ -220,8 +220,8 @@ async function presentToday(
       const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, record.starts_at, now, locale) : null
       const homeLine = (home: string | null, showReadiness: boolean) => [home, showReadiness ? readiness?.label : null].filter(Boolean).join(' · ') || null
       const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place, true), bookingMoneyLine].filter(Boolean).join(' · ') } : base
-      // The arrival time is said once, on the card: the strip says only that the guests arrive today.
-      const ready = phase === 'before' && readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: '' } : action
+      // Just before the guests arrive the strip says how the clean stands, and the line only which home.
+      const urgent = readiness?.urgent ? { title: readiness.label, detail: '' } : null
       // A stay unnamed by its channel is "a group of 2 from Airbnb"; one added by hand without a name, "a group of 2 you added".
       const who = guest ? group : record.owner === 'channel' ? platformText(locale, 'cms_metadata.today.group_from_channel', { group, channel: STAY_CHANNEL_LABELS[record.channel] }) : platformText(locale, 'cms_metadata.today.group_you_added', { group })
       const Who = who.charAt(0).toUpperCase() + who.slice(1)
@@ -257,9 +257,9 @@ async function presentToday(
           headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: '' } : named })
       } else if (start === day) {
         const firstHome = segments[0]
-        add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place, phase === 'before'),
+        add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place, !urgent),
           id: `arrival:${record.id}`, noun: 'reservation', order: [0, record.starts_at], when: timed(record.starts_at),
-          headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action: ready })
+          headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action: urgent ?? action })
       } else if (start <= day && day < end && phase === null) {
         const count = calendarDayOffset(day, end)
         add({ ...base, day, draft: null, image_url: currentHome ? picture('product', currentHome.product_id) : image, line: currentHome?.name ?? place,

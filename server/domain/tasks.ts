@@ -1426,8 +1426,8 @@ export interface OpenWorkRow {
 const openWorkSql = (viewer: typeof BATCH_VIEWER) => `t.organization_id = ${viewer.organization} AND t.status = 'open'
           -- A turnover whose next guests have arrived is no longer open work (Not marked done).
           AND NOT ${lapsedTurnoverSql('t', '?')}
-          -- A request whose dates have passed can no longer be answered.
-          AND (t.kind <> 'booking_review' OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = t.subject_id AND b.ends_at > ?))
+          -- A request whose dates have passed can no longer be answered. A stay ends on a bare day, a visit at an instant.
+          AND (t.kind <> 'booking_review' OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = t.subject_id AND b.ends_at >= substr(?, 1, length(b.ends_at))))
           AND ((t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment') AND ${taskScopeSql('t', () => viewer)})
             OR (t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}))`
 

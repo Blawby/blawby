@@ -158,7 +158,7 @@ export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizat
   try {
     await executeBatch(db, [
       receiptsAre(organizationId, bookingId, current.money.payments),
-      rentSettingQuery({ organizationId, bookingId, version: current.booking.version, key: 'rent_schedule', value: ended, expectedSession: null }),
+      rentSettingQuery({ organizationId, bookingId, version: state.booking.version, key: 'rent_schedule', value: ended, expectedSession: null }),
       assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
       ...stayMoneyTaskQueries(organizationId, { ...current.stay, rent_schedule_json: JSON.stringify(ended) }, now),
     ], { operation: 'End month-to-month rent' })

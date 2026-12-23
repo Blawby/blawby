@@ -722,6 +722,8 @@ test('the dot is on exactly when Today gives the member work', { timeout: 180_00
     assert.deepEqual([await today(OWNER), await today('hana')], [[`booking:${request.id}`], []])
     await grant('operations')
     assert.deepEqual(await today('hana'), [`booking:${request.id}`])
+    // 5:30 PM in Los Angeles the evening before checkout is already the checkout's date in UTC.
+    assert.deepEqual(await today(OWNER, localDateTimeToInstant(addLocalDays(day, 11), '17:30', ZONE)), [`booking:${request.id}`])
     assert.deepEqual([await today(OWNER, noon(13)), await today('hana', noon(13))], [[], []])
   } finally { await runtime.dispose() }
 })

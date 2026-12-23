@@ -365,7 +365,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
   const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
-  const drawnHeader = head?.step_heading ? null : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
+  const header = head?.step_heading || head?.steps_beside ? null : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
     : leaf ? <View style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8, paddingHorizontal: gutter, ...(head?.compact_sheet
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
       <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: head?.compact_sheet ? 8 : 12 }]}>
@@ -405,8 +405,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
           </View>
           {actions(true)}
         </View>
-  // Two steps side by side each carry their own heading.
-  const header = head?.steps_beside ? <View style={{ display: at('lg', 'flex', 'none') }}>{drawnHeader}</View> : drawnHeader
   // A catalog takes its inset as a number: its save bar reaches the pane's edges by it.
   const inside = level.screen === 'catalog' && !fill
   const padding = fill ? 0 : record ? 24 : gutter
@@ -430,7 +428,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     {sheetable ? <View style={{ display: sheet, alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: head?.compact_sheet ? 8 : 16, backgroundColor: ink.border }} /> : null}
     {header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
-    <View style={{ ...filling, minHeight: 0, ...inside ? { paddingTop: head?.steps_beside ? at('lg', padding, 0) : head?.compact_sheet ? 4 : padding } : { padding } }}>
+    <View style={{ ...filling, minHeight: 0, ...inside ? { paddingTop: head?.steps_beside ? 0 : head?.compact_sheet ? 4 : padding } : { padding } }}>
       {/* A capped column sits in the middle of its pane, under its centred title, as Airbnb's account pages do. */}
       <View style={[{ ...filling, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, alignSelf: 'center' as const } : null]}>
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}

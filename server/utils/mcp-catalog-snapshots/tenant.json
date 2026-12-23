@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:bd8717470e37d066c7f84b8aa36dc8f902a313391233bb8e18ea707de341cd92",
-  "documentationFingerprint": "sha256:5537bf27ec1d6e9771ca784c250d6baa869cd4f8135ae1dffa965f42db5bf9d1",
+  "documentationFingerprint": "sha256:b3aa18866f4016b1906b04dff89caf57ffea0166b4755c9aa1d8c7838e38b518",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -58225,6 +58225,9 @@
                               "minimum": 1,
                               "type": "integer"
                             },
+                            "rating_label": {
+                              "type": "string"
+                            },
                             "status": {
                               "type": [
                                 "string",
@@ -58242,6 +58245,7 @@
                             "id",
                             "author",
                             "rating",
+                            "rating_label",
                             "status",
                             "line",
                             "categories",
@@ -146047,7 +146051,7 @@
       "toolContracts": {
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
-        "get_organization_analytics": "sha256:664fba94edfb819d5021718d901bd590024f010e0bcdbc2ef83257959f07877e",
+        "get_organization_analytics": "sha256:2edb18e2bc930f116994a37f815f9c7bcd5970d09275a7d3e12608acf30cb3d7",
         "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:138f13fe379c9005527b2d7e336c746cb72f2b941392e83078147bba1edd657a",

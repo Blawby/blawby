@@ -19,6 +19,8 @@ export const dashboardButtonSchema = z.object({
 /** A colour, in the one grammar the page writes into its style element (DASHBOARD_COLOR). */
 const color = z.string().check(z.regex(DASHBOARD_COLOR))
 export const dashboardPaletteSchema = z.object({ background: color, card: color, text: color, body: color, secondary: color, border: color, muted: color, card_border: color, field_border: color, accent: color, comparison_accent: color, rating_accent: color,
+  /** A rating's stars, yellow everywhere; their words are in their label. */
+  star: color,
   /** Vue's amber warning: a shortage before a stay, pages with tasks waiting, a booking still pending. */
   warning_accent: color,
   /** A finished or signed state, green as Vue's success. */

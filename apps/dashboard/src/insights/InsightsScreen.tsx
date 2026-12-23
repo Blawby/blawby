@@ -112,17 +112,26 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     if (overviewDays) query.set('days', overviewDays)
     return `${base}/${id}${query.size ? `?${query}` : ''}`
   }
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const scrolled = useRef<React.ComponentRef<typeof View>>(null)
+  /** Scrolls one of the page's own views to the middle of the screen. */
+  const reveal = useCallback((target: React.ComponentRef<typeof View>) => {
+    const into = scrolled.current, scroll = scroller.current
+    if (!into || !scroll) return
+    scroll.measureInWindow((_x, _top, _width, space) => target.measureLayout(into, (_left, y, _w, height) =>
+      scroll.scrollTo({ y: Math.max(0, y - (space - height) / 2), animated: false })))
+  }, [])
   if (!slug) throw new Error('Insights needs the organization in its document path')
   if (error && !shown) return <CatalogReadPlaceholder unread={error} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />
-  return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
+  return <ScrollView ref={scroller} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}><View ref={scrolled}>
     {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days}
         setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
         open={open} pageLink={pageLink} colors={colors} />
         : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { loading: read.failure === undefined, failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
-          url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} />}
-  </ScrollView>
+          url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} reveal={reveal} />}
+  </View></ScrollView>
 }
 
 type Colors = (typeof dashboardPresentation)['light']
@@ -250,7 +259,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
             void follow(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
           }} style={[styles.review, { borderColor: ink.border }]}>
             <Text style={{ color: ink.text, ...strongText }}>{issue.line}</Text>
-            <Text style={{ color: ink.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
+            <Text style={{ color: ink.secondary }}>{issue.author} · <Stars rating={issue.rating} label={issue.rating_label} color={ink.star} /></Text>
             {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
           </Pressable>) : <EmptyPanel title={data.labels.no_recent_issues_in_this_period} illustration="/images/empty-states/reviews.webp" ink={ink} />}
       </View> : null}
@@ -258,8 +267,11 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   </View>
 }
 
+const Stars = ({ rating, label, color }: { rating: number; label: string; color: string }) =>
+  <Text accessibilityRole="image" accessibilityLabel={label} style={{ color }}>{'★'.repeat(rating)}</Text>
+
 /** `numbers` is a Marketing page's provider read while it is outstanding, or why it failed. */
-function PageView({ data, numbers, url, base, route, open, pageLink, colors, back }: { data: InsightsPage; numbers?: { loading: boolean; failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors; back(): Promise<void> } & Navigation) {
+function PageView({ data, numbers, url, base, route, open, pageLink, colors, back, reveal }: { data: InsightsPage; numbers?: { loading: boolean; failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors; back(): Promise<void>; reveal(target: React.ComponentRef<typeof View>): void } & Navigation) {
   const wide = useWindowDimensions().width >= 768
   const [listOpen, setListOpen] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
@@ -267,24 +279,37 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   const [listingPicker, setListingPicker] = useState<{ choice: NonNullable<InsightsPage['filters']['listings']>[number]; selected: string[] }>()
   const query = useMemo(() => route ? new URL(route, url).searchParams : new URLSearchParams(), [route, url])
   const chartable = data.metrics.filter(metric => metric.chartable)
-  const [metric, setMetric] = useState(query.get('metric'))
+  const metric = query.get('metric')
   const selected = chartable.find(candidate => candidate.key === metric) ?? chartable[0]
   const focused = query.get('review')
   // The review the address names is open; a tap opens or closes one until the address names another.
   const [toggled, setToggled] = useState<{ focused: string | null; review: string | null }>()
   const expandedReview = toggled?.focused === focused ? toggled.review : focused
   const current = url.pathname.split('/').slice(-2).join('/')
+  const focusedRow = useRef<React.ComponentRef<typeof View>>(null)
+  // Once per address: a refresh leaves the reader where they are.
+  const revealed = useRef<string>(undefined)
   useEffect(() => {
-    if (Platform.OS === 'web' && focused) globalThis.document?.getElementById(`review-${focused}`)?.scrollIntoView({ block: 'center' })
-  }, [focused, data])
+    if (!focused || focused === revealed.current || !focusedRow.current) return
+    revealed.current = focused
+    reveal(focusedRow.current)
+  }, [focused, data, reveal])
+  const pagePath = url.pathname.replace('/api/dashboard/insights', base)
+  /** The chosen number is in the address, so Back returns to the one that was shown. */
+  const metricLink = (key: string) => {
+    const next = new URLSearchParams(query)
+    next.set('metric', key)
+    return `${pagePath}?${next}`
+  }
   const filterLink = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams()
     for (const name of INSIGHTS_QUERY_KEYS) { const value = url.searchParams.get(name); if (value) next.set(name, value) }
     const days = query.get('days')
     if (days) next.set('days', days)
-    if (metric) next.set('metric', metric)
+    // Another kind reads its own numbers, so the chosen one is dropped.
+    if (metric && !('kind' in changes)) next.set('metric', metric)
     for (const [name, value] of Object.entries(changes)) { if (value === undefined || value === 'all') next.delete(name); else next.set(name, value) }
-    return `${url.pathname.replace('/api/dashboard/insights', base)}${next.size ? `?${next}` : ''}`
+    return `${pagePath}${next.size ? `?${next}` : ''}`
   }
   const range = data.filters.range
   const [start, setStart] = useState(range.start_date)
@@ -326,7 +351,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <ChipRow>
         {data.filters.offering ? <Link pill colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
-        <Link pill colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" onPress={toggleRange} />
+        <Link pill colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" selected={customRange} onPress={toggleRange} />
         {data.filters.listings?.map(choice => <Link pill key={choice.param} colors={colors}
           label={choice.selected.length ? `${choice.label} (${choice.selected.length})` : choice.label}
           selected={choice.selected.length > 0} onPress={() => setListingPicker({ choice, selected: choice.selected })} />)}
@@ -380,15 +405,15 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
         </View>
       </View> : null}
       {data.note && !data.action ? <Text style={{ color: colors.secondary }}>{data.note}</Text> : null}
-      {data.action ? <View style={styles.row}>
-        {data.note ? <Text style={{ color: colors.secondary }}>{data.note}</Text> : null}
-        <Link colors={colors} label={data.action.label} onPress={() => void open(data.action!.to)} />
+      {data.action ? <View style={[styles.box, { backgroundColor: colors.muted, alignItems: 'flex-start' }]}>
+        {data.note ? <Text style={{ color: colors.text }}>{data.note}</Text> : null}
+        <OutlineButton ink={colors} label={data.action.label} onPress={() => void open(data.action!.to)} />
       </View> : numbers?.failure ? <ReadFailure color={colors.text} message={numbers.failure} retry={numbers.retry} /> : <>
         <View style={styles.row} testID="insights-metrics">
-          {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'button' : 'text'} disabled={!candidate.chartable}
-            accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => setMetric(candidate.key)} testID={`insights-metric-${candidate.key}`}>
+          {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'link' : 'text'} disabled={!candidate.chartable}
+            accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => { if (candidate.key !== selected?.key) void open(metricLink(candidate.key)) }} testID={`insights-metric-${candidate.key}`}>
             {numbers?.loading ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
-            <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
+            <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none', ...candidate.key === selected?.key && strongText }}>{candidate.label}</Text>
           </Pressable>)}
         </View>
         {selected ? <Chart key={`${selected.key}:${range.start_date}:${range.end_date}`} page={data} metric={selected.key} label={selected.label} colors={colors}
@@ -398,23 +423,27 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
           {data.list.reviews.map(review => {
             const scored = review.category_rating !== undefined
             const expanded = !scored || expandedReview === review.id
-            const rating = [review.author, '★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')
-            return <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}
-              style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.muted, paddingStart: 10 }]}>
-              {/* The review a link named is marked as a list's selected row is: muted, with the accent bar at its start. */}
-              {focused === review.id ? <View aria-hidden testID="insights-review-focused" style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: colors.accent }} /> : null}
+            const marked = focused === review.id
+            const status = review.status ? <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.status}</Text> : null
+            const stars = <Stars rating={review.rating} label={review.rating_label} color={colors.star} />
+            const heading = <View style={styles.reviewHeading}>
+              {review.author ? <Text style={{ color: colors.text, ...strongText }}>{review.author}</Text> : null}
+              {scored ? <Text style={{ color: colors.text, ...strongText }}><Text style={{ color: colors.star }}>★</Text> {review.category_rating}</Text> : <>{stars}{status}</>}
+              <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.line}</Text>
+            </View>
+            return <View key={review.id} ref={marked ? focusedRow : undefined} testID={`insights-review-${review.id}`}
+              style={[styles.review, { borderColor: colors.border }, marked && { backgroundColor: colors.muted, borderRadius: 8, paddingHorizontal: 12 }]}>
               {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
-                onPress={() => setToggled({ focused, review: expanded ? null : review.id })}>
-                <Text style={{ color: colors.text, ...strongText }}>{[review.author, `★ ${review.category_rating}`].filter(Boolean).join(' · ')}</Text>
-                <Text style={{ color: colors.secondary }}>{review.line}</Text>
-              </Pressable> : <Text style={{ color: colors.text, ...strongText }}>{rating}</Text>}
-              {!scored ? <Text style={{ color: colors.secondary }}>{review.line}</Text> : null}
+                onPress={() => setToggled({ focused, review: expanded ? null : review.id })}>{heading}</Pressable> : heading}
               {expanded ? <>
-                {scored ? <Text style={{ color: colors.secondary }}>{['★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')}</Text> : null}
-                {review.categories ? <Text style={{ color: colors.secondary }}>{review.categories}</Text> : null}
+                {scored ? <View style={styles.reviewHeading}>{stars}{status}</View> : null}
+                {review.categories ? <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.categories}</Text> : null}
                 {review.title ? <Text style={{ color: colors.text, ...strongText }}>{review.title}</Text> : null}
                 {review.content ? <Text style={{ color: colors.secondary }}>{review.content}</Text> : null}
-                {review.private_feedback ? <Text style={{ color: colors.secondary }}>{data.labels.private_feedback}: {review.private_feedback}</Text> : null}
+                {review.private_feedback ? <View style={[styles.box, { backgroundColor: marked ? colors.background : colors.muted, gap: 4 }]}>
+                  <Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{data.labels.private_feedback}</Text>
+                  <Text style={{ color: colors.secondary }}>{review.private_feedback}</Text>
+                </View> : null}
               </> : null}
             </View>
           })}
@@ -444,7 +473,7 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
   const chart = page.series.charts[metric]!
   const [selected, setSelected] = useState<number>()
   const [width, setWidth] = useState(0)
-  const height = 200
+  const height = useWindowDimensions().width >= 640 ? 288 : 224
   const bottom = chart.axis[0]!.value
   const top = chart.axis.at(-1)!.value
   const y = (value: number) => height - 4 - (value - bottom) / (top - bottom) * (height - 8)
@@ -470,7 +499,7 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
       : <Polyline key={positions[0]!.x} points={positions.map(point => `${point.x},${point.y}`).join(' ')} fill="none" stroke={color}
           strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dotted ? [1, 5] : undefined} />)
   }
-  return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.card_border }]}>
+  return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.muted, borderWidth: 0 }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
     {comparison}
     {chart.change_sentence ? <Text testID="insights-change" style={{ color: colors.secondary }}>{chart.change_sentence}</Text> : null}
@@ -483,6 +512,12 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
         <Text style={{ color: colors.secondary, fontSize: 11 }}>{period}</Text>
       </View>)}
     </View> : null}
+    {/* The space is held before a day is chosen, so choosing one moves nothing under it. */}
+    <View accessibilityLiveRegion="polite" style={{ minHeight: chart.previous_points ? 66 : 44 }}>{at ? <>
+      <Text style={{ color: colors.text, ...strongText }}>{at.date}</Text>
+      <Text style={{ color: colors.secondary }}>{at.current}</Text>
+      {at.previous ? <Text style={{ color: colors.secondary }}>{at.previousDate} · {at.previous}</Text> : null}
+    </> : null}</View>
     <View style={styles.chart}>
       <View style={[styles.axis, { height }]}>{[...chart.axis].reverse().map(tick => <Text key={tick.value} style={{ color: colors.secondary, fontSize: 11 }}>{tick.label}</Text>)}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
@@ -498,22 +533,19 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
               const point = chart.points[index]!
               const prior = chart.previous_points?.[index]
               return point.value === null && prior?.value == null ? <View key={date.date} style={{ flex: 1 }} /> :
-                <Pressable key={date.date} accessibilityRole="button" onPress={() => setSelected(index)} style={{ flex: 1 }}
+                <Pressable key={date.date} accessibilityRole="button" onPress={() => setSelected(index)} onFocus={() => setSelected(index)}
+                  onHoverIn={() => setSelected(index)} onHoverOut={() => setSelected(undefined)} style={{ flex: 1 }}
                   accessibilityLabel={[date.label, point.display, prior && page.series.previous_date_labels?.[index], prior?.display].filter(Boolean).join(' · ')} />
             })}
           </View>
         </View>
         <View style={[styles.row, { justifyContent: page.series.dates.length === 1 ? 'center' : 'space-between' }]}>
           <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates[0]?.label}</Text>
+          {page.series.dates.length > 2 ? <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates[Math.floor((page.series.dates.length - 1) / 2)]!.label}</Text> : null}
           {page.series.dates.length > 1 ? <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates.at(-1)!.label}</Text> : null}
         </View>
       </View>
     </View>
-    {at ? <View accessibilityLiveRegion="polite">
-      <Text style={{ color: colors.text }}>{at.date}</Text>
-      <Text style={{ color: colors.text }}>{at.current}</Text>
-      {at.previous ? <Text style={{ color: colors.secondary }}>{at.previousDate} · {at.previous}</Text> : null}
-    </View> : null}
   </View>
 }
 
@@ -531,6 +563,8 @@ const styles = StyleSheet.create({
   aside: { width: 240, paddingEnd: 16 },
   dateField: { flexGrow: 1, minWidth: 146, gap: 4 },
   review: { borderBottomWidth: 1, paddingVertical: 12, gap: 4 },
+  reviewHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
+  box: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, gap: 12 },
   tableRow: { flexDirection: 'row', borderBottomWidth: 1, paddingVertical: 8, gap: 8 },
   cell: { flex: 1 },
   numeric: { textAlign: 'right' },

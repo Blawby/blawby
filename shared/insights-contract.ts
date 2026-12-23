@@ -112,7 +112,7 @@ export const insightsOverviewSchema = z.object({
   summary: z.array(overviewMetric),
   category_averages: z.optional(z.array(overviewMetric)),
   sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.optional(z.array(z.object({ label: text, count: z.int().check(z.nonnegative()) }))) })),
-  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: z.nullable(text), page: z.string() })),
+  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), rating_label: text, content: z.nullable(text), page: z.string() })),
   opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.optional(z.object({ completed: z.int().check(z.nonnegative()), total: z.int().check(z.positive()), label: text })) })),
 })
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>
@@ -193,6 +193,8 @@ export const insightsPageSchema = z.object({
         id: z.string(),
         author: text,
         rating: z.int().check(z.gte(1)).check(z.lte(5)),
+        /** The stars in words: "4 out of 5 stars". */
+        rating_label: text,
         /** "Awaiting review", "Not published", "Private"; none once published. */
         status: z.nullable(text),
         category_rating: z.optional(text),

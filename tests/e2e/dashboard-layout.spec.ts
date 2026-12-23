@@ -1601,6 +1601,23 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await text.scrollIntoViewIfNeeded()
     await expect(text).toBeInViewport()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
+    await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    // A review opened from Recent issues, and the same address opened directly, shows that review marked and on screen.
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
+    await page.getByRole('button', { name: 'View recent issues' }).click()
+    await page.getByRole('link', { name: /Sample Guest/ }).click()
+    const named = async () => {
+      await expect(page).toHaveURL(url => url.searchParams.get('review') === id)
+      await expect(imported).toHaveCSS('background-color', 'rgb(247, 247, 247)')
+      await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toBeInViewport({ ratio: 1 })
+    }
+    await named()
+    await page.reload()
+    await named()
+    await page.screenshot({ path: '.github/pr-evidence/insights/named-review-worker-375.png' })
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
+    await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
     await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
     const reviewList = `/dashboard/${tenant.slug}/website/reviews`
@@ -1690,6 +1707,15 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(averages.getByRole('link').nth(1)).toContainText('Accuracy')
   await expect(averages.getByRole('link').nth(1).getByText('5.0', { exact: true })).toBeVisible()
   await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png', fullPage: true })
+
+  // The chosen number is in the address: Back returns to the one that was shown.
+  const charted = page.getByTestId('insights-chart').getByRole('heading')
+  await expect(charted).toHaveText('5-star ratings')
+  await page.getByTestId('insights-metric-overall_rating').click()
+  await expect(page).toHaveURL(/\/insights\/quality\/overall-rating\?metric=overall_rating$/)
+  await expect(charted).toHaveText('Overall rating')
+  await page.goBack()
+  await expect(charted).toHaveText('5-star ratings')
 
   await averages.getByRole('link', { name: /Cleanliness/ }).click()
   await expect(page).toHaveURL(/\/insights\/quality\/cleanliness$/)

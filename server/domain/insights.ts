@@ -224,7 +224,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
           metrics: section === 'quality' ? quality.metrics.map(value => metric('quality/overall-rating', value.key)!) : reads.filter(result => result.definition.section === section && (agency === (result.definition.id === 'conversion/page-views')))
             .flatMap(result => agency ? result.read.metrics.map(value => metric(result.definition.id, value.key)!) : [metric(result.definition.id)!])
         })).filter(section => section.metrics.length),
-        recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, content }) => ({ id, author, line, rating, content, page: 'quality/overall-rating' })) : [],
+        recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, rating_label, content }) => ({ id, author, line, rating, rating_label, content, page: 'quality/overall-rating' })) : [],
         opportunities: opportunities?.opportunities ?? [],
       })
     }
@@ -812,6 +812,7 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
         const scores = overview ? [] : JSON.parse(String(row.categories)) as Array<{ category: ReviewCategory; rating: number }>
         const review = {
           id: String(row.id), author: text(row.author_name) ?? '', rating: num(row.rating),
+          rating_label: platformText(locale, 'site.reviews.stars_aria', { rating: num(row.rating) }),
           status: Object.hasOwn(REVIEW_STATUS, String(row.status)) ? platformText(locale, REVIEW_STATUS[row.status as keyof typeof REVIEW_STATUS]) : null,
           line: [text(row.subject), formatCalendarDate(date, locale)].filter(Boolean).join(' · '),
           categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${exact.format(score.rating)}`).join(' · ') || null,

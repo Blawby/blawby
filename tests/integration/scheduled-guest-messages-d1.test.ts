@@ -168,7 +168,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const today = await read(later)
     // A message a provider refused says it didn't send and opens its conversation, where the reason is.
     const delivery = today.cards.find(card => card.headline === 'Welcome to Eve didn’t send')
-    assert.deepEqual([delivery?.action, delivery?.to], [{ title: 'Open conversation', detail: '' }, guestConversationPath('org', eve.conversation_id)])
+    assert.deepEqual([delivery?.action, delivery?.to], [{ title: 'Open conversation', detail: '', icon: 'i-lucide-messages-square' }, guestConversationPath('org', eve.conversation_id)])
     assert.ok(!today.cards.some(card => card.headline === 'Welcome to Dee didn’t send'))
     const contact = today.cards.find(card => card.headline === 'Add Dee’s email')
     assert.deepEqual([contact?.action, contact?.to], [{ title: 'Add email', detail: 'Welcome' }, `${bookingEditorPath('org', dee.id)}/guest?${new URLSearchParams({ back: '/dashboard/org' })}`])

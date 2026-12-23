@@ -1,8 +1,8 @@
-import { access, writeFile } from 'node:fs/promises'
+import { access, readFile, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -1055,7 +1055,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet')
   for (const card of [line, unaccepted]) await expect(card).not.toContainText('no cleaner confirmed')
   await line.scrollIntoViewIfNeeded()
-  await shot('upcoming-375')
+  await captureWholePage(page, testInfo.outputPath('stay-host-parity-upcoming-375.png'))
   await unaccepted.scrollIntoViewIfNeeded()
   await shot('upcoming-unaccepted-375')
 
@@ -1079,7 +1079,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const nights = calendarDayOffset(stay.check_in_date, stay.check_out_date)
   await record.getByTestId('catalog-total').scrollIntoViewIfNeeded()
   await expect(record.getByTestId('catalog-total')).toContainText(`Total for ${nights} nights`)
-  await shot('booking-total-375')
+  await captureWholePage(page, testInfo.outputPath('stay-host-parity-booking-total-375.png'))
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
@@ -1109,6 +1109,12 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   const root = `/dashboard/${tenant.slug}`
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  // The guest of Cabin 05 has a photo on their account; the others have none.
+  const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  await loginAs(guest.request, baseURL!, 'user-e2e-lodging-invitee')
+  const pictured = await guest.request.post(`${baseURL}/api/user/avatar`, { headers: { origin: new URL(baseURL!).origin }, multipart: {
+    file: { name: 'portrait.avif', mimeType: 'image/avif', buffer: await readFile(new URL('./seed/media/portrait.avif', import.meta.url)) } } })
+  expect(pictured.status(), await pictured.text()).toBe(200)
   const offer = page.getByTestId('notification-offer')
   await page.addLocatorHandler(offer, () => offer.getByTestId('notification-dismiss').click())
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
@@ -1124,12 +1130,16 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 05', { exact: true }) })
     await expect(staying).toContainText('All day')
     await expect(staying).toContainText('stays for 2 more days')
+    // A card shows its guest: their photo, or the initial of their name.
+    await expect(staying.locator('[data-testid^="guest-letter:"]')).toHaveCount(0)
+    const arriving = page.locator('[data-testid^="today-item:arrival:"]').filter({ has: page.getByText('Cabin 28', { exact: true }) })
+    await expect(arriving.locator('[data-testid^="guest-letter:"]')).toHaveText('M')
     const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid^="today-section:"])')
       .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
     expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
     await expectDashboardFont(staying.getByText('All day', { exact: true }))
     await staying.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
+    await captureWholePage(page, testInfo.outputPath(`stay-host-parity-today-${width}.png`))
     const thread = await staying.getAttribute('href')
     expect(thread).toMatch(new RegExp(`^${root}/messages/[^/?]+$`))
     const journeyRequests: string[] = []
@@ -1268,7 +1278,6 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
 
-  const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
   try {
     const trip = await guest.newPage()
     await trip.exposeFunction('captureItinerary', (body: string) => { printedItinerary = body })
@@ -1276,7 +1285,6 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       window.print = () => { void (window as unknown as { captureItinerary(body: string): Promise<void> }).captureItinerary(document.body.innerText) }
     })
     await dismissPreviewToolbar(trip)
-    await loginAs(trip.request, baseURL!, 'user-e2e-lodging-invitee')
     await open(trip, `/dashboard/account/activity/stay/${conversation}`)
     await expect(trip.getByRole('heading', { name: 'Getting there', exact: true })).toBeVisible()
     await expect(trip.getByText('Directions from your host', { exact: true })).toBeVisible()
@@ -4609,7 +4617,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   }
   const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
   expect(loaded.length).toBeGreaterThan(15)
-  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Demo Guest')
+  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Eva Novak')
   await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
   const pane = page.locator('#dashboard-panel-organization-messages')
   const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))
@@ -4654,7 +4662,7 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
     const arrival = addLocalDays(today, localPartsAt(now, tenant.timezone).hour >= 10 ? 1 : 0)
     const home = tenant.products['cabin-02']!
     const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
-      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Delivery Guest', adults: 1, children: 0, infants: 0,
+      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Clara Weiss', adults: 1, children: 0, infants: 0,
       total_minor: 10_000, idempotency_key: crypto.randomUUID(),
     } })
     expect(created.status(), await created.text()).toBe(201)
@@ -4669,7 +4677,7 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
       const { messages } = await response.json() as { messages: Array<{ booking_id: string; template_title: string; status: string }> }
       return messages.filter(item => item.booking_id === bookingId).map(({ template_title, status }) => ({ template_title, status }))
     }
-    const card = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: 'Add Delivery’s email' })
+    const card = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: 'Add Clara’s email' })
     await expect(async () => {
       await page.goto(`/dashboard/${tenant.slug}`)
       await expect(card).toBeVisible({ timeout: 5_000 })
@@ -4678,10 +4686,10 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
     await expect(card).toContainText('Check-in instructions')
     expect(await outbox()).toEqual([])
     await card.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath('today-add-email-375.png') })
+    await captureWholePage(page, testInfo.outputPath('today-add-email-375.png'))
     await card.getByText('Add email', { exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/bookings/${bookingId}/guest`))
-    await page.getByLabel(/^Email/).fill('delivery@playwright.example')
+    await page.getByLabel(/^Email/).fill('clara.weiss@playwright.example')
     await page.getByTestId('catalog-save').click()
     await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ template_title: 'Check-in instructions', status: 'sent' }])
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)

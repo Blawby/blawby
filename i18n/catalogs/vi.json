@@ -5006,6 +5006,7 @@
   "cms_metadata.today.group_has_a_consultation": "{group} có buổi tư vấn",
   "cms_metadata.today.a_consultation_for_count_clients": "Buổi tư vấn cho {count} thân chủ | Buổi tư vấn cho {count} thân chủ",
   "cms_metadata.today.group_moves_from_home_to_home": "{group} chuyển từ {from} sang {to}",
+  "cms_metadata.today.group_checked_out": "{group} đã trả phòng",
   "cms_metadata.today.group_checks_out": "{group} trả phòng",
   "cms_metadata.today.group_from_channel": "{group} từ {channel}",
   "cms_metadata.today.group_wants_to_book": "{group} muốn đặt",

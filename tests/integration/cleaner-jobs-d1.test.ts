@@ -567,7 +567,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const hostCard = hostHeld.entries.find(entry => entry.id === hostPost!.id)
     assert.equal(hostCard?.type === 'message' ? hostCard.job_confirmation : undefined, null)
     const hostTask = await getTask(db, cookViewer, eveClean.id)
-    assert.deepEqual([hostTask.can.accept, hostTask.can.decline, hostTask.can.complete, hostTask.confirmation?.label, hostTask.card], [false, false, true, 'Assigned to Cam', { title: 'Open the job', detail: '', state: null }])
+    assert.deepEqual([hostTask.can.accept, hostTask.can.decline, hostTask.can.complete, hostTask.confirmation?.label, hostTask.card], [false, false, true, 'Assigned to Cam', { title: 'Open the job', detail: '', icon: 'i-lucide-brush-cleaning', state: null }])
     for (const answer of [acceptTask, declineTask]) await assert.rejects(answer(db, cookViewer, eveClean.id, { version: hostTask.version, reason: null }), { status: 403, data: { code: 'TASK_SCOPE_DENIED', field: 'task_id' } })
     // One alert, sent to the host and nobody else.
     assert.deepEqual((await db.prepare(`SELECT status, json_extract(email_json, '$.message.to') AS recipient FROM guest_thread_deliveries

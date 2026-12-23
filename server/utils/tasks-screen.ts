@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
-import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
+import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_GLYPHS, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { tasksAgendaScreen } from '~/server/utils/agenda-layout'
 import { bookingColumns } from '~/server/utils/booking-detail-screen'
@@ -127,9 +127,9 @@ function taskList(event: H3Event, slug: string, organizationId: string, list: Ta
     // A guest nothing can reach is the one task whose work is another screen's: its card opens the contact it asks for.
     const contact = task.status === 'open' && asksForContact(task) ? `${task.path}?${new URLSearchParams({ back: base })}` : null
     const mine = !task.assignee || task.assignee.you
-    return { id: `task:${task.id}`, when: task.status === 'open' ? taskWhen(task, today) : task.status_line, image_url: task.image_url, icon: KIND_ICONS[task.kind], headline: task.title,
+    return { id: `task:${task.id}`, when: task.status === 'open' ? taskWhen(task, today) : task.status_line, image_url: task.image_url, guest: null, icon: KIND_ICONS[task.kind], headline: task.title,
       line: [task.place, task.card?.state].filter(Boolean).join(' · ') || null, to: contact ?? `${base}/${encodeURIComponent(task.id)}${suffix}`, destination: null, draft: null,
-      action: task.card ? { title: task.card.title, detail: task.card.detail } : { title: task.outcome?.closed_by ? t('closed_by_value_1', { value_1: task.outcome.closed_by }) : t('details'), detail: '' },
+      action: task.card ? { title: task.card.title, detail: task.card.detail, icon: task.card.icon } : { title: task.outcome?.closed_by ? t('closed_by_value_1', { value_1: task.outcome.closed_by }) : t('details'), detail: '', icon: TASK_GLYPHS[task.kind] },
       done: task.card && mine && task.can.complete && (task.kind === 'custom' || task.kind === 'maintenance') ? { path: `${taskCollectionPath(organizationId)}/${encodeURIComponent(task.id)}/complete` } : null,
       ...task.claim ? { claim: { path: task.claim.path, version: task.claim.version, label: task.kind === 'turnover' ? t('accept') : platformText(locale, 'cms_metadata.today.claim') } } : {} }
   }

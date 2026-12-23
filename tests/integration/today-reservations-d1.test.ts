@@ -239,16 +239,18 @@ test('Today shows every booking type as one card for its own business, with the 
     const visit = (instant: string) => `${new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(instant))} · ${new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit', timeZoneName: 'shortGeneric' }).format(new Date(instant))}`
     const record = async (conversationId: string) => String(await db.prepare('SELECT booking_id FROM conversations WHERE id = ?').bind(conversationId).first('booking_id'))
 
+    // A card about one person shows them, a class everyone booked into it.
+    assert.deepEqual([...law.cards, ...bistro.cards, ...studio.cards].map(card => card.guest?.initial ?? null), ['E', 'I', 'N', null])
     // Each business sees its own bookings and nothing of another's, in the business's own word.
     assert.deepEqual(law.cards.map(shape), [
-      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: '' }, to: `/dashboard/law/messages/${evaConsultation}` },
-      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: '' }, to: `/dashboard/law/messages/${ianConsultation}` },
+      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${evaConsultation}` },
+      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${ianConsultation}` },
     ])
     assert.deepEqual([law.title, law.cards[0]!.when], ['You have 2 upcoming consultations', visit(estate.startsAt)])
     // A class is one card for everyone booked into it, and opens the date's own conversation to write to them all.
     const classConversation = String(await db.prepare("SELECT id FROM conversations WHERE kind = 'session' AND product_session_id = ?").bind(pottery.session.id).first('id'))
     assert.deepEqual(studio.cards.map(shape), [
-      { id: `class:${pottery.session.id}`, headline: 'Wheel Throwing Class', line: 'studio office · 3 guests', action: { title: 'Message guests', detail: '' },
+      { id: `class:${pottery.session.id}`, headline: 'Wheel Throwing Class', line: 'studio office · 3 guests', action: { title: 'Message guests', detail: '', icon: 'i-lucide-messages-square' },
         to: `/dashboard/studio/messages/${classConversation}` },
     ])
     assert.equal(studio.title, 'You have 1 upcoming class')
@@ -260,9 +262,9 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(nativeTurnover.kind, 'turnover')
     assert.equal(nativeTurnover.status, 'open')
     assert.deepEqual(inn.cards.map(shape), [
-      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: '' }, to: `/dashboard/inn/messages/${stay.conversation_id}` },
+      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/inn/messages/${stay.conversation_id}` },
       // The owner's own clean opens the job's conversation, where its Done is.
-      { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: '' },
+      { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: '', icon: 'i-lucide-brush-cleaning' },
         to: `/dashboard/inn/messages/${await db.prepare("SELECT id FROM conversations WHERE kind = 'team' AND booking_id = ?").bind(stay.id).first('id')}` },
     ])
     assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
@@ -325,7 +327,7 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(hours?.lines, hoursEditor.rows.slice(1).map(row => `${row.label} · ${row.summary}`))
     // A restaurant has no host-written preparation, so its reservation has no welcome.
     assert.deepEqual(bistro.cards.map(shape), [
-      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: '' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
+      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
     ])
     assert.equal(bistro.title, 'You have 1 upcoming reservation')
     // Upcoming bookings are not today's: Today holds only the setup a business that cannot take payment has left.
@@ -561,13 +563,13 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     const proposal = await task('booking_change', evaId)
     assert.deepEqual(await card('law', proposal, token!, 'upcoming'), ['Change proposed to Eva', 'Estate Planning Consultation', 'Change proposal waiting on the client', undefined])
     const proposed = (await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)
-    assert.deepEqual([proposed?.headline, proposed?.action], ['Change proposed to Eva', { title: 'Change proposal waiting on the client', detail: '' }])
+    assert.deepEqual([proposed?.headline, proposed?.action], ['Change proposed to Eva', { title: 'Change proposal waiting on the client', detail: '', icon: 'i-lucide-calendar-check' }])
 
     // A consultation whose name was left blank is still about a client and a consultation.
     await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.name', '') WHERE organization_id = 'law' AND booking_id = ?").bind(evaId).run()
     assert.equal((await card('law', proposal, token!, 'upcoming'))[0], 'Change proposed to a client')
     assert.equal((await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)?.headline, 'Change proposed to a client')
-    assert.deepEqual((await today('law', 'upcoming')).cards.find(item => item.id === `booking:${evaId}`)?.action, { title: 'Open the consultation', detail: '' })
+    assert.deepEqual((await today('law', 'upcoming')).cards.find(item => item.id === `booking:${evaId}`)?.action, { title: 'Open the consultation', detail: '', icon: 'i-lucide-calendar-check' })
 
     // A request Sam looks after is still the owner's to review.
     const review = await offering(db, env, 'law', { kind: 'service', name: 'Initial Case Review', day })
@@ -581,7 +583,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.equal(ian.status, 201, JSON.stringify(ian.body))
     assert.deepEqual(await card('law', await task('booking_review', String(ian.body.booking_id)), token!, 'upcoming'),
       ['Ian wants to book', 'Initial Case Review · Assigned to Sam', 'Review the request', undefined])
-    assert.deepEqual((await today('law', 'today')).cards.find(item => item.id === `booking:${ian.body.booking_id}`)?.action, { title: 'Review the request', detail: '' })
+    assert.deepEqual((await today('law', 'today')).cards.find(item => item.id === `booking:${ian.body.booking_id}`)?.action, { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' })
 
     // Diana was added with no email: her welcome is not stored, and her stay asks for the address it needs.
     const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }

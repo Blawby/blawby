@@ -4973,6 +4973,7 @@
   "cms_metadata.today.group_has_a_consultation": "{group}有一场咨询",
   "cms_metadata.today.a_consultation_for_count_clients": "{count}位委托人的咨询 | {count}位委托人的咨询",
   "cms_metadata.today.group_moves_from_home_to_home": "{group}从{from}搬到{to}",
+  "cms_metadata.today.group_checked_out": "{group}已退房",
   "cms_metadata.today.group_checks_out": "{group}退房",
   "cms_metadata.today.group_from_channel": "来自{channel}的{group}",
   "cms_metadata.today.group_wants_to_book": "{group}希望预订",

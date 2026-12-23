@@ -3,6 +3,7 @@ import { seededTenant } from './seed/manifest'
 import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
+import { captureWholePage } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
@@ -1281,11 +1282,11 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   test.setTimeout(180_000)
   const { slug, call, productId, request, organizationId } = await createStayHome(page, baseURL!)
   const prior = await call<{ booking_id: string }>('create_product_booking', {
-    product_id: productId, idempotency_key: `${slug}-departing`, check_in_date: localDay(-2), check_out_date: localDay(0), adults: 1, guest_name: 'Departing Guest', total_minor: 10000,
+    product_id: productId, idempotency_key: `${slug}-departing`, check_in_date: localDay(-2), check_out_date: localDay(0), adults: 1, guest_name: 'Bruno Costa', total_minor: 10000,
   })
   expect(prior.error).toBeNull()
   const arrival = await call<{ booking_id: string }>('create_product_booking', {
-    product_id: productId, idempotency_key: `${slug}-arriving`, check_in_date: localDay(0), check_out_date: localDay(2), arrival_time: '01:00', adults: 1, guest_name: 'Arriving Guest', total_minor: 10000,
+    product_id: productId, idempotency_key: `${slug}-arriving`, check_in_date: localDay(0), check_out_date: localDay(2), arrival_time: '01:00', adults: 2, guest_name: 'Ana Torres', total_minor: 10000,
   })
   expect(arrival.error).toBeNull()
   const detail = await call<{ record: { starts_at: string; timezone: string; readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
@@ -1305,11 +1306,11 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const checkout = page.getByTestId(`today-item:departure:${prior.data!.booking_id}`)
   await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM')
   await expect(checkout.getByTestId(`line:departure:${prior.data!.booking_id}`)).toHaveText(`Cliff Cabin · Clean scheduled with ${name}`)
+  await checkout.scrollIntoViewIfNeeded()
+  await captureWholePage(page, info.outputPath('today-turnover-375.png'))
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Taipei' })
   await page.reload()
   await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM Thailand Time')
-  await checkout.scrollIntoViewIfNeeded()
-  await page.screenshot({ path: info.outputPath('today-turnover-375.png') })
 
   await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
   await expect(page.getByTestId('catalog-readiness')).toBeVisible()
@@ -1322,11 +1323,11 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
     items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 4, photo_required: false }] })
   expect(saved.error).toBeNull()
   const leaving = await call<{ booking_id: string }>('create_product_booking', {
-    product_id: productId, idempotency_key: `${slug}-leaving`, check_in_date: localDay(2), check_out_date: localDay(3), adults: 1, guest_name: 'Leaving Guest', total_minor: 10000,
+    product_id: productId, idempotency_key: `${slug}-leaving`, check_in_date: localDay(2), check_out_date: localDay(3), adults: 1, guest_name: 'Lena Fischer', total_minor: 10000,
   })
   expect(leaving.error).toBeNull()
   const sameDay = await call<{ booking_id: string }>('create_product_booking', {
-    product_id: productId, idempotency_key: `${slug}-same-day`, check_in_date: localDay(3), check_out_date: localDay(4), adults: 2, children: 1, guest_name: 'Same Day Guest', total_minor: 10000,
+    product_id: productId, idempotency_key: `${slug}-same-day`, check_in_date: localDay(3), check_out_date: localDay(4), adults: 2, children: 1, guest_name: 'Omar Haddad', total_minor: 10000,
   })
   expect(sameDay.error).toBeNull()
   const clean = await call<{ record: { readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: sameDay.data!.booking_id })
@@ -1345,16 +1346,16 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect.poll(jobCard).toMatchObject({ id: `task:${jobId}`, to: expect.stringMatching(new RegExp(`^/dashboard/${slug}/messages/`)) })
   await page.goto(`/dashboard/${slug}/tasks?range=upcoming`)
   await expect(page.getByTestId(`today-item:task:${jobId}`)).toContainText('Open the job')
-  await page.screenshot({ path: info.outputPath('today-tasks-upcoming-375.png') })
+  await captureWholePage(page, info.outputPath('today-tasks-upcoming-375.png'))
   // Nobody accepts their own home's clean: its page has Mark as done.
   await page.goto(`/dashboard/${slug}/tasks/${jobId}`)
   const own = page.locator('#dashboard-panel-organization-task')
   await expect(own.getByText('Mark as done', { exact: true })).toBeVisible()
   await expect(own).not.toContainText(/Accept|Can’t do it|Not confirmed yet/)
-  await page.screenshot({ path: info.outputPath('today-task-own-clean-375.png') })
+  await captureWholePage(page, info.outputPath('today-task-own-clean-375.png'))
   await page.goto(((await jobCard()) as { to: string }).to)
   await expect(page.getByTestId('conversation-job-done')).toBeVisible()
-  await page.screenshot({ path: info.outputPath('today-job-conversation-375.png') })
+  await captureWholePage(page, info.outputPath('today-job-conversation-375.png'))
   await page.getByTestId('conversation-job-done').click()
   const sheet = page.getByTestId('turnover-checklist-sheet')
   await expect(sheet.getByText('/ 6', { exact: true })).toBeVisible()
@@ -1449,7 +1450,7 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   const role = page.getByTestId(`catalog-${memberId}`).getByText('Cleaner', { exact: true })
   await expect(role).toHaveCount(1)
   expect((await role.boundingBox())!.y).toBeGreaterThanOrEqual((await email.boundingBox())!.y + (await email.boundingBox())!.height)
-  await page.screenshot({ path: info.outputPath('account-setup-team-list-375.png'), fullPage: true })
+  await captureWholePage(page, info.outputPath('account-setup-team-list-375.png'))
 })
 
 // Requests and pricing checks from contract/1.9.6-74's ListingCatalog and OfferingEditor loaders.

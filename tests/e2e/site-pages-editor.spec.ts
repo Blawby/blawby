@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { seededTenant } from './seed/manifest'
@@ -281,7 +282,7 @@ test('Redirects shows its empty state and lists the 301 made through its form', 
     await expect(page.getByText(fromPath, { exact: true })).toBeVisible()
     await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
     await page.getByText(fromPath, { exact: true }).scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath('website-redirects-list-375.png') })
+    await captureWholePage(page, testInfo.outputPath('website-redirects-list-375.png'))
   } finally {
     const created = (await read()).find(entry => entry.from_path === fromPath)
     if (created) expect((await page.request.delete(`${api}/${created.id}`)).status()).toBe(200)

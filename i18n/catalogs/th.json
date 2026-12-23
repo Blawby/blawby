@@ -5006,6 +5006,7 @@
   "cms_metadata.today.group_has_a_consultation": "{group}มีนัดปรึกษา",
   "cms_metadata.today.a_consultation_for_count_clients": "การปรึกษาสำหรับลูกความ {count} คน | การปรึกษาสำหรับลูกความ {count} คน",
   "cms_metadata.today.group_moves_from_home_to_home": "{group}ย้ายจาก{from}ไป{to}",
+  "cms_metadata.today.group_checked_out": "{group}เช็คเอาท์แล้ว",
   "cms_metadata.today.group_checks_out": "{group}เช็คเอาท์",
   "cms_metadata.today.group_from_channel": "{group}จาก {channel}",
   "cms_metadata.today.group_wants_to_book": "{group}ต้องการจอง",

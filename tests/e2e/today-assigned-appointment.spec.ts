@@ -1,7 +1,7 @@
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type APIResponse } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
-import { dismissPreviewToolbar, openTenantPage, embeddedDashboardDocument } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, openTenantPage, embeddedDashboardDocument } from './helpers'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededSiteHeaders } from './test-env'
 import { seededTenant } from './seed/manifest'
@@ -57,7 +57,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
   const previousMode = await consultationMode()
   const dayDate = new Date(Date.now() + 2 * 86_400_000)
   const day = dayDate.toISOString().slice(0, 10)
-  const guestName = `Maya${Date.now()} Chen`
+  const guestName = `Maya Chen${Date.now()}`
   const guestFirstName = guestName.split(' ')[0]!
   try {
     // The consultation's host is this attorney, and publishing it needs their published profile.
@@ -129,8 +129,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const today = await body<BusinessToday>(await memberContext.request.get('/api/dashboard/today', { params: { org: SLUG } }), 200)
     expect([today.title, today.cards]).toEqual(['You have 1 request', [{
       id: `booking:${bookingId}`, // This read sends no viewer zone, as the released iOS app does not, so the time names the practice's zone (UTC here).
-      when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, icon: 'i-lucide-scale', done: null,
-      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: '' }, to: conversationPath, destination: null, draft: null,
+      when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, guest: { image_url: null, initial: guestFirstName.charAt(0) }, icon: 'i-lucide-scale', done: null,
+      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' }, to: conversationPath, destination: null, draft: null,
     }]])
 
     const memberPage = await memberContext.newPage()
@@ -145,7 +145,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(requestToday.locator('[data-testid^="today-section:"]')).toHaveCount(0)
     for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) {
       await requestToday.setViewportSize(size)
-      await requestToday.screenshot({ path: testInfo.outputPath(`stay-host-parity-legal-today-${size.width}.png`) })
+      await captureWholePage(requestToday, testInfo.outputPath(`stay-host-parity-legal-today-${size.width}.png`))
     }
     await requestToday.close()
     expect((await memberPage.goto(new URL(`${DASHBOARD}/locations`, baseURL!).href))?.status()).toBe(200)

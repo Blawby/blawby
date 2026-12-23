@@ -4973,6 +4973,7 @@
   "cms_metadata.today.group_has_a_consultation": "{group} a une consultation",
   "cms_metadata.today.a_consultation_for_count_clients": "Une consultation pour {count} client | Une consultation pour {count} clients",
   "cms_metadata.today.group_moves_from_home_to_home": "{group} passe de {from} à {to}",
+  "cms_metadata.today.group_checked_out": "{group} est reparti",
   "cms_metadata.today.group_checks_out": "{group} repart",
   "cms_metadata.today.group_from_channel": "{group} de {channel}",
   "cms_metadata.today.group_wants_to_book": "{group} souhaite réserver",

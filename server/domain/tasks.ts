@@ -22,7 +22,7 @@ import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQu
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { BOOKING_RECORDS_SQL, bookingDay, type BookedRecord } from '~/server/domain/requests'
-import { guestGroup } from '~/shared/dashboard-today'
+import { guestGroup, type TodayItem } from '~/shared/dashboard-today'
 import { checkedSubmission, checklistColumnsSql, checklistOf, lapsedTurnoverSql, resolveTaskChecklist, submissionBody, WITHOUT_CHECKLIST, type ChecklistColumns } from '~/server/domain/turnover-checklists'
 import type { ChecklistSubmission, HomeTurnoverChecklist, TaskChecklist } from '~/shared/turnover-checklist'
 
@@ -583,7 +583,7 @@ interface TaskPhoto { id: string; url: string; thumbnail_url: string; preview_ur
  * formatted here. Today draws its own cards (shared/dashboard-today.ts).
  */
 /** What a card about a task says to do next, on Today and in Tasks alike. */
-export interface TaskNextStep { title: string; detail: string }
+export type TaskNextStep = TodayItem['action']
 type TaskNextStepFacts = { manage: boolean; assignee: { name: string | null; you: boolean } | null; service: boolean } & (
   | { kind: 'turnover'; claimable: boolean; offered: boolean; confirmed: boolean; /** Its home's host has it: nobody accepts it. */ host_held: boolean; /** The card opens the job's conversation, not its record. */ conversation: boolean }
   | { kind: 'custom'; claimable: boolean; closable: boolean; notes: string | null }
@@ -593,12 +593,16 @@ type TaskNextStepFacts = { manage: boolean; assignee: { name: string | null; you
   | { kind: 'message_delivery'; conversation: boolean; /** The message a guest with no email will not get. */ unreached: string | null }
   | { kind: 'order_fulfillment' })
 
+/** The glyph a card about each kind of work ends in, where its action is not a message, an edit or the work's own Done. */
+export const TASK_GLYPHS: Record<TaskKind, TaskNextStep['icon']> = { turnover: 'i-lucide-brush-cleaning', maintenance: 'i-lucide-wrench', custom: 'i-lucide-list-checks', order_fulfillment: 'i-lucide-package',
+  booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-check', message_delivery: 'i-lucide-messages-square' }
+
 /** `detail` is a second line only for a fact the card does not show: what the person who gave the work wrote, or the message a guest is missing. */
 export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextStep {
   const tx = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.today.${key}`, values)
   const ct = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   const other = task.assignee && !task.assignee.you ? task.assignee.name?.trim().split(/\s+/)[0] || tx('a_teammate') : null
-  const step = (title: string, detail: string | null = null): TaskNextStep => ({ title, detail: detail ?? '' })
+  const step = (title: string, detail: string | null = null, icon = TASK_GLYPHS[task.kind]): TaskNextStep => ({ title, detail: detail ?? '', icon })
   switch (task.kind) {
     case 'turnover':
       if (task.claimable) return step(tx('available_to_accept'))
@@ -608,17 +612,17 @@ export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextS
       if (other) return step(ct(task.confirmed ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: other }))
       if (!task.manage && !task.confirmed && !task.host_held) return step(tx('accept_or_hand_it_back'))
       // The host's own job has nobody to message: it opens the job, where its Done is.
-      return step(tx(task.manage || task.host_held || !task.conversation ? 'open_the_job' : 'message_the_host'))
+      return task.manage || task.host_held || !task.conversation ? step(tx('open_the_job')) : step(tx('message_the_host'), null, 'i-lucide-messages-square')
     case 'custom':
       if (task.claimable) return step(tx('available_to_claim'))
       if (other) return step(tx('name_has_it', { name: other }))
-      return task.closable ? step(tx('mark_as_done'), task.notes) : step(ct('details'))
-    case 'maintenance': return other ? step(tx('name_has_it', { name: other })) : step(tx('mark_as_done'), task.notes)
+      return task.closable ? step(tx('mark_as_done'), task.notes, 'i-lucide-circle-check') : step(ct('details'))
+    case 'maintenance': return other ? step(tx('name_has_it', { name: other })) : step(tx('mark_as_done'), task.notes, 'i-lucide-circle-check')
     case 'booking_review': return step(tx('review_the_request'))
     // The business has nothing to answer in a change it proposed itself.
     case 'booking_change': return step(task.proposal ? changeStatus(task.proposal, task.service, locale) : tx('review_the_change'))
-    case 'message_delivery': return task.unreached ? step(tx('add_email'), task.unreached)
-      : step(task.conversation ? ct('open_conversation') : tx(task.service ? 'open_the_consultation' : 'open_booking'))
+    case 'message_delivery': return task.unreached ? step(tx('add_email'), task.unreached, 'i-lucide-pencil')
+      : task.conversation ? step(ct('open_conversation')) : step(tx(task.service ? 'open_the_consultation' : 'open_booking'), null, 'i-lucide-calendar-check')
     case 'order_fulfillment': return step(tx('open_order'))
   }
 }
@@ -1391,7 +1395,9 @@ export interface OpenWorkRow {
   /** Who added a task by hand; 1 when it was the viewer. */
   creator_name: string | null; created_by_viewer: number
   booking_id: string | null; booking_starts_at: string | null; booking_ends_at: string | null; booking_timezone: string | null; booking_unit: 'slot' | 'nights' | null
-  party_size: number | null; guest_name: string | null; product_kind: ProductKind | null; product_name: string | null; location_title: string | null
+  party_size: number | null; guest_name: string | null
+  /** The guest's account picture, for a card about them. */
+  guest_image_url: string | null; product_kind: ProductKind | null; product_name: string | null; location_title: string | null
   guest_conversation_id: string | null; viewer_seated: number
   /** The team conversation this job was posted in, when the viewer sits in it. */
   team_conversation_id: string | null
@@ -1419,7 +1425,9 @@ export function openWorkQuery(viewer: ViewerTerms, to: string, now: string): Bat
   return {
     query: `SELECT x.*, b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at, b.timezone AS booking_timezone,
         CASE WHEN b.id IS NULL THEN NULL WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS booking_unit, b.party_size,
-        json_extract(r.payload_json, '$.guest.name') AS guest_name, p.kind AS product_kind, COALESCE(sc.internal_name, p.name) AS product_name, l.title AS location_title,
+        json_extract(r.payload_json, '$.guest.name') AS guest_name,
+        CASE WHEN x.kind IN ('message_delivery', 'booking_change', '${PAYMENT_TASK_KIND}') THEN (SELECT u.image FROM user u WHERE u.id = r.user_id) END AS guest_image_url,
+        p.kind AS product_kind, COALESCE(sc.internal_name, p.name) AS product_name, l.title AS location_title,
         r.id AS guest_conversation_id, sc.offer_cleans_on_decline OR sc.offer_cleans_to_all AS show_cleaning_assignment,
         ${conversationMemberSql('r', viewer.user)} AS viewer_seated,
         (SELECT c.id FROM conversations c JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.user_id = ${viewer.user} AND seat.role = 'member'

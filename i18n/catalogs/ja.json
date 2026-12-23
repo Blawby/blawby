@@ -5006,6 +5006,7 @@
   "cms_metadata.today.group_has_a_consultation": "{group}の法律相談があります",
   "cms_metadata.today.a_consultation_for_count_clients": "依頼者{count}名の法律相談 | 依頼者{count}名の法律相談",
   "cms_metadata.today.group_moves_from_home_to_home": "{group}が{from}から{to}へ移動",
+  "cms_metadata.today.group_checked_out": "{group}がチェックアウトしました",
   "cms_metadata.today.group_checks_out": "{group}がチェックアウト",
   "cms_metadata.today.group_from_channel": "{channel}からの{group}",
   "cms_metadata.today.group_wants_to_book": "{group}が予約を希望しています",

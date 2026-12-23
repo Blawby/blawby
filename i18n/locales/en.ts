@@ -2410,6 +2410,7 @@ export default {
       "group_has_a_consultation": "{group} has a consultation",
       "a_consultation_for_count_clients": "A consultation for {count} client | A consultation for {count} clients",
       "group_moves_from_home_to_home": "{group} moves from {from} to {to}",
+      "group_checked_out": "{group} checked out",
       "group_checks_out": "{group} checks out",
       "message_guest": "Message {guest}",
       "added_by_name": "Added by {name}",

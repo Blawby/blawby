@@ -141,6 +141,13 @@ test('selected nights show the booking window without turning it into a manual b
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(url => url.pathname === editor)
   const date = localDay(2)
+  const calendarRead = `/api/dashboard/bookings/calendar?org=${slug}&unit=nights&product_id=${productId}&from=${date}&to=${localDay(3)}`
+  for (const [version, available] of [['1.9.7 (75)', true], ['1.9.8 (76)', false]] as const) {
+    const read = await page.request.get(calendarRead, { headers: { ...authRequestHeaders(baseURL!), 'x-blawby-app-version': version } })
+    await expectStatus(read, 200)
+    const { homes } = await read.json()
+    expect(homes[0].nights).toMatchObject([{ date, available, closed: false, booking_id: null }])
+  }
   await page.goto(`/dashboard/${slug}/calendar?view=homes&date=${date}`)
   await page.getByTestId(`night-${productId}-${date}`).click()
   await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()

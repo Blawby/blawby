@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { apiPath } from '@blawby/dashboard/host'
 import { networkFetch } from './network'
 import { apiBaseUrl, requestInit } from './auth'
@@ -17,6 +18,11 @@ function answered() {
     judging.clear()
   }, 0)
 }
+
+// The server stopped supporting this version of the app: every request is refused until it is updated.
+let updateRequired = false
+const versions = new Set<() => void>()
+export const useUpdateRequired = () => useSyncExternalStore(fn => { versions.add(fn); return () => { versions.delete(fn) } }, () => updateRequired)
 
 /** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message, its status and the body key it names as `field`. */
 export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {
@@ -50,6 +56,7 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
       // A refusal a form can override names its code, and the details it is said with.
       if (value?.data && typeof value.data === 'object') failure.data = value.data
       if (typeof value?.data?.code === 'string') failure.code = value.data.code
+      if (failure.code === 'APP_UPDATE_REQUIRED') { updateRequired = true; for (const fn of versions) fn() }
     }
     throw failure
   }

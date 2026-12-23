@@ -7,7 +7,8 @@ import { Text } from '../Typography'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
-import { DialogsHidden } from '../Dialog'
+import { DialogsHidden, useDialogOpen } from '../Dialog'
+import { KeyboardSpace } from '../KeyboardSpace'
 import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
 import { Offline, OfflineBanner } from '../Offline'
@@ -35,6 +36,9 @@ const autoOpen = (value: unknown) => {
   const opens = screen?.auto_open ?? auto_open
   return typeof opens === 'string' ? opens : undefined
 }
+
+/** The panes above the keyboard, whose own dialogs hold it while they are open. The tab bar and the shell's notices stay under it. */
+const PaneSpace = ({ children }: { children: React.ReactNode }) => <KeyboardSpace idle={useDialogOpen()}>{children}</KeyboardSpace>
 
 /**
  * The dashboard around every screen, on the web and in the apps: the workspace's tabs (a top bar from the tablet width, a bottom bar below it), the
@@ -341,9 +345,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
-      {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
+      <PaneSpace>{levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
         arrivingDocument={store.arriving} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-      </View>}
+      </View>}</PaneSpace>
     </View>
     {navFirst ? null : nav}
 

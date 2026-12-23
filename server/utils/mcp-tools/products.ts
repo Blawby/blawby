@@ -455,7 +455,7 @@ async function authorizeLocation(ctx: McpExecutorContext, locationId: string) {
 
 function mcpProduct(product: Product) {
   const value = Object.fromEntries(Object.keys(productMutationObject.properties).filter(field => Object.hasOwn(product, field)).map(field => [field, product[field as keyof Product]]))
-  return { ...value, variants: product.variants.map(variant => ({
+  return { ...value, kind: product.kind, variants: product.variants.map(variant => ({
     ...variant,
     prices: variant.prices.map(price => Object.fromEntries(Object.keys(priceObject.properties).map(field => [field, price[field as keyof typeof price]]))),
   })) }
@@ -601,7 +601,7 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       const response = { product: product! }
       if (!fields) return response
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
-      if ((product as Record<string, unknown>).kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
+      if (product!.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
       const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
       requireManager(access)
       return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), fields) }

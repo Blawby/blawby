@@ -16,20 +16,9 @@ export type {
   HomeCalendarOperation, HomeCalendarViewport, NightEditor,
 } from '../../../../shared/home-calendar-viewport'
 
+/** The night sheet while its nights are read: only what is already certain, never a control the read could take away. */
 export function nightSheetPreview(words: NightSheetWords | undefined, lead: string): CatalogScreenDocument | undefined {
-  if (!words) return undefined
-  return {
-    title: words.title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [],
-    cards: [
-      { id: 'night-price', label: words.price, card_style: 'tile' },
-      { id: 'night-minimum', label: words.minimum, card_style: 'tile' },
-    ],
-    rows: [
-      { id: 'dates', label: words.dates },
-      { id: 'availability', label: words.availability },
-      { id: 'custom', label: words.custom },
-    ],
-  }
+  return words && { title: words.title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [], rows: [] }
 }
 
 type DisplayNight = CalendarNight & { priceLabel: CalendarPriceLabel | null }
@@ -148,12 +137,11 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     }
   }
 
-  // A moved stay's parts read now replace the ones kept from before; parts of other stays outside this response are kept as its stays are.
+  // A moved stay's parts in the dates read now replace the ones kept from before; its parts outside them are kept, as stays are.
   const incomingParts = payload.segments ?? []
-  const restated = new Set([...incoming.keys(), ...incomingParts.map(part => part.booking_id)])
   const segments = new Map<string, CalendarStaySegment>()
   for (const before of trusted?.segments.values() ?? []) {
-    if (restated.has(before.booking_id) || (productIds.has(before.product_id) && reportedInWindow(before))) continue
+    if (productIds.has(before.product_id) && reportedInWindow(before)) continue
     if (before.check_in_date < limit.to && before.check_out_date >= limit.from) segments.set(before.segment_key, before)
   }
   for (const part of incomingParts) segments.set(part.segment_key, part)

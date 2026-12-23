@@ -2212,7 +2212,9 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     await updateStayHome(env, db, manager, cabin.id, { timezone: 'UTC', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
     await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
-    const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    // One start for the whole test: a run that crosses midnight UTC keeps its dates.
+    const started = Date.now()
+    const date = (offset: number) => new Date(started + offset * 86_400_000).toISOString().slice(0, 10)
     const submit = async (key: string, offset: number) => {
       const listing = await readPublicStayHome(db, ORG, cabin.id)
       const quote = await quoteStay(db, ORG, listing, { check_in_date: date(offset), check_out_date: date(offset + 2), adults: 2 })

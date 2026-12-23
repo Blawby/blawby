@@ -2,7 +2,7 @@ import { CHECK_IN_MESSAGE_TITLE } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { assignedOperationsRoles, isOrganizationRole, organizationRoleDefinitions, roleMatchesSql, rolesAllowing, rolesForVertical, workspaceManagementRoles } from '~/utils/organization-access'
+import { assignedOperationsRoles, isOrganizationRole, organizationRoleDefinitions, roleMatchesSql, rolesAllowing, rolesForVertical, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
@@ -1390,6 +1390,8 @@ export interface OpenWorkRow {
   product_id: string | null; location_id: string | null; title: string | null; timezone: string; starts_at: string | null; due_at: string | null
   claim_role: string | null; notes: string | null; assigned_member_id: string | null; accepted_member_id: string | null; assignee_name: string | null; assigned_to_viewer: number
   can_claim: number
+  /** 1 when it is this viewer's to do (`viewerDoesSql`). */
+  viewer_does: number
   host_held: number
   show_cleaning_assignment: number | null
   /** Who added a task by hand; 1 when it was the viewer. */
@@ -1419,8 +1421,43 @@ export interface OpenWorkRow {
 /** An untimed job's day is its booking's: a clean after the checkout. */
 const UNTIMED_JOB_DAY_SQL = 'b.ends_at'
 
+/** The open tasks a viewer reads as work, for one bound `now`. What a booking still has to pay is read only by the people who manage the business, as its payments are. */
+const openWorkSql = (viewer: ViewerTerms, kinds: string) => `t.organization_id = ${viewer.organization} AND t.status = 'open'
+          -- A turnover whose next guests have arrived is no longer open work (Not marked done).
+          AND NOT ${lapsedTurnoverSql('t', '?')}
+          AND ((t.kind IN (${kinds}) AND ${taskScopeSql('t', () => viewer)})
+            OR (t.kind = '${PAYMENT_TASK_KIND}' AND ${viewer.role ? roleMatchesSql(viewer.role, workspaceManagementRoles) : '0'}))`
+const OPEN_WORK_KINDS = `'turnover', 'message_delivery', 'booking_change', 'custom', 'maintenance', 'order_fulfillment'`
+
+/** Whether open work is the viewer's to do, so Today gives it a card of its own: theirs, theirs to take, or nobody's for a manager. Another person's job is not. */
+const viewerDoesSql = (viewer: ViewerTerms) => `CASE t.kind
+  WHEN 'turnover' THEN t.assigned_member_id IS ${viewer.member} OR (t.claim_role IS NOT NULL AND (t.accepted_member_id IS NULL OR t.accepted_member_id IS NOT t.assigned_member_id) AND ${viewerCanClaimSql('t', viewer.user)})
+  WHEN 'custom' THEN t.assigned_member_id IS ${viewer.member} OR (t.assigned_member_id IS NULL AND (${viewer.organizationWide} = 1 OR t.claim_role IS NOT NULL))
+  WHEN 'maintenance' THEN t.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
+  WHEN 'order_fulfillment' THEN t.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
+  ELSE 1 END`
+
+/**
+ * The businesses where a person has work overdue or due today: the dot on the Today tab. It is the work Today's own cards list, by the same
+ * scope (`openWorkSql`) and the same rule of whose it is (`viewerDoesSql`), with the bookings waiting for an answer. `members` is SQL over the
+ * member row `worker`.
+ */
+export function prepareTodayWork(members: BatchQuery, now: Date) {
+  const viewer: ViewerTerms = { organization: 'worker.organizationId', user: 'worker.userId', member: 'worker.id', role: 'worker.role', organizationWide: roleMatchesSql('worker.role', workspaceOperationsRoles) }
+  return {
+    query: { query: `SELECT worker.organizationId AS organization_id, t.timezone,
+        MIN(CASE WHEN t.kind IN ('message_delivery', 'booking_change', 'booking_review', 'order_fulfillment') THEN ''
+          WHEN t.kind = 'turnover' THEN COALESCE(t.starts_at, t.due_at, (SELECT b.ends_at FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = ${jobBookingIdSql('t')}))
+          ELSE COALESCE(t.starts_at, t.due_at, '') END) AS at
+      FROM member worker JOIN tasks t ON ${openWorkSql(viewer, `${OPEN_WORK_KINDS}, 'booking_review'`)} AND ${viewerDoesSql(viewer)}
+      WHERE ${members.query} GROUP BY worker.organizationId, t.timezone`, params: [now.toISOString(), ...members.params ?? []] } satisfies BatchQuery,
+    /** The ids of those businesses. A day is the work's own, on its clock. */
+    read: (result: D1Result) => new Set((result.results as Array<{ organization_id: string; timezone: string; at: string | null }>)
+      .filter(({ at, timezone }) => at !== null && (at === '' || localDateAt(new Date(at), timezone) <= localDateAt(now, timezone))).map(row => row.organization_id)),
+  }
+}
+
 export function openWorkQuery(viewer: ViewerTerms, to: string, now: string): BatchQuery {
-  // What a booking still has to pay is read only by the people who manage the business, as its payments are.
   const wideTo = `${addLocalDays(to, 1)}T23:59:59.999Z`
   return {
     query: `SELECT x.*, b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at, b.timezone AS booking_timezone,
@@ -1438,7 +1475,7 @@ export function openWorkQuery(viewer: ViewerTerms, to: string, now: string): Bat
           ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
           CASE WHEN t.kind IN ('custom', 'maintenance') AND t.assigned_member_id = ${viewer.member} THEN t.notes END AS notes,
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
-          t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer,
+          t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer, ${viewerDoesSql(viewer)} AS viewer_does,
           (SELECT u.name FROM user u WHERE u.id = t.created_by_user_id) AS creator_name, COALESCE(t.created_by_user_id = ${viewer.user}, 0) AS created_by_viewer,
           CASE t.kind WHEN 'message_delivery' THEN CASE t.subject_type WHEN 'booking' THEN t.subject_id ELSE g.booking_id END
             WHEN 'booking_change' THEN t.subject_id ELSE ${jobBookingIdSql('t')} END AS booking_id,
@@ -1448,12 +1485,7 @@ export function openWorkQuery(viewer: ViewerTerms, to: string, now: string): Bat
         FROM tasks t
         LEFT JOIN scheduled_guest_messages g ON t.kind = 'message_delivery' AND g.organization_id = t.organization_id AND g.id = t.subject_id
         LEFT JOIN orders o ON t.kind = 'order_fulfillment' AND o.organization_id = t.organization_id AND o.id = t.subject_id
-        WHERE t.organization_id = ${viewer.organization} AND t.status = 'open'
-          -- A turnover whose next guests have arrived is no longer open work (Not marked done).
-          AND NOT ${lapsedTurnoverSql('t', '?')}
-          AND ((t.kind IN ('turnover', 'message_delivery', 'booking_change', 'custom', 'maintenance', 'order_fulfillment')
-            AND ${taskScopeSql('t', () => viewer)})
-            OR (t.kind = '${PAYMENT_TASK_KIND}' AND ${viewer.role ? roleMatchesSql(viewer.role, workspaceManagementRoles) : '0'}))) x
+        WHERE ${openWorkSql(viewer, OPEN_WORK_KINDS)}) x
       LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id
       -- A clean is of the home it was made for: a guest who changed homes leaves one behind.
       LEFT JOIN products p ON p.organization_id = x.organization_id AND p.id = COALESCE(CASE WHEN x.kind = 'turnover' THEN x.product_id END, b.product_id, x.product_id)

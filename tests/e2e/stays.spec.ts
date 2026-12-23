@@ -1282,11 +1282,11 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   test.setTimeout(180_000)
   const { slug, call, productId, request, organizationId } = await createStayHome(page, baseURL!)
   const prior = await call<{ booking_id: string }>('create_product_booking', {
-    product_id: productId, idempotency_key: `${slug}-departing`, check_in_date: localDay(-2), check_out_date: localDay(0), adults: 1, guest_name: 'Bruno Costa', total_minor: 10000,
+    product_id: productId, idempotency_key: `${slug}-departing`, check_in_date: localDay(-2), check_out_date: localDay(0), adults: 1, guest_name: 'Bruno Costa', guest_email: 'bruno.costa@playwright.example', total_minor: 10000,
   })
   expect(prior.error).toBeNull()
   const arrival = await call<{ booking_id: string }>('create_product_booking', {
-    product_id: productId, idempotency_key: `${slug}-arriving`, check_in_date: localDay(0), check_out_date: localDay(2), arrival_time: '01:00', adults: 2, guest_name: 'Ana Torres', total_minor: 10000,
+    product_id: productId, idempotency_key: `${slug}-arriving`, check_in_date: localDay(0), check_out_date: localDay(2), arrival_time: '01:00', adults: 2, guest_name: 'Ana Torres', guest_email: 'ana.torres@playwright.example', total_minor: 10000,
   })
   expect(arrival.error).toBeNull()
   const detail = await call<{ record: { starts_at: string; timezone: string; readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
@@ -1308,6 +1308,31 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(checkout.getByTestId(`line:departure:${prior.data!.booking_id}`)).toHaveText(`Cliff Cabin · Clean scheduled with ${name}`)
   await checkout.scrollIntoViewIfNeeded()
   await captureWholePage(page, info.outputPath('today-turnover-375.png'))
+  // Both stays are owed in full, so the Today tab carries its dot. Once each reservation records the money it was paid outside Blawby, the cards and the dot are gone.
+  const dot = page.getByTestId('dashboard-nav-today-work')
+  const unpaid = (booking: typeof prior) => page.getByTestId(`today-item:unpaid:${booking.data!.booking_id}`)
+  const owed = async () => {
+    const today = await request.get('/api/dashboard/today', { params: { org: slug } })
+    await expectStatus(today, 200)
+    return ((await today.json()) as { cards: Array<{ id: string }> }).cards.map(card => card.id).filter(id => id.startsWith('unpaid:')).sort()
+  }
+  await expect.poll(owed).toEqual([arrival, prior].map(booking => `unpaid:${booking.data!.booking_id}`).sort())
+  await page.reload()
+  await expect(unpaid(prior)).toContainText('Message Bruno')
+  await expect(dot).toBeVisible()
+  await captureWholePage(page, info.outputPath('today-dot-375.png'))
+  for (const booking of [prior, arrival]) {
+    await page.goto(`/dashboard/${slug}/bookings/${booking.data!.booking_id}/payment`)
+    await page.locator('#dashboard-panel-booking-payment').getByRole('textbox', { name: 'Amount', exact: true }).fill('100')
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/bookings/${booking.data!.booking_id}`)
+  }
+  await page.goto(`/dashboard/${slug}`)
+  await expect(unpaid(prior)).toHaveCount(0)
+  await expect(unpaid(arrival)).toHaveCount(0)
+  await expect(checkout).toBeVisible()
+  await expect(dot).toHaveCount(0)
+  await captureWholePage(page, info.outputPath('today-dot-cleared-375.png'))
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Taipei' })
   await page.reload()
   await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM Thailand Time')

@@ -293,7 +293,7 @@ function accountShellPane(event: H3Event): AccountPane<NonNullable<DashboardFirs
       const unreadQueries = unread.queries.map(query => withViewer({ query: `SELECT (${member.query}) AS user_id`, params: member.params }, query))
       return { queries: [...workspaces.queries, ...unreadQueries], async read(session, rows) {
         const { organizations } = await workspaces.read(rows.slice(0, workspaces.queries.length))
-        return { user_id: session.user.id, workspaces: organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })),
+        return { user_id: session.user.id, workspaces: organizations.map(({ id, name, slug, image_url, has_today_work, workspace }) => ({ id, name, slug, image_url, has_today_work, workspace })),
           unread: unread.read(rows.slice(workspaces.queries.length)) }
       } }
     } }

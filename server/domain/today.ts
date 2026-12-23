@@ -6,7 +6,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -85,6 +85,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const tasks = input.native ? prepareTaskList(input.native.query, now) : null
   // The document only gates on whether there are homes and whether one syncs; installed native clients read the homes themselves.
   const homes = input.document && !input.stayEditorHomes ? null : prepareStayHomesDocument(null)
+  const work = prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, now)
   const queries = [
     membership,
     withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: range === 'today', includePayments: true })),
@@ -108,7 +109,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       FROM bookings b INDEXED BY bookings_org_starts_idx
       WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, wideTo, wideTo, wideFrom] }),
     ...(input.document
-      ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
+      ? [...(range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : []), withViewer(membership, work.query)]
       : [
           ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
           withViewer(membership, taskAssigneesQuery(managed)),
@@ -121,6 +122,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
     const presence = !input.document ? null : homeRows[0]!.results[0] as { has_homes: number; connected: number }
     return presentToday(results.slice(0, count), input, {
+      work,
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
       homes: homes ? homes.read(homeRows.slice(presence ? 1 : 0)) : null,
       hasHomes: presence ? presence.has_homes === 1 : false,
@@ -132,7 +134,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 async function presentToday(
   [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
-  context: { tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
+  context: { work: ReturnType<typeof prepareTodayWork>; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; connectedHome: boolean },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
@@ -324,7 +326,7 @@ async function presentToday(
     if (work.kind === 'custom') {
       // A task someone added: the viewer's, or nobody's for an owner or admin; closed in one tap from its card.
       const available = !manage && work.claim_role !== null && work.assigned_member_id === null
-      if (!(available || work.assigned_to_viewer || (work.assigned_member_id === null && manage))) continue
+      if (!work.viewer_does) continue
       if (day === null ? range !== 'today' : range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone)) continue
       if (!work.title) throw new Error(`Task ${work.id} has no title`)
       const late = range === 'today' && day !== null && day < today(work.timezone)
@@ -339,7 +341,7 @@ async function presentToday(
     }
     if (work.kind === 'order_fulfillment') {
       // A paid order is today's work from the moment it is paid until it is sent or collected, as Shopify lists unfulfilled orders; its conversation holds the order panel.
-      if (range !== 'today' || !(work.assigned_to_viewer || manage)) continue
+      if (range !== 'today' || !work.viewer_does) continue
       if (work.order_number === null || !work.order_conversation_id) throw new Error(`Order task ${work.id} has no order`)
       const buyer = first(work.order_guest_name) ?? platformText(locale, 'cms_metadata.today.the_buyer')
       const dueDay = work.due_at ? localDateAt(new Date(work.due_at), work.timezone) : null
@@ -355,7 +357,7 @@ async function presentToday(
     }
     if (work.kind === 'maintenance') {
       // A repair: its person's card, which they close in one tap, and every repair for the people who manage the business.
-      if (!work.assigned_to_viewer && !manage) continue
+      if (!work.viewer_does) continue
       if (day === null ? range !== 'today' : range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone)) continue
       if (!work.title) throw new Error(`Maintenance job ${work.id} has no title`)
       const formatCalendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -424,7 +426,7 @@ async function presentToday(
         claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
       continue
     }
-    if (!work.assigned_to_viewer) {
+    if (!work.viewer_does) {
       const held = work.kind === 'turnover' && work.booking_id ? byBooking.get(work.booking_id) : undefined
       if (held?.day === day && !held.id.startsWith('staying:')) held.action = clean(false)
       continue
@@ -568,6 +570,7 @@ async function presentToday(
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds,
     ),
+    has_today_work: context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),

@@ -77,7 +77,8 @@ export function timedItinerary(record: DashboardBookingDetails, code: string): C
  */
 /** The page that rendered a screen, when it is one of this business's dashboard pages (the conversation's reservation panel, say); else the booking's own page. */
 export function bookingScreenBase(event: H3Event, slug: string, bookingId: string, requested: unknown = getQuery(event).back) {
-  return typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
+  const today = `/dashboard/${encodeURIComponent(slug)}`
+  return requested === today || typeof requested === 'string' && requested.startsWith(today + '/') && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
 }
 
 /** What a screen of a reservation draws from: the staff read of the booking, its id, the query of the document path it is drawn at and its own rows. */

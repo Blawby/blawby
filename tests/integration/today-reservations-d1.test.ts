@@ -9,7 +9,7 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { createTables } from './support/table-product.ts'
-import { cancelStay, createStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, recordStayPayment, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
@@ -25,6 +25,7 @@ import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/t
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import accountOrganizationsRoute from '../../server/api/account/organizations.get.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { bookingScreenEndpoint, catalogScreenDocumentSchema, teamScreenEndpoint } from '../../shared/catalog-screen.ts'
@@ -98,6 +99,7 @@ async function boot(calendarInstant?: Date) {
     if (calendarInstant && event.url.pathname === '/api/dashboard/bookings/calendar') event.context.__requestNow = calendarInstant
   })
   app.get('/api/dashboard/today', todayRoute)
+  app.get('/api/account/organizations', accountOrganizationsRoute)
   app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/dashboard/bookings', bookingsRoute)
   app.get('/api/dashboard/bookings/:booking_id', bookingRoute)
@@ -547,6 +549,19 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       visit(screen.layout.body)
       return ['title', 'line', 'action-title', 'action-detail'].map(part => words.get(`${part}:task:${id}`))
     }
+    // The dot on the Today tab, as the shell, Today and Tasks each answer it.
+    const dot = async (org: Org, bearer = token!) => {
+      const read = async (path: string) => {
+        const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, { headers: { authorization: `Bearer ${bearer}`, origin: 'https://proof.example' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+        assert.equal(response.status, 200, await response.clone().text())
+        return response.json()
+      }
+      const { organizations } = await read('/api/account/organizations') as { organizations: Array<{ slug: string; has_today_work: boolean }> }
+      return [organizations.find(entry => entry.slug === org)?.has_today_work, (await read(`/api/dashboard/today?document=true&org=${org}`) as { has_today_work: boolean }).has_today_work,
+        (await read(`/api/dashboard/today?document=true&view=tasks&org=${org}`) as { has_today_work: boolean }).has_today_work]
+    }
+    const on = [true, true, true], off = [false, false, false]
+    assert.deepEqual(await dot('law'), off)
     const task = async (kind: string, bookingId: string) => String(await db.prepare("SELECT id FROM tasks WHERE kind = ? AND status = 'open' AND ? IN (subject_id, (SELECT booking_id FROM scheduled_guest_messages g WHERE g.id = subject_id))").bind(kind, bookingId).first('id'))
 
     // The firm proposed Eva another time: it has nothing to accept or decline.
@@ -564,6 +579,8 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.deepEqual(await card('law', proposal, token!, 'upcoming'), ['Change proposed to Eva', 'Estate Planning Consultation', 'Change proposal waiting on the client', undefined])
     const proposed = (await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)
     assert.deepEqual([proposed?.headline, proposed?.action], ['Change proposed to Eva', { title: 'Change proposal waiting on the client', detail: '', icon: 'i-lucide-calendar-check' }])
+
+    assert.deepEqual(await dot('law'), on)
 
     // A consultation whose name was left blank is still about a client and a consultation.
     await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.name', '') WHERE organization_id = 'law' AND booking_id = ?").bind(evaId).run()
@@ -600,7 +617,9 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.deepEqual(await card('inn', contact), ['Add Diana’s email', 'Seaview Cottage', 'Add email', 'Welcome'])
     const asked = (await today('inn', 'today')).cards.find(item => item.id === `task:${contact}`)
     assert.deepEqual([asked?.headline, asked?.line, asked?.action, asked?.to],
-      ['Add Diana’s email', 'Seaview Cottage', { title: 'Add email', detail: 'Welcome' }, `/dashboard/inn/bookings/${stay.id}/guest?${new URLSearchParams({ back: '/dashboard/inn' })}`])
+      ['Add Diana’s email', 'Seaview Cottage', { title: 'Add email', detail: 'Welcome', icon: 'i-lucide-pencil' }, `/dashboard/inn/bookings/${stay.id}/guest?${new URLSearchParams({ back: '/dashboard/inn' })}`])
+    // It is the owner's to do today; the cleaner's own job is days away.
+    assert.deepEqual([await dot('inn'), await dot('inn', miaToken)], [on, off])
     // Nothing failed, so the day counts it as a task.
     assert.equal((await today('inn', 'today')).title, 'You have 1 task')
     // The welcome fell due while she could not be reached; with her email it is planned as her booking would have planned it, and goes.
@@ -613,6 +632,20 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.equal((await today('inn', 'today')).cards.some(item => item.id === `task:${contact}`), false)
     await sendDueOutbox(db, env, 'inn', due)
     assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'sent' }])
+
+    assert.deepEqual(await dot('inn'), off)
+
+    // Noah arrives today owing his stay: once what he paid elsewhere is recorded, nothing is left for today.
+    const arrives = localDateAt(new Date(), ZONE)
+    const noah = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'noah', check_in_date: arrives, check_out_date: addLocalDays(arrives, 1), adults: 1, guest_name: 'Noah Kim', guest_email: 'noah@proof.example', total_minor: 15_000 })
+    await events.drain(env, 'stay.changed')
+    const owing = async () => (await today('inn', 'today')).cards.find(item => item.id === `unpaid:${noah.id}`)
+    const owed = await owing()
+    assert.deepEqual([owed?.headline, owed?.guest, owed?.action.title], ['Noah’s stay balance is unpaid', { image_url: null, initial: 'N' }, 'Message Noah'])
+    assert.deepEqual(await dot('inn'), on)
+    await recordStayPayment(db, env, manager, noah.id, { amount_minor: 15_000, method: 'cash', paid_on: arrives, idempotency_key: 'noah-cash' })
+    assert.equal(await owing(), undefined)
+    assert.deepEqual(await dot('inn'), off)
 
     // Mia is the cottage's host, so its clean is hers with nothing to accept, and the owner reads that she has it.
     const clean = await task('turnover', stay.id)

@@ -4691,6 +4691,8 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
     await expect(page).toHaveURL(new RegExp(`/bookings/${bookingId}/guest`))
     await page.getByLabel(/^Email/).fill('clara.weiss@playwright.example')
     await page.getByTestId('catalog-save').click()
+    // Saving returns to Today, where the card was opened.
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}`)
     await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ template_title: 'Check-in instructions', status: 'sent' }])
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
     await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)

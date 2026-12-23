@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
-import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_GLYPHS, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
+import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, prepareTodayWork, TASK_GLYPHS, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { tasksAgendaScreen } from '~/server/utils/agenda-layout'
 import { bookingColumns } from '~/server/utils/booking-detail-screen'
@@ -14,6 +14,7 @@ import type { TodayItem } from '~/shared/dashboard-today'
 import { platformText } from '~/shared/platform-locales'
 import { taskCollectionPath } from '~/shared/task-form'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { requestNow } from '~/server/utils/request-scope'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { localDateAt } from '~/utils/timezone'
 
@@ -76,8 +77,9 @@ export function tasksListPane(event: H3Event, slug: string, query: Record<string
   const list = parseTaskListQuery(query)
   const origin = historyBack(tasksPath(slug), list, query.back)
   const plan = prepareTaskList(list, undefined, applicationLocale(event))
-  return { slug, statements: plan.queries, read: async ({ env, organization, rows, session }) => ({ session_id: session.session.id,
-    screen: taskList(event, slug, organization.id, list, await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event }))), origin) }) }
+  const work = prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, requestNow(event))
+  return { slug, statements: [...plan.queries, work.query], read: async ({ env, organization, rows, session }) => ({ session_id: session.session.id, has_today_work: work.read(rows.at(-1)!).has(organization.id),
+    screen: taskList(event, slug, organization.id, list, await plan.read(rows.slice(0, plan.queries.length), await taskViewer(memberAccessPrincipal(organization, { env, event }))), origin) }) }
 }
 
 /** One task, and the forms that close, skip, decline or edit it, over the tasks API; one batch each. */

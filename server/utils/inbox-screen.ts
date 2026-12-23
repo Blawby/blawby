@@ -367,7 +367,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   const heading: Node[] = [{ ...label('quick-replies-title', title, under === undefined ? 'pushedTitle' : 'heading'), role: 'heading' }]
   const create: Node | null = access.manage && !conversationId ? { ...group('row', 'quick-reply-new', 'create', [
     { kind: 'icon', id: 'quick-reply-new-icon', style: 'createIcon', icon: 'i-lucide-pencil', symbol: 'pencil' }, label('quick-reply-new-label', t('create'), 'createLabel'),
-  ]), action: detail('new'), accessibility_label: t('new_quick_reply') } : null
+  ]), action: detail('new'), accessibility_label: t('create') } : null
   const variableLabels = messageVariableLabels(organization.vertical)
   const scope = scheduleWords(organization.vertical)
   const offered = (rows[1]!.results[0] as { count: number }).count
@@ -511,7 +511,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId)) + '?' + new URLSearchParams({ org: slug })
   // It returns to the list it was opened from: under Messaging settings, or the conversation's Manage list.
   const returnTo = quickRepliesLink(slug, under ? { ...under, manage: true } : { inbox: inboxScreenFilters(new URLSearchParams(fromSettings)) }).to
-  const remove = text('delete_template')
+  const remove = text('delete_quick_reply')
+  const title = text(creating ? 'new_quick_reply' : 'edit_quick_reply')
   const field = (key: string, label: string, kind: CatalogField['kind'], value: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value, kind, optional: false, ...extra })
   const vertical = organization.vertical
   const lodging = vertical === 'lodging'
@@ -525,7 +526,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   ]
   const common: CatalogScreenDocument = {
     // Saving an existing reply waits for a change.
-    title: text('edit_template'), presentation: dashboardPresentation, save_label: text('save'), require_valid_save: true, ...!creating && { allow_unchanged: false }, fields: writing,
+    title, presentation: dashboardPresentation, save_label: text('save'), require_valid_save: true, ...!creating && { allow_unchanged: false }, fields: writing,
     rows: [],
     ...template && { footer_action: { id: 'delete', label: remove,
       action: { kind: 'request', label: remove, return_to: returnTo, requests: [{ path, method: 'DELETE', body: { version: template.version } }],
@@ -593,10 +594,10 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
         .map(rule => ({ ...rule, template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) })),
     ] }
   return finishCatalogDocument(event, { ...form, fields, steps: [
-    { id: 'edit', title: text('edit_template'), progress: '', next_label: text('next'), fields: writing.map(item => item.key) },
-    { id: 'review', title: text('review_template'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
+    { id: 'edit', title, progress: '', next_label: text('next'), fields: writing.map(item => item.key) },
+    { id: 'review', title: text('review_quick_reply'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
       review: { edit_label: text('edit'), apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close'), rows: [
-        { id: 'template', label: text('edit_template'), step: 'edit', value: { field: 'title' } },
+        { id: 'template', label: text('edit_quick_reply'), step: 'edit', value: { field: 'title' } },
         // Which homes and channels a reply is for is part of its schedule: without one it is for all of them.
         { id: 'offerings', label: text(`schedule_${scope}_choose`), value: { field: 'schedule.product_ids', count: text('value_1_selected', { value_1: '{count}' }) },
           sheet: { title: text(`schedule_${scope}_choose`), fields: ['schedule.product_ids'] },

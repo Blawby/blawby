@@ -343,7 +343,11 @@ async function saveQuickReplies(home: Home, q: string) {
     await call('POST', `/api/dashboard/message-templates?${q}`, { title: reply.title, body: reply.body, schedule: reply.schedule && { ...reply.schedule, product_ids: [home.product_id] } }, [201])
   }
   const path = `/dashboard/${DEMO.slug}/messages/settings/quick-replies`
-  const page = JSON.stringify((await call('GET', `/api/dashboard/message-templates?${new URLSearchParams({ path })}`)).data)
+  // A card's schedule is one line in two inks: its node's text, then its child's.
+  type Line = { text?: string; children?: Line[] }
+  const said = (line: Line): string => (line.text ?? '') + (line.children ?? []).map(said).join('')
+  const { screen } = (await call<{ screen: { layout: { body: Line } } }>('GET', `/api/dashboard/message-templates?${new URLSearchParams({ path })}`)).data
+  const page = said(screen.layout.body)
   if (!QUICK_REPLIES.every(reply => page.includes(reply.title)) || !page.includes('1 home · Scheduled · 1 day before check-in at 10:00 AM')) {
     throw new StepError('Manage quick replies did not list both quick replies with the scheduled one\'s time')
   }

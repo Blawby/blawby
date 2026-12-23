@@ -4112,9 +4112,10 @@ test.describe('dashboard pane hierarchy', () => {
     await page.setViewportSize(PHONE)
     const replies = `/dashboard/${restaurant.slug}/messages/settings/quick-replies`
     await open(page, replies)
-    await page.getByRole('link', { name: 'New quick reply', exact: true }).click()
-    const form = page.getByRole('dialog', { name: 'Edit template', exact: true })
-    const reviewing = page.getByRole('dialog', { name: 'Review template', exact: true })
+    await page.getByRole('link', { name: 'Create', exact: true }).click()
+    const form = page.getByRole('dialog', { name: 'New quick reply', exact: true })
+    const editing = page.getByRole('dialog', { name: 'Edit quick reply', exact: true })
+    const reviewing = page.getByRole('dialog', { name: 'Review quick reply', exact: true })
     const edit = (label: string) => reviewing.getByRole('button', { name: `Edit, ${label}`, exact: true })
     // The shown choice is the one whose stored value the form document holds, read through the document's own endpoint.
     const formDocument = await page.request.get('/api/dashboard/message-templates/new', { params: { org: restaurant.slug, view: 'form' } })
@@ -4147,8 +4148,8 @@ test.describe('dashboard pane hierarchy', () => {
       schedule: { trigger: 'check_in', offset_hours: -1, product_ids: [table.id] } })
 
     await open(page, `${replies}/${created!.id}`)
-    await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
-    await form.getByRole('button', { name: 'Next', exact: true }).click()
+    await editing.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
+    await editing.getByRole('button', { name: 'Next', exact: true }).click()
     await edit('Scheduled for').click()
     // A custom time opens beneath the other choices, so it can still be changed for one of them or taken off.
     await expect(custom.getByRole('radio', { name: 'Custom time', exact: true })).toBeChecked()
@@ -4168,14 +4169,14 @@ test.describe('dashboard pane hierarchy', () => {
       schedule: { trigger: 'check_out', offset_days: 0, local_time: '09:30', product_ids: [table.id] } })
 
     await open(page, `${replies}/${created!.id}`)
-    await form.getByRole('button', { name: 'Next', exact: true }).click()
+    await editing.getByRole('button', { name: 'Next', exact: true }).click()
     // A confirmation that is cancelled returns focus to the control that opened it.
     await reviewing.getByTestId('catalog-delete').click()
-    await page.getByRole('dialog', { name: 'Delete template', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(page.getByRole('dialog', { name: 'Delete template', exact: true })).toHaveCount(0)
+    await page.getByRole('dialog', { name: 'Delete quick reply', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Delete quick reply', exact: true })).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => { const at = document.activeElement; const opener = document.querySelector('[data-testid="catalog-delete"]'); return at === opener ? 'catalog-delete' : `${at?.getAttribute('role')}|tabindex ${at?.getAttribute('tabindex')}|${at?.textContent?.slice(0, 40)}|opener disabled ${opener?.getAttribute('aria-disabled')}` })).toBe('catalog-delete')
     await reviewing.getByTestId('catalog-delete').click()
-    await page.getByRole('dialog', { name: 'Delete template', exact: true }).getByTestId('catalog-confirm').click()
+    await page.getByRole('dialog', { name: 'Delete quick reply', exact: true }).getByTestId('catalog-confirm').click()
     await expect(reviewing).toBeHidden()
     expect((await list()).some(template => template.id === created!.id)).toBe(false)
   })
@@ -4195,8 +4196,8 @@ test.describe('dashboard pane hierarchy', () => {
       await page.setViewportSize(PHONE)
       const replies = `/dashboard/${tenant.slug}/messages/settings/quick-replies`
       await open(page, `${replies}/new`)
-      const form = page.getByRole('dialog', { name: 'Edit template', exact: true })
-      const reviewing = page.getByRole('dialog', { name: 'Review template', exact: true })
+      const form = page.getByRole('dialog', { name: 'New quick reply', exact: true })
+      const reviewing = page.getByRole('dialog', { name: 'Review quick reply', exact: true })
       const edit = (label: string) => reviewing.getByRole('button', { name: `Edit, ${label}`, exact: true })
       await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
       await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Hey ')

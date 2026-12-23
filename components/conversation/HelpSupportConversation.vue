@@ -127,7 +127,6 @@
           v-if="activeEscalation"
           :description="t(signedIn ? 'cms.support_reply_in_messages' : 'cms.authoring_send_the_details_here_and_the_team_will_follow_up_by_email')"
           :submit-label="t('cms.authoring_send_support_request')"
-          :source="HELP_FORM_SOURCE"
           route-context="/help"
           :initial-topic="activeEscalation.escalation.topic"
           :initial-message="activeEscalation.escalation.message"
@@ -145,7 +144,6 @@ import { $fetch } from 'ofetch'
 import { renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils/markdown'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { authClient } from '~/lib/auth-client'
-import { HELP_FORM_SOURCE } from '~/shared/messages-contract'
 
 const DOMPurify = import.meta.client ? await loadDomPurify() : { sanitize: sanitizeHtmlForSsr }
 

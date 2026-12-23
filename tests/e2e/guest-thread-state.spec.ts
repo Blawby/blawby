@@ -4,7 +4,7 @@ import type {
   InboxRow,
 } from '../../server/domain/guest-threads/types'
 import { authRequestHeaders, loginAs } from './helpers/auth'
-import { seededTenant } from './seed/manifest'
+import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, seededSiteHeaders, testBaseUrl } from './test-env'
 import { HELP_FORM_SOURCE, type ConversationEntry, type ConversationHeader, type ConversationPage } from '../../shared/messages-contract'
 
@@ -196,22 +196,22 @@ test('a case sent from the help page is under Support, and its sender reads the 
   // The host of another business, asking for help while signed in.
   const host = await playwright.request.newContext({ baseURL })
   try {
-    await Promise.all([loginAs(owner, baseURL, ownerId), loginAs(host, baseURL, foreignOwnerId)])
+    await Promise.all([loginAs(owner, baseURL), loginAs(host, baseURL, foreignOwnerId)])
     const nonce = crypto.randomUUID().slice(0, 8)
-    const send = async (from: APIRequestContext, name: string, source: string) => {
-      const sent = await from.post('/api/public/contact', { headers: seededSiteHeaders('experience'),
-        data: { name, email: `support-${nonce}@playwright.example`, topic: 'Calendar', message: `Support filter proof ${nonce}`, source } })
+    const send = async (from: APIRequestContext, name: string, path: string) => {
+      const sent = await from.post(path, { data: { name, email: `support-${nonce}@playwright.example`, topic: 'Calendar', message: `Support filter proof ${nonce}`, source: HELP_FORM_SOURCE } })
       await expectStatus(sent, 201)
       return (await sent.json() as { conversation_id: string }).conversation_id
     }
-    const helped = await send(host, `Hana ${nonce}`, HELP_FORM_SOURCE)
-    const asked = await send(guest, `Gus ${nonce}`, 'contact_page')
+    const helped = await send(host, `Hana ${nonce}`, '/api/public/help/contact')
+    // The website's contact form is the guests', whatever source its sender names.
+    const asked = await send(guest, `Gus ${nonce}`, '/api/public/contact')
     const listed = async (request: APIRequestContext, params: Record<string, string>) => {
       const response = await request.get('/api/messages', { params })
       await expectStatus(response, 200)
       return (await response.json() as { threads: InboxRow[] }).threads.filter(thread => [helped, asked].includes(thread.id)).map(thread => [thread.id, thread.title, thread.kind])
     }
-    const inbox = (kind: string) => listed(owner, { organization_id: organizationId(), kind, q: nonce })
+    const inbox = (kind: string) => listed(owner, { organization_id: seed().platformOrganizationId, kind, q: nonce })
     expect(await inbox('support')).toEqual([[helped, `Hana ${nonce}`, 'guest']])
     expect(await inbox('guests')).toEqual([[asked, `Gus ${nonce}`, 'guest']])
     // A person sent it, who can be blocked as any contact can.
@@ -222,7 +222,7 @@ test('a case sent from the help page is under Support, and its sender reads the 
     const body = `Your calendar is connected again ${nonce}`
     await expectStatus(await owner.post(`/api/messages/${helped}`, { headers: authRequestHeaders(baseURL), data: { body, idempotency_key: crypto.randomUUID() } }), 200)
     expect((await listed(host, { limit: '100' })).map(([id]) => id)).toEqual([helped])
-    expect(streamMessages(await loadThreadDetail(host, helped)).map(entry => [entry.side, entry.body])).toEqual([['guest', `Support filter proof ${nonce}`], ['business', body]])
+    expect(streamMessages(await loadThreadDetail(host, helped, seed().platformOrganizationId)).map(entry => [entry.side, entry.body])).toEqual([['guest', `Support filter proof ${nonce}`], ['business', body]])
   } finally {
     await Promise.all([owner.dispose(), guest.dispose(), host.dispose()])
   }

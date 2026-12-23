@@ -41,13 +41,8 @@ export function searchIndexMatch(table: Source, alias: string, hit: string): str
   return `${alias}.rowid = ${hit}.rowid / ${SEARCH_ROW_STRIDE} AND ${hit}.rowid % ${SEARCH_ROW_STRIDE} = ${lane}`
 }
 
-/** Match a small scoped projection, including fields without an FTS index (such as a home address). */
-export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {
-  const words = searchWords(query)
-  if (!words.length) return null
-  const text = fields.map(field => `COALESCE(${field}, '')`).join(' || char(10) || ')
-  return {
-    sql: `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
+/** The rows of `characters`: a text's characters as the index folds them. */
+const foldedCharactersSql = (text: string) => `input(text) AS MATERIALIZED (SELECT ${text}),
       characters(position, folded) AS (
         SELECT 0, ''
         UNION ALL
@@ -55,7 +50,17 @@ export function searchFieldsMatchSql(query: string, fields: string[]): { sql: st
           json_extract((SELECT characters FROM search_character_folds), '$."' || unicode(substr(input.text, position + 1, 1)) || '"'),
           substr(input.text, position + 1, 1))
         FROM characters CROSS JOIN input WHERE position < length(input.text)
-      )
+      )`
+/** A text without an FTS index, folded as the index folds one. */
+export const foldedTextSql = (text: string) => `(WITH RECURSIVE ${foldedCharactersSql(text)} SELECT group_concat(folded, '' ORDER BY position) FROM characters)`
+
+/** Match a small scoped projection, including fields without an FTS index (such as a home address). */
+export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {
+  const words = searchWords(query)
+  if (!words.length) return null
+  const text = fields.map(field => `COALESCE(${field}, '')`).join(' || char(10) || ')
+  return {
+    sql: `(WITH RECURSIVE ${foldedCharactersSql(text)}
       SELECT NOT EXISTS (
         SELECT 1 FROM json_each(?) word WHERE instr((SELECT group_concat(folded, '' ORDER BY position) FROM characters), word.value) = 0
       ))`,

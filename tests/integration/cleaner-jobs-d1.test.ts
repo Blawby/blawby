@@ -458,16 +458,19 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:12'))
     assert.deepEqual((await listConversations(db, ORG, { userId: 'fixer', q: 'gate hinge' })).map(row => row.id), [repairThread!.id], 'a renamed repair is found by the title it was posted with')
     assert.deepEqual((await listConversations(db, ORG, { userId: 'fixer', q: 'hinge capacitor' })).map(row => row.id), [repairThread!.id], 'by its title and what was written under it together')
-    // The lamp is done: Fran's "Done" is not the gate's, which is still open.
+    assert.deepEqual((await listConversations(db, ORG, { userId: 'fixer', q: 'Squeaky gate' })).map(row => row.id), [repairThread!.id], 'and by the title its row shows now')
+    // The lamp is done: Fran's "Done" is the lamp's, not the gate's, which is still open.
     const lit = await closeTask(db, fixerViewer, lamp.id, { status: 'done', env })
-    assert.deepEqual(await jobRow(repairThread!.id), ['Squeaky gate', 'Pine Cabin', '', true, 'i-lucide-list-checks'])
+    assert.deepEqual(await jobRow(repairThread!.id), ['Squeaky gate', 'Pine Cabin', 'Porch lamp · Done', false, 'i-lucide-list-checks'])
     // With nothing open, the row is the last job and how it ended.
     const passed = await closeTask(db, fixerViewer, hinge.id, { status: 'skipped', env })
     assert.deepEqual((await jobRow(repairThread!.id)).slice(0, 4), ['Squeaky gate', 'Pine Cabin', 'Skipped', false])
-    // Reopened, the lamp is what is left to do: when it is due and its notes, not the "Skipped" under it.
+    // Reopened, the lamp is what is left to do, over the gate's "Skipped"; closed and reopened itself, it is when it is due and its notes.
     const relit = await reopenTask(db, fixerViewer, lamp.id, { version: lit.version })
+    assert.deepEqual((await jobRow(repairThread!.id)).slice(0, 4), ['Porch lamp', 'Cabin', 'Squeaky gate · Skipped', false])
+    const again = await reopenTask(db, fixerViewer, lamp.id, { version: (await closeTask(db, fixerViewer, relit.id, { status: 'done', env })).version })
     assert.deepEqual((await jobRow(repairThread!.id)).slice(0, 4), ['Porch lamp', 'Cabin', `Due ${repairDue}\nBulbs are in the shed.`, true])
-    await closeTask(db, fixerViewer, relit.id, { status: 'done', env })
+    await closeTask(db, fixerViewer, again.id, { status: 'done', env })
     await reopenTask(db, fixerViewer, hinge.id, { version: passed.version })
     // Fran stops doing maintenance: her open repair goes to the owner, she is told it is no longer hers, and it leaves her view.
     await db.prepare("UPDATE member SET role = 'cleaner' WHERE id = 'm-fixer'").run()
@@ -483,6 +486,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await updateTask(db, ownerViewer, hinge.id, { version: oiled.version, title: 'Oiled latch' })
     assert.deepEqual((await jobRow(repairThread!.id, 'fixer')).slice(0, 4), mine)
     assert.ok((await listConversations(db, ORG, { userId: 'owner', q: 'gate hinge' })).some(row => row.id === repairThread!.id))
+    assert.ok((await listConversations(db, ORG, { userId: 'owner', q: 'oiled latch' })).some(row => row.id === repairThread!.id))
+    assert.deepEqual(await listConversations(db, ORG, { userId: 'fixer', q: 'oiled latch' }), [])
     await db.prepare("UPDATE member SET role = 'maintenance' WHERE id = 'm-fixer'").run()
     // Doing maintenance again she sees the lamp she fixed, which titles the row; the notice under it names the repair it is about.
     assert.deepEqual((await jobRow(repairThread!.id, 'fixer')).slice(0, 4), ['Porch lamp', 'Cabin', 'No longer yours · Gate hinge · Pine Cabin', true])

@@ -18,7 +18,7 @@ import { calendarDate, clockTime, conversationEventActor, conversationEventText,
 import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
-import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
+import { foldedTextSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { jobPostMatchSql, taskScopeSql, taskStatusLabelKey, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { foldSearchText, searchWords } from '~/shared/search'
@@ -214,6 +214,17 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
           AND (json_extract(answer.value, '$[3]') IS NULL OR titled.party GLOB json_extract(answer.value, '$[3]'))
           AND (json_extract(answer.value, '$[4]') IS NULL OR EXISTS (SELECT 1 FROM matched WHERE matched.id = titled.id AND matched.word = json_extract(answer.value, '$[4]'))))` }
 }
+
+/** A repair is found by the title its row shows: one renamed since it was posted is matched by its title now, for whoever may see it. */
+function renamedRepairWords(query: string, organizationId: string | { sql: string }, user: string): { sql: string; params: string[] } {
+  const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
+  return { params: [...typeof organizationId === 'string' ? [organizationId] : [], JSON.stringify(searchWords(query))], sql: `SELECT id, word FROM (
+      WITH renamed AS MATERIALIZED (SELECT thread.rowid AS id, ${foldedTextSql('t.title')} AS title
+        FROM conversations thread CROSS JOIN ${postedJobsSql('thread')} AND thread.organization_id = ${organization} AND thread.kind = 'team' AND thread.booking_id IS NULL
+          AND t.kind = 'maintenance' AND instr(job.body, t.title) = 0 AND ${jobVisibleSql('t', user)}
+      ) SELECT renamed.id, word.key AS word FROM renamed CROSS JOIN json_each(?) word WHERE instr(renamed.title, word.value) > 0)` }
+}
+
 /** The list kinds: a guest's conversation, a support case, a job's, or the team's own about anything else. */
 function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {
   if (kind === 'team' || kind === 'job') return ` AND gt.kind = 'team' AND ${kind === 'job' ? '' : 'NOT '}${jobConversationSql('gt')}`
@@ -247,6 +258,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   // Search covers Current and Past (#2103): the mailbox narrows only a list nobody is searching. Blocked stays out of search.
   const searchUser = typeof opts.userId === 'string' ? `'${opts.userId.replaceAll("'", "''")}'` : opts.userId.sql
   const titled = opts.q && !opts.buyerAudience ? cleanTitleWords(opts.q, opts.locale ?? 'en', searchUser) : null
+  const retitled = opts.q && !opts.buyerAudience && organizationId ? [...titled ? [titled] : [], renamedRepairWords(opts.q, organizationId, searchUser)] : []
   const search = opts.q ? searchMatchSql(opts.q, hits => {
     const access = participantGuard('thread', { sql: searchUser }, opts.buyerAudience ? 'guest' : 'member').sql
     const found = [
@@ -269,7 +281,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
     )
     return found.join(' UNION ALL ')
   }, { sources: opts.buyerAudience ? ['conversations', 'messages', 'business_locations'] : ['conversations', 'messages', 'business_locations', 'product_stay_configs'], organization: organizationId,
-    ...titled && { derived: titled } }) : null
+    ...retitled.length && { derived: { terms: titled?.terms ?? [], sql: retitled.map(source => source.sql).join(' UNION ALL '), params: retitled.flatMap(source => source.params) } } }) : null
   if (search) { where += ' AND gt.rowid = found.id'; params.unshift(...search.params) }
   where += ` AND (${HAS_CONVERSATION_SQL}${opts.buyerAudience ? ' OR gt.user_id IS NOT me.user_id' : ''}) AND ${SESSION_WRITTEN_SQL}`
   const mailbox = mailboxWhere(search ? null : opts.mailbox ?? null, now, opts.buyerAudience)
@@ -330,6 +342,8 @@ type ListRow = {
   job_party: number | null
   /** For a viewer who may see none of its jobs, the job as they were last told of it (`JobFacts`). */
   told_job: string | null
+  /** The repair the last message closed, when the viewer may see it. */
+  closed_title: string | null
 }
 
 /**
@@ -387,6 +401,8 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       booked_product.kind AS product_kind, o.vertical,
       job_task.id AS job_id, job_task.kind AS job_kind, job_task.status AS job_status, job_task.title AS job_title, job_task.starts_at AS job_starts_at, job_task.due_at AS job_due_at, job_task.notes AS job_notes,
       CASE WHEN job_task.kind = 'turnover' THEN ${cleanGuestSql('gt')} END AS job_guest_name, op.party_size AS job_party, json_extract(told_job.payload_json, '$.job') AS told_job,
+      CASE WHEN gt.kind = 'team' AND latest.dedupe_key GLOB 'task-closed:*' THEN (SELECT t.title FROM tasks t WHERE t.organization_id = gt.organization_id
+        AND t.id = substr(latest.dedupe_key, length('task-closed:') + 1, instr(substr(latest.dedupe_key, length('task-closed:') + 1), ':') - 1) AND ${jobVisibleSql('t', 'page.viewer_user_id')}) END AS closed_title,
       -- The listing's cover, as Airbnb's inbox shows it beside each conversation.
       (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id
@@ -466,7 +482,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'team', title, avatar_initial: initial(title), image_url: row.record_image_url, channel: 'direct',
         home: told ? told.home : row.record_unit === 'nights' ? row.record_title : work ? row.record_title ?? row.location_title : row.location_title, when,
         ...work && { job_icon: work.icon },
-        preview: work?.preview ?? (message ? messagePreview(message.text, message.photos, locale) : ''),
+        preview: work?.preview ?? (message ? [work?.about, messagePreview(message.text, message.photos, locale)].filter(Boolean).join(' · ') : ''),
         preview_from: !message || work?.preview === '' ? null : work?.preview !== undefined ? 'Blawby' : message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby',
         preview_notice: notice || work?.preview !== undefined,
         ...sent, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
@@ -511,10 +527,10 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
  * A job's row: the work as its title, as Today's card names it, and the kind's picture for a home with none. The preview is the last
  * message's words, but where a job wrote it, it is what the title and home do not say: how the job ended, or while it is open a clean's
  * checkout, or when a repair is due and its notes, with the lines of its post after the first, which names the job and the home. A notice
- * that a job left the conversation is always its own words, naming the job where the row is another's. A released iPhone app draws a dated
- * row without its title, so there the preview names the job.
+ * that a job left the conversation is always its own words, naming the job where the row is another's, and so are the words someone closed
+ * another job with (`about`). A released iPhone app draws a dated row without its title, so there the preview names the job.
  */
-function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitled: boolean, locale: string): { title: string; icon: TodayIcon; preview?: string } {
+function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitled: boolean, locale: string): { title: string; icon: TodayIcon; preview?: string; about?: string } {
   const clean = row.job_kind === 'turnover'
   const title = jobTitle(told ?? { kind: clean ? 'turnover' : 'maintenance', title: row.job_title, guest: row.job_guest_name, party: row.job_party }, locale)
   const words = { title, icon: row.product_kind ? todayIcon(row.product_kind) : 'i-lucide-list-checks' as const }
@@ -527,6 +543,7 @@ function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitl
     return !job ? words : own ? say(jobNotice(job, true, locale)) : { ...words, preview: jobNotice(job, false, locale) }
   }
   if (told) return words
+  if (closing && !own) return { ...words, ...row.closed_title !== null && { about: row.closed_title } }
   // The person's own closing words say how it ended.
   if (row.job_status !== 'open') return own && closing ? words : say(platformText(locale, `cms.${taskStatusLabelKey({ kind: row.job_kind!, status: row.job_status! })}`))
   // A warning says what is late, and a reminder of another job names it.

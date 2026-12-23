@@ -73,15 +73,15 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   ], { operation: 'Read dashboard booking access' })
   const organization = organizationFrom(memberResult?.results[0])
   const principal = memberAccessPrincipal(organization, { env, event })
-  const workspace = await stayAccessFor(principal)
+  const workspace = await stayAccessFor(principal, action === 'read')
   const booking = bookingResult?.results[0] as Pick<BookedRecord, 'unit' | 'status' | 'respond_by' | 'product_id' | 'location_id' | 'product_kind'>
-    & { conversation_id: string; conversation_location_id: string | null; assigned: number; granted: number; operates: number; can_read_payments: number } | undefined
-  const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage
+    & { conversation_id: string; conversation_location_id: string | null; assigned: number; granted: number; cleaning: number; operates: number; can_read_payments: number } | undefined
+  const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage || booking?.cleaning
   const hasUpdateAccess = booking?.operates || booking?.assigned || workspace.manage
   if (!booking || (action === 'read' ? !hasReadAccess : !hasUpdateAccess || (readPatch && !changesStay && !hasReadAccess))) {
     throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
   }
-  const access = !workspace.manage && booking.operates
+  const access = !workspace.manage && booking.operates && (action === 'update' || booking.granted || booking.assigned)
     ? { ...workspace, manage: true as const, listingId: booking.product_id, operationalOnly: true }
     : workspace
   if (patch && 'error' in patch) throw patch.error
@@ -96,6 +96,7 @@ function bookingAccessQuery(bookingId: string): BatchQuery {
         ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))} AS can_read_payments, c.id AS conversation_id, c.location_id AS conversation_location_id, b.status, b.respond_by, b.product_id, b.location_id, b.product_kind,
         (${roleMatchesSql(BATCH_VIEWER.role!, assignedOperationsRoles)} AND ${assignedMemberSql('b', BATCH_VIEWER.user)}) AS assigned,
         ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'details', BATCH_VIEWER.role)} AS granted,
+        (b.unit = 'nights' AND ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'cleaning_calendar', BATCH_VIEWER.role)}) AS cleaning,
         ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role)} AS operates
       FROM ${BOOKING_RECORDS_SQL} b
       JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
@@ -160,10 +161,15 @@ export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug
     return { booking: { ...await plan.timed.read(db, env, facts, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }
   }
   if (!access.manage) {
+    const cleaning = booking.cleaning && !booking.granted && !booking.assigned
     const [stayRows, houseRows, media] = await executeBatch(db, [
-      stayDetailQuery(access, bookingId),
+      cleaning ? stayDetailSelection({ query: '?', params: [organization.id] }, bookingId, false, {
+        sql: `EXISTS (SELECT 1 FROM member m WHERE m.organizationId = s.organization_id AND m.userId = ?
+          AND ${listingGrantSql('s.organization_id', 's.product_id', 'm.id', 'cleaning_calendar', 'm.role')})`,
+        params: [access.userId],
+      }) : stayDetailQuery(access, bookingId),
       { query: `SELECT p.name, c.internal_name, b.check_in_time, b.check_in_end_time, b.check_out_time,
-        c.check_in_method, c.check_in_instructions
+        ${cleaning ? 'NULL AS check_in_method, NULL AS check_in_instructions' : 'c.check_in_method, c.check_in_instructions'}
         FROM product_stay_configs c
         JOIN products p ON p.organization_id=c.organization_id AND p.id=c.product_id
         JOIN product_booking_configs b ON b.organization_id=c.organization_id AND b.product_id=c.product_id
@@ -256,10 +262,10 @@ export async function dashboardBookingList(event: H3Event, query: BookingListQue
     ? { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(window.productIds)] }
     : undefined
   const { env, organization, rows: [booked, ...placeRows] } = await readDashboardMemberResources(event, { slug }, [
-    bookedRecordsInRange(BATCH_VIEWER, { ...window, calendarHomes, cancelled: window.includeCancelled, includeAssignedStays: true, includePayments: true }),
+    bookedRecordsInRange(BATCH_VIEWER, { ...window, calendarHomes, cancelled: window.includeCancelled, includeAssignedStays: true, includeCleaningCalendar: true, includePayments: true }),
     ...locations.queries, capabilities.query,
   ])
-  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }), true)
   const records = (booked!.results as BookedRecordInRange[]).filter(record => !window.locationId || record.location_id === window.locationId)
   const stays = window.unit === 'slot' ? [] : calendarStays(records, access.manage, window, record => !window.productId || record.product_id === window.productId)
   return { bookings: [...(window.unit === 'nights' ? [] : timedBookings(records, window)), ...stays], manage: access.manage,
@@ -272,14 +278,14 @@ export async function dashboardBookingList(event: H3Event, query: BookingListQue
  * newest first (#2103): the web calendar's and the app's booking search. The
  * reader sees what the booked records already let them read in full.
  */
-export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unknown; offset?: unknown }) {
+export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unknown; offset?: unknown }, includeCleaningCalendar = false) {
   const q = typeof query.q === 'string' ? query.q.trim() : ''
   if (!q || q.length > 200) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters', data: { code: 'INVALID_SEARCH', field: 'q' } })
   const limit = query.limit === undefined ? 20 : Number(query.limit)
   const offset = query.offset === undefined ? 0 : Number(query.offset)
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HTTPError({ statusCode: 422, message: 'limit must be 1 to 50', data: { code: 'INVALID_LIMIT', field: 'limit' } })
   if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 422, message: 'offset must be 0 or more', data: { code: 'INVALID_OFFSET', field: 'offset' } })
-  const statement = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true })
+  const statement = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true, includeCleaningCalendar })
   return { query: statement, read(result: D1Result, input: { manage: boolean; slug: string; locale: string }) {
     const { items, pagination } = messageListPage(result.results as BookedRecordInRange[], { limit, offset })
     return {
@@ -290,7 +296,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
         location_title: record.location_title,
         // A member who looks after a home reads its guest by first name, as its turnover does.
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
-        channel: record.channel, starts_at: record.starts_at, ends_at: record.ends_at, timezone: record.timezone,
+        channel: record.viewer_can_read_details ? record.channel : null, starts_at: record.starts_at, ends_at: record.ends_at, timezone: record.timezone,
         day: bookingDay(record.starts_at, record.timezone),
         conversation_id: record.viewer_seated ? record.conversation_id : null,
       })),
@@ -300,11 +306,11 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
 }
 
 export async function dashboardBookingSearch(event: H3Event, query: { q?: unknown; limit?: unknown; offset?: unknown }) {
-  const plan = prepareDashboardBookingSearch(query)
+  const plan = prepareDashboardBookingSearch(query, true)
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw dashboardOrganizationRequired()
   const { env, organization, rows: [records] } = await readDashboardMemberResources(event, { slug }, [plan.query])
-  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }), true)
   return plan.read(records!, { manage: access.manage, slug: organization.slug, locale: applicationLocale(event) })
 }
 

@@ -183,6 +183,34 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
     { label: 'Cabin 42', summary: expect.stringMatching(/Checking in.*Arun/),
       to: expect.stringMatching(new RegExp(`^/dashboard/${workspace.slug}/messages/[^/]+$`)) },
   ])
+  const native = { org: workspace.slug, from: today, to: addLocalDays(today, 5) }
+  const list = await page.request.get('/api/dashboard/bookings', { params: native })
+  expect(list.status(), await list.text()).toBe(200)
+  const agenda = await list.json()
+  expect(agenda).toMatchObject({ manage: false, calendar: { default_mode: 'bookings' } })
+  expect(new Set(agenda.bookings.map((booking: { product_id: string }) => booking.product_id))).toEqual(new Set([
+    workspace.products['cabin-01']!.id, workspace.products['cabin-42']!.id,
+  ]))
+  expect(agenda.bookings).toEqual(expect.arrayContaining([
+    expect.objectContaining({ guest_name: 'Mali', name: 'Cabin 01', check_out_date: addLocalDays(today, 3) }),
+    expect.objectContaining({ guest_name: 'Arun', name: 'Cabin 42', check_in_date: addLocalDays(today, 3) }),
+  ]))
+  const arun = agenda.bookings.find((booking: { guest_name: string }) => booking.guest_name === 'Arun')
+  expect(arun).not.toHaveProperty('total_minor')
+  const search = await page.request.get('/api/dashboard/bookings/search', { params: { org: workspace.slug, q: 'arun cabin' } })
+  expect(search.status(), await search.text()).toBe(200)
+  expect((await search.json()).bookings).toMatchObject([{ booking_id: arun.booking_id, guest_name: 'Arun', channel: null }])
+  const privateSearch = await page.request.get('/api/dashboard/bookings/search', { params: { org: workspace.slug, q: arun.booking_id } })
+  expect(privateSearch.status(), await privateSearch.text()).toBe(200)
+  expect((await privateSearch.json()).bookings).toEqual([])
+  const detail = await page.request.get(`/api/dashboard/bookings/${arun.booking_id}`, { params: { org: workspace.slug } })
+  expect(detail.status(), await detail.text()).toBe(200)
+  const turnover = await detail.json()
+  expect(turnover).toMatchObject({ manage: false, booking: { guest_name: 'Arun', check_in_date: addLocalDays(today, 3) },
+    home: { internal_name: 'Cabin 42', check_in_instructions: null } })
+  expect(turnover.booking).not.toHaveProperty('guest_email')
+  expect(turnover.booking).not.toHaveProperty('total_minor')
+
   const threadPath = document.rows[1]!.to!
   const threadId = threadPath.split('/').at(-1)!
   const messages = await page.request.get(`/api/messages/${threadId}`)
@@ -211,4 +239,6 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
   expect(revoked.status(), await revoked.text()).toBe(200)
   const noLongerAssigned = await page.request.get(`/api/messages/${threadId}`)
   expect(noLongerAssigned.status()).toBe(404)
+  const removedTurnover = await page.request.get(`/api/dashboard/bookings/${arun.booking_id}`, { params: { org: workspace.slug } })
+  expect(removedTurnover.status()).toBe(404)
 })

@@ -32,7 +32,7 @@ import { GUEST_NOTE_EVENT, openingSentence } from '~/server/domain/guest-threads
 import { getClientIp, hashClientIp, hashIdentifier, PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, publicPurchaseBuyerAllowed, publicPurchaseNetworkAllowed } from '~/server/utils/hourly-rate-limit'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
+import { searchFieldsMatchSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { checkoutAttemptQuery, createPaymentCheckout, type CheckoutAttempt } from '~/server/domain/payments/checkout'
 import { paidOnline } from '~/server/domain/payments'
 import { checkoutSellerFromRows, checkoutSellerQuery, prepareOrganizationPlan } from '~/server/utils/billing-access'
@@ -825,20 +825,22 @@ export interface BookedRecordInRange {
  */
 export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string; to: string; search?: undefined } | { search: BookingSearch; from?: undefined; to?: undefined }) & {
   pending?: boolean; cancelled?: boolean; guest?: boolean;
-  includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includePayments?: boolean;
+  includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includePayments?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
   calendarHomes?: BatchQuery & { includeTimed?: boolean };
 }): BatchQuery {
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
-  // A search reads only the bookings whose details the viewer may read, since it matches their guests.
-  const cleaning = range.includeCalendarGrants && viewer.role && !range.search
+  const cleaning = (range.includeCleaningCalendar || (range.includeCalendarGrants && !range.search)) && viewer.role
     ? `(b.product_session_id IS NULL AND ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'cleaning_calendar', viewer.role)})`
     : '0'
   const calendar = range.includeCalendarGrants && viewer.role && !range.search
     ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
   const guestName = "json_extract(r.payload_json, '$.guest.name')"
+  const cleaningMatch = range.search && range.includeCleaningCalendar
+    ? searchFieldsMatchSql(range.search.q, [bookingGuestFirstNameSql(guestName), 'COALESCE(sc.internal_name, p.name)'])
+    : null
   const calendarGuestName = range.guest ? guestName : `CASE WHEN ${known} OR ${cleaning} THEN ${guestName} END`
   const privateColumn = (expression: string) => range.guest ? expression : `CASE WHEN ${known} THEN ${expression} END`
   // Net receipts are displayed as paid. The ledger below determines what is still owed.
@@ -879,14 +881,24 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
      WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
        AND ${range.search ? 'b.rowid = found.id' : when.sql}
+       ${cleaningMatch ? `AND CASE WHEN ${known} THEN 1 ELSE ${cleaningMatch.sql} END` : ''}
        ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND b.product_id IN (${homes.query})))` : ''}
        ${range.organizationId ? 'AND b.organization_id = ?' : ''}
        ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
        ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
-    params: [...when.params, ...homes?.params ?? [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
+    params: [...when.params, ...cleaningMatch?.params ?? [], ...homes?.params ?? [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
       ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
+}
+
+/** The first word exposed by stayGuestFirstName, using JavaScript's whitespace code points. */
+function bookingGuestFirstNameSql(name: string): string {
+  const spaces = '9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279'
+  const trimmedName = `ltrim(${name}, char(${spaces}))`
+  return `substr(${trimmedName}, 1, (SELECT min(at) FROM (
+    SELECT instr(${trimmedName} || ' ', char(value)) AS at FROM json_each('[${spaces}]')
+  ) WHERE at > 0) - 1)`
 }
 
 /** A booking search: its words, and the page of matches newest first. */

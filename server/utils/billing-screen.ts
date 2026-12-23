@@ -29,7 +29,7 @@ const INTRODUCTIONS: Partial<Record<BillingLeaf, OfferId>> = { 'payments': 'paym
 export function billingScreenPane(event: H3Event, slug: string, leaf: BillingLeaf): MemberPane<CatalogScreenDocument> {
   const plan = prepareBillingDocument()
   return { slug, statements: plan.queries, read: async resources => billingScreen(event, slug, leaf, await plan.read(resources), resources.organization.timezone),
-    // The plan screen opens a change, or an upgrade beside it, chosen by its rows: every leaf reads the same rows.
+    // The plan screen opens a change or an upgrade beside it, chosen by its rows: every leaf reads the same rows.
     ...leaf === 'index' ? { opens: () => ({ slug, statements: plan.queries, read: async (resources, at) => {
       const opened = BILLING_LEAVES.find(entry => entry === new URL(at!, 'https://dashboard.local').searchParams.get('leaf'))
       if (!opened) throw new HTTPError({ statusCode: 404, message: 'Page not found' })

@@ -4,7 +4,7 @@ import { waitForNuxtHydration } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { testBaseUrl } from './test-env'
-import { addLocalDays, localDateAt } from '../../utils/timezone'
+import { addLocalDays } from '../../utils/timezone'
 
 const writableEnvironment = ['localhost', '127.0.0.1'].includes(new URL(testBaseUrl()).hostname)
 test.skip(!writableEnvironment, 'Invitations write only local disposable data')
@@ -179,7 +179,7 @@ test('the email link returns through normal sign-in and only the invited account
 test('a cleaner sees assigned homes in Calendar and can reply to their guests', async ({ page, request, baseURL }, testInfo) => {
   const workspace = seededTenant('lodging')
   const cleaner = findE2eAuthFixture('user-e2e-lodging-invitee')
-  const today = localDateAt(new Date(), workspace.timezone)
+  const today = workspace.seedDay
   const calendarHome = `/dashboard/${workspace.slug}/calendar`
   const calendar = `${calendarHome}/${addLocalDays(today, 3)}`
   await loginAs(request, baseURL!)

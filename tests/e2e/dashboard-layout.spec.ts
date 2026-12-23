@@ -1002,7 +1002,7 @@ test('Messages keep one row layout for every kind at 375 px', async ({ page, bas
   // The page's own read is the only one: the list arrives with it, and the shell asks for it no more.
   const listPath = resolveDashboardRoute(`/dashboard/${tenant.slug}/messages`)!.documentPath
   const listReads: string[] = []
-  page.on('request', request => { const url = new URL(request.url()); if (url.pathname === listPath.split('?')[0]) listReads.push(url.href) })
+  page.on('request', request => { const url = new URL(request.url()); if (url.pathname + url.search === listPath) listReads.push(url.href) })
   const readOnce = async () => {
     const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as { paint: { documents: Record<string, unknown> } }
     expect(payload.paint.documents[listPath]).toBeDefined()

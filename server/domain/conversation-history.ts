@@ -40,7 +40,7 @@ type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
 
-type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
 
 type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1; has_checklist: 0 | 1 }
 
@@ -231,6 +231,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
           THEN CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END END` : 'NULL'} AS booking_type,
         ${head ? `(c.viewer_role = 'member' AND EXISTS (SELECT 1 FROM product_booking_configs cfg
           WHERE cfg.organization_id = b.organization_id AND cfg.product_id = b.product_id AND ${assignedMemberSql('cfg', user.query)}))` : '0'} AS booking_assigned,
+        l.title AS location_title,
         ${head ? `(SELECT json_group_array(json_object('id', p.id, 'name', p.name, 'image', p.image, 'role', p.role, 'title', p.title, 'invitation_id', p.invitation_id))
           FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale, user.query, 'o.vertical', 'b.product_id')}) p)` : 'NULL'} AS roster,
         -- What a conversation about a listing is titled by, as Airbnb heads it and its row in the list reads:
@@ -384,10 +385,10 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         remedy: remedy === 'resend' ? 'resend' as const : 'fix' as const, ...(fix ? { fix } : {}) }
     })
     const canReadBooking = activityPath !== null || bookingScope === 'manage' || (bookingScope === 'assigned' && context.booking_assigned === 1)
-    // A team chat keeps the name it was given; a guest conversation is headed by its listing, as Airbnb's are.
+    // A team chat keeps the name it was given, or its people's; with no one else in it, its place's. A guest conversation is headed by its listing, as Airbnb's are.
     const title = (conversation.kind === 'team' ? conversation.name || context.record_title : context.record_title || conversation.name)
       || (role === 'guest' ? context.organization_name : conversation.kind === 'team' ? null : guestName)
-      || roster.filter(person => person.id !== userId).map(person => person.name).join(', ') || platformText(locale, 'cms.you_08b041')
+      || roster.filter(person => person.id !== userId).map(person => person.name).join(', ') || context.location_title || platformText(locale, 'cms.you_08b041')
     return {
       conversation: {
         id: conversation.id, organization_id: conversation.organization_id, title, kind: conversation.kind === 'team' ? 'team' : context.support ? 'support' : 'guest',

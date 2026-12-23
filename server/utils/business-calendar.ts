@@ -11,7 +11,7 @@ import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSp
 import { matchesSearch } from '~/shared/search'
 import { calendarLocationAccessSql } from '~/server/domain/places'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
-import { stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
+import { stayHomeMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -20,7 +20,7 @@ import { prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardMemberResources } from './dashboard-context'
 import { prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
-import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
+import { assignedOfferingCondition, BATCH_VIEWER, bookingOperationsScope, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
 import { prepareEditorCatalog } from './product-management'
 
 type View = BusinessCalendarScreen['view']
@@ -147,8 +147,11 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     return range
   }
   const payload = agenda ? await agenda.read(take(agenda.queries.length), Boolean(staff)) : null
-  const team = people ? people.read(take(people.queries.length)).members : []
-  const results = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
+  const bookingScope = await bookingOperationsScope(principal)
+  const peopleRows = people ? take(people.queries.length) : []
+  const team = people && bookingScope ? people.read(peopleRows).members : []
+  const searchRows = search ? rows[cursor++] : undefined
+  const results = search && bookingScope ? search.read(searchRows!, { manage: bookingScope === 'manage', slug, locale }) : null
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
   const calendarLocations = rows[1]!.results as CalendarLocation[]
   const availableLocations = [...new Map<string, { id: string; title: string; image_url: string | null }>([
@@ -246,7 +249,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   }
   if (!product && capabilities.can_create_stay && !day) toolbar.push({ id: 'add-stay', label: text('add_stay'), icon: 'i-lucide-plus', symbol: 'plus',
     to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new`, native: 'create_stay' })
-  if (!product && !day) toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
+  if (bookingScope && !product && !day) toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
     ...calendarSettingsLink(slug, { ...params, view, month, settings_location_id: location?.id }) })
   if (operation?.kind === 'inventory') screen.empty_title = text('nothing_scheduled')
   if (location && !product) {

@@ -8,7 +8,7 @@ import {
 import { HTTPError } from 'nitro'
 import { placesPresenceQuery } from '~/server/domain/places'
 import { stayHomeMemberScope } from '~/server/domain/stays'
-import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { roleMatchesSql, rolesAllowing, workspaceCalendarRoles } from '~/utils/organization-access'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { executeBatch, type BatchQuery } from '~/server/db'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
@@ -27,7 +27,7 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
   const places = placesPresenceQuery(source, { sql: 'membership.userId' })
   const sessions = placesPresenceQuery(source, { sql: 'membership.userId' }, 'offering')
   const manages = roleMatchesSql('membership.role', rolesAllowing({ operations: ['update'] }))
-  const opens = roleMatchesSql('membership.role', [...rolesAllowing({ operations: ['update'] }), ...rolesAllowing({ operations: ['assigned'] }), ...rolesAllowing({ operations: ['listing_calendar'] })])
+  const opens = roleMatchesSql('membership.role', workspaceCalendarRoles)
   const catalog = roleMatchesSql('membership.role', [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })])
   const query: BatchQuery = { query: `SELECT json_object('can_open', ${opens}, 'manages', ${manages}, 'vertical', workspace.vertical,
       'has_homes', EXISTS (SELECT 1 FROM product_stay_configs home WHERE home.organization_id = workspace.id

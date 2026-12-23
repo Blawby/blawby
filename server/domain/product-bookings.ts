@@ -833,7 +833,13 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
   // A search reads only the bookings whose details the viewer may read, since it matches their guests.
-  const calendar = range.includeCalendarGrants && viewer.role && !range.search ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
+  const cleaning = range.includeCalendarGrants && viewer.role && !range.search
+    ? `(b.product_session_id IS NULL AND ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'cleaning_calendar', viewer.role)})`
+    : '0'
+  const calendar = range.includeCalendarGrants && viewer.role && !range.search
+    ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
+  const guestName = "json_extract(r.payload_json, '$.guest.name')"
+  const calendarGuestName = range.guest ? guestName : `CASE WHEN ${known} OR ${cleaning} THEN ${guestName} END`
   const privateColumn = (expression: string) => range.guest ? expression : `CASE WHEN ${known} THEN ${expression} END`
   // Net receipts are displayed as paid. The ledger below determines what is still owed.
   // A deposit, held or kept for damage, does not pay the booking.
@@ -850,12 +856,12 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   })()
   const whose = range.guest
     ? `r.user_id = ${viewer.user} AND ${CURRENT_GUEST_SQL('r')} AND (b.product_session_id IS NOT NULL OR (b.owner = 'app' AND b.user_id = r.user_id))`
-    : `b.organization_id = ${viewer.organization} AND (${known} OR ${calendar})`
+    : `b.organization_id = ${viewer.organization} AND (${known} OR ${calendar} OR ${cleaning})`
   const homes = range.calendarHomes
   return {
     query: `SELECT b.id, b.organization_id, org.name AS organization_name, org.vertical, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
-        b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${privateColumn("json_extract(r.payload_json, '$.guest.name')")} AS guest_name,
+        b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${calendarGuestName} AS guest_name,
         ${privateColumn('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel, ${overbookedStaySql('b')} AS overbooked, b.total_minor, b.monthly_rate_minor,
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
         ${paid} AS paid_minor${owed},

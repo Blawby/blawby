@@ -21,7 +21,7 @@ const statements = {
   billing: ['read', 'update'],
   settings: ['read', 'update'],
   integrations: ['read', 'create', 'update', 'delete'],
-  operations: ['read', 'reply', 'update', 'assigned', 'listing_reply', 'listing_update', 'listing_calendar'],
+  operations: ['read', 'reply', 'update', 'assigned', 'listing_reply', 'listing_update', 'listing_calendar', 'cleaning_calendar'],
   // Stored work: managers do everything; a member reads and completes the tasks
   // given to them, their team, or the homes they look after (server/domain/tasks.ts).
   task: ['read', 'create', 'assign', 'update', 'complete', 'claim'],
@@ -95,7 +95,7 @@ export const organizationRoles = {
   }),
   admin: organizationAccessControl.newRole(adminStatements),
   property_manager: organizationAccessControl.newRole(manager),
-  cleaner: organizationAccessControl.newRole(staff),
+  cleaner: organizationAccessControl.newRole({ ...staff, operations: ['cleaning_calendar', 'listing_reply'] }),
   maintenance: organizationAccessControl.newRole(staff),
   restaurant_manager: organizationAccessControl.newRole(manager),
   kitchen: organizationAccessControl.newRole({ ...staff, menu: ['read'] }),
@@ -167,5 +167,7 @@ export const workspaceOperationsRoles = rolesAllowing(workspaceOperationsUpdateP
 export const workspaceManagementRoles = rolesAllowing({ settings: ['update'] })
 export const assignedOperationsRoles = rolesAllowing({ operations: ['assigned'] })
 export const listingCalendarRoles = rolesAllowing({ operations: ['listing_calendar'] })
+export const cleaningCalendarRoles = rolesAllowing({ operations: ['cleaning_calendar'] })
+export const workspaceCalendarRoles = [...rolesAllowing(workspaceOperationsReadPermission), ...assignedOperationsRoles, ...listingCalendarRoles, ...cleaningCalendarRoles]
 export const listingMessagingRoles = rolesAllowing({ operations: ['listing_reply'] })
 export const listingOperationsRoles = rolesAllowing({ operations: ['listing_update'] })

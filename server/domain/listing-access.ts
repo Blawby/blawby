@@ -2,7 +2,7 @@ import { APIError } from 'better-auth'
 import { z } from 'zod'
 import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import {
-  listingCalendarRoles, listingMessagingRoles, listingOperationsRoles, organizationRoleDefinitions, workspaceGuestMessagingRoles,
+  cleaningCalendarRoles, listingCalendarRoles, listingMessagingRoles, listingOperationsRoles, organizationRoleDefinitions, workspaceGuestMessagingRoles,
   roleMatchesSql, rolesForVertical, type OrganizationRole, type StoredListingAccess,
 } from '~/utils/organization-access'
 
@@ -68,17 +68,21 @@ export async function validateInvitationGrants(db: DbClient, organization: { id:
   if (rows.length !== distinct.size) throw invalid()
 }
 
+const taskAccess = ['tasks', 'operations'] as const
 const levels = {
-  task: ['tasks', 'operations'],
+  task: taskAccess,
+  cleaning_calendar: taskAccess,
   calendar: ['calendar', 'calendar_and_messaging', 'operations'],
   reply: ['messaging', 'calendar_and_messaging', 'operations'],
   details: ['calendar_and_messaging', 'operations'],
   update: ['operations'],
 } as const
-const roles = { calendar: listingCalendarRoles, details: listingCalendarRoles, reply: listingMessagingRoles, update: listingOperationsRoles }
+const roles = { cleaning_calendar: cleaningCalendarRoles, calendar: listingCalendarRoles, details: listingCalendarRoles, reply: listingMessagingRoles, update: listingOperationsRoles }
 
-export function listingLevelSql(alias: string, action: keyof typeof levels) {
-  return `${alias}.access IN (${levels[action].map(value => `'${value}'`).join(', ')})`
+export function listingLevelSql(alias: string, action: keyof typeof levels, role?: string): string {
+  const access = `${alias}.access IN (${levels[action].map(value => `'${value}'`).join(', ')})`
+  if (action !== 'reply' || !role) return access
+  return `(${access} OR (${roleMatchesSql(role, cleaningCalendarRoles)} AND ${listingLevelSql(alias, 'task')}))`
 }
 
 /** Use trusted column expressions. Role and grant are both checked at read time. */
@@ -86,7 +90,7 @@ export function listingGrantSql(organization: string, product: string, member: s
   const gate = action !== 'task' && role ? `${roleMatchesSql(role, roles[action])} AND ` : ''
   return `(${gate}EXISTS (SELECT 1 FROM listing_message_members access
     WHERE access.organization_id = ${organization} AND access.listing_id = ${product}
-      AND access.member_id = ${member} AND ${listingLevelSql('access', action)}))`
+      AND access.member_id = ${member} AND ${listingLevelSql('access', action, role)}))`
 }
 
 export function canGrantListingAccess(role: string, access: StoredListingAccess): boolean {

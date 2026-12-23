@@ -641,6 +641,11 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     // Draft edits become the canonical provider defaults once the actual mapping is recreated, before the home goes live.
     await updateStayHome(env, db, manager, productId, { min_nights: 7, base_price_minor: 250_00 })
     assert.equal(channex.ratePlans.get(channex.ratePlan)!.min_stay_arrival, 3)
+    const calendarRules = (await readStayHome(db, manager, productId)).calendar_rules
+    await updateStayHome(env, db, manager, productId, { calendar_rules: { ...calendarRules, max_days_notice: 0 } })
+    await assert.rejects(connection.activate(LISTING), { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'calendar_rules.max_days_notice' } })
+    assert.equal(await db.prepare('SELECT import_stage FROM product_airbnb_listings WHERE listing_id = ?').bind(LISTING).first('import_stage'), 'draft')
+    await updateStayHome(env, db, manager, productId, { calendar_rules: calendarRules })
     // Activate syncs it again, through the same stages.
     assert.deepEqual(await connection.activate(LISTING), { product_id: productId, stage: 'mapping', waiting: false })
     const property = channex.properties.find(property => property.id === mapping!.property_id)!
@@ -675,9 +680,9 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
     assert.deepEqual(channex.reviewProperties.splice(0), [mapping!.property_id, mapping!.property_id, mapping!.property_id])
     channex.refuseReviews = true
-    const calendarSync = await connection.syncFullCalendar(productId)
-    assert.equal(calendarSync.channel_push.state, 'pushed')
-    assert.equal(calendarSync.review_sync?.could_not_import, 1)
+    const refreshWithReviewFailure = await connection.refreshContent(LISTING)
+    assert.equal(refreshWithReviewFailure.channel_push?.state, 'pushed')
+    assert.equal(refreshWithReviewFailure.review_sync?.could_not_import, 1)
     assert.deepEqual(channex.reviewProperties, [mapping!.property_id])
     assert.equal(channex.restrictions[today()]!.rate, '999.00')
     channex.refuseReviews = false

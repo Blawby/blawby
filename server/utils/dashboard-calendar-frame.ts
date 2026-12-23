@@ -121,10 +121,10 @@ export function calendarFrame(value: unknown, url: URL) {
     }).join('')
     const counters = crowds.map(crowd => `<div class="cf-bar cf-crowd" style="left:${px(crowd.left)};top:${px(crowd.top)};width:${px(crowd.right - crowd.left)};height:${px(crowd.height)}">+${crowd.count}</div>`).join('')
     const photo = home.photos[0]
-    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><div class="cf-home${row.status_label ? ' cf-status' : ''}">
+    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><${row.to ? `a href="${destination(row.to)}"` : 'div'} class="cf-home${row.status_label ? ' cf-status' : ''}">
       <span class="cf-cover">${photo ? `<img alt="" src="${esc(photo.url)}">` : esc(home.internal_name.slice(0, 1).toUpperCase())}</span>
       <span class="cf-home-text">${text(home.internal_name, 'cf-name')}${row.status_label ? text(row.status_label, 'cf-status-label') : ''}
-      ${labels.minimum_nights ? text(labels.minimum_nights.replace('{value_1}', String(home.min_nights)), 'cf-minimum-label') : ''}</span></div>
+      ${labels.minimum_nights ? text(labels.minimum_nights.replace('{value_1}', String(home.min_nights)), 'cf-minimum-label') : ''}</span></${row.to ? 'a' : 'div'}>
       <div class="cf-track">${cells}${reservations}${counters}</div></div>`
   }).join('')
   const compact = p.compact_home_column_width ?? p.home_column_width

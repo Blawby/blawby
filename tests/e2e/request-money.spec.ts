@@ -89,13 +89,13 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('conversation')
     const link = /https:\/\/invoice\.stripe\.com\/\S+/.exec(await (await page.request.get(`/api/messages/${conversationId}`)).text())?.[0].replace(/[\\"].*$/, '')
     expect(link).toBeTruthy()
-    // Stripe chooses its phone layout by the browser's name, not its width.
-    for (const [suffix, options] of [['', { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent }], ['-1280', { viewport: { width: 1280, height: 800 } }]] as const) {
+    // Stripe chooses its phone layout by the browser's name, not its width, and scrolls inside the page: the window is tall enough for all of it.
+    for (const [suffix, options] of [['', { viewport: { width: 375, height: 1300 }, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent }], ['-1280', { viewport: { width: 1280, height: 1100 } }]] as const) {
       const guest = await context.browser()!.newPage(options)
       await guest.goto(link!)
       await expect(guest.getByText(/15,000/).first()).toBeVisible({ timeout: 30_000 })
       await expect(guest.getByRole('button', { name: /^Pay\b/ }).last()).toBeVisible({ timeout: 30_000 })
-      await guest.screenshot({ path: `${directory}/request-money-stripe-page${suffix}.png`, fullPage: true })
+      await guest.screenshot({ path: `${directory}/request-money-stripe-page${suffix}.png` })
       await guest.close()
     }
 

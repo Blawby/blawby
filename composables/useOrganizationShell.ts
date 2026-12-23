@@ -46,7 +46,6 @@ export const useOrganizationShellState = () => {
   const locations = computed(() => data.value?.locations ?? []);
   const config = computed(() => (data.value?.config ?? {}) as Record<string, string>);
   const shellOrganization = computed(() => data.value?.organization ?? null);
-  const google_maps = computed(() => data.value?.google_maps ?? null);
   // Before the shell loads no section is known to have anything on it.
   const sections = computed(() => data.value?.sections ?? null);
   const consultation = computed(() => data.value?.consultation ?? null);
@@ -59,7 +58,6 @@ export const useOrganizationShellState = () => {
     locations,
     config,
     organization: shellOrganization,
-    google_maps,
     sections,
     consultation,
     can_schedule,

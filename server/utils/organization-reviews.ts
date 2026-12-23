@@ -1,4 +1,4 @@
-import { buildPublicReviewAggregate, normalizePublicReviewAggregateRows, type PublicReviewAggregateLocation } from '~/server/utils/public-review-aggregate'
+import { publicReviewAggregateQuery, readPublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '../db/index.ts'
 import { publicResourceCacheInvalidationQuery } from './public-resource-cache.ts'
@@ -31,23 +31,21 @@ export function visiblePublicReview({ is_stay_location, ...review }: Record<stri
   return projectPublicLocationReview(review, publicLocationIsProtected(is_stay_location))
 }
 
-export async function readPublicLocationReviews(db: DbClient, organizationId: string,
-  location: PublicReviewAggregateLocation & { id: string }, full = true) {
-  const plan = preparePublicLocationReviews(organizationId, location.id, full)
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read public location reviews' }), organizationId, location)
+export async function readPublicLocationReviews(db: DbClient, organizationId: string, locationId: string, full = true) {
+  const plan = preparePublicLocationReviews(organizationId, locationId, full)
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read public location reviews' }), organizationId)
 }
 
 export function preparePublicLocationReviews(organization: string | { sql: string }, location: ReviewLocationScope, full = true) {
   const list = publicReviewListQuery(organization, location, full ? 50 : 3)
-  const queries = [list, ...(full ? [{
-    query: `SELECT rating FROM reviews WHERE organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
-      AND location_id = ${typeof location === 'string' ? '?' : location.sql} AND status = 'approved'`,
-    params: [...(typeof organization === 'string' ? [organization] : []), ...(typeof location === 'string' ? [location] : location.params)],
-  }, mediaPlacementsQuery({
+  const aggregate = publicReviewAggregateQuery(
+    `organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND location_id = ${typeof location === 'string' ? '?' : location.sql}`,
+    [...(typeof organization === 'string' ? [organization] : []), ...(typeof location === 'string' ? [location] : location.params)])
+  const queries = [list, aggregate, ...(full ? [mediaPlacementsQuery({
     organizationId: organization, ownerType: 'review', owners: { sql: `SELECT id FROM (${list.query})`, params: list.params },
     includeOrganizationFallback: true,
   })] : [])]
-  return { queries, read([listed, ratings, media]: D1Result[], id: string, aggregateLocation: PublicReviewAggregateLocation) {
+  return { queries, read([listed, ratings, media]: D1Result[], id: string) {
     const placements = media ? groupMediaPlacements(media.results) : null
     const fallback = placements?.get(id) ?? []
     return {
@@ -57,7 +55,7 @@ export function preparePublicLocationReviews(organization: string | { sql: strin
           ? { ...review, ...publicSocialMediaFromPlacements('review', placements.get(String(row.id)) ?? [], fallback) }
           : review
       }),
-      aggregate: ratings ? buildPublicReviewAggregate(normalizePublicReviewAggregateRows(ratings.results as { rating?: unknown }[]), aggregateLocation) : null,
+      aggregate: readPublicReviewAggregate(ratings!.results as Record<string, unknown>[]),
     }
   } }
 }

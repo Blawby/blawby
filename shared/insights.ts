@@ -74,7 +74,7 @@ export function mixedHeadlineLabels(booked: readonly InsightsKind[], locale = 'e
 /** What one row of a page's offering list is. */
 export function offeringsWord(booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
   const kinds = wordingKinds(booked, kind)
-  return only(kinds, 'stay') ? platformText(locale, 'cms.homes') : only(kinds, 'service') ? platformText(locale, 'cms.insights_practice_areas') : only(kinds, 'experience') ? platformText(locale, 'site.header.experiences') : only(kinds, 'table') ? platformText(locale, 'cms.insights_tables') : platformText(locale, 'cms.insights_offerings')
+  return only(kinds, 'stay') ? platformText(locale, 'cms.home') : only(kinds, 'service') ? platformText(locale, 'cms.insights_practice_areas') : only(kinds, 'experience') ? platformText(locale, 'site.header.experiences') : only(kinds, 'table') ? platformText(locale, 'cms.insights_tables') : platformText(locale, 'cms.insights_offerings')
 }
 
 export function sectionTitle(section: InsightsPageDefinition['section'], booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
@@ -88,7 +88,7 @@ export function sectionTitle(section: InsightsPageDefinition['section'], booked:
 export function pageTitle(id: InsightsPageId, booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
   const kinds = wordingKinds(booked, kind)
   switch (id) {
-    case 'quality/overall-rating': return platformText(locale, 'cms.overall_rating')
+    case 'quality/overall-rating': return platformText(locale, 'cms.insights_overall_quality')
     case 'rates/occupancy-rate': return platformText(locale, 'cms.insights_occupancy_rate')
     case 'rates/bookings': return only(kinds, 'service') ? platformText(locale, 'vertical.service.page_kicker') : only(kinds, 'table') ? platformText(locale, 'site.header.reservations') : platformText(locale, 'vertical.experience.page_kicker')
     case 'rates/cancellation-rate': return platformText(locale, 'cms.insights_cancellation_rate')

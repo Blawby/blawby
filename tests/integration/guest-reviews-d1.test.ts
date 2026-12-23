@@ -15,7 +15,7 @@ import { listOrganizationReviews, setReviewStatus } from '../../server/utils/org
 import validateRoute from '../../server/api/public/review-requests/validate.get.ts'
 import submitRoute from '../../server/api/public/review-requests/submit.post.ts'
 import googleClickRoute from '../../server/api/public/review-requests/google-click.post.ts'
-import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -298,7 +298,7 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     assert.equal(editorRows.find(row => row.id === dinnerReviewId)?.private_feedback, 'The patio heater was broken.')
 
     // Who reads the feedback: owners everything; the dining room's host its visit only; an unrelated member nothing.
-    // Insights → Overall rating is where they are read: a member who reads no analytics reads their own visits' reviews.
+    // Insights → Overall quality is where they are read: a member who reads no analytics reads their own visits' reviews.
     const organization = (await db.prepare("SELECT timezone, default_currency FROM organization WHERE id = 'org'").first<{ timezone: string; default_currency: string }>())!
     const feedbackFor = async (userId: string, analytics: boolean) => {
       const page = await readInsightsPage(db, { organizationId: 'org', locale: 'en', slug: 'proof', timezone: organization.timezone, defaultCurrency: organization.default_currency, userId, analytics }, 'quality/overall-rating', {}, env)
@@ -309,6 +309,8 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     assert.deepEqual(owner.map(review => review.id).sort(), [consultationReviewId, dinnerReviewId].sort())
     assert.equal(owner.filter(review => review.private_feedback !== null).length, 2)
     assert.equal(owner.find(review => review.id === dinnerReviewId)?.categories, 'Atmosphere 3 · Food 5')
+    const dined = await db.prepare("SELECT starts_at FROM bookings WHERE id = 'dinner-record'").first<string>('starts_at')
+    assert.equal(owner.find(review => review.id === dinnerReviewId)?.line, `${formatCalendarDate(localDateAt(new Date(dined!), organization.timezone), 'en')} • room tables`)
     const host = await feedbackFor('host', false)
     assert.deepEqual(host.map(review => [review.id, review.private_feedback]), [[dinnerReviewId, 'The patio heater was broken.']])
     assert.deepEqual(await feedbackFor('other', false), [])

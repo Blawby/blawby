@@ -394,7 +394,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       : backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
         <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
           <View style={{ minWidth: 40 }}>{back}</View>
-          <Text {...titleProps} style={[heading, wholeTitle, { fontSize: 16, textAlign: 'center' }]}>{head?.title ?? ''}</Text>
+          {/* Performance and its pages lead with a large title at the start of the row, as Airbnb's do. */}
+          <Text {...titleProps} style={[heading, wholeTitle, level.screen === 'insights' ? { fontSize: 24, lineHeight: 32 } : { fontSize: 16, textAlign: 'center' }]}>{head?.title ?? ''}</Text>
         </View>
         <View style={{ marginLeft: 'auto' }}>{actions(false)}</View>
       </View>

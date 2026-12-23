@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
 import { Text } from '../Typography'
 import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
@@ -13,6 +13,8 @@ import { ChevronRight, Menu } from '../Glyphs'
 import { Chip, ChipRow } from '../Chips'
 import { DocumentSheet } from '../DocumentSheet'
 import { EmptyPanel } from '../catalog/Chrome'
+import { Avatar, Clamped } from '../catalog/Rows'
+import { useImage } from '../catalog/link'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPage, supportsInsightsListingFilters, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 import { inkOf } from '../ink'
@@ -21,6 +23,8 @@ import Svg, { Circle, Line, Polyline } from 'react-native-svg'
 type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown; unreadable?: DashboardProps['unreadable'] }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
 const RANGES = [7, 30, 365] as const
+/** Reviews on a page before Show all: two rows of two, or four on a phone. */
+const REVIEWS_SHOWN = 4
 const strongText = { fontWeight: '600' } as const
 
 /** Performance: the overview of every Insights page and each metric page, read from the server's one contract. */
@@ -218,14 +222,11 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   return <View style={{ gap: 24 }}>
     {!wide ? opportunities : null}
     <View style={{ gap: 20 }}>
-      <View style={{ gap: 8 }}>
-        <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, maxWidth: '100%' }}>
-          {RANGES.map(range => <Pressable key={range} accessibilityRole="tab" aria-selected={days === range} onPress={() => setDays(range)}
-            style={{ paddingVertical: 12, borderBottomWidth: 2, borderColor: days === range ? ink.text : 'transparent' }}>
-            <Text style={{ color: days === range ? ink.text : ink.secondary, fontSize: 13, ...strongText }}>{label(range)}</Text>
-          </Pressable>)}
-        </View>
-        <Text style={{ color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
+      <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, maxWidth: '100%' }}>
+        {RANGES.map(range => <Pressable key={range} accessibilityRole="tab" aria-selected={days === range} onPress={() => setDays(range)}
+          style={{ paddingVertical: 12, borderBottomWidth: 2, borderColor: days === range ? ink.text : 'transparent' }}>
+          <Text style={{ color: days === range ? ink.text : ink.secondary, fontSize: 13, ...strongText }}>{label(range)}</Text>
+        </Pressable>)}
       </View>
       <MetricRows key={`${width}:${data.range.label}`} metrics={data.summary} across={wide ? data.summary.length : data.summary.length === 4 ? 2 : 3} size={narrow ? 18 : 24} gap={16} colors={ink} open={openMetric} />
     </View>
@@ -243,7 +244,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
               <Text style={{ color: ink.text, fontSize: 24, ...strongText }}>{rating.count}</Text>
               <View>
                 <Text style={{ color: ink.secondary, fontSize: 12 }}>{rating.label}</Text>
-                <Text aria-hidden style={{ color: ink.star, fontSize: 12 }}>★★★★★</Text>
+                <Text aria-hidden style={{ color: ink.accent, fontSize: 12 }}>★★★★★</Text>
               </View>
             </View>)}
           </View>
@@ -277,11 +278,23 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
             void follow(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
           }} style={[styles.review, { borderColor: ink.border }]}>
             <Text style={{ color: ink.text, ...strongText }}>{issue.line}</Text>
-            <Text style={{ color: ink.secondary }}>{issue.author} · <Stars rating={issue.rating} label={issue.rating_label} color={ink.star} /></Text>
+            <Text style={{ color: ink.secondary }}>{issue.author} · <Stars rating={issue.rating} label={issue.rating_label} color={ink.accent} /></Text>
             {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
           </Pressable>) : <EmptyPanel title={data.labels.no_recent_issues_in_this_period} illustration="/images/empty-states/reviews.webp" ink={ink} />}
       </View> : null}
     </DocumentSheet>
+  </View>
+}
+
+/** A share of 100 as a ring around what it holds. */
+function Ring({ share, size, stroke, colors, children }: { share: number; size: number; stroke: number; colors: Colors; children: React.ReactNode }) {
+  const center = size / 2, radius = center - stroke / 2 - 0.5, around = 2 * Math.PI * radius
+  return <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+    <Svg width={size} height={size} style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}>
+      <Circle cx={center} cy={center} r={radius} fill="none" stroke={colors.border} strokeWidth={stroke} />
+      {share ? <Circle cx={center} cy={center} r={radius} fill="none" stroke={colors.accent} strokeWidth={stroke} strokeDasharray={[around * share / 100, around]} /> : null}
+    </Svg>
+    {children}
   </View>
 }
 
@@ -290,15 +303,10 @@ function QualityLink({ section, colors, open }: { section: InsightsOverview['sec
   const [fiveStar, overall] = section.metrics
   const [five, below] = section.rating_counts ?? []
   const total = (five?.count ?? 0) + (below?.count ?? 0)
-  const around = 2 * Math.PI * 33
   return <Pressable accessibilityRole="link" onPress={() => open(fiveStar!)} style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-    <View aria-hidden style={{ width: 72, height: 72, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={72} height={72} style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}>
-        <Circle cx={36} cy={36} r={33} fill="none" stroke={colors.border} strokeWidth={5} />
-        {total && five!.count ? <Circle cx={36} cy={36} r={33} fill="none" stroke={colors.star} strokeWidth={5} strokeDasharray={[around * five!.count / total, around]} /> : null}
-      </Svg>
-      <Text style={{ color: colors.star, fontSize: 9 }}>★★★★★</Text>
-    </View>
+    <View aria-hidden><Ring share={total ? five!.count / total * 100 : 0} size={72} stroke={5} colors={colors}>
+      <Text style={{ color: colors.accent, fontSize: 9 }}>★★★★★</Text>
+    </Ring></View>
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <Text style={{ color: colors.text, fontSize: 24, ...strongText }}>{fiveStar!.display}</Text>
       <Text style={{ color: colors.secondary, fontSize: 12 }}>{fiveStar!.label}</Text>
@@ -340,9 +348,10 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   const metric = query.get('metric')
   const selected = chartable.find(candidate => candidate.key === metric) ?? chartable[0]
   const focused = query.get('review')
-  // The review the address names is open; a tap opens or closes one until the address names another.
-  const [toggled, setToggled] = useState<{ focused: string | null; review: string | null }>()
-  const expandedReview = toggled?.focused === focused ? toggled.review : focused
+  const [allReviews, setAllReviews] = useState(false)
+  // The review the address names is among those shown, however far down the list it is.
+  const { reviews, read_more: readMore } = data.list?.kind === 'reviews' ? data.list : { reviews: [], read_more: '' }
+  const shown = allReviews || reviews.findIndex(review => review.id === focused) >= REVIEWS_SHOWN ? reviews : reviews.slice(0, REVIEWS_SHOWN)
   const current = url.pathname.split('/').slice(-2).join('/')
   const focusedRow = useRef<React.ComponentRef<typeof View>>(null)
   // Once per address: a refresh leaves the reader where they are.
@@ -391,16 +400,13 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       setValue={compare => void open(filterLink({ compare }))} ink={colors} />
   </View> : null
   return <View style={[styles.row, { alignItems: 'flex-start' }]} testID={`insights-${url.pathname.split('/').slice(-2).join('-')}`}>
-    {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /></View> : null}
+    {wide && data.index ? <View style={styles.aside}>
+      <Pressable accessibilityRole="link" onPress={() => void back()}><Text style={[styles.sectionTitle, { color: colors.text, fontSize: 20 }]}>{data.labels.performance}</Text></Pressable>
+      <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /></View> : null}
     <View style={[styles.column, { flex: 1, minWidth: 0 }]}>
-      {/* The page's title is in the header bar. On a phone the glyph opens the page list; wider, the list is beside the page. */}
-      <View style={styles.row}>
-        <Pressable accessibilityRole="link" onPress={() => void back()}>
-          <Text style={{ color: colors.text, fontSize: 14, textDecorationLine: 'underline' }}>{data.labels.performance}</Text>
-        </Pressable>
-        {!wide && data.index ? <IconButton icon={Menu} label={data.labels.pages} expanded={listOpen} onPress={() => setListOpen(!listOpen)} ink={colors} /> : null}
-      </View>
-      {listOpen && data.index ? <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /> : null}
+      {/* The page's title is in the header beside Back. On a phone the glyph opens the page list; wider, the list is beside the page. */}
+      {!wide && data.index ? <IconButton icon={Menu} label={data.labels.pages} expanded={listOpen} onPress={() => setListOpen(!listOpen)} ink={colors} /> : null}
+      {listOpen && !wide && data.index ? <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /> : null}
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <ChipRow>
         {data.filters.offering ? <Link pill colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
@@ -462,52 +468,102 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
         {data.note ? <Text style={{ color: colors.text }}>{data.note}</Text> : null}
         <OutlineButton ink={colors} label={data.action.label} onPress={() => void open(data.action!.to)} />
       </View> : numbers?.failure ? <ReadFailure color={colors.text} message={numbers.failure} retry={numbers.retry} /> : <>
-        <View style={styles.row} testID="insights-metrics">
+        <View style={[styles.row, { columnGap: 24, paddingVertical: 8 }]} testID="insights-metrics">
           {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'link' : 'text'} disabled={!candidate.chartable}
             accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => { if (candidate.key !== selected?.key) void open(metricLink(candidate.key), true) }} testID={`insights-metric-${candidate.key}`}>
             {numbers?.loading ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
-            <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none', ...candidate.key === selected?.key && strongText }}>{candidate.label}</Text>
+            <Text style={{ color: colors.text, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
           </Pressable>)}
         </View>
         {selected ? <Chart key={`${selected.key}:${range.start_date}:${range.end_date}`} page={data} metric={selected.key} label={selected.label} colors={colors}
           comparison={comparison} /> : comparison}
         <CategoryAverages categories={data.category_averages} colors={colors} open={open} pageLink={pageLink} />
-        {data.list?.kind === 'reviews' ? <View testID="insights-reviews">
-          {data.list.reviews.map(review => {
-            const scored = review.category_rating !== undefined
-            const expanded = !scored || expandedReview === review.id
-            const marked = focused === review.id
-            const status = review.status ? <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.status}</Text> : null
-            const stars = <Stars rating={review.rating} label={review.rating_label} color={colors.star} />
-            const heading = <View style={styles.reviewHeading}>
-              {review.author ? <Text style={{ color: colors.text, ...strongText }}>{review.author}</Text> : null}
-              {scored ? <Text style={{ color: colors.text, ...strongText }}><Text style={{ color: colors.star }}>★</Text> {review.category_rating}</Text> : <>{stars}{status}</>}
-              <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.line}</Text>
-            </View>
-            return <View key={review.id} ref={marked ? focusedRow : undefined} testID={`insights-review-${review.id}`}
-              style={[styles.review, { borderColor: colors.border }, marked && { backgroundColor: colors.muted, borderRadius: 8, paddingHorizontal: 12 }]}>
-              {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
-                onPress={() => setToggled({ focused, review: expanded ? null : review.id })}>{heading}</Pressable> : heading}
-              {expanded ? <>
-                {scored ? <View style={styles.reviewHeading}>{stars}{status}</View> : null}
-                {review.categories ? <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.categories}</Text> : null}
-                {review.title ? <Text style={{ color: colors.text, ...strongText }}>{review.title}</Text> : null}
-                {review.content ? <Text style={{ color: colors.secondary }}>{review.content}</Text> : null}
-                {review.private_feedback ? <View style={[styles.box, { backgroundColor: marked ? colors.background : colors.muted, gap: 4 }]}>
-                  <Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{data.labels.private_feedback}</Text>
-                  <Text style={{ color: colors.secondary }}>{review.private_feedback}</Text>
-                </View> : null}
-              </> : null}
-            </View>
-          })}
+        {data.list?.kind === 'reviews' ? <View testID="insights-reviews" style={styles.column}>
+          <Text accessibilityRole="header" style={[styles.listTitle, { color: colors.text }]}>{data.list.heading}</Text>
+          <View style={styles.reviews}>
+            {shown.map(review => <ReviewCard key={review.id} review={review} title={data.title} readMore={readMore} privateFeedback={data.labels.private_feedback}
+              marked={focused === review.id} target={focused === review.id ? focusedRow : undefined} colors={colors} />)}
+          </View>
+          {shown.length < data.list.reviews.length ? <Pressable accessibilityRole="button" onPress={() => setAllReviews(true)} style={[styles.showAll, { backgroundColor: colors.muted }]}>
+            <Text style={{ color: colors.text, ...strongText }}>{data.list.show_all}</Text>
+          </Pressable> : null}
           {data.list.reviews.length ? null : <Text style={{ color: colors.secondary }}>{data.list.empty}</Text>}
+          {data.list.homes ? <Table table={data.list.homes} colors={colors} /> : null}
         </View> : data.list ? [data.list, ...data.list.also].map(table => <Table key={table.heading} table={table} colors={colors} />) : null}
       </>}
     </View>
   </View>
 }
 
-function Table({ table, colors }: { table: { heading: string; columns: Array<{ label: string }>; rows: Array<{ key: string; label: string; cells: string[] }>; empty: string }; colors: Colors }) {
+type PageReview = Extract<NonNullable<InsightsPage['list']>, { kind: 'reviews' }>['reviews'][number]
+/** One guest's review: who, when and where, the page's score, and their words; the rest opens under Read more. */
+function ReviewCard({ review, title, readMore, privateFeedback, marked, target, colors }: { review: PageReview; title: string; readMore: string; privateFeedback: string; marked: boolean; target?: React.Ref<React.ComponentRef<typeof View>>; colors: Colors }) {
+  const two = useWindowDimensions().width >= 1024
+  const image = useImage()
+  const [opened, setOpened] = useState(false)
+  const [clipped, setClipped] = useState(false)
+  const expanded = opened || marked
+  const scored = review.category_rating !== undefined
+  const more = clipped || Boolean(review.categories || review.private_feedback)
+  const star = <Text style={{ color: colors.accent }}>★</Text>
+  return <View ref={target} testID={`insights-review-${review.id}`}
+    style={[styles.reviewCard, { width: two ? '48.5%' : '100%', borderColor: colors.border }, marked && { backgroundColor: colors.muted }]}>
+    <View style={styles.reviewer}>
+      <Avatar image={review.image_url ? image(review.image_url).uri : null} label={review.author} size={44} ink={colors} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        {review.author ? <Text style={{ color: colors.text, ...strongText }}>{review.author}</Text> : null}
+        <Text style={{ color: colors.secondary }}>{review.line}</Text>
+      </View>
+    </View>
+    <View style={styles.reviewer}>
+      <Text style={{ color: colors.text, ...strongText }}>{title}</Text>
+      {scored ? <Text style={{ color: colors.text }}>{star} {review.category_rating}</Text>
+        : <Text accessibilityRole="image" accessibilityLabel={review.rating_label} style={{ color: colors.text }}>{star} {review.rating}</Text>}
+    </View>
+    {review.status ? <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.status}</Text> : null}
+    {review.title ? <Text style={{ color: colors.text, ...strongText }}>{review.title}</Text> : null}
+    {review.content ? <Clamped text={review.content} lines={3} open={expanded} measured={setClipped} style={{ color: colors.text }} /> : null}
+    {expanded ? <>
+      {scored ? <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.rating_label}</Text> : null}
+      {review.categories ? <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.categories}</Text> : null}
+      {review.private_feedback ? <View style={[styles.box, { backgroundColor: marked ? colors.background : colors.muted, gap: 4 }]}>
+        <Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{privateFeedback}</Text>
+        <Text style={{ color: colors.secondary }}>{review.private_feedback}</Text>
+      </View> : null}
+    </> : more ? <Pressable accessibilityRole="button" onPress={() => setOpened(true)} style={{ alignSelf: 'flex-start' }}>
+      <Text style={{ color: colors.text, textDecorationLine: 'underline', ...strongText }}>{readMore}</Text>
+    </Pressable> : null}
+  </View>
+}
+
+/** Homes and other offerings show their photo, their change and their number, a share in a ring; other tables show every column. */
+function Table({ table, colors }: { table: Pick<Extract<NonNullable<InsightsPage['list']>, { kind: 'rows' }>, 'heading' | 'columns' | 'rows' | 'empty' | 'rate_label' | 'change_label'>; colors: Colors }) {
+  const image = useImage()
+  if (table.rate_label) {
+    const label = (words: string) => <Text style={[styles.offeringCell, { color: colors.secondary, fontSize: 12, textTransform: 'uppercase' }]}>{words}</Text>
+    return <View accessibilityRole="table" testID="insights-list">
+      <View style={[styles.offeringRow, { borderColor: colors.border, alignItems: 'flex-end' }]}>
+        <Text accessibilityRole="header" style={[styles.listTitle, { flex: 1, color: colors.text }]}>{table.heading}</Text>
+        {table.change_label ? label(table.change_label) : null}
+        {label(table.rate_label)}
+      </View>
+      {table.rows.map(row => <View key={row.key} testID={`insights-offering-${row.key}`} style={[styles.offeringRow, { borderColor: colors.border }]}>
+        {row.image_url === undefined ? null : <View style={[styles.offeringPhoto, { backgroundColor: colors.muted }]}>
+          {row.image_url ? <Image accessibilityIgnoresInvertColors source={image(row.image_url)} resizeMode="cover" style={styles.offeringPhoto} /> : null}
+        </View>}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={2} style={{ color: colors.text, ...strongText }}>{row.label}</Text>
+          {table.columns.slice(1).map((column, index) => <Text key={column.label} style={{ color: colors.secondary, fontSize: 12 }}>{column.label} · {row.cells[index + 1]}</Text>)}
+        </View>
+        {table.change_label ? <Text style={[styles.offeringCell, { color: colors.text }]}>{row.change}</Text> : null}
+        <View style={[styles.offeringCell, { alignItems: 'center' }]}>
+          {row.share === undefined ? <Text style={{ color: colors.text, textAlign: 'center', ...strongText }}>{row.cells[0]}</Text>
+            : <Ring share={row.share ?? 0} size={52} stroke={4} colors={colors}><Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{row.cells[0]}</Text></Ring>}
+        </View>
+      </View>)}
+      {table.rows.length ? null : <Text style={{ color: colors.secondary, paddingVertical: 12 }}>{table.empty}</Text>}
+    </View>
+  }
   return <View accessibilityRole="table" testID="insights-list" style={styles.column}>
     <View style={[styles.tableRow, { borderColor: colors.border }]}>
       <Text style={[styles.cell, { flex: 2, color: colors.secondary }]}>{table.heading}</Text>
@@ -521,27 +577,25 @@ function Table({ table, colors }: { table: { heading: string; columns: Array<{ l
   </View>
 }
 
-/** The periods share the same scale and align by day within each range. */
+/** The two periods on one scale, each point over the one it follows: what changed beside the lines, or above them on a phone, as Airbnb lays it out. */
 function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage; metric: string; label: string; colors: Colors; comparison: React.ReactNode }) {
   const chart = page.series.charts[metric]!
+  const { dates } = page.series
   const [selected, setSelected] = useState<number>()
   const [width, setWidth] = useState(0)
-  const height = useWindowDimensions().width >= 640 ? 288 : 224
+  const screen = useWindowDimensions().width
+  const wide = screen >= 1024
+  const height = screen >= 640 ? 288 : 224
   const bottom = chart.axis[0]!.value
   const top = chart.axis.at(-1)!.value
   const y = (value: number) => height - 4 - (value - bottom) / (top - bottom) * (height - 8)
   const x = (index: number) => (index + 0.5) / chart.points.length * width
-  const at = selected === undefined ? undefined : {
-    date: page.series.dates[selected]!.label,
-    current: chart.points[selected]!.display,
-    previous: chart.previous_points?.[selected]?.display,
-    previousDate: page.series.previous_date_labels?.[selected],
-  }
   const periods = chart.previous_points && page.series.period_labels ? page.series.period_labels
     : page.series.current_period_label ? [page.series.current_period_label] : []
   const nothing = (points: typeof chart.points) => !points.some(point => point.value)
   // With nothing in the period the chart is its grid and the sentence, not a line along zero.
   const empty = nothing(chart.points) ? page.series.empty : undefined
+  const sentence = empty ?? chart.change_sentence
   const draw = (points: typeof chart.points, dotted: boolean) => {
     if (empty && nothing(points)) return null
     const segments: Array<Array<{ x: number; y: number }>> = []
@@ -550,56 +604,62 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
       if (index === 0 || points[index - 1]?.value === null) segments.push([])
       segments.at(-1)!.push({ x: x(index), y: y(value) })
     })
-    const color = dotted ? colors.secondary : colors.text
+    const color = dotted ? colors.chart_comparison : colors.chart_line
     return segments.map(positions => positions.length === 1
       ? <Circle key={positions[0]!.x} cx={positions[0]!.x} cy={positions[0]!.y} r={3} fill={color} />
       : <Polyline key={positions[0]!.x} points={positions.map(point => `${point.x},${point.y}`).join(' ')} fill="none" stroke={color}
-          strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dotted ? [1, 5] : undefined} />)
+          strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dotted ? [1, 7] : undefined} />)
   }
-  return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.muted, borderWidth: 0 }]}>
-    <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
-    {comparison}
-    {empty ? <Text style={{ color: colors.secondary }}>{empty}</Text> : null}
-    {periods.length ? <View style={[styles.row, { rowGap: 4 }]} testID="insights-period-legend">
-      {periods.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-        <Svg width={18} height={8} accessible={false}>
-          <Line x1={1} y1={4} x2={17} y2={4} stroke={index ? colors.secondary : colors.text} strokeWidth={2}
-            strokeLinecap="round" strokeDasharray={index ? [1, 4] : undefined} />
-        </Svg>
-        <Text style={{ color: colors.secondary, fontSize: 12 }}>{period}</Text>
-      </View>)}
-    </View> : null}
-    {/* The space is held before a day is chosen, so choosing one moves nothing under it. */}
-    <View accessibilityLiveRegion="polite" style={{ minHeight: chart.previous_points ? 66 : 44 }}>{at ? <>
-      <Text style={{ color: colors.text, ...strongText }}>{at.date}</Text>
-      <Text style={{ color: colors.secondary }}>{at.current}</Text>
-      {at.previous ? <Text style={{ color: colors.secondary }}>{at.previousDate} · {at.previous}</Text> : null}
-    </> : null}</View>
-    <View style={styles.chart}>
-      <View style={[styles.axis, { height }]}>{[...chart.axis].reverse().map(tick => <Text key={tick.value} style={{ color: colors.secondary, fontSize: 11 }}>{tick.label}</Text>)}</View>
-      <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
-        <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height }}>
-          <View testID="insights-chart-days" style={{ flex: 1, flexDirection: 'row' }}>
-            {page.series.dates.map((date, index) => {
-              const point = chart.points[index]!
-              const prior = chart.previous_points?.[index]
-              return point.value === null && prior?.value == null ? <View key={date.date} style={{ flex: 1 }} /> :
-                <Pressable key={date.date} accessibilityRole="button" onPress={() => setSelected(index)} onFocus={() => setSelected(index)}
-                  onHoverIn={() => setSelected(index)} onHoverOut={() => setSelected(undefined)} style={{ flex: 1 }}
-                  accessibilityLabel={[date.label, point.display, prior && page.series.previous_date_labels?.[index], prior?.display].filter(Boolean).join(' · ')} />
-            })}
+  const every = Math.ceil(dates.length / 3)
+  return <View testID="insights-chart" style={[styles.chartSection, { backgroundColor: colors.muted }, wide && { flexDirection: 'row', gap: 32, marginHorizontal: 0, paddingHorizontal: 24 }]}>
+    <View style={[{ gap: 16 }, wide && { width: 240 }]}>
+      <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 24, lineHeight: 32, ...strongText }}>{label}</Text>
+      {comparison}
+      {sentence ? <Text testID="insights-change" style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{sentence}</Text> : null}
+    </View>
+    <View style={[{ gap: 16 }, wide && { flex: 1, minWidth: 0 }]}>
+      {periods.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 16, rowGap: 4 }} testID="insights-period-legend">
+        {periods.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+          <Text style={{ color: colors.secondary, fontSize: 12 }}>{period}</Text>
+          <Svg width={18} height={8} accessible={false}>
+            <Line x1={2} y1={4} x2={16} y2={4} stroke={index ? colors.chart_comparison : colors.chart_line} strokeWidth={3}
+              strokeLinecap="round" strokeDasharray={index ? [1, 6] : undefined} />
+          </Svg>
+        </View>)}
+      </View> : null}
+      <View style={styles.chart}>
+        <View style={[styles.axis, { height }]}>{[...chart.axis].reverse().map(tick => <Text key={tick.value} style={{ color: colors.text, fontSize: 11 }}>{tick.label}</Text>)}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+          <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height }}>
+            <View testID="insights-chart-days" style={{ flex: 1, flexDirection: 'row' }}>
+              {dates.map((date, index) => {
+                const point = chart.points[index]!
+                const prior = chart.previous_points?.[index]
+                return point.value === null && prior?.value == null ? <View key={date.date} style={{ flex: 1 }} /> :
+                  <Pressable key={date.date} accessibilityRole="button" onPress={() => setSelected(index)} onFocus={() => setSelected(index)}
+                    onHoverIn={() => setSelected(index)} onHoverOut={() => setSelected(undefined)} style={{ flex: 1 }}
+                    accessibilityLabel={[date.label, point.display, prior && page.series.previous_date_labels?.[index], prior?.display].filter(Boolean).join(' · ')} />
+              })}
+            </View>
+            {width > 0 ? <Svg width={width} height={height} accessible={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
+              {chart.axis.flatMap((tick, index) => index ? [(tick.value + chart.axis[index - 1]!.value) / 2, tick.value] : [tick.value])
+                .map(value => <Line key={value} x1={0} y1={y(value)} x2={width} y2={y(value)} stroke={colors.border} strokeWidth={1} />)}
+              {selected !== undefined ? <Line x1={x(selected)} y1={4} x2={x(selected)} y2={height - 4} stroke={colors.chart_comparison} strokeWidth={1} /> : null}
+              {draw(chart.points, false)}
+              {chart.previous_points ? draw(chart.previous_points, true) : null}
+            </Svg> : null}
+            {/* What the chosen point reads, over the chart beside its guide, so nothing under it moves. */}
+            <View accessibilityLiveRegion="polite" pointerEvents="none" style={{ position: 'absolute', top: 8, ...selected === undefined ? null : x(selected) < width / 2 ? { left: x(selected) + 8 } : { right: width - x(selected) + 8 } }}>
+              {selected === undefined ? null : <View style={{ backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: 8, padding: 8, gap: 2 }}>
+                <Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{dates[selected]!.label}</Text>
+                <Text style={{ color: colors.text, fontSize: 12 }}>{chart.points[selected]!.display}</Text>
+                {chart.previous_points?.[selected] ? <Text style={{ color: colors.secondary, fontSize: 12 }}>
+                  {[page.series.previous_date_labels?.[selected], chart.previous_points[selected].display].filter(Boolean).join(' · ')}</Text> : null}
+              </View>}
+            </View>
           </View>
-          {width > 0 ? <Svg width={width} height={height} accessible={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {chart.axis.map(tick => <Line key={tick.value} x1={0} y1={y(tick.value)} x2={width} y2={y(tick.value)} stroke={colors.border} strokeWidth={1} />)}
-            {selected !== undefined ? <Line x1={x(selected)} y1={4} x2={x(selected)} y2={height - 4} stroke={colors.secondary} strokeWidth={1} /> : null}
-            {chart.previous_points ? draw(chart.previous_points, true) : null}
-            {draw(chart.points, false)}
-          </Svg> : null}
-        </View>
-        <View style={[styles.row, { justifyContent: page.series.dates.length === 1 ? 'center' : 'space-between' }]}>
-          <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates[0]?.label}</Text>
-          {page.series.dates.length > 2 ? <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates[Math.floor((page.series.dates.length - 1) / 2)]!.label}</Text> : null}
-          {page.series.dates.length > 1 ? <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates.at(-1)!.label}</Text> : null}
+          <View style={{ height: 16 }}>{width > 0 ? dates.map((date, index) => index % every ? null
+            : <Text key={date.date} numberOfLines={1} style={{ position: 'absolute', left: x(index) - 50, width: 100, textAlign: 'center', color: colors.text, fontSize: 11 }}>{date.label}</Text>) : null}</View>
         </View>
       </View>
     </View>
@@ -613,7 +673,7 @@ const styles = StyleSheet.create({
   section: { marginBottom: 12 },
   sectionTitle: { fontSize: 17, ...strongText, paddingVertical: 8 },
   figure: { minWidth: 120, gap: 4 },
-  figureValue: { fontSize: 24, ...strongText },
+  figureValue: { fontSize: 28, ...strongText },
   link: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, minHeight: 36, justifyContent: 'center' },
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 12 },
   aside: { width: 240, paddingEnd: 16 },
@@ -621,11 +681,19 @@ const styles = StyleSheet.create({
   part: { borderTopWidth: 1, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 14, gap: 12 },
   count: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 8 },
   review: { borderBottomWidth: 1, paddingVertical: 12, gap: 4 },
-  reviewHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
+  listTitle: { fontSize: 20, ...strongText },
+  reviews: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 16 },
+  reviewCard: { borderWidth: 1, borderRadius: 12, padding: 20, gap: 12 },
+  reviewer: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  showAll: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderRadius: 8, paddingHorizontal: 20 },
+  offeringRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, paddingVertical: 12 },
+  offeringPhoto: { width: 48, height: 48, borderRadius: 8, overflow: 'hidden' },
+  offeringCell: { width: 76, textAlign: 'center' },
   box: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, gap: 12 },
   tableRow: { flexDirection: 'row', borderBottomWidth: 1, paddingVertical: 8, gap: 8 },
   cell: { flex: 1 },
   numeric: { textAlign: 'right' },
+  chartSection: { marginHorizontal: -16, paddingHorizontal: 16, paddingVertical: 24, gap: 24 },
   chart: { flexDirection: 'row', gap: 8 },
   axis: { justifyContent: 'space-between', alignItems: 'flex-end' },
 })

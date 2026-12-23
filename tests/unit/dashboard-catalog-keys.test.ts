@@ -42,6 +42,7 @@ test('every computed dashboard catalog key resolves in every supported language'
     ...['bedroom', 'bed', 'bathroom'].flatMap(unit => [`cms.photo_tour_${unit}_one`, `cms.photo_tour_${unit}_other`]),
     ...INSIGHTS_LISTING_FILTERS.map(param => `cms.insights_filter_${param}`),
     ...INSIGHTS_COMPARISONS.map(value => `cms.insights_compare_${value}`),
+    ...['year', 'period'].flatMap(period => ['same', 'from_zero', 'up', 'down'].map(change => `cms.insights_${period}_${change}`)),
     ...[...INSIGHTS_KINDS, 'booking_value', 'bookings', 'booking_income'].map(value => `cms.insights_kind_${value}`),
     ...['review', 'night', 'booking', 'consultation', 'reservation', 'order', 'visit', 'post', 'ad_click', 'video_view'].map(first => `cms.insights_empty_until_${first}`),
     ...REVIEW_CATEGORY_KEYS.filter(category => category !== 'location' && category !== 'value').map(category => `cms.insights_review_category_${category}`),

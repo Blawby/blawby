@@ -1594,10 +1594,12 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const averages = page.getByTestId('insights-category-averages')
     await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.0')
     const imported = page.getByTestId(`insights-review-${id}`)
-    await expect(imported).toContainText('Sample Guest')
-    await expect(imported).toContainText('★★★★')
+    await expect(imported.getByText('Sample', { exact: true })).toBeVisible()
+    await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toHaveText('★ 4')
     await expect(imported.getByText('Not published yet', { exact: true })).toBeVisible()
-    const text = imported.getByText('The cabin was spotless and check-in was easy.')
+    const text = imported.getByText('The cabin was spotless and check-in was easy.').first()
+    await imported.getByRole('button', { name: 'Read more' }).click()
+    await expect(imported.getByText(/Cleanliness 4/)).toBeVisible()
     await expect(text).toBeVisible()
     await text.scrollIntoViewIfNeeded()
     await expect(text).toBeInViewport()
@@ -1623,7 +1625,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await page.setViewportSize(EVIDENCE_PHONE)
     await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
     await page.getByRole('button', { name: 'View recent issues' }).click()
-    await page.getByRole('link', { name: /Sample Guest/ }).click()
+    await page.getByRole('link', { name: /Sample ·/ }).click()
     const named = async () => {
       await expect(page).toHaveURL(url => url.searchParams.get('review') === id)
       await expect(imported).toHaveCSS('background-color', 'rgb(247, 247, 247)')
@@ -1725,9 +1727,15 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(averages.getByRole('link').nth(0).getByText('3.5', { exact: true })).toBeVisible()
   await expect(averages.getByRole('link').nth(1)).toContainText('Accuracy')
   await expect(averages.getByRole('link').nth(1).getByText('5.0', { exact: true })).toBeVisible()
+  // Each home's 5-star share and its change from the 30 days before.
+  for (const [home, change, rate] of [['cabin-01', '-100.0 points', '0%'], ['cabin-02', '0.0 points', '100%']] as const) {
+    const row = page.getByTestId(`insights-offering-${tenant.products[home]!.id}`)
+    await expect(row.getByText(change, { exact: true })).toBeVisible()
+    await expect(row.getByText(rate, { exact: true })).toBeVisible()
+  }
   await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png')
 
-  // The glyph beside the way back to Performance opens the page list; its name is not drawn.
+  // The glyph opens the page list; its name is not drawn.
   await expect(page.getByText('Insights pages', { exact: true })).toHaveCount(0)
   await expect(page.getByTestId('insights-pages')).toHaveCount(0)
   await page.getByRole('button', { name: 'Insights pages' }).click()
@@ -1752,16 +1760,21 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-metric-ratings')).toContainText('2')
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-metric-five_star')).toContainText('50%')
+  await expect(page.getByTestId('insights-change')).toHaveText('“5-star cleanliness ratings” went down 50.0 points compared to the previous 30 days.')
+  // Under four weeks a chart has a point a day: two rated days in each period, a line for each.
+  const today = localDateAt(new Date(), tenant.timezone)
+  await open(page, `/dashboard/${tenant.slug}/insights/quality/cleanliness?${new URLSearchParams({ start_date: addLocalDays(today, -26), end_date: today })}`)
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
   const reviews = page.getByTestId('insights-reviews')
-  await expect(reviews.getByRole('button')).toHaveText([/^★ 2/, /^★ 5/])
-  await reviews.getByRole('button').first().click()
-  await expect(reviews.getByText('The floors needed another pass.')).toBeVisible()
+  const cards = reviews.getByTestId(/^insights-review-/)
+  await expect(cards).toHaveCount(2)
+  await expect(cards.nth(0).getByText('★ 2', { exact: true })).toBeVisible()
+  await expect(cards.nth(1).getByText('★ 5', { exact: true })).toBeVisible()
+  await expect(reviews.getByText('The floors needed another pass.').first()).toBeVisible()
   await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-cleanliness-375.png')
 
-  const today = localDateAt(new Date(), tenant.timezone)
   const range = new URLSearchParams({ start_date: addLocalDays(today, -20), end_date: addLocalDays(today, -18) })
   await open(page, `/dashboard/${tenant.slug}/insights/quality/cleanliness?${range}`)
   await expect(page.getByTestId('insights-metric-cleanliness')).toContainText('—')
@@ -1781,14 +1794,17 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate`)
   await expect(unbooked).toHaveCount(0)
   await expect(page.getByTestId('insights-metric-nights_unbooked')).toContainText('Unbooked nights')
-  await expect(page.getByTestId('insights-chart-days').getByRole('button')).toHaveCount(30)
+  // From four weeks up a point is a week from Monday, the first cut to the range.
+  const points = (days: number) => days < 28 ? days : Array.from({ length: days }, (_, back) => addLocalDays(today, -back))
+    .filter((date, back) => back === days - 1 || new Date(`${date}T00:00:00Z`).getUTCDay() === 1).length
+  await expect(page.getByTestId('insights-chart-days').getByRole('button')).toHaveCount(points(30))
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
-  // Every range is the same chart: one line through each day of the period, dotted for the earlier one.
+  // Every range is the same chart: one line through every point of the period, dotted for the earlier one.
   for (const days of [7, 30, 365]) {
     await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${new URLSearchParams({ start_date: addLocalDays(today, 1 - days), end_date: today })}`)
     const line = page.getByTestId('insights-chart').locator('polyline:not([stroke-dasharray])')
     await expect(line).toHaveCount(1)
-    expect(await line.evaluate(element => (element as SVGPolylineElement).points.numberOfItems)).toBe(days)
+    expect(await line.evaluate(element => (element as SVGPolylineElement).points.numberOfItems)).toBe(points(days))
     await captureWholePage(page, `.github/pr-evidence/insights-airbnb-parity/insights-occupancy-${days}-days-375.png`)
   }
 })

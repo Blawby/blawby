@@ -126,7 +126,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     const read = (page: string, query: Record<string, string> = {}) => readInsightsPage(db as never, reader, page, { ...range, ...query }, env)
     const index = await insightsIndex(db, reader)
     // A restaurant's pages, in its words: no homes, Reservations, Returning diners.
-    assert.deepEqual(index.sections.map(section => [section.title, section.pages.map(page => page.title)]), [['Quality', ['Overall rating']],
+    assert.deepEqual(index.sections.map(section => [section.title, section.pages.map(page => page.title)]), [['Quality', ['Overall quality']],
       ['Reservations & rates', ['Reservations', 'Cancellation rate', 'Party size', 'Average value', 'Income by channel']],
       ['Conversion', ['Reservation conversion', 'Reservation lead time', 'Returning diners', 'Page views', 'Top pages', 'Sources']], ['Marketing', ['Instagram', 'Google Ads', 'YouTube']]])
 
@@ -226,9 +226,11 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
         db.prepare("INSERT INTO analytics_summaries (id, organization_id, kind, date, key, payload_json) SELECT id || '-prior', organization_id, kind, ?, key, json_set(payload_json, '$.page_views', 10000) FROM analytics_summaries WHERE organization_id = 'org-tables' AND kind = 'organization_day' AND date = ?").bind(earlier, today),
       ])
       const chart = async (date: string) => (await read('conversion/page-views', { start_date: date, end_date: date })).series.charts.page_views!
+      assert.equal((await chart(today)).change_sentence, '“Page views” stayed the same compared to the previous 1 day.')
       const empty = await chart(addLocalDays(today, 1))
       assert.deepEqual(empty.points.map(point => point.value), [0])
       assert.deepEqual(empty.previous_points?.map(point => point.value), [10004])
+      assert.equal(empty.change_sentence, undefined)
     })
 
     await t.test('Quality reads scored categories through the dashboard route in one D1 batch', async () => {
@@ -278,7 +280,9 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       assert.deepEqual(metrics(food), { five_star: '50%', food: '3.5', ratings: '2' })
       assert.deepEqual(food.metrics.map(metric => metric.key), ['five_star', 'food', 'ratings'])
       assert.equal(food.series.empty, undefined)
+      assert.equal(food.series.charts.food?.change_sentence, '“Food” went down 12.5% compared to the previous 2 days.')
       assert.deepEqual(food.series.charts.food?.previous_points?.map(point => point.value), [null, 4])
+      assert.equal(food.series.charts.five_star?.change_sentence, '“5-star food ratings” went up 50.0 points compared to the previous 2 days.')
       assert.deepEqual(food.series.charts.five_star?.previous_points?.map(point => point.value), [null, 0])
       assert.deepEqual(food.series.charts.food?.points.map(point => point.value), [5, 2])
       assert.equal(food.list?.kind, 'reviews')
@@ -292,8 +296,10 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       const empty = await page('quality/atmosphere')
       assert.deepEqual(metrics(empty), { five_star: '—', atmosphere: '—', ratings: '—' })
       assert.deepEqual(empty.series.charts.atmosphere?.points.map(point => point.value), [null, null])
+      assert.equal(empty.series.charts.atmosphere?.change_sentence, undefined)
       assert.equal(empty.series.empty, 'Ratings for this period will show here once a review comes in.')
-      assert.deepEqual(empty.list, { kind: 'reviews', reviews: [], empty: 'No Atmosphere ratings in this period.' })
+      assert.equal(empty.list?.kind, 'reviews')
+      assert.deepEqual([empty.list.reviews, empty.list.homes, empty.list.empty], [[], undefined, 'No Atmosphere ratings in this period.'])
       assert.ok(empty.filters.offering?.choices.some(choice => choice.param === 'location_id' && choice.selected === 'loc-beach'))
       assert.equal(empty.filters.range.end_date, today)
 
@@ -378,16 +384,20 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     const chart = occupancy.series.charts.occupancy!
     assert.deepEqual(chart.points.map(point => point.value), [0, 0, 0, 0, 0, 100, 100, 100, 0, 0, 100, 100, 0, 0, 0, null, null, 0, 0, 0])
     assert.deepEqual(chart.previous_points?.map(point => point.value), Array(20).fill(0))
+    assert.equal(chart.change_sentence, '“Occupancy rate” went up 27.8 points compared to the previous 20 days.')
     assert.deepEqual([chart.points[15], chart.points[5]], [{ value: null, display: 'No Occupancy rate' }, { value: 100, display: '100% Occupancy rate' }])
-    assert.deepEqual(chart.axis.map(tick => tick.label), ['0%', '25%', '50%', '75%', '100%'])
+    assert.deepEqual(chart.axis.map(tick => tick.label), ['0.0%', '25%', '50%', '75%', '100.0%'])
     assert.deepEqual(rows(occupancy), [['Cabin', '27.8%', '5 nights']])
+    assert.equal(occupancy.list?.kind, 'rows')
+    assert.deepEqual([occupancy.list.heading, occupancy.list.change_label, occupancy.list.rate_label, occupancy.list.rows[0]!.change], ['Home', 'Change', 'Rate', '+27.8 points'])
+    assert.match(occupancy.list.rows[0]!.image_url!, /-photo-0\.jpg$/)
     assert.deepEqual(metrics(await read('rates/length-of-stay')), { average_nights: '2.5 nights', longest: '3 nights' })
     assert.deepEqual(metrics(await read('rates/nightly-rate')), { nightly_rate: '$120.00', income: '$600.00' })
     assert.equal(occupancy.series.empty, undefined)
     const quiet = async (page: string) => (await readInsightsPage(db as never, reader, page, { start_date: addLocalDays(today, 30), end_date: addLocalDays(today, 32) }, env)).series
     const unbooked = await quiet('rates/occupancy-rate')
     assert.equal(unbooked.empty, 'Occupancy rate for this period will show here once a night is booked.')
-    assert.deepEqual(unbooked.charts.occupancy!.axis.map(tick => tick.label), ['0%', '25%', '50%', '75%', '100%'])
+    assert.deepEqual(unbooked.charts.occupancy!.axis.map(tick => tick.label), ['0.0%', '25%', '50%', '75%', '100.0%'])
     assert.equal((await quiet('rates/length-of-stay')).empty, 'Length of stay for this period will show here once a booking is made.')
     const sources = await read('conversion/sources')
     assert.equal(sources.series.empty, 'Sources for this period will show here once someone visits your website.')
@@ -395,6 +405,14 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual([rows(sources), metrics(sources)], [[], { visits: '0', website_bookings: '0', search_bookings: '0' }])
     assert.deepEqual(sources.series.charts.visits?.points.map(point => point.value), Array(20).fill(0))
     assert.deepEqual(sources.series.charts.visits?.previous_points?.map(point => point.value), Array(20).fill(0))
+    assert.equal(sources.series.charts.visits?.change_sentence, undefined)
+    // A month is drawn by the week, cut to its own days: the weeks hold the same nights as the headline number.
+    const month = await readInsightsPage(db as never, reader, 'rates/occupancy-rate', { start_date: addLocalDays(today, -10), end_date: addLocalDays(today, 19) }, env)
+    assert.equal(month.series.dates[0]!.date, addLocalDays(today, -10))
+    assert.deepEqual(month.series.dates.slice(1).map(({ date }) => new Date(`${date}T00:00:00Z`).getUTCDay()), Array(month.series.dates.length - 1).fill(1))
+    assert.equal(metrics(month).nights_booked, '5 nights')
+    assert.equal(month.series.charts.nights_booked!.points.reduce((sum, point) => sum + point.value!, 0), 5)
+    assert.equal(month.series.charts.nights_booked!.previous_points!.length, month.series.dates.length)
     assert.equal((await read('conversion/returning')).title, 'Returning guests')
     // A home's site lists a phone but has no consultation button or order link: only calls are counted beside its bookings,
     // and a booking with no recorded visit is not counted as the website's.

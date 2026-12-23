@@ -4093,7 +4093,7 @@ test.describe('dashboard pane hierarchy', () => {
     created.version = held.version
     try {
       await open(page, path + '/' + created.id)
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveText('Your Nights nights arrival details are ready.')
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveText('Your Number of nights nights arrival details are ready.')
       await captureWholePage(page, testInfo.outputPath('messages-quick-reply-editor-375.png'))
       await page.getByRole('button', { name: 'Next', exact: true }).click()
       await expect(review('schedule')).toBeVisible()

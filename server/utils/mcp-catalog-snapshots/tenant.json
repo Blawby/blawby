@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:e4f8da51be4a5e4243a8c1979db9658547b6aef954a9979e1edfac64be62972b",
-  "documentationFingerprint": "sha256:40a5186ab1f8951178936f8d8f4c19fc47ee5343f018003050fd3addaf0ccab8",
+  "fingerprint": "sha256:c0ba783c5e55da1ad76fa7e79cce1764538d08ffab1c55875f01eb406837fc68",
+  "documentationFingerprint": "sha256:5b4d2fe835e69dd9dcd81f51d42e6c6fe6a168732faf2a9ba051a66f3b0b180d",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -23785,7 +23785,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use these details, written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name a guest did not give is left out. A schedule needs its home details set on every home.",
+            "description": "Plain text; may use these details, written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name not given is left out. A schedule needs its home details set on every home.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -115090,7 +115090,7 @@
     {
       "name": "set_conversation_state",
       "title": "Set conversation state",
-      "description": "Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent and no booking changes. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).",
+      "description": "Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).",
       "inputSchema": {
         "additionalProperties": false,
         "allOf": [
@@ -117183,7 +117183,7 @@
     {
       "name": "set_product_agreement_template",
       "title": "Set product agreement template",
-      "description": "Save a listing’s own agreement text, or null to remove it. Placeholders, each written as {{price}}: client_name, client_email, start_date, end_date, price, payment_schedule, deposit, cancellation_policy, today, business_name, host_name, offering, address. A line starting \"# \" is a heading. Send it with send_booking_agreement.",
+      "description": "Save a listing’s own agreement text, or null to remove it. Placeholders, written as {{price}}: client_name, client_email, start_date, end_date, price, payment_schedule, deposit, cancellation_policy, today, business_name, host_name, offering, address. A line starting \"# \" is a heading. Send it with send_booking_agreement.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -131055,7 +131055,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use these details, written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name a guest did not give is left out. A schedule needs its home details set on every home.",
+            "description": "Plain text; may use these details, written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name not given is left out. A schedule needs its home details set on every home.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -149489,7 +149489,7 @@
         "reject_product_booking": "sha256:584d82924e0b2ac33e36a97d98234c5e7405dc8cb4ea1e206deb2d43dce1d669",
         "request_product_booking_change": "sha256:e094a1893968aeaab4389f954757805310b88b6ce35316e6688cbbb4adeba0eb",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "set_conversation_state": "sha256:6bd2c91df729da2e41435db849abbe111492b5161fc04e1ac0c5e9581cb8de88",
+        "set_conversation_state": "sha256:a65569fddcf8f5d1807a78c706c843fa28a4b7fd12fbb34a94168cab14f71117",
         "start_conversation": "sha256:ae4c3e18b7e3bd0cc24d2beae81e276bbf9ad6ddf2a17a54e1ad9532750a1b62",
         "update_conversation_group": "sha256:981d20a49217600e4c8b164a7a6df1eacfe951d2cbfecb23f6674e8b3eb86f05"
       }

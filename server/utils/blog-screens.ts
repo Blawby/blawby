@@ -2,8 +2,8 @@ import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { prepareBlogList, prepareBlogPost, siteAuthorsQuery } from '~/server/utils/content/publishing'
-import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/server/utils/block-fields'
-import { sectionText } from '~/server/utils/page-screens'
+import { richTextLabels } from '~/server/utils/block-fields'
+import { articleTranslationFields } from '~/server/utils/dashboard-localization'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
@@ -15,39 +15,26 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { platformText } from '~/shared/platform-locales'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
-import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
+import { tenantPageBlockRegistry, transcriptDefaultLabel, type TenantPageBlock } from '~/utils/tenant-page-blocks'
+import { generatedExcerpt, hasArticleBody, type ArticleBlock, type ArticleInsert, type TextShape } from '~/shared/article-blocks'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
-/** What each block type starts as, and the order the Add rows list them in. */
-const NEW_BLOCKS: Record<string, EditorBlock> = {
-  markdown: { type: 'markdown', data: { markdown: '', editor_mode: 'rich' } },
-  heading: { type: 'heading', level: 2, data: { text: '' } },
-  image: { type: 'image', data: { caption: '' }, media: [] },
-  video: { type: 'video', data: { url: '', title: '', caption: '' } },
-  faq: { type: 'faq', data: { source: 'page_qa' } },
-  how_to: { type: 'how_to', data: { steps: [{ name: '', text: '' }] } },
-  cta: { type: 'cta', data: { title: '', description: null, label: null, url: null } },
-  subscribe: { type: 'subscribe', data: {} },
-  divider: { type: 'divider', data: {} },
-  transcript: { type: 'transcript', data: { label: null, markdown: '' } },
-}
-
-/** An article's settings, each opened from the article's settings menu as its own screen, in the menu's order. */
-const ARTICLE_SETTINGS = ['cover', 'category', 'seo_keywords', 'visibility'] as const
+/** An article's settings sheet, the check before it is published, and the editor each of their rows opens: `article_field` by the path each is at. */
+const ARTICLE_SETTINGS = ['settings', 'publish', 'cover', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords'] as const
 type ArticleSetting = typeof ARTICLE_SETTINGS[number]
-const SETTING_PATHS: Record<ArticleSetting, string> = { cover: 'cover', category: 'category', seo_keywords: 'seo-keywords', visibility: 'visibility' }
+type CategoryTrees = Record<string, ReturnType<typeof readArticleCategories>>
+type Author = { id: string; name: string }
 
 type Post = Awaited<ReturnType<ReturnType<typeof prepareBlogPost>['read']>> & Record<string, unknown>
 type ListedPost = { id: string; title: string; status: 'draft' | 'published'; visibility: 'listed' | 'unlisted'; collection?: string | null; published_at: string | null; updated_at: string
   category?: { name: string } | null; author_name?: string | null; cover?: Parameters<typeof mediaStillUrl>[0] }
 
 /**
- * The blog: a list of articles, and one article as its title, its blocks, its filing and where it is published. Each screen's rows are read in its
+ * The blog: a list of articles, and one article as its writing canvas, with each of its settings a screen of its own. Each screen's rows are read in its
  * one batch; `query` is the document's own: its filter, page and article.
  */
 export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'article', query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
-  const platform = slug === 'platform'
   const one = (name: string) => typeof query[name] === 'string' && query[name] ? query[name] as string : null
   const collectionParam = one('collection')
   if (collectionParam !== null && !isArticleCollection(collectionParam)) throw new HTTPError({ statusCode: 400, message: 'Choose the blog or the docs' })
@@ -68,29 +55,30 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
   const postId = one('post_id')
   if (!postId) throw new HTTPError({ statusCode: 400, message: 'An article is required' })
   const creating = postId === 'new'
+  const setting = one('article_field') as ArticleSetting | null
+  if (setting && (creating || !ARTICLE_SETTINGS.includes(setting))) throw new HTTPError({ statusCode: 404, message: 'Article setting not found' })
   const saved = creating ? null : prepareBlogPost(postId, websiteEditorOrganization)
-  const collections = ARTICLE_COLLECTION_SLUGS
-  const categories = collections.map(collection => articleCategoriesQuery(websiteEditorOrganization, collection))
-  const resource = { resource: `blog-order:${slug}` }
-  const siblings = saved && platform ? prepareBlogList(websiteEditorOrganization, null, mcpPageWindow({ limit: 100 }, resource), null) : null
-  return { slug, statements: [...saved?.queries ?? [], ...categories, ...siblings?.queries ?? [], siteAuthorsQuery(websiteEditorOrganization)], read: async ({ env, organization, rows }) => {
+  const extra = setting === 'category' ? ARTICLE_COLLECTION_SLUGS.map(collection => articleCategoriesQuery(websiteEditorOrganization, collection))
+    : setting === 'author' ? [siteAuthorsQuery(websiteEditorOrganization)] : setting === 'settings' ? [articleLanguagesQuery(postId, websiteEditorOrganization)] : []
+  return { slug, statements: [...saved?.queries ?? [], ...extra], read: async ({ env, organization, rows }) => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) as Post : null
-    const offset = saved?.queries.length ?? 0
-    const trees = Object.fromEntries(collections.map((value, index) => [value, readArticleCategories(rows[offset + index]!.results)]))
-    const collection = (post?.collection as ArticleCollection | null | undefined) ?? collectionParam ?? 'blog'
-    const order = siblings ? (siblings.read(rows.slice(offset + categories.length), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
-    const at = one('at') === null ? null : Number(one('at'))
-    const savedCount = (post?.content_document?.blocks ?? []).length
-    if (at !== null && (!Number.isInteger(at) || at < -1 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
-    const authors = rows.at(-1)!.results as Array<{ id: string; name: string }>
-    const setting = one('article_field')
-    if (setting) {
-      if (!post || !ARTICLE_SETTINGS.includes(setting as ArticleSetting)) throw new HTTPError({ statusCode: 404, message: 'Article setting not found' })
-      return articleSettingDocument(event, slug, organization, post, collectionParam, setting as ArticleSetting, trees, collection)
-    }
-    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, trees, collection, order, env, authors)
+    if (!setting || !post) return articleDocument(event, slug, organization, postId, collectionParam, post, env)
+    const read = rows.slice(saved!.queries.length)
+    const collection = (post.collection as ArticleCollection | null | undefined) ?? 'blog'
+    if (setting === 'settings') return articleSettingsDocument(event, slug, organization, post, collection, env, read[0]!.results as ArticleLanguage[])
+    if (setting === 'publish') return articlePublishDocument(event, slug, organization, post, collection)
+    return articleSettingDocument(event, slug, organization, post, setting, one('from') === 'publish' ? 'publish' : 'settings', collection, {
+      trees: setting === 'category' ? Object.fromEntries(ARTICLE_COLLECTION_SLUGS.map((value, index) => [value, readArticleCategories(read[index]!.results)])) : {},
+      authors: setting === 'author' ? read[0]!.results as Author[] : [] })
   } }
+}
+
+type ArticleLanguage = { locale: string; is_source: number; translated: number }
+/** The site's languages, and which of them the article is translated into. */
+function articleLanguagesQuery(postId: string, organization: { sql: string }) {
+  return { query: `SELECT l.locale, l.is_source, EXISTS (SELECT 1 FROM content_documents t WHERE t.root_id = ? AND t.row_role = 'representation' AND t.locale = l.locale) AS translated
+    FROM organization_locales l WHERE l.organization_id = ${organization.sql} ORDER BY l.is_source DESC, l.locale`, params: [postId] }
 }
 
 /** The list of articles, a page at a time, filtered by status or, on Blawby's own site, by collection. */
@@ -129,182 +117,175 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
     ] }
 }
 
-/** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
-function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[], at: number | null,
-  post: Post | null, trees: Record<string, ReturnType<typeof readArticleCategories>>, collection: ArticleCollection, order: string[], env: MemberResources['env'], authors: Array<{ id: string; name: string }>): CatalogScreenDocument {
+const articleBlocksOf = (post: Post | null) => (post?.content_document?.blocks ?? []) as unknown as ArticleBlock[]
+const articleApi = (organization: DashboardOrganizationRow) => `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog`
+const articleBase = (slug: string) => `/dashboard/${encodeURIComponent(slug)}/website/blog`
+
+/** The article's page as a guest reads it, or as its signed preview while it is not public. */
+function articleView(organization: DashboardOrganizationRow, post: Post | null, env: MemberResources['env']) {
+  const origin = organization.subdomain ? tenantOrganizationOrigin({
+    platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '',
+    subdomain: organization.subdomain, canonicalDomain: organization.public_url,
+  }) : null
+  const path = post?.preview_url ?? post?.public_path
+  return origin && typeof path === 'string' ? new URL(path, origin).href : null
+}
+const PREVIEW = '?editMode=preview&previewViewport=desktop'
+
+/** One article as its page: its title and blocks as they read, under the editor's bar. Everything else about it is in its settings. */
+function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, post: Post | null, env: MemberResources['env']): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const platform = slug === 'platform'
-  const base = `/dashboard/${encodeURIComponent(slug)}/website/blog`
-  const creating = postId === 'new'
-  const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog`
-  const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type, platform).has(slot))
-  const upload = photoUpload(locale, organization.id)
-  const saved_blocks = (post?.content_document?.blocks ?? [NEW_BLOCKS.markdown!]) as EditorBlock[]
-  // Blocks being added go after the saved block at `at` (-1 before the first), where a block was put at the cursor, or at the end.
-  const adding = added.map(type => structuredClone(NEW_BLOCKS[type]!))
-  const blocks = at === null ? [...saved_blocks, ...adding] : [...saved_blocks.slice(0, at + 1), ...adding, ...saved_blocks.slice(at + 1)]
   const registry = tenantPageBlockRegistry(locale)
-  const here = `${base}/${encodeURIComponent(postId)}`
-  const link = (to: string, extra: Record<string, string>) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: postId, ...collectionParam ? { collection: collectionParam } : {}, ...extra }) } })
-  const tail = (extra: Record<string, string>, path = here) => {
-    const query = new URLSearchParams({ ...collectionParam ? { collection: collectionParam } : {}, ...extra })
-    return query.size ? `${path}?${query}` : path
-  }
-  const createdPath = `${base}/{id}`
+  const base = articleBase(slug), api = articleApi(organization)
+  const here = `${base}/${post ? encodeURIComponent(postId) : '{id}'}`
+  const blocks = articleBlocksOf(post)
+  const published = post?.status === 'published'
+  const view = articleView(organization, post, env)
+  const insert = (value: ArticleInsert, icon: string, label: string) => ({ value, icon, label })
+  const kept = (value: Exclude<ArticleInsert, TextShape>) => insert(value, registry[value].icon, registry[value].label)
 
   const fields: CatalogField[] = [
-    { key: 'title', label: t('title'), placeholder: t('title'), kind: 'text', canvas: 'heading', value: post?.title ?? '', trim: true },
-    { key: 'excerpt', label: t('excerpt'), placeholder: t('excerpt'), kind: 'textarea', canvas: 'lead', value: post?.excerpt ?? '', optional: true, trim: true },
-    { key: 'site_author_id', label: t('authoring_author'), kind: 'select', value: String(post?.site_author_id ?? ''), optional: true, empty_as_null: true,
-      choices: [{ value: '', label: t('no_author') }, ...authors.map(person => ({ value: person.id, label: person.name }))],
-      add_choice: { path: `${api}/authors`, label: t('add_author'), name_label: t('author_name'), response_key: 'author', max_length: 200 } },
-    ...blocks.flatMap((block, index) => {
-      const prefix = `content_blocks.${index}`
-      const text = block.type === 'markdown'
-      const controls = blockFields(locale, block, prefix, upload, platform, { today: localDateAt(new Date(), organization.timezone), split: { list: 'content_blocks', index,
-        rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => tail({ add: type, at: String(index) }, creating ? createdPath : here) } })
-      // Any block but the text is its own part of the article under its name; a screen reader also hears where it is among the blocks.
-      const kind = registry[block.type as keyof typeof registry]?.label ?? block.type
-      if (!text) return controls.map((field, at) => at === 0 ? { ...field, section_heading: kind, section_accessible_label: t('value_1_value_2_of_value_3', { value_1: kind, value_2: index + 1, value_3: blocks.length }) } : field)
-      return controls.flatMap((field): CatalogField[] => {
-        if (field.key === `${prefix}.data.title` && !field.value) return []
-        return [{ ...field, ...(field.key === `${prefix}.data.markdown` ? { canvas: 'body', label: t('article_body') } : { canvas: 'heading' }) }]
-      })
-    }),
-    // A saved article opens its settings from the header; a new one, with no screens of its own yet, is filed in its form so it can be published at once.
-    ...post ? [] : ARTICLE_SETTINGS.flatMap(setting => settingFields(locale, organization, null, setting, trees, collection)),
+    { key: 'title', label: t('title'), kind: 'text', value: post?.title ?? '', trim: true },
+    { key: 'content_blocks', label: t('article_body'), kind: 'article_blocks', value: JSON.stringify(blocks.map(({ id, parent_block_id, type, level, data, media }): ArticleBlock => ({ id, ...parent_block_id ? { parent_block_id } : {}, type, level, data, ...media ? { media } : {} }))), optional: true,
+      upload: { ...photoUpload(locale, organization.id), choose_label: t('add_photo') },
+      article_blocks: {
+        title_field: 'title', title_label: t('authoring_post_title'), title_placeholder: t('add_title'),
+        block_labels: Object.fromEntries(Object.entries(registry).map(([type, block]) => [type, block.label])),
+        insert_groups: [
+          { label: t('palette_text'), inserts: [insert('paragraph', 'i-lucide-pilcrow', t('paragraph')), kept('heading'), insert('how_to', registry.how_to.icon, t('steps')), insert('callout', 'i-lucide-info', registry.callout.label),
+            insert('quote', 'i-lucide-quote', t('quote')), kept('faq'), insert('bulleted_list', 'i-lucide-list', t('bulleted_list')), insert('numbered_list', 'i-lucide-list-ordered', t('numbered_list')), kept('cta'), kept('subscribe'), kept('transcript')] },
+          { label: t('media'), inserts: [insert('image', registry.image.icon, t('photo')), kept('gallery'), kept('video'), kept('divider')] },
+        ],
+        subscribe_fields: Object.entries(registry.subscribe.fields).map(([key, field]) => ({ key, label: field.label })),
+        rich_text: richTextLabels(locale), placeholder: t('type_slash_to_choose_a_block'), today: localDateAt(new Date(), organization.timezone), transcript_label: transcriptDefaultLabel(locale),
+        labels: { add_block: t('add_a_block'), close: t('close'), turn_into: t('turn_into'), more: t('more'), move_up: t('move_up'), move_down: t('move_down'),
+          photo: t('photo'), photo_detail: t('upload_a_photo_or_choose_one_from_your_media_library'), upload: t('upload'), media_library: t('media_library'), remove_image: t('remove_photo'),
+          photo_not_ready: t('this_photo_is_not_ready_yet'), caption: t('caption'), remove_block: t('authoring_remove_block'), duplicate: t('duplicate'),
+          paste_video: t('authoring_paste_a_youtube_link'), video_link: t('authoring_youtube_link'), video_title: platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), upload_date: t('authoring_upload_date'),
+          upload_date_notice: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), duration: t('duration'), incomplete_video: t('finish_the_video_block_it_needs_a_youtube_link_and_a_title'),
+          faq_title: t('authoring_questions_come_from_q_amp_a'), faq_detail: t('authoring_this_block_lists_the_published_q_amp_a_records_for_this_article_add_or_edit_questions_in_the_site_s_q_amp_a_manager'),
+          step_name: t('step_name'), step_text: t('authoring_instructions_optional'), step_text_label: t('authoring_step_instructions'), remove_step: t('authoring_remove_step'), add_step: t('authoring_add_step'),
+          callout_title: t('title'), callout_body: t('message'), cta_title: t('authoring_what_do_you_want_the_reader_to_do'), cta_detail: t('authoring_supporting_line_optional'), button_text: t('button_text'), button_link: t('button_url'),
+          transcript_name: t('authoring_transcript_label'), transcript_text: t('authoring_paste_the_video_s_transcript'),
+          missing_image: t('article_section_needs_a_photo'), missing_callout: t('article_callout_needs_words'), missing_transcript: t('article_section_needs_a_transcript'), missing_heading: t('article_section_needs_a_heading'), missing_step: t('article_steps_need_names'),
+          invalid_duration: t('article_length_format'), invalid_link: t('enter_a_valid_link'), missing_link: t('article_call_to_action_needs_a_link'), refused_section: t('article_section_could_not_be_saved') },
+      } },
   ]
 
-  // A block change reloads the form from its saved article.
-  const needsSaved = t('save_changes')
-  const requests = (body: Record<string, unknown>) => [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH' as const, body: { updated_at: post!.updated_at, ...body } }]
-  // A block is named by its own words, its heading or how it opens, else by its kind.
-  const named = (index: number) => {
-    const block = saved_blocks[index]!
-    const { heading, excerpt } = sectionText(block.data)
-    const words = heading || excerpt
-    return words ? words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words : registry[block.type as keyof typeof registry]?.label ?? block.type
-  }
-  // A row's label with where its block is drawn among the article's blocks, those being added included, as a screen reader says it and as each
-  // block's heading does: "Getting started: Move up, 2 of 4". Its requests keep the saved index.
-  const drawnAt = (saved: number) => at !== null && saved > at ? saved + adding.length : saved
-  const placed = (label: string, index: number) => t('value_1_value_2_of_value_3', { value_1: label, value_2: drawnAt(index) + 1, value_3: blocks.length })
-  const blockRows = (index: number): CatalogRow[] => {
-    if (!post) return []
-    const move = (direction: -1 | 1): CatalogRow[] => {
-      const target = index + direction
-      if (target < 0 || target >= saved_blocks.length) return []
-      const next = [...saved_blocks]
-      ;[next[index], next[target]] = [next[target]!, next[index]!]
-      const label = `${named(index)}: ${t(direction < 0 ? 'move_up' : 'move_down')}`
-      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label, accessible_label: placed(label, index), needs_saved: needsSaved,
-        action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: requests({ content_blocks: next }) } }]
-    }
-    const remaining = saved_blocks.filter((_, at) => at !== index)
-    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${named(index)}: ${t('remove')}`, accessible_label: placed(`${named(index)}: ${t('remove')}`, index), needs_saved: needsSaved,
-      action: { kind: 'request', label: t('remove'), requests: requests({ content_blocks: remaining }) } }]
-  }
-  const addRows: CatalogRow[] = Object.keys(NEW_BLOCKS).map(type => ({ id: `add-${type}`, group: 'add', label: t('add_value_1', { value_1: registry[type as keyof typeof registry].label }), needs_saved: needsSaved,
-    icon: registry[type as keyof typeof registry].icon.replace(/^i-lucide-/, ''), ...link(tail({ add: [...added, type].join(','), ...at === null ? {} : { at: String(at) } }), { add: [...added, type].join(','), ...at === null ? {} : { at: String(at) } }) }))
-
-  const origin = organization.public_url
-  const absolute = (path: unknown) => typeof path === 'string' && path && origin ? new URL(path, origin).toString() : null
-  const publicUrl = post ? absolute(post.public_url) : null
-  const previewOrigin = organization.subdomain ? tenantOrganizationOrigin({
-    platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '',
-    subdomain: organization.subdomain, canonicalDomain: origin,
-  }) : null
-  const previewPath = post?.preview_url ?? post?.public_path
-  const view = previewOrigin && typeof previewPath === 'string' ? new URL(previewPath, previewOrigin).href : null
-  const position = post ? order.indexOf(post.id) : -1
-  const reorder = (direction: -1 | 1): CatalogRow[] => {
-    const neighbor = order[position + direction]
-    if (position < 0 || !neighbor) return []
-    const next = [...order]
-    ;[next[position], next[position + direction]] = [next[position + direction]!, next[position]!]
-    return [{ id: direction < 0 ? 'earlier' : 'later', group: 'publish', label: t(direction < 0 ? 'move_up' : 'move_down'),
-      action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: [{ path: `${api}/order`, method: 'PUT', body: { collection, post_ids: next } }] } }]
-  }
-  const publishable = Boolean(post && post.status !== 'published' && post.category)
-  const settingRoute = (setting: ArticleSetting) => ({ to: tail({}, `${here}/${SETTING_PATHS[setting]}`), document: { kind: 'catalog_screen' as const,
-    endpoint: contentScreenEndpoint(slug, 'article', { post_id: postId, ...collectionParam ? { collection: collectionParam } : {}, article_field: setting }) } })
-  const publishRows: CatalogRow[] = post ? [
-    // A draft is published once it has a category; until then the place to choose one is where Publish would be.
-    ...post.status !== 'published' && !post.category ? [{ id: 'choose-category', group: 'publish', label: t('choose_a_category_before_publishing'), icon: 'i-lucide-folder', ...settingRoute('category') }] : [],
-    ...publicUrl ? [{ id: 'view', group: 'publish', label: t('view'), external_url: publicUrl }] : [],
-    ...reorder(-1), ...reorder(1),
-    { id: 'delete', group: 'publish', label: t('delete_article'), status: 'error' as const,
-      action: { kind: 'request' as const, label: t('delete_article'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'DELETE' as const }],
-        confirm: { title: t('delete_article'), detail: post.title, confirm_label: t('delete_article'), cancel_label: t('cancel') } } },
-  ] : []
-
-  return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields,
-    groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, { id: 'publish', label: '' }],
-    rows: [...saved_blocks.flatMap((_, index) => blockRows(index)), ...addRows,
-      { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', to: `${base}/categories?${new URLSearchParams({ collection })}`,
-        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', { collection }) } },
-      ...publishRows],
-    save_in_header: true, require_valid_save: true, save_label: post ? t('save') : t('save_draft'),
-    unsaved_label: t('draft_not_saved'),
-    // Publishing saves the article and makes it public in one press: a new one once its category is chosen, a saved draft once it is filed. A published article only saves.
-    ...!post ? { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'id', revision_key: 'post.updated_at', required_field: 'category_id' } }
-      : publishable ? { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at' } } : {},
-    // A saved article with nothing changed says Saved in the header and waits; blocks being added are a change to save.
-    ...post ? added.length || at !== null ? { allow_unchanged: true } : { saved_label: t('saved') } : {},
-    // The header previews the article and, while it has none, adds a cover: the article's own picture, above its text and on its cards and shares.
-    header_actions: [
-      ...view ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] : [],
-      // Where the article is filed and who can find it, each its own screen, as the Vue editor's settings menu.
-      ...post ? [{ id: 'settings', label: t('settings'), icon: 'i-lucide-ellipsis', menu: ARTICLE_SETTINGS.map(setting => ({ id: `setting-${setting}`, label: t(setting), ...settingRoute(setting) })) }] : [],
-      ...!post || post.cover ? [] : [{ id: 'cover', label: t('authoring_choose_a_cover_photo'), icon: 'i-lucide-image-plus', ...settingRoute('cover') }]],
+  return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields, rows: [],
+    editor_bar: { path: here, kind_label: t('article'), untitled_label: t('untitled_post'), insert_label: t('add_a_block'), undo_label: t('undo'), redo_label: t('redo'),
+      settings: { label: t('article_settings'), to: `${here}/settings` },
+      ...published ? {} : { publish: { label: t('publish'), to: `${here}/publish` } },
+      ...view ? { preview: { label: t('preview'), to: here + PREVIEW } } : {} },
+    save_in_header: true, require_valid_save: true, save_label: published ? t('save') : t('save_draft'),
+    save_status: { saving: t('saving'), failed: t('save_failed'), conflict: t('article_someone_else_changed'), unsaved: post ? t('unsaved_changes') : t('draft_not_saved'), saved: post ? t('saved') : t('draft_not_saved'), changed: t('article_changed_by_someone_else'), refused: t('article_could_not_be_saved'),
+      conflict_detail: t('article_keep_or_load'), keep: t('keep_my_version'), load: t('load_the_latest'), leave_title: t('article_save_before_leaving'), leave_detail: t('article_has_unsaved_changes'), discard: t('discard') },
     commit: post
-      ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', ...added.length || at !== null ? { return_to: tail({}) } : {}, base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
-      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: createdPath, base: { collection, content_blocks: blocks.map(own) } },
+      ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', base: { updated_at: post.updated_at } }
+      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', resume: { code: 'ARTICLE_ALREADY_CREATED', path: `${api}/{id}` }, return_to: here, base: { collection: collectionParam ?? 'blog' } },
     ...post ? { preview: catalogPreview(locale, t('value_1_preview', { value_1: post.title || t('article') }), view, true),
-      localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'),
+      localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'), row_trigger: true,
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
-        fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('excerpt'), source: post.excerpt ?? null, multiline: true, rows: 4 }] } } : {} }
+        fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('excerpt'), source: post.excerpt ?? null, multiline: true, rows: 4 },
+          ...blocks.flatMap(block => articleTranslationFields(block as unknown as TenantPageBlock, locale).map(({ key, label, source }) => ({ key, label, source, multiline: true })))] } } : {} }
 }
 
-/** One of an article's settings: its collection and category, its search keywords, or who can find it and when it was published. */
-function articleSettingDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, post: Post, collectionParam: ArticleCollection | null, setting: ArticleSetting,
-  trees: Record<string, ReturnType<typeof readArticleCategories>>, collection: ArticleCollection): CatalogScreenDocument {
+/** The rows an article's settings and the check before it is published share, each opening its editor and coming back to where it was opened. */
+function articleRows(locale: string, slug: string, post: Post, collection: ArticleCollection, from: 'settings' | 'publish') {
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const row = (setting: Exclude<ArticleSetting, 'settings'>, label: string, value: string, extra: Partial<CatalogRow> = {}): CatalogRow => {
+    const back: Record<string, string> = from === 'publish' ? { from } : {}
+    return { id: `setting-${setting}`, group: 'main', label, value, to: `${articleBase(slug)}/${encodeURIComponent(post.id)}/${setting}${from === 'publish' ? '?from=publish' : ''}`,
+      document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'article', { post_id: post.id, ...back, article_field: setting }) }, ...extra }
+  }
+  return { row,
+    visibility: row('visibility', t('visibility'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')),
+    slug: row('slug', t('url_slug'), String(post.slug ?? '')),
+    collection: row('category', t('collection'), t(collection === 'blog' ? 'blog' : 'documentation'), { id: 'setting-collection' }),
+    category: row('category', t('category'), post.category?.name ?? t(from === 'publish' ? 'choose_a_category' : 'not_set'), from === 'publish' && !post.category ? { status: 'error' } : {}) }
+}
+
+/** Everything about an article that is not its writing, one row each. */
+function articleSettingsDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, post: Post, collection: ArticleCollection, env: MemberResources['env'], languages: ArticleLanguage[]): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const article = `/dashboard/${encodeURIComponent(slug)}/website/blog/${encodeURIComponent(post.id)}${collectionParam ? `?${new URLSearchParams({ collection: collectionParam })}` : ''}`
-  const fields = settingFields(locale, organization, post, setting, trees, collection)
-  return { title: t(setting), presentation: dashboardPresentation, back_to: article, fields, rows: [],
-    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, require_valid_save: true, required_label: t('this_field_is_required'),
-    commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog/${encodeURIComponent(post.id)}`, method: 'PATCH',
-      base: { updated_at: post.updated_at }, return_to: article } }
+  const here = `${articleBase(slug)}/${encodeURIComponent(post.id)}`
+  const { row, ...rows } = articleRows(locale, slug, post, collection, 'settings')
+  const cover = post.cover ? mediaStillUrl(post.cover) ?? null : null
+  const others = languages.filter(language => !language.is_source)
+  const source = languages.find(language => language.is_source)
+  if (!source) throw new Error(`Organization ${organization.id} has no source language`)
+  const sourceName = new Intl.DisplayNames([locale], { type: 'language' }).of(source.locale)!
+  return { title: t('article'), presentation: dashboardPresentation, fields: [], row_style: 'values', groups: [{ id: 'main', label: '' }], rows: [
+    row('cover', t('cover_photo'), t(cover ? 'change' : 'add_photo'), { image: cover }),
+    post.status === 'published' ? { id: 'status', group: 'main', label: t('status'), value: t('published') } : row('publish', t('status'), t('draft'), { id: 'status' }),
+    rows.visibility,
+    ...articleView(organization, post, env) ? [{ id: 'preview', group: 'main', label: t('preview'), value: t('open'), to: here + PREVIEW }] : [],
+    rows.slug,
+    row('author', t('authoring_author'), typeof post.author_name === 'string' && post.author_name ? post.author_name : t('no_author')),
+    rows.collection, rows.category,
+    row('excerpt', t('excerpt'), post.excerpt || t('not_set')),
+    row('seo-keywords', t('seo_keywords'), typeof post.seo_keywords === 'string' && post.seo_keywords ? post.seo_keywords : t('not_set')),
+    { id: 'languages', group: 'main', label: t('languages'), to: `${here}?editMode=translations`,
+      value: others.length ? t('article_languages_translated', { language: sourceName, translated: others.filter(language => language.translated).length, total: others.length }) : sourceName },
+    { id: 'delete', group: 'main', label: t('delete_article'), status: 'error',
+      action: { kind: 'request', label: t('delete_article'), return_to: articleBase(slug), requests: [{ path: `${articleApi(organization)}/${encodeURIComponent(post.id)}`, method: 'DELETE' }],
+        confirm: { title: t('delete_article'), detail: post.title, confirm_label: t('delete_article'), cancel_label: t('cancel') } } },
+  ] }
 }
 
-/** The fields of an article's setting, as its own screen edits them and as a new article, which has no screens of its own yet, carries them in its form. */
-function settingFields(locale: string, organization: DashboardOrganizationRow, post: Post | null, setting: ArticleSetting,
-  trees: Record<string, ReturnType<typeof readArticleCategories>>, collection: ArticleCollection): CatalogField[] {
-  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const tree = Object.values(trees).flat()
-  const byId = new Map(tree.map(category => [category.id, category]))
-  const trail = (id: string | null): string[] => { const category = id ? byId.get(id) : undefined; return category ? [...trail(category.parent_id), category.name] : [] }
-  if (setting === 'category') return [
-    { key: 'collection', label: t('collection'), kind: 'select', value: collection, clears: ['category_id'],
-      choices: Object.keys(trees).map(value => ({ value, label: t(value === 'blog' ? 'blog' : 'documentation') })) },
-    // A new article may be saved unfiled. A saved article's category can be changed but not removed, and moving it to the other collection means choosing one there,
-    // so on its own screen the category is required and a collection change clears it until one is chosen.
-    { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '',
-      ...post ? {} : { optional: true, omit_empty: true },
-      choices_by_field: { field: 'collection', values: Object.fromEntries(Object.entries(trees).map(([value, categories]) => [value, categories.map(category => category.id)])) },
-      choices: [...post ? [] : [{ value: '', label: t('no_category') }], ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
-  ]
-  if (setting === 'cover') return [{ key: 'cover_asset_id', label: t('cover_photo'), kind: 'upload', value: post?.cover?.asset_id ?? '', display_url: post?.cover?.public_url ?? null,
-    optional: true, empty_as_null: true, ...post ? {} : { omit_empty: true }, upload: { ...photoUpload(locale, organization.id), replace_label: t('change_photo') } }]
-  if (setting === 'seo_keywords') return [{ key: 'seo_keywords', label: t('seo_keywords'), kind: 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500 }]
-  return [
-    ...post ? [
-      { key: 'status', label: t('status'), kind: 'text' as const, value: t(post.status === 'published' ? 'published' : 'draft'), display_only: true as const, optional: true },
-      { key: 'published_at', label: t('date'), kind: 'text' as const, value: typeof post.published_at === 'string' ? formatTimestamp(post.published_at, locale, organization.timezone, { dateStyle: 'medium' }) : t('not_set'), display_only: true as const, optional: true },
-    ] : [],
-    { key: 'visibility', label: t('visibility'), kind: 'select', value: String(post?.visibility ?? 'listed'), choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }] },
-  ]
+/** The check before a draft is published: where it will be found, and what it still needs. */
+function articlePublishDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, post: Post, collection: ArticleCollection): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const here = `${articleBase(slug)}/${encodeURIComponent(post.id)}`
+  if (post.status === 'published') return { title: t('article'), presentation: dashboardPresentation, fields: [], rows: [], redirect_to: here }
+  const rows = articleRows(locale, slug, post, collection, 'publish')
+  const blocked = !post.category ? 'choose_a_category_before_publishing' : !hasArticleBody(articleBlocksOf(post)) ? 'article_needs_words_before_publishing' : undefined
+  return { title: t('ready_to_publish'), presentation: dashboardPresentation, fields: [], row_style: 'values', fit_sheet: true, groups: [{ id: 'main', label: '' }],
+    rows: [rows.visibility, rows.collection, rows.category, rows.slug],
+    save_label: t('publish'), cancel_label: t('cancel'), allow_unchanged: true, ...blocked ? { save_blocked: t(blocked) } : {}, error_messages: { ARTICLE_CHANGED: t('article_changed_by_someone_else') },
+    commit: { kind: 'submit_request', path: `${articleApi(organization)}/${encodeURIComponent(post.id)}/publish`, method: 'POST', base: { updated_at: post.updated_at }, return_to: here, refresh_on_refusal: ['ARTICLE_CHANGED'] } }
+}
+
+/** One of an article's settings on its own, returning to the sheet it was opened from. */
+function articleSettingDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, post: Post, setting: Exclude<ArticleSetting, 'settings' | 'publish'>, from: 'settings' | 'publish',
+  collection: ArticleCollection, { trees, authors }: { trees: CategoryTrees; authors: Author[] }): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const back = `${articleBase(slug)}/${encodeURIComponent(post.id)}/${from}`
+  const title = { cover: 'cover_photo', visibility: 'visibility', slug: 'url_slug', author: 'authoring_author', category: 'category', excerpt: 'excerpt', 'seo-keywords': 'seo_keywords' }[setting]
+  return { title: t(title), presentation: dashboardPresentation, back_to: back, fields: settingFields(locale, slug, organization, post, setting, collection, trees, authors), rows: [],
+    save_label: t('save'), cancel_label: t('cancel'), error_messages: { SLUG_IN_USE: t('custom_link_taken'), ARTICLE_CHANGED: t('article_changed_by_someone_else') }, desktop_cancel: true, require_valid_save: true,
+    commit: { kind: 'submit_request', path: `${articleApi(organization)}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at }, return_to: back, refresh_on_refusal: ['ARTICLE_CHANGED'] } }
+}
+
+function settingFields(locale: string, slug: string, organization: DashboardOrganizationRow, post: Post, setting: Exclude<ArticleSetting, 'settings' | 'publish'>, collection: ArticleCollection, trees: CategoryTrees, authors: Author[]): CatalogField[] {
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  if (setting === 'category') {
+    const tree = Object.values(trees).flat()
+    const byId = new Map(tree.map(category => [category.id, category]))
+    const trail = (id: string | null): string[] => { const category = id ? byId.get(id) : undefined; return category ? [...trail(category.parent_id), category.name] : [] }
+    return [
+      { key: 'collection', label: t('collection'), kind: 'select', value: collection, clears: ['category_id'],
+        choices: Object.keys(trees).map(value => ({ value, label: t(value === 'blog' ? 'blog' : 'documentation') })) },
+      // A saved article's category can be changed but not removed, and moving it to the other collection means choosing one there, so a collection
+      // change clears it until one is chosen.
+      { key: 'category_id', label: t('category'), kind: 'select', value: post.category?.id ?? '', placeholder: t(trees[collection]!.length ? 'choose_a_category' : 'no_categories_yet'),
+        manage_link: { label: t('manage_categories'), to: `${articleBase(slug)}/categories?${new URLSearchParams({ collection })}` },
+        choices_by_field: { field: 'collection', values: Object.fromEntries(Object.entries(trees).map(([value, categories]) => [value, categories.map(category => category.id)])) },
+        choices: tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') })) },
+    ]
+  }
+  if (setting === 'cover') return [{ key: 'cover_asset_id', label: t('cover_photo'), hide_label: true, kind: 'upload', value: post.cover?.asset_id ?? '', display_url: post.cover?.public_url ?? null, optional: true, empty_as_null: true,
+    upload: { ...photoUpload(locale, organization.id), choose_label: t('add_photo'), replace_label: t('change_photo') } }]
+  if (setting === 'author') return [{ key: 'site_author_id', label: t('authoring_author'), kind: 'select', value: String(post.site_author_id ?? ''), optional: true, empty_as_null: true,
+    choices: [{ value: '', label: t('no_author') }, ...authors.map(person => ({ value: person.id, label: person.name }))],
+    add_choice: { path: `${articleApi(organization)}/authors`, label: t('add_author'), name_label: t('author_name'), response_key: 'author', max_length: 200 } }]
+  if (setting === 'excerpt') return [{ key: 'excerpt', label: t('excerpt'), kind: 'textarea', value: post.excerpt ?? '', optional: true, trim: true, text_editor: {}, placeholder: generatedExcerpt(articleBlocksOf(post)) }]
+  if (setting === 'seo-keywords') return [{ key: 'seo_keywords', label: t('seo_keywords'), kind: 'textarea', value: String(post.seo_keywords ?? ''), optional: true, trim: true, max_length: 500, text_editor: {} }]
+  if (setting === 'slug') return [{ key: 'slug', label: t('url_slug'), kind: 'text', value: String(post.slug ?? ''), trim: true, ...post.status === 'published' ? { description: t('changing_the_slug_of_a_published_article_creates_a_redirect') } : {} }]
+  return [{ key: 'visibility', label: t('visibility'), kind: 'select', value: String(post.visibility), choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }],
+    description: { listed: t('appears_in_the_blog_search_feeds_and_the_sitemap'), unlisted: t('anyone_with_the_link_can_read_it_it_stays_out_of_the') } }]
 }

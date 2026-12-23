@@ -619,7 +619,8 @@ test('lodging setup starts on Instant Book and Finish opens the first home', asy
   // A lodging business with no homes opens on its first one, not on Today.
   await expect(page).toHaveURL(url => /^\/dashboard\/[^/]+\/products$/.test(url.pathname) && url.searchParams.get('kind') === 'stay')
   const slug = new URL(page.url()).pathname.split('/')[2]!
-  await expect(page.getByRole('heading', { name: 'No places to stay yet', exact: true })).toBeVisible()
+  await expect(page.getByText('How would you like to add a home?', { exact: true })).toBeVisible()
+  await captureWholePage(page, info.outputPath('account-setup-website-finished-lodging-375.png'))
   const settings = async () => (await (await page.request.get('/api/dashboard/settings', { params: { org: slug } })).json() as { settings: { name: string; confirmation_mode?: string } }).settings
   expect((await settings()).name).toBe('Lodging setup')
 

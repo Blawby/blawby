@@ -33,7 +33,7 @@ test('deleting a tenant page takes its translations, placements and redirects', 
         id, organizationId: 'org', kind: 'page', locale,
         ...(rootId ? { rowRole: 'representation' as const, rootId } : { rowRole: 'root' as const, metadata: { page_type: 'custom' } }),
         path, title: id,
-      }, [{ id: id + '-body', type: 'markdown', data: { markdown: id, editor_mode: 'rich' } }])
+      }, [{ id: id + '-body', source_block_id: rootId ? rootId + '-body' : null, type: 'markdown', data: { markdown: id, editor_mode: 'rich' } }])
 
     // An unclaimed path the route table does not claim: /our-story renders through the
     // catch-all, so it is the owner's page and theirs to remove.

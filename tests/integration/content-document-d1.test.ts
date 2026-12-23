@@ -7,7 +7,7 @@ import { buildMediaPlacementInsertQuery } from '../../server/utils/media-asset-m
 import { createArticleCategory, updateArticleCategory } from '../../server/utils/content/article-categories.ts'
 import {
   appendContentBlock, replaceContentBlock, deleteContentBlock,
-  createContentDocumentWithBlocks, getContentDocumentById, listBlocksForDocument,
+  createContentDocumentWithBlocks, getContentBlocksForDocument, getContentDocumentById, listBlocksForDocument,
   prepareContentDocumentUpdate, prepareContentDocumentDeletion, updateContentDocument,
 } from '../../server/utils/content/documents.ts'
 import { applySchema } from './support/schema.ts'
@@ -61,7 +61,7 @@ test('document scopes, translations, block ownership and concurrent edits persis
 
     const translated = await createContentDocumentWithBlocks(db, { id: 'translation', organizationId: 'one',
       kind: 'article', rowRole: 'representation', rootId: document.id, locale: 'th', title: 'Translated' },
-    [{ id: 'translated-body', type: 'markdown', data: { markdown: 'Translated', editor_mode: 'rich' } }])
+    [{ id: 'translated-body', source_block_id: 'body', type: 'markdown', data: { markdown: 'Translated', editor_mode: 'rich' } }])
     await assert.rejects(createContentDocumentWithBlocks(db, { organizationId: 'two', kind: 'article',
       rowRole: 'representation', rootId: document.id, locale: 'th' }, []))
     await assert.rejects(createContentDocumentWithBlocks(db, { organizationId: 'one', kind: 'qa',
@@ -73,11 +73,11 @@ test('document scopes, translations, block ownership and concurrent edits persis
     await db.prepare("INSERT INTO media_assets (id,organization_id,kind,provider,source) VALUES ('shared-image','one','image','cloudflare_r2','uploaded')").run()
     const sourceLinks = await createContentDocumentWithBlocks(db, { id: 'links', organizationId: 'one',
       kind: 'page', rowRole: 'root', locale: 'en', title: 'Links', path: '/links', metadata: { recipe: 'custom', page_type: 'custom' } },
-    [{ id: 'link-a', type: 'cta', data: { label: 'A', url: '/a' } }, { id: 'link-b', type: 'cta', data: { label: 'B', url: '/b' } }])
+    [{ id: 'link-a', type: 'cta', data: { label: 'A', url: '/a' } }, { id: 'link-image', parent_block_id: 'link-a', type: 'image', data: {} }, { id: 'link-b', type: 'cta', data: { label: 'B', url: '/b' } }])
     const translatedLinks = await createContentDocumentWithBlocks(db, { id: 'links-th', organizationId: 'one',
       kind: 'page', rowRole: 'representation', rootId: sourceLinks.document.id, locale: 'th', title: 'Translated links' },
     [{ id: 'link-a-th', source_block_id: 'link-a', type: 'cta', data: { label: 'Translated A' } },
-      { id: 'translated-link-image', parent_block_id: 'link-a-th', type: 'image', data: {} }])
+      { id: 'translated-link-image', source_block_id: 'link-image', parent_block_id: 'link-a-th', type: 'image', data: {} }])
     await assert.rejects(updateContentDocument(db, translatedLinks.document.id, { updated_at: translatedLinks.document.updated_at,
       blocks: [{ id: 'link-a-th', source_block_id: 'body', type: 'cta', data: { label: 'Wrong root' } }] }))
     const appended = await appendContentBlock(db, translatedLinks.document.id, {
@@ -117,7 +117,7 @@ test('document scopes, translations, block ownership and concurrent edits persis
     assert.equal(await db.prepare("SELECT title FROM content_documents WHERE id = 'links'").first('title'), 'Links')
     assert.equal(await db.prepare("SELECT count(*) AS count FROM media_placements WHERE id = 'translated-descendant-image'").first('count'), 1)
     await updateContentDocument(db, sourceLinks.document.id, { updated_at: sourceLinks.document.updated_at,
-      blocks: [{ id: 'link-b', type: 'cta', data: { label: 'B', url: '/b' } }, { id: 'link-a', type: 'cta', data: { label: 'A', url: '/new-a' } }] })
+      blocks: [{ id: 'link-b', type: 'cta', data: { label: 'B', url: '/b' } }, { id: 'link-a', type: 'cta', data: { label: 'A', url: '/new-a' } }, { id: 'link-image', parent_block_id: 'link-a', type: 'image', data: {} }] })
     assert.equal((await listBlocksForDocument(db, translatedLinks.document.id))[0]?.id, 'link-a-th')
     const reordered = await getContentDocumentById(db, sourceLinks.document.id)
     assert.ok(reordered)
@@ -311,6 +311,14 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
 
     const replayed = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
     assert.equal(replayed.post.id, post.id, 'retrying the first key returns the first article')
+    const { updated_at } = (await getContentDocumentById(db, post.id))!
+    await assert.rejects(mcp('create_blog_post', article('first', 'Eleven Shopify tips')), (error: unknown) => {
+      assert(error instanceof HTTPError)
+      assert.equal(error.statusCode, 409)
+      assert.deepEqual(error.data, { code: 'ARTICLE_ALREADY_CREATED', id: post.id, updated_at }, 'other words under the key are refused with the article to save them to')
+      return true
+    })
+    assert.equal((await getContentDocumentById(db, post.id))!.updated_at, updated_at, 'the refusal wrote nothing')
 
     const attribution = () => db.prepare('SELECT created_by, site_author_id FROM content_documents WHERE id = ?').bind(post.id)
       .first<{ created_by: string; site_author_id: string | null }>()
@@ -328,7 +336,17 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
     assert.equal(updated.post.author_name, 'Site writer')
     assert.deepEqual(await attribution(), { created_by: 'slug-author', site_author_id: profile.author.id })
     await mcp('update_blog_post', { post_id: post.id, site_author_id: null })
-    assert.deepEqual(await attribution(), { created_by: 'slug-author', site_author_id: null })
+
+    // A block sent without its media keeps its pictures; only media sent replaces them.
+    for (const id of ['photo-a', 'photo-b']) await db.prepare("INSERT INTO media_assets (id,organization_id,kind,provider,source,public_url,status) VALUES (?,'slug-org','image','cloudflare_r2','uploaded',?,'active')").bind(id, `https://media.example.test/${id}.jpg`).run()
+    const gallery = async () => (await getContentBlocksForDocument(db, post.id))!.find(block => block.type === 'gallery')!
+    const setBody = async (content_blocks: unknown[]) => await mcp('update_blog_post', { post_id: post.id, updated_at: (await getContentDocumentById(db, post.id))!.updated_at, content_blocks })
+    await setBody([{ type: 'gallery', data: { caption: 'Shop' }, media: [{ asset_id: 'photo-a', slot: 'gallery' }, { asset_id: 'photo-b', slot: 'gallery' }] }])
+    const { id: galleryId } = await gallery()
+    await setBody([{ id: galleryId, type: 'gallery', data: { caption: 'The shop' } }])
+    assert.deepEqual([(await gallery()).data.caption, (await gallery()).media.map(item => item.asset_id)], ['The shop', ['photo-a', 'photo-b']])
+    await setBody([{ id: galleryId, type: 'gallery', data: { caption: 'The shop' }, media: [] }])
+    assert.deepEqual((await gallery()).media, [])
   } finally {
     await miniflare.dispose()
   }

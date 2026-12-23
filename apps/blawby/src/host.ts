@@ -89,6 +89,32 @@ const sameAddress = (a: string, b: string) => {
   const key = (address: string) => { const url = new URL(address, 'https://blawby.invalid'); url.searchParams.sort(); return url.pathname + url.search }
   return key(a) === key(b)
 }
+/** What is written on a screen and not saved. The screen gives `settle`, asked before anything takes the reader from it; the router gives `release`, which lets it go. */
+export function createWriting() {
+  let settle: ((to: string | undefined) => Promise<boolean>) | undefined
+  let asked: symbol | undefined
+  const watchers = new Set<() => void>()
+  return {
+    release: undefined as (() => void) | undefined,
+    held: () => settle !== undefined,
+    subscribe(watcher: () => void) { watchers.add(watcher); return () => { watchers.delete(watcher) } },
+    hold(next: typeof settle) {
+      settle = next
+      asked = undefined
+      for (const watcher of watchers) watcher()
+    },
+    /** Whether the reader may go. While the screen is still settling one way out, another waits for the reader to choose it again. */
+    async leaves(to: string | undefined) {
+      if (settle) {
+        if (asked) return false
+        const mine = asked = Symbol()
+        try { if (!await settle(to)) return false } finally { if (asked === mine) asked = undefined }
+      }
+      this.release?.()
+      return true
+    },
+  }
+}
 /** The app's stack of screens, as the screen drawing this host sees it. */
 interface Stack { getState(): { index: number; routes: readonly { name: string; params?: object }[] } | undefined; dispatch(action: { type: 'POP'; payload: { count: number } }): void }
 
@@ -106,7 +132,7 @@ export function dismiss(stack: Stack, to: string) {
   else router.replace(to as Href)
 }
 
-export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: Stack } }): DashboardHost {
+export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: Stack }; writing: ReturnType<typeof createWriting> }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
@@ -142,7 +168,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
       return answer
     },
-    async dismiss(to) { dismiss(context.stack.current, to) },
+    async dismiss(to) { if (await context.writing.leaves(to)) dismiss(context.stack.current, to) },
     async openRoute(action) {
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)
@@ -152,6 +178,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
         return
       }
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
+      if (!await context.writing.leaves(action.to)) return
       if (System.OS !== 'web' && action.replace && context.here.current.path.startsWith('/dashboard/account/invitations/')) {
         await platform.land(action.to)
         return
@@ -160,6 +187,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       handRouteDraft(action.to, action.draft)
       open(action.to, action.replace)
     },
+    holdWriting: context.writing.hold,
     currentLocation: platform.currentLocation,
     device: platform.device,
     subscribeDevice: platform.subscribeDevice,

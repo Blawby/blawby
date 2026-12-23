@@ -10,7 +10,8 @@ import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } 
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DashboardInvalidation } from '../../shared/dashboard-invalidations.ts'
 import { requestInsertQueries } from '../../server/domain/requests.ts'
-import { appendMessage } from '../../server/domain/conversations.ts'
+import { appendMessage, resolveConversationAccess } from '../../server/domain/conversations.ts'
+import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { applyResendEmailEvent, createDeliveryReceipt, recordDeliveryOutcome } from '../../server/domain/guest-threads/deliveries.ts'
 import { sendGuestThreadReply, operationDedupeKey } from '../../server/domain/guest-threads/operations.ts'
@@ -250,6 +251,11 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     const cySent = await db.prepare('SELECT status, message_id FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(cy.id, afterCheckout.id).first<{ status: string; message_id: string }>()
     assert.equal(cySent?.status, 'sent')
     assert.deepEqual(await db.prepare('SELECT conversation_id, body FROM messages WHERE id = ?').bind(cySent!.message_id).first(), { conversation_id: cy.conversation_id, body: 'We hope you enjoyed your stay.' })
+
+    // A host's reply to a booked guest can close a task or a suggestion, so Today hears of it.
+    beforeChange = (await publications()).length
+    await sendConversationMessage(env, { ...await resolveConversationAccess(db, OWNER, cy.conversation_id!), userId: OWNER, senderName: 'Owner', body: 'See you soon.', photos: [], idempotencyKey: 'today-hears-1' })
+    assert.deepEqual((await publications()).slice(beforeChange).flatMap(event => event.type === 'MESSAGE_CREATE' ? [event.chat] : []), [undefined])
   } finally {
     await runtime.dispose()
   }

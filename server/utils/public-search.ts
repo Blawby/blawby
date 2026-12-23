@@ -17,6 +17,7 @@ import { blogEditorPath, brandEditorPath, collectionEditorPath, locationEditorPa
 import type { PublicSearchTypeFilter } from '~/server/utils/platform-search-types'
 import { renderContentBlocksForLlm } from '~/server/utils/platform-llm'
 import { markdownToPlainText } from '~/utils/markdown'
+import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { articleCategoryNameSql } from '~/server/utils/content/article-categories'
 
 export type PublicSearchType = PlatformKnowledgeResultType
@@ -266,9 +267,10 @@ async function buildWorkspaceDocuments(db: DbClient, organizationId: string): Pr
   for (const row of locations ?? []) {
     const organization = byOrganization.get(row.organization_id)
     if (!organization) continue
+    const address = formatPostalAddress(parsePostalAddress(row.address))
     records.push(doc(organization, 'location', row.id, {
-      title: row.title, path: locationEditorPath(organization.slug, row.slug), snippet: row.short_description || row.address || row.description || '',
-      section: 'Locations', icon: 'map-pin', body: joinWords(row.title, row.short_description, row.description, row.address),
+      title: row.title, path: locationEditorPath(organization.slug, row.slug), snippet: row.short_description || address || row.description || '',
+      section: 'Locations', icon: 'map-pin', body: joinWords(row.title, row.short_description, row.description, address),
     }))
   }
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Image, Pressable, ScrollView, View } from 'react-native'
 import { Text } from '../Typography'
+import { FieldScroll } from '../KeyboardSpace'
 import type { ChecklistArrival, ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { formatCalendarDate } from '../../../../utils/timezone'
 import { IconButton, TextField } from '../FormControls'
@@ -149,7 +150,7 @@ export function ChecklistSheet({ photoUpload, checklist, path, locale, host, ink
     <Text style={{ color: selected ? ink.background : ink.text }}>{label}</Text></Pressable>
   return <ChecklistFrame testID="turnover-checklist-sheet" close={close} closeLabel={L('cms.cancel')} busy={busy} ink={ink} L={L}>
     {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 16 }}>{error}</Text>}
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
+    <FieldScroll contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
       <View style={{ gap: 6 }}>
         <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: step + 1 }} style={{ height: 6, borderRadius: 3, backgroundColor: ink.muted, overflow: 'hidden' }}>
           <View style={{ width: `${(step + 1) / total * 100}%`, height: 6, borderRadius: 3, backgroundColor: ink.text }} /></View>
@@ -201,6 +202,6 @@ export function ChecklistSheet({ photoUpload, checklist, path, locale, host, ink
         <Pressable testID="turnover-checklist-continue" accessibilityRole="button" disabled={blocked} onPress={advance} style={{ flex: 1, padding: 14, borderRadius: 8, backgroundColor: blocked ? ink.disabled_fill : ink.text, alignItems: 'center' }}>
           <Text style={{ color: blocked ? ink.disabled : ink.background }}>{review ? L('cms.submit_checklist') : L('cms.continue')}</Text></Pressable>
       </View>
-    </ScrollView>
+    </FieldScroll>
   </ChecklistFrame>
 }

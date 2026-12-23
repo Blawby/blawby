@@ -1,7 +1,7 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
-import { ActivityIndicator, AppState, Platform, ScrollView, useColorScheme, View } from 'react-native'
+import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { Text } from './Typography'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import type { TodayScreenResponse } from '../../../shared/today-screen'
@@ -10,6 +10,8 @@ import { appendLayoutPage, matchesExpectedFields, nextLayoutPage } from './layou
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
+import { FieldScroll } from './KeyboardSpace'
+import { usePull } from './pull'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet } from './screens'
 import { SurfaceBack } from './SaveBar'
@@ -287,6 +289,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     painted.current = true
     host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
   }
+  const pull = usePull(refresh, ink?.secondary)
   const formEndpoint = dialog?.document?.endpoint
   const [formOpened, setFormOpened] = useState(false)
   if (formEndpoint && !formOpened) setFormOpened(true)
@@ -300,14 +303,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   </>
   return <DeviceView.Provider value={deviceView}><View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}
-    {screen && ink ? <ScrollView ref={scroll} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', paddingLeft: 16, alignItems: 'center', flexDirection: 'row' }}>
         {paneDismiss}
         <View style={{ flex: 1, minWidth: 0 }}>{renderNode(head)}</View>
       </View> : renderNode(head))}
       {renderNode(screen.layout.body)}
       {pageError && <ReadFailure message={pageError} color={ink.accent} retry={() => { const next = nextLayoutPage(screen.layout.body); if (next) void perform(next) }} />}
-    </ScrollView> : documentError === null && <ActivityIndicator />}
+    </FieldScroll> : documentError === null && <ActivityIndicator />}
     <DocumentSheet visible={Boolean(showSheet)} sheet={sheet} colors={ink && { background: ink.card, foreground: ink.text, scrim: ink.scrim }} busy={acting.size > 0}
       dismiss={() => { if (sheet) void perform(sheet.dismiss_action) }}>
       {() => <>{sheet ? renderNode(sheet.content) : null}{alerts}</>}

@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
-import { ActivityIndicator, Dimensions, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { type ScrollView, ActivityIndicator, Dimensions, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
@@ -31,7 +31,7 @@ import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { useMessage, Said, type CatalogInk } from './ink'
-import { CloseLabel, LinkOrigin } from './link'
+import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
 import { BulkEdit } from './BulkEdit'
@@ -39,8 +39,11 @@ import { Schedule } from './Schedule'
 import { Hours } from './Hours'
 import { Settings } from './Settings'
 import { Thread } from './Thread'
-import { SaveBar, SurfaceFit, SurfaceInset, TextStep } from '../SaveBar'
+import { SaveBar, SurfaceFit, SurfaceInset } from '../SaveBar'
 import { PageSheet } from '../FormControls'
+import { InModal } from '../Dialog'
+import { FieldScroll } from '../KeyboardSpace'
+import { usePull } from '../pull'
 import { FailureCard } from '../FailureCard'
 import { inkOf } from '../ink'
 
@@ -490,13 +493,16 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const inset = useContext(SurfaceInset)
   // In a sheet as tall as its content, the screen and its scroll take the height of what they hold, and scroll only past the sheet's limit.
   const fitted = useContext(SurfaceFit)
+  // A pull reads a list again. A form keeps what is being typed, and a sheet's pull closes it.
+  const sheeted = useContext(InModal)
+  const pull = usePull(reload, ink?.secondary)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   const render = (doc: CatalogScreenDocument, ink: CatalogInk) => (form?: React.ReactNode, footer?: React.ReactNode) => <>
     {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
-      : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
+      : <FieldScroll ref={scroller} refreshControl={sheeted || doc.fields.length ? undefined : pull.control} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
         testID={cardPage ? 'catalog-card-scroll' : undefined}
         onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
         onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}
@@ -505,7 +511,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         } : undefined} scrollEventThrottle={cardPage ? 32 : undefined}
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: inset }}>
         <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink, form)}</View>
-      </ScrollView>}
+      </FieldScroll>}
     {footerGroups?.length ? <View style={{ paddingHorizontal: inset, borderTopWidth: 1, borderTopColor: ink.border }}>
       <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
     </View> : null}
@@ -528,11 +534,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
 
 /**
  * A form opened over the screen that asked for it: the catalog document at `endpoint` in a page sheet under its title. A save closes it toward the
- * route the form returns to, as saved; its Cancel and the sheet's dismissal close it toward the same route unsaved. Until the form has loaded,
- * and if it never does, the sheet keeps the platform's close. While a save is being sent the sheet cannot be dismissed, and a sheet closes once.
- */
-/**
- * A form in a page sheet. It stays mounted while closed, so iOS reports its dismissal (Dialog.tsx); each opening draws a new form
+ * route the form returns to, as saved; its Cancel and the sheet's dismissal close it toward the same route unsaved. While a save is being sent
+ * the sheet cannot be dismissed, and a sheet closes once. It stays mounted while closed, so iOS reports its dismissal (Dialog.tsx); each opening draws a new form
  * (the sheet's content is a new instance per opening), so a form opened again has no earlier error or edits.
  */
 export function FormSheet({ host, endpoint, colorScheme, close, refresh }: {
@@ -545,7 +548,7 @@ export function FormSheet({ host, endpoint, colorScheme, close, refresh }: {
   const [title, setTitle] = useState<string>()
   // The open form's own dismissal, for the device's back and the sheet's swipe.
   const dismiss = useRef<() => void>(undefined)
-  return <PageSheet visible={Boolean(endpoint)} label={title} background={ink.background} close={() => dismiss.current?.()}>
+  return <PageSheet visible={Boolean(endpoint)} title={title} ink={ink} close={() => dismiss.current?.()}>
     {() => endpoint ? <FormSheetBody key={endpoint} host={host} endpoint={endpoint} colorScheme={colorScheme} close={close} refresh={refresh} ink={ink} titled={setTitle} dismiss={dismiss} /> : null}
   </PageSheet>
 }
@@ -556,10 +559,8 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
 }) {
   const say = useMessage()
   const [title, setTitle] = useState<string>()
-  const [loaded, setLoaded] = useState(false)
   const [failure, setFailure] = useState('')
   const returnTo = useRef<string | undefined>(undefined)
-  const closeLabel = useContext(CloseLabel)
   // The writes in flight, and whether the sheet has closed: a save that lands after its sheet closed must not close the screen opened since.
   const sending = useRef(0)
   const closed = useRef(false)
@@ -579,7 +580,7 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
   const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
   useLayoutEffect(() => { dismissal.current = dismiss }, [dismiss])
   useLayoutEffect(() => { titled(title) }, [title])
-  const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])
+  const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined }, [])
   const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => { setTitle(head.title); host.titled?.(head) }, closed: dismiss,
     request: async (path, method, body, signal) => {
       if (!method || method === 'GET') return host.request(path, method, body, signal)
@@ -588,9 +589,7 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
     },
     openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true) }), [host, shut, dismiss])
   return <>
-    {title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }}>{title}</Text> : null}
     {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 24 }}>{failure}</Text> : null}
     <SurfaceInset.Provider value={24}><Suspense fallback={<ActivityIndicator />}><CatalogScreen key={endpoint} host={sheet} endpoint={endpoint} colorScheme={colorScheme} read={read} headless /></Suspense></SurfaceInset.Provider>
-    {!loaded && closeLabel ? <View style={{ paddingHorizontal: 24 }}><SaveBar ink={ink} save={null}><TextStep ink={ink} label={closeLabel} onPress={() => { if (!sending.current) void shut() }} /></SaveBar></View> : null}
   </>
 }

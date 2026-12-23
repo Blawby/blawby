@@ -900,7 +900,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     const filter = field.choices_by_field
     const choices = [...(field.choices ?? []), ...(addedChoices[field.key] ?? [])].filter(choice => !filter || !choice.value || filter.values[draft[filter.field] ?? '']?.includes(choice.value))
     const { length, limit } = countField(field)
-    const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
+    const problem = problemOf(field); const example = field.choice_preview?.previews[draft[field.key] ?? '']
       const plainSelect = field.kind === 'select' && !field.choice_layout
       const boxedLine = field.boxed === 'alone' ? field.hint ?? field.choices?.find(choice => choice.value === draft[field.key])?.description : undefined
       const groupedChoices = !field.choices?.length || field.choices.some(choice => choice.group)

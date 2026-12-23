@@ -34,13 +34,13 @@ const STEP_TITLES: Record<OnboardingStepId, string> = {
 /** A website on Blawby: a business's own, by its name, or a neutral one in the catalog's words. */
 type Example = { image: string } & ({ name: string } | { text: string })
 
-/** Each business type, and the website on Blawby it stands for, drawn under the choices. */
-const BUSINESS_TYPES: Record<OrganizationVertical, { label: string; description?: string; icon: string; example: Example }> = {
+/** Each business type, and the website on Blawby it stands for, drawn under the choices when it is a business's own. */
+const BUSINESS_TYPES: Record<OrganizationVertical, { label: string; icon: string; example: Example }> = {
   restaurant: { label: 'restaurant_cafe_or_bar', icon: 'i-lucide-utensils', example: { name: 'Kikuzuki', image: '/images/products/kikuzuki.png' } },
   experience: { label: 'experience_or_activity', icon: 'i-lucide-ticket', example: { name: 'Pottery House Krabi', image: '/images/products/pottery-house-website.webp' } },
   service: { label: 'law_firm_or_legal_practice', icon: 'i-lucide-briefcase', example: { name: 'North Carolina Legal Services', image: '/images/products/ncls.jpg' } },
   lodging: { label: 'lodging_or_vacation_rentals', icon: 'i-lucide-house', example: { name: 'Saltleaf Stays', image: '/images/products/saltleaf-stays-website.webp' } },
-  agency: { label: 'agency', description: 'agencies_studios_consultants_and_creators_a_website_blog_case_studies_and_video_with_a_contact_form', icon: 'i-lucide-pen-tool',
+  agency: { label: 'agency', icon: 'i-lucide-pen-tool',
     example: { text: 'your_agency_website', image: '/images/website/onboarding-neutral.webp' } },
 }
 const NEUTRAL_EXAMPLE: Example = { text: 'your_business_website', image: '/images/website/onboarding-neutral.webp' }
@@ -122,8 +122,7 @@ export async function readNativeOnboardingFlow(env: CloudflareEnv, locale: strin
     timezones: [...new Set([...isValidTimezone(zone) ? [zone] : [], ...TIMEZONE_OPTIONS])].map(value => ({ value, label: timezoneLabel(value) })),
     bookingChoices: answers.vertical === 'lodging' ? lodgingBookingChoices(locale) : [],
     languages: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label })),
-    businessTypes: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), icon: BUSINESS_TYPES[value].icon, example: named(BUSINESS_TYPES[value].example),
-      ...(BUSINESS_TYPES[value].description ? { description: t(BUSINESS_TYPES[value].description!) } : {}) })),
+    businessTypes: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), icon: BUSINESS_TYPES[value].icon, example: named(BUSINESS_TYPES[value].example) })),
   }
 }
 
@@ -179,7 +178,6 @@ async function addressTimezone(env: CloudflareEnv, db: D1Database, userId: strin
 /** Website setup as one form in steps. The answers go under `answers`; the server checks each step before the next opens and saves the draft when the owner exits or finishes. */
 export async function readOnboardingScreen(env: CloudflareEnv, locale: string, userId: string, found: ActiveDraft | null, returnTo?: string): Promise<CatalogScreenDocument> {
   const t = (name: string, values?: Record<string, string | number>) => platformText(locale, `cms.${name}`, values)
-  const caption = (example: Example) => ({ image: example.image, caption: 'name' in example ? example.name : t(example.text) })
   // A draft whose discard stopped part-way still holds its pending site: the owner retries the discard, which reports what failed; nothing else cleans it up.
   if (found?.status === 'abandoned') {
     const message = t('website_draft_cleanup_is_incomplete_retry_discarding_this_draft')
@@ -197,8 +195,11 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
   const zone = answers.timezone || flow.proposedTimezone || ''
   const fields: CatalogField[] = [
     { key: key('vertical'), label: t(STEP_TITLES.type), kind: 'radio', value: answers.vertical ?? '',
-      choices: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), ...BUSINESS_TYPES[value].description ? { description: t(BUSINESS_TYPES[value].description!) } : {} })),
-      choice_preview: { previews: Object.fromEntries(ALL_VERTICALS.map(value => [value, caption(BUSINESS_TYPES[value].example)])), empty: caption(NEUTRAL_EXAMPLE) } },
+      choices: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label) })),
+      choice_preview: { previews: Object.fromEntries(ALL_VERTICALS.flatMap((value) => {
+        const { example } = BUSINESS_TYPES[value]
+        return 'name' in example ? [[value, { image: example.image, caption: example.name }]] : []
+      })) } },
     text('name', t('business_name'), answers.name, { optional: false, hide_label: true,
       website_address: locked ? { address: websiteHost(env, answers.savedSubdomain!) } : { path: ADDRESS_PATH, suffix: websiteHost(env, 'a').slice(1) } }),
     { key: key('country'), label: t('country'), kind: 'select', joined: true, value: answers.country, clears: [key('timezone'), key('currency')],

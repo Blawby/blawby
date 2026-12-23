@@ -384,10 +384,9 @@ const catalogFieldSchema = z.object({
     timezone: z.optional(z.string()), link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
   })) })),
   display_value: z.optional(z.string()), empty_label: z.optional(z.string()), badge: z.optional(catalogBadgeSchema),
-  /** The example each choice stands for, with an optional picture to draw while none is selected. */
+  /** The example each choice stands for, drawn once it is chosen. */
   choice_preview: z.optional(z.object({
     previews: z.record(z.string(), z.union([z.object({ image: z.string(), caption: z.string() }), z.object({ document: z.string().check(z.startsWith('/api/')), caption: z.string() })])),
-    empty: z.optional(z.object({ image: z.string(), caption: z.string() })),
   })),
   /** An options field's value is the body the product save takes: its options, the variants they multiply into and the stock counts changed, one request. */
   goods_options: z.optional(z.object({

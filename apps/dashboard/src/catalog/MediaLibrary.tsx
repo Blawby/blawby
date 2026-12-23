@@ -70,11 +70,10 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
   }
   return <>
     <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
-    {/* The library is a sheet over the one it opens from, as every nested sheet: the dimmed page behind it, and its own Close. */}
+    {/* The library is a sheet over the one it opens from, as every nested sheet: the dimmed page behind it, its title and its Close. */}
     <DocumentSheet visible={open} sheet={{ id: 'media-library', accessibility_label: labels.label, close_label: labels.close, compact_below: 768, max_width: 640, corner_radius: 20 }}
-      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={uploading} dismiss={close}>
-      {() => <View style={{ width: '100%', padding: 16, gap: 12 }}>
-        <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600', paddingRight: 44 }}>{labels.label}</Text>
+      ink={ink} busy={uploading} dismiss={close}>
+      {() => <View style={{ width: '100%', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 12 }}>
         {upload ? <OutlineButton label={upload.label} disabled={uploading} onPress={() => { void add(upload) }} ink={ink} /> : null}
         {uploading ? <ActivityIndicator /> : null}
         {listFailure ? <ReadFailure message={listFailure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /> : !assets ? <ActivityIndicator /> : null}

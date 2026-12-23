@@ -42,9 +42,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         <Text style={inlineLink}>{row.label}</Text>
       </Pressable>
       <DocumentSheet visible={open} sheet={{ id: 'catalog-explanation', accessibility_label: title, close_label, compact_below: 768, max_width: 480, corner_radius: 20 }}
-        colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={() => setOpen(false)}>
-        {() => <View accessibilityViewIsModal style={{ width: '100%', padding: 24, gap: 12 }}>
-          <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, fontWeight: '600' as const }}>{title}</Text>
+        ink={ink} busy={false} dismiss={() => setOpen(false)}>
+        {() => <View style={{ width: '100%', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 24 }}>
           <Text style={{ ...bodyText, lineHeight: doc.presentation.body_size * 1.5 }}>{detail}</Text>
         </View>}
       </DocumentSheet>

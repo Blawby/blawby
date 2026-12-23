@@ -97,7 +97,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
   return <>
     {!control.row_trigger && !header && labels ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton ink={ink} label={labels.open!} disabled={!control.resource_id} onPress={() => void mode({ editMode: 'translations' })} /></View> : null}
     <DocumentSheet visible={Boolean(open && labels)} sheet={labels && { id: 'translation-sheet', accessibility_label: title, close_label: labels.close!, compact_below: 768, max_width: 720, corner_radius: 20 }}
-      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={saving} dismiss={close} titled={ink} footer={() => <View style={{ paddingHorizontal: 24 }}>
+      ink={ink} busy={saving} dismiss={close} footer={() => <View style={{ paddingHorizontal: 24 }}>
         {failure && !(missing && show(draft[missing]).trim()) ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingVertical: 12 }}>{failure}</Text> : null}
         <SaveBar ink={ink} save={<Button ink={ink} primary testID="localize-save" label={labels!.save!} busy={saving} disabled={!locale || loading || !loaded || !dirty || saving} onPress={() => void save()} />}>
           <TextStep ink={ink} label={labels!.cancel!} disabled={saving} onPress={close} />

@@ -34,6 +34,9 @@ export function currencyFractionDigits(currency: CurrencyCode): 0 | 2 | 3 {
   return STRIPE_ZERO_DECIMAL.has(currency) ? 0 : STRIPE_THREE_DECIMAL.has(currency) ? 3 : 2
 }
 
+/** The least step between two amounts Stripe accepts: https://docs.stripe.com/currencies#special-cases and #three-decimal. */
+export const stripeAmountStep = (currency: CurrencyCode): number => currency === 'ISK' || currency === 'UGX' ? 100 : STRIPE_THREE_DECIMAL.has(currency) ? 10 : 1
+
 // Stripe's minimum charge amounts, in minor units: https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts
 const STRIPE_MINIMUM_CHARGE: Readonly<Record<string, number>> = Object.freeze({
   USD: 50, AED: 200, ARS: 50, AUD: 50, BRL: 50, CAD: 50, CHF: 50, COP: 50, CZK: 1500, DKK: 250, EUR: 50, GBP: 30, HKD: 400, HUF: 17500, IDR: 50, ILS: 50, INR: 50,

@@ -1751,14 +1751,16 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   // Everything due: the tenant also authorizes the later months. What is due is charged once, the rest on its own dates.
   const all = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'all' })
   assert.deepEqual([all.amount_minor, all.autopay_requested], [150000, true])
+  // A later month paid outside Stripe meanwhile takes nothing off what was requested for the earlier ones.
+  await recordStayPayment(db, env, access, bookingId, { idempotency_key: 'last-month', amount_minor: 40000, method: 'cash', paid_on: day(0), period_start: day(2) })
   assert.match((await messages()).find(body => body !== part)!, /https:\/\/checkout\.stripe\.com\/c\/setup\/cs_1/)
   assert.deepEqual(await owed(), [{ owed: 150000, requested: 150000 }])
   assert.equal(invoices.size, 1, 'nothing is charged before the tenant authorizes it')
   await authorize('cs_1')
   const collected = [...invoices.values()].slice(1).map(invoice => [invoice.collection_method, invoice.status, invoice.amount, invoice.at && new Date(invoice.at * 1000).toISOString().slice(0, 10)])
-  assert.deepEqual(collected, [['charge_automatically', 'open', 150000, null], ['charge_automatically', 'draft', 100000, day(1)], ['charge_automatically', 'draft', 100000, day(2)]])
+  assert.deepEqual(collected, [['charge_automatically', 'open', 150000, null], ['charge_automatically', 'draft', 100000, day(1)], ['charge_automatically', 'draft', 60000, day(2)]])
   await pay('in_2')
-  assert.deepEqual(await months(), [100000, 100000, 100000, 0, 0])
+  assert.deepEqual(await months(), [100000, 100000, 100000, 0, 40000])
   assert.deepEqual(await owed(), [])
   assert.deepEqual([...invoices.values()].slice(2).map(invoice => invoice.status), ['draft', 'draft'])
   assert.deepEqual((await db.prepare("SELECT status, count(*) AS n FROM tasks WHERE subject_id=? GROUP BY status ORDER BY status").bind(bookingId).all()).results, [{ status: 'done', n: 3 }, { status: 'open', n: 2 }])

@@ -5,7 +5,7 @@ import { depositReceivedSql } from '~/server/domain/deposits'
 import { bookingDay } from '~/server/domain/requests'
 import type { StayLedgerPeriod, StayOnlinePayment, StayPayment } from '~/server/domain/stays'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
-import { currencyFractionDigits, isCurrencyCode, stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
+import { isCurrencyCode, stripeAmountStep, stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
 import { depositLabel } from '~/shared/deposits'
 import type { ProductKind } from '~/shared/product-details'
 import { contractualRentPeriods, enteredStayInstallments, rentDueOn, rentProjectionEnd, rentScheduleSchema, type RentSchedule, type StayInstallment } from '~/shared/stay-installments'
@@ -439,7 +439,7 @@ export interface RequestableMoney {
   owed_minor: number
   /** Stripe's minimum charge amount. Less than this owed cannot be requested. */
   minimum_minor: number
-  /** Stripe accepts only multiples of this: ten in a three-decimal currency. */
+  /** Stripe accepts only multiples of this. */
   step_minor: number
   currency: CurrencyCode
   /** Later months remain at a monthly rate and Stripe does not collect them yet. */
@@ -462,8 +462,7 @@ export function requestableMoney(row: UnpaidRow, now = new Date()): RequestableM
   const owed = charged < 0 ? dues : dues.slice(0, charged)
   const due = owed.filter(entry => entry.due_on <= today)
   if (!due.length) return null
-  // https://docs.stripe.com/currencies#three-decimal
-  const step = currencyFractionDigits(row.currency) === 3 ? 10 : 1
+  const step = stripeAmountStep(row.currency)
   const sum = (entries: Due[]) => Math.floor(entries.reduce((total, entry) => total + entry.owed_minor, 0) / step) * step
   return {
     reason: due[0]!.reason === 'rent' ? 'rent' : 'balance', due, due_minor: sum(due), owed_minor: sum(owed), currency: row.currency,

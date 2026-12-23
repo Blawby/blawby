@@ -17,9 +17,9 @@ export const rentSettingsSchema = z.object({
     livemode: z.boolean(),
     period_start: z.string(),
     activated_at: z.string().optional(),
-    /** The money the invitation asked for now, and what the stay had paid when it did. */
+    /** The money the invitation asked for now, and what was owed for what it covers when it did. */
     requested_minor: z.number().int().positive().optional(),
-    requested_paid_minor: z.number().int().optional(),
+    requested_owed_minor: z.number().int().optional(),
     /** The key it was requested under, and what it pays toward. */
     requested_key: z.string().optional(),
     requested_covers: z.array(z.object({ period_start: z.string().nullable(), label: z.string() })).optional(),

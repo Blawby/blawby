@@ -71,8 +71,11 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
     await expect(page.getByText(/Thank you for staying with us\./).first()).toBeVisible()
     // The whole message can be read: Stripe's long link wraps inside its bubble.
-    const bubble = await page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'invoice.stripe.com' }).boundingBox()
-    expect(bubble!.x).toBeGreaterThanOrEqual(0)
+    const bubble = page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'invoice.stripe.com' })
+    const { x, width } = (await bubble.boundingBox())!
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(375)
+    expect(await bubble.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
     await picture('conversation')
     const link = /https:\/\/invoice\.stripe\.com\/\S+/.exec(await (await page.request.get(`/api/messages/${conversationId}`)).text())?.[0].replace(/[\\"].*$/, '')
     expect(link).toBeTruthy()
@@ -100,6 +103,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('reservation-paid')
     await page.getByRole('link', { name: 'Review details', exact: true }).click()
     await expect(page).toHaveURL(/\/bookings\/payment\//)
+    await expect(page.getByText(/15,000/).first()).toBeVisible()
     const { booking } = await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })).json() as { booking: { installments: Array<{ paid_minor: number }> } }
     expect(booking.installments.map(month => month.paid_minor).slice(0, 2)).toEqual([1_000_000, 500_000])
   } finally {

@@ -32,7 +32,7 @@ function countryChoices(locale: string) {
 /** The parts of an address in the order they are written, for the released apps' own setup screens, which name them by these keys. */
 export function addressParts(locale: string, value: Partial<Record<AddressPart, string | null>>) {
   const parts = Object.keys(ADDRESS_LABELS) as AddressPart[]
-  return parts.filter(part => part !== 'sublocality' || value.sublocality || SUBLOCALITY_REGIONS.includes(value.country ?? ''))
+  return parts.filter(part => part !== 'sublocality' || value.sublocality != null || SUBLOCALITY_REGIONS.includes(value.country ?? ''))
     .map(part => ({ key: part, label: platformText(locale, `cms.${ADDRESS_LABELS[part]}`), value: value[part] ?? '', ...(part === 'country' ? { choices: countryChoices(locale) } : {}) }))
 }
 
@@ -77,8 +77,8 @@ export function addressFields(locale: string, options: {
     // Every other stored line, then one empty line to add another once the line before it is written.
     ...options.more_lines ? Array.from({ length: Math.max(2, lines.length) - 1 }, (_, index) => index + 2).map(at => field('street_address', keys.line(at), lines[at], {
       label: t('address_line_value_1', { value_1: at + 1 }), optional: true, ...(lines[at] ? {} : { visible_when: [{ field: keys.line(at - 1), filled: true }] }) })) : [],
-    // Only where addresses are written with one, or one is saved.
-    field('sublocality', keys.sublocality, value.sublocality, value.sublocality ? {} : { visible_when: [{ field: keys.country, values: SUBLOCALITY_REGIONS }] }),
+    // Only where addresses are written with one, or one is saved or was cleared before the address is finished.
+    field('sublocality', keys.sublocality, value.sublocality, value.sublocality != null ? {} : { visible_when: [{ field: keys.country, values: SUBLOCALITY_REGIONS }] }),
     field('city', keys.city, value.city),
     field('region', keys.region, value.region),
     field('postal_code', keys.postal_code, value.postal_code),

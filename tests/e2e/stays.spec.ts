@@ -1116,7 +1116,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
       }
       if (step.id === 'pin') {
-        await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })
+        await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-map-drawn', 'true', { timeout: 30_000 })
         await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
         await expect(page.getByText('Drag the map to reposition the pin.', { exact: true })).toBeVisible()
         await expect(page.getByText(/^100 Ocean Avenue, /)).toBeVisible()
@@ -1126,7 +1126,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         const precise = page.getByRole('switch', { name: 'Show the specific location', exact: true })
         if (entrance === 'direct') await precise.click()
         await expect(precise).toHaveAttribute('aria-checked', 'true')
-        await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })
+        await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-map-drawn', 'true', { timeout: 30_000 })
         await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-visibility-${entrance}-375.png`) })
       }
@@ -1727,6 +1727,7 @@ test('a villa location-sharing preview shows the general area without its pin at
   await expect(page.getByTestId('map-area')).toHaveCount(2)
   await expect(page.locator('[inert]').getByTestId('map-area')).toHaveCount(1)
   await expect(page.getByTestId('map-pin')).toHaveCount(0)
+  await expect(sheet.getByTestId('stay-setup-map')).toHaveAttribute('data-map-drawn', 'true', { timeout: 30_000 })
   await expect(page.locator('iframe')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('listing-location-sharing-general-375.png') })
   await sheet.getByText('Show specific location', { exact: true }).click()

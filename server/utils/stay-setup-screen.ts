@@ -21,18 +21,19 @@ export async function readStayHomeSetupFlow(event: H3Event) {
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug: dashboardOrgQueryParam(event) ?? (() => { throw dashboardOrganizationRequired() })() }, plan.queries)
   const principal = memberAccessPrincipal(organization, { env, event })
   if (!(await stayAccessFor(principal)).manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
-  return { flow: plan.read(rows), organization }
+  return { ...plan.read(rows), organization }
 }
 
 
 /** The home setup guide as one form in steps: the answers go under `answers`, each step is checked by the server before the next opens. */
 export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogScreenDocument> {
-  const { flow, organization } = await readStayHomeSetupFlow(event)
+  const { flow, address, organization } = await readStayHomeSetupFlow(event)
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const draft = flow.draft
   const currency = flow.steps.find(step => step.id === 'pricing')!.currency
-  const answers: Record<string, string | number> = { ...(draft?.answers ?? flow.defaults) }
+  const defaults = { ...flow.defaults, ...address }
+  const answers: Record<string, string | number> = { ...(draft?.answers ?? defaults) }
   const key = (name: string) => `answers.${name}`
   const text = (name: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'text', value: String(answers[name] ?? ''), trim: true, ...extra })
   const number = (name: string, label: string, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'number', value: String(answers[name] ?? min), min, max, ...extra })
@@ -54,7 +55,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
       case 'address':
         own.push(...addressFields(locale, {
           keys: { country: key('country'), line: at => key(at ? 'address_line_2' : 'address'), sublocality: key('sublocality'), city: key('city'), region: key('state'), postal_code: key('zip_code') },
-          value: { country: String(answers.country ?? ''), lines: [String(answers.address ?? ''), String(answers.address_line_2 ?? '')], sublocality: String(answers.sublocality ?? ''),
+          value: { country: String(answers.country ?? ''), lines: [String(answers.address ?? ''), String(answers.address_line_2 ?? '')], sublocality: answers.sublocality === undefined ? null : String(answers.sublocality),
             city: String(answers.city ?? ''), region: String(answers.state ?? ''), postal_code: String(answers.zip_code ?? '') },
           required: ['street_address', 'city'], confirm: true, targets: { pin: 'pin', timezone: key('timezone') },
           clears: part => part === 'address_line_2' ? [] : [key('latitude'), key('longitude'), ...(part === 'country' || part === 'region' ? [key('timezone')] : [])],
@@ -147,5 +148,5 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
     // A saved draft can be removed from inside its setup, beside Save & exit.
     ...(draft ? { footer_action: { id: 'remove-listing', label: t('remove_listing'), action: removeUnfinishedListing(locale, organization.slug, returnTo) } } : {}),
     commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/setup?org=${encodeURIComponent(organization.slug)}`, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', next_failed_label: t('the_server_did_not_return_a_setup_destination'), ...(draft ? {} : { idempotency_key: 'idempotency_key' }),
-      base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...flow.defaults } } } } }
+      base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...defaults } } } } }
 }

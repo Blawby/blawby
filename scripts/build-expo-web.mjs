@@ -68,6 +68,10 @@ const screensSource = readFileSync(resolve(root, 'apps/dashboard/src/screens.web
 const screens = Object.fromEntries([...screensSource.matchAll(/^ {2}(\w+): \(\) => import\('\.\/([^']+)'\)/gm)]
   .map(([, kind, path]) => [kind, importOf(`/apps/dashboard/src/${path}.tsx`)]))
 if (!screens.today || !screens.catalog) throw new Error('The dashboard\'s screens were not found in apps/dashboard/src/screens.web.ts')
+// The map library and its stylesheet (apps/dashboard/src/catalog/Pin.web.tsx), for a page whose first screen draws a map.
+const mapStylesheets = readdirSync(resolve(publicDir, 'assets'), { recursive: true }).filter(file => /(^|\/)maplibre-gl\.[^/]*css$/.test(file))
+if (mapStylesheets.length !== 1) throw new Error('The Expo web build must hold one MapLibre stylesheet')
+const map = { scripts: importOf('/node_modules/maplibre-gl/dist/maplibre-gl.js'), stylesheet: `/assets/${mapStylesheets[0]}` }
 // The dashboard's fonts for the browser (the apps' are apps/blawby/src/fonts.ts), as WOFF2 in the subsets the apps' TTFs cover: the browser downloads
 // a subset only once a page shows a character in its range. Native font aliases are registered separately by Expo.
 const latin = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'
@@ -102,6 +106,7 @@ const page = {
   // Expo Router loads the root layout after its entry has run; the page names its scripts so they download beside it.
   route: importOf('/apps/blawby/app/_layout.tsx'),
   screens,
+  map,
 }
 mkdirSync(resolve(out, 'server'), { recursive: true })
 writeFileSync(resolve(out, 'server/page.json'), JSON.stringify(page))

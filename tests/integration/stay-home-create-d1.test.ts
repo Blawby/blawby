@@ -94,6 +94,15 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.deepEqual(refusal(await call(owner, 'POST', { ...cabin, city: ' ' })), { status: 422, code: 'MISSING_DETAIL', field: 'city' })
     assert.deepEqual([await count('business_locations'), await count('products')], [0, 0])
 
+    // The first home starts from the location the business already has: its street and unit apart in the web form, as one text for the released apps.
+    const started = { regionCode: 'US', addressLines: ['1 Road', 'Unit 2'], sublocality: 'Old Town', locality: 'Moab', administrativeArea: 'UT', postalCode: '84532' }
+    await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, address) VALUES ('main', ?, 'main', 'Main', ?, ?)").bind(ORG, cabin.timezone, JSON.stringify(started)).run()
+    assert.partialDeepStrictEqual((await call(owner, 'POST', {}, 'setup')).body.defaults, { address: '1 Road, Unit 2', city: 'Moab', location_id: 'main' })
+    const guide = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/catalog?org=org&view=stay_setup`, { headers: { cookie: owner, origin: BASE } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const guideFields = catalogScreenDocumentSchema.parse(await guide.json()).fields
+    assert.deepEqual(['address', 'address_line_2', 'sublocality'].map(name => guideFields.find(field => field.key === `answers.${name}`)?.value), ['1 Road', 'Unit 2', 'Old Town'])
+    await db.prepare("DELETE FROM business_locations WHERE id = 'main'").run()
+
     // A member who looks after homes does not add them.
     assert.deepEqual(refusal(await call(await cookieFor('helper'), 'POST', cabin)), { status: 403, code: 'STAY_ROLE_REQUIRED' })
 
@@ -346,6 +355,21 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // Read back through the placements the home's pages draw (the cover, then the gallery), not the setup's own response.
     assert.deepEqual((await db.prepare("SELECT asset_id FROM media_placements WHERE owner_type = 'product' AND owner_id = ? AND slot IN ('image', 'gallery') AND status = 'active' ORDER BY slot = 'image' DESC, sort_order").bind(newHome.id).all<{ asset_id: string }>()).results.map(row => row.asset_id), photo_ids)
     assert.equal((await guided({})).body.draft, null)
+
+    // The same address keeps the starting location, sent apart by the web form or as one text by a released app; another unit is another place.
+    await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, address) VALUES ('main', ?, 'main', 'Main', ?, ?)").bind(ORG, cabin.timezone, JSON.stringify(started)).run()
+    const { address_line_2: _unit, sublocality: _area, ...plain } = answers
+    const placed = async (name: string, sent: Record<string, unknown>) => {
+      const result = await guided({ step: 'disclosures', answers: { ...plain, ...sent, name, location_id: 'main', photo_ids }, idempotency_key: name })
+      assert.equal(result.status, 201, JSON.stringify(result.body))
+      return (await db.prepare('SELECT l.id, l.address FROM business_locations l JOIN product_stay_configs c ON c.location_id = l.id WHERE c.product_id = ?')
+        .bind((result.body.home as { product_id: string }).product_id).first<{ id: string; address: string }>())!
+    }
+    assert.equal((await placed('Web unit', { address: '1 Road', address_line_2: 'Unit 2', sublocality: 'Old Town' })).id, 'main')
+    assert.equal((await placed('App unit', { address: '1 Road, Unit 2' })).id, 'main')
+    const other = await placed('Other unit', { address: '1 Road', address_line_2: 'Unit 3', sublocality: 'Old Town' })
+    assert.notEqual(other.id, 'main')
+    assert.deepEqual((JSON.parse(other.address) as { addressLines: string[] }).addressLines, ['1 Road', 'Unit 3'])
 
     // Remove listing deletes an unfinished home: its setup wrote one draft row, none is left, and the guide opens empty.
     assert.equal((await guided({ action: 'exit', step: 'title', answers, idempotency_key: 'guided-remove' })).status, 200)

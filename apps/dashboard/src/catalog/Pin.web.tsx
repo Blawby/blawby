@@ -1,5 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import { Asset } from 'expo-asset'
+import type { StyleSpecification, VectorSourceSpecification } from 'maplibre-gl'
 import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { Text } from '../Typography'
@@ -14,6 +15,31 @@ const linkStylesheet = () => stylesheet ??= new Promise((resolve, reject) => {
   link.onerror = () => { stylesheet = undefined; link.remove(); reject(new Error('The map\'s stylesheet did not load.')) }
   document.head.append(link)
 })
+
+async function readJson<T>(url: string): Promise<T> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('The map\'s style did not load.')
+  return await response.json() as T
+}
+/**
+ * The map's style with the address of its tiles, read beside the library so the first tile is asked for as soon as the library runs. A map nobody moves
+ * draws names and roads without the icons, so their sheet is not downloaded before that tile.
+ */
+async function readStyle(url: string, icons: boolean): Promise<StyleSpecification> {
+  const read = await readJson<StyleSpecification>(url)
+  const sources = Object.fromEntries(await Promise.all(Object.entries(read.sources).map(async ([name, source]) => {
+    if (source.type !== 'vector' || !source.url) return [name, source]
+    const { url: tiles, ...rest } = source
+    const { minzoom, maxzoom, attribution, bounds, tiles: templates } = await readJson<Partial<VectorSourceSpecification>>(tiles)
+    return [name, { ...rest, tiles: templates, ...(minzoom !== undefined && { minzoom }), ...(maxzoom !== undefined && { maxzoom }), ...(bounds && { bounds }), ...(attribution && { attribution }) }]
+  }))) as StyleSpecification['sources']
+  if (icons) return { ...read, sources }
+  const { sprite: _icons, ...plain } = read
+  return { ...plain, sources, layers: read.layers.flatMap(layer => {
+    if (layer.type !== 'symbol' || !layer.layout?.['icon-image']) return [layer]
+    return layer.layout['text-field'] ? [{ ...layer, layout: Object.fromEntries(Object.entries(layer.layout).filter(([name]) => !name.startsWith('icon-'))) }] : []
+  }) }
+}
 
 /** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
 export function PinControl({ field, value, setValue, draft, disabled, ink }: PinProps) {
@@ -46,9 +72,9 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
     setSuggestion(start.pin ? writePin(start.pin.latitude, start.pin.longitude) : '')
     void (async () => {
       try {
-        const [{ default: maplibregl }] = await Promise.all([import('maplibre-gl'), linkStylesheet()])
+        const [{ default: maplibregl }, style] = await Promise.all([import('maplibre-gl'), readStyle(config.style_url, config.interactive), linkStylesheet()])
         if (!live || !container.current) return
-        const instance = new maplibregl.Map({ container: container.current, style: config.style_url, ...(start.pin && { center: [start.pin.longitude, start.pin.latitude] }),
+        const instance = new maplibregl.Map({ container: container.current, style, ...(start.pin && { center: [start.pin.longitude, start.pin.latitude] }),
           zoom: start.pin ? start.zoom : 2, interactive: config.interactive, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })
         map = instance
         // A choice made while the map loaded is where it opens.
@@ -88,8 +114,9 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
   return <View style={{ gap: 8 }}>
     {config.address_keys ? <Text style={{ color: ink.text }}>{config.address_keys.map(key => draft[key]).filter(Boolean).join(', ')}</Text> : null}
     {config.instruction ? <Text style={{ color: ink.secondary }}>{config.instruction}</Text> : null}<View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
-    <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(readPin(value))} style={{ width: '100%', height: config.interactive ? 400 : 240, ...!config.interactive && { pointerEvents: 'none' as const } }} />
-    {ready && (value || suggestion) ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
+    <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(readPin(value))} data-map-drawn={ready} style={{ width: '100%', height: config.interactive ? 400 : 240, ...!config.interactive && { pointerEvents: 'none' as const } }} />
+    {/* A saved pin is the middle of its map, so it is drawn at once and the map under it as it arrives. */}
+    {(ready || start.pin) && (value || suggestion) ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
       {start.approximate ? <View testID="map-area" style={{ width: AREA_RADIUS * 2, height: AREA_RADIUS * 2, borderRadius: AREA_RADIUS, borderWidth: 1, borderColor: ink.accent, backgroundColor: alpha(ink.accent, 0.15) }} />
         : <View testID="map-pin" style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: ink.shadow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.on_scrim }}>⌂</Text></View>}
     </View> : ready ? null : <Text style={{ position: 'absolute', top: '50%', left: 0, right: 0, textAlign: 'center', color: ink.secondary }}>{config.loading_label}</Text>}

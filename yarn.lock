@@ -1286,6 +1286,7 @@ __metadata:
   dependencies:
     "@expo-google-fonts/jost": "npm:^0.4.0"
     "@expo-google-fonts/poppins": "npm:^0.4.0"
+    "@floating-ui/dom": "npm:^1.7.4"
     "@internationalized/date": "npm:^3.12.4"
     "@maplibre/maplibre-react-native": "npm:^11.5.1"
     "@tiptap/core": "npm:3.31.3"
@@ -1299,6 +1300,7 @@ __metadata:
     "@tiptap/markdown": "npm:3.31.3"
     "@tiptap/pm": "npm:3.31.3"
     "@tiptap/starter-kit": "npm:3.31.3"
+    "@tiptap/suggestion": "npm:3.31.3"
     "@types/react": "npm:^19.2.0"
     "@types/react-dom": "npm:^19.2.0"
     expo: "npm:58.0.22"
@@ -3535,7 +3537,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@floating-ui/dom@npm:^1.8.0":
+"@floating-ui/dom@npm:^1.7.4, @floating-ui/dom@npm:^1.8.0":
   version: 1.8.0
   resolution: "@floating-ui/dom@npm:1.8.0"
   dependencies:
@@ -7741,7 +7743,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/suggestion@npm:^3.31.3":
+"@tiptap/suggestion@npm:3.31.3, @tiptap/suggestion@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/suggestion@npm:3.31.3"
   peerDependencies:

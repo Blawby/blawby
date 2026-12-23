@@ -3,17 +3,10 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Modal } from './Dialog'
 import { useAnchor } from './KeyboardSpace'
 import { Text } from './Typography'
-import type { CatalogRow } from '../../../shared/catalog-screen'
+import type { MenuChoice } from './host'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Picture } from './Picture'
 import { useLink } from './catalog/link'
-
-export type MenuChoice = NonNullable<CatalogRow['menu']>[number] & {
-  /** The group the choice belongs to, named over its choices; a group is set off from what is before it by a rule. */
-  group?: string
-  /** The test id the choice had where it was drawn before it moved into this menu. */
-  testID?: string
-}
 
 /** The widest a list of choices grows to fit its labels: 320 px, or the screen less its 8 px margins. */
 export const menuWidth = (screenWidth: number) => Math.min(320, screenWidth - 16)
@@ -67,9 +60,11 @@ function runs(choices: MenuChoice[]) {
 }
 
 /** The menu hung from a button that is not its parent, as the header's + menu: below the button's end where it fits, else above it, closed by a press outside. */
-export function AnchoredMenu({ anchor, open, close, ink, choices, testID, choose }: {
+export function AnchoredMenu({ anchor, open, close, ink, choices, testID, choose, dismissed }: {
   anchor: React.RefObject<React.ComponentRef<typeof View> | null>; open: boolean; close(): void
   ink: React.ComponentProps<typeof MenuPopover>['ink']; choices: MenuChoice[]; testID: string; choose(choice: MenuChoice): void
+  /** Told once it has left and the keyboard is back where it opened from. */
+  dismissed?(): void
 }) {
   const screen = useWindowDimensions()
   const at = useAnchor(anchor, open)
@@ -80,7 +75,7 @@ export function AnchoredMenu({ anchor, open, close, ink, choices, testID, choose
   // The menu is as wide as its labels (MenuPopover), its end under the button's end, and kept 8 px inside both edges of the screen.
   const frame = menuWidth(screen.width)
   const left = at && size ? Math.max(8, Math.min(at.x + at.width - size.width, screen.width - 8 - size.width)) : 0
-  return <Modal visible={Boolean(open && at)} transparent animationType="none" onRequestClose={close}>{open && at ? <>
+  return <Modal visible={Boolean(open && at)} transparent animationType="none" onRequestClose={close} onDismiss={dismissed}>{open && at ? <>
     <Pressable accessible={false} onPress={close} style={StyleSheet.absoluteFill} />
     <View style={{ position: 'absolute', left: left - frame + (size?.width ?? 0), width: frame, opacity: size ? 1 : 0,
       top: !size || at.y + at.height + 4 + size.height <= screen.height - 8 ? at.y + at.height + 4 : Math.max(8, at.y - 4 - size.height) }}>

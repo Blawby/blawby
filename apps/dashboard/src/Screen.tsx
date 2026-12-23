@@ -320,9 +320,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       <View style={{ minHeight: 0, ...lg ? { width: 480, borderRightWidth: 1, borderRightColor: ink?.border } : { flex: 1 } }}>{column}</View>
       {lg ? <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>{renderNode(screen.beside)}</View> : null}
     </View> : column}
-    <DocumentSheet visible={Boolean(showSheet)} sheet={sheet} colors={ink && { background: ink.card, foreground: ink.text, scrim: ink.scrim }} busy={acting.size > 0}
+    <DocumentSheet visible={Boolean(showSheet)} sheet={sheet} ink={ink} surface="card" busy={acting.size > 0}
       dismiss={() => { if (sheet) void perform(sheet.dismiss_action) }}>
-      {() => <>{sheet ? renderNode(sheet.content) : null}{alerts}</>}
+      {/* The installed iPhone builds draw the title from the content; here the sheet's header says it. */}
+      {() => <>{sheet ? renderNode({ ...sheet.content, children: sheet.content.children?.filter(child => child.role !== 'heading') }) : null}{alerts}</>}
     </DocumentSheet>
     {/* The form's code is loaded the first time a form opens; from then the sheet stays mounted, so iOS reports its dismissal (Dialog.tsx). */}
     {formOpened ? <Suspense fallback={<ActivityIndicator />}><FormSheet host={host} colorScheme={colorScheme} endpoint={formEndpoint} refresh={refresh}

@@ -15,8 +15,6 @@ export interface BlockFieldOptions {
   references?: BlockReferences
   /** A list of records is edited a record at a time on its own screen, so it is not a field here. */
   recordScreens?: boolean
-  /** Where a text block sits in the request's `list`: the text after the cursor moves to `rest`, saved after it, and the block chosen there is made on the screen `to` names. */
-  split?: { list: string; index: number; to(type: SplitBlockType): string; rest: Record<string, unknown> }
   sectionChoices?: (type: SplitBlockType) => string
   /** The block is the whole form: its fields are grouped under the headings of what they change, the words first and how they are laid out last. */
   grouped?: boolean
@@ -111,11 +109,9 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
       return [{ key: key(name), label: field.label, kind: 'textarea', value: String(block.data[name] ?? ''), optional, ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'markdown') {
-      const split = options.split && block.type === 'markdown' ? options.split : undefined
       const registry = tenantPageBlockRegistry(locale)
       return [{ key: key(name), label: field.label, kind: 'rich_text', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing'), ...(hint ? { hint } : {}), ...visible,
-        rich_text: { labels: richTextLabels(locale), ...split ? { split_insert: { list: split.list, index: split.index, rest: split.rest, rest_key: `data.${name}`,
-          choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: split.to(type) })) } } : {}, ...options.sectionChoices && block.type === 'markdown' ? { section_choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: options.sectionChoices!(type) })) } : {} } }]
+        rich_text: { labels: richTextLabels(locale), ...options.sectionChoices && block.type === 'markdown' ? { section_choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: options.sectionChoices!(type) })) } : {} } }]
     }
     // A video's date is a day on the calendar and its length is written as a clock, whatever form each was stored in. Their descriptions name the stored formats for assistants, not the host.
     if (name === 'upload_date') {

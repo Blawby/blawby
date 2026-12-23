@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:13b5500440f0d8643ea0be87a55681c1f4892c7469eab67ec68ec4ecb18d2499",
-  "documentationFingerprint": "sha256:5c588995a8ff35fca1d22e85646d45e920b27646130de29688e796450dec6f27",
+  "fingerprint": "sha256:e4f8da51be4a5e4243a8c1979db9658547b6aef954a9979e1edfac64be62972b",
+  "documentationFingerprint": "sha256:40a5186ab1f8951178936f8d8f4c19fc47ee5343f018003050fd3addaf0ccab8",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -23785,7 +23785,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use these details, each written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name a guest did not give is left out. A schedule needs every home detail it uses filled in on each home.",
+            "description": "Plain text; may use these details, written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name a guest did not give is left out. A schedule needs its home details set on every home.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -90122,7 +90122,7 @@
     {
       "name": "put_resource_localization",
       "title": "Put resource localization",
-      "description": "Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, and left out keeps the body. A Q&A takes title (question) and summary (answer).",
+      "description": "Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, each with the source_block_id it translates; left out keeps the body. A Q&A takes title (question) and summary (answer).",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -131055,7 +131055,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use these details, each written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name a guest did not give is left out. A schedule needs every home detail it uses filled in on each home.",
+            "description": "Plain text; may use these details, written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name a guest did not give is left out. A schedule needs its home details set on every home.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"

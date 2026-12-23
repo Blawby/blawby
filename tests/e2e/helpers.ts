@@ -160,9 +160,10 @@ export async function captureWholePage(page: Page, path: string) {
   await page.setViewportSize(viewport)
 }
 
-export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo, name: string) {
+export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo, name: string, wholePage = false) {
   const artifact = testInfo.outputPath(name)
-  await page.screenshot({ path: artifact })
+  if (wholePage) await captureWholePage(page, artifact)
+  else await page.screenshot({ path: artifact })
   const directory = '.github/pr-evidence/dashboard-fixes-10'
   await mkdir(directory, { recursive: true })
   await copyFile(artifact, `${directory}/${name}`)

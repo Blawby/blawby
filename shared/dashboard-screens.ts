@@ -20,6 +20,8 @@ export interface DashboardScreen {
   with?: Readonly<Record<string, string>>
   component?: 'booking' | 'layout' | 'agreement-sign' | 'agreement' | 'insights'
   index?: true
+  /** Drawn at a panel's width beside the screen that opened it, which keeps the rest of the frame (`LevelFlags.aside`). */
+  aside?: true
   /** The screen's document carries a `preview`: the guest page opens over it while the route says `editMode=preview`. */
   preview?: true
   /** Stripe sends the owner back with the outcome in the address: it is read once, tracked, and the address cleaned. */
@@ -166,11 +168,10 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   ...['button', 'description', 'headline', 'image', 'visibility'].map(field => website(`brand/announcement/${field}`, `organization-announcement-${field}`)),
   ...['color', 'contact', 'description', 'favicon', 'font', 'logo', 'name', 'navigation', 'sharing-image'].map(field => website(`brand/${field}`, `organization-${field}`)),
   content('blog', 'organization-blog', 'blog', { index: true, blank: true, take: ['?filter', '?cursor'] }),
-  content('blog/:post_id', 'blog-article', 'article', { preview: true, index: true, meta: { dashboardFrame: true }, take: ['post_id', '?collection', '?add', '?at'] }),
+  content('blog/:post_id', 'blog-article', 'article', { preview: true, index: true, meta: { dashboardFrame: true }, take: ['post_id', '?collection'] }),
   // An article's settings, each its own screen under the article, as the Vue editor's settings menu.
-  content('blog/:post_id/category', 'blog-article-category', 'article', { take: ['post_id', '?collection'], with: { article_field: 'category' } }),
-  content('blog/:post_id/seo-keywords', 'blog-article-seo-keywords', 'article', { take: ['post_id', '?collection'], with: { article_field: 'seo_keywords' } }),
-  content('blog/:post_id/visibility', 'blog-article-visibility', 'article', { take: ['post_id', '?collection'], with: { article_field: 'visibility' } }),
+  ...['settings', 'publish', 'cover', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords'].map(setting =>
+    content(`blog/:post_id/${setting}`, `blog-article-${setting}`, 'article', { aside: true, take: ['post_id', '?from'], with: { article_field: setting } })),
   content('blog/categories', 'organization-blog-categories', 'categories', { index: true, take: ['?collection'] }),
   content('blog/categories/:category_id', 'organization-blog-category', 'category', { take: ['category_id', '?collection'] }),
   content('careers', 'organization-careers', 'careers', { index: true }),

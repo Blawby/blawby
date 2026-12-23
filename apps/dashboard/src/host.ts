@@ -30,8 +30,8 @@ export interface FormCommit {
   /** The writing under an editor's bar (`editor_bar`). */
   editor?: EditorControls & {
     title: string
-    /** Opens a screen about what is written, once it is saved where the screen needs it to be. */
-    open(to: string, saved?: boolean): void
+    /** Opens a screen about what is written; a new record is made first. */
+    open(to: string): void
   }
 }
 /** What a writing canvas lets its bar do; a step that has nothing to do is absent. */
@@ -62,6 +62,11 @@ export interface DashboardHost {
   /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low'): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
+  /**
+   * Holds the reader on what is written here and not saved: `settle` is asked before anything takes them elsewhere, with the address where it is
+   * known, and they stay when it resolves false.
+   */
+  holdWriting?(settle: ((to: string | undefined) => Promise<boolean>) | undefined): void
   /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
   dismiss(to: string): Promise<void>
   selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places', date: string): Promise<void>

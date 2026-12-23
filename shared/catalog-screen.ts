@@ -473,7 +473,7 @@ const catalogFieldSchema = z.object({
       faq_title: z.string(), faq_detail: z.string(), step_name: z.string(), step_text: z.string(), step_text_label: z.string(), remove_step: z.string(), add_step: z.string(),
       callout_title: z.string(), callout_body: z.string(), cta_title: z.string(), cta_detail: z.string(), button_text: z.string(), button_link: z.string(), transcript_name: z.string(), transcript_text: z.string(),
       /** What keeps a block from being saved, said at the block. */
-      missing_image: z.string(), missing_callout: z.string(), missing_transcript: z.string(), missing_heading: z.string(), missing_step: z.string(), invalid_duration: z.string(), invalid_link: z.string(), refused_section: z.string() }),
+      missing_image: z.string(), missing_callout: z.string(), missing_transcript: z.string(), missing_heading: z.string(), missing_step: z.string(), invalid_duration: z.string(), invalid_link: z.string(), missing_link: z.string(), refused_section: z.string() }),
   })),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.optional(z.literal(true)),
@@ -790,6 +790,8 @@ const catalogScreenSchema = z.object({
       created_organization_key: z.optional(z.string()),
       /** The response path (dotted) naming the record the request made, for `{id}` in `return_to` when the response is not shaped `{id}` or `{product: {id}}`. */
       id_key: z.optional(z.string()),
+      /** A refusal with this `code` names the record an earlier send of this form made and its `updated_at`: what is written now is saved to it, at `path` with its `{id}`. */
+      resume: z.optional(z.object({ code: z.string(), path: z.string().check(z.startsWith('/api/')) })),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
       step_key: z.optional(z.string()), next_key: z.optional(z.string()), steps_key: z.optional(z.string()), next_failed_label: z.optional(z.string()),
       /**
@@ -837,16 +839,20 @@ const catalogScreenSchema = z.object({
   /** A document's own state, said over it: what it says while saving, once a save is refused or meets someone else's change, with changes to save, and saved. */
   save_status: z.optional(z.object({ saving: z.string(), failed: z.string(), conflict: z.string(), unsaved: z.string(), saved: z.string(),
     /** A save that met a change to something else on the record, which saving again keeps, and one the server refused. */
-    changed: z.string(), refused: z.string() })),
+    changed: z.string(), refused: z.string(),
+    /** Asked when someone else changed what is written here: `keep` saves it over theirs, `load` takes theirs. */
+    conflict_detail: z.string(), keep: z.string(), load: z.string(),
+    /** Asked before leaving what is not saved, beside the form's own save. */
+    leave_title: z.string(), leave_detail: z.string(), discard: z.string() })),
   require_valid_save: z.optional(z.literal(true)),
   /** Why the form cannot be sent yet: its save waits, and this is said above it. */
   save_blocked: z.optional(z.string()),
   /**
    * The bar of a screen that is only writing, in place of its header: Back, what adds a block, undo and redo, the title with what it is, the form's save, the
-   * preview, the settings and Publish. A `to` that names `{id}`, and every one but the preview while there are changes, is opened once the form is saved.
+   * preview, the settings and Publish. `path` is the writing's own; every screen under it reads the saved record, so it opens once what is written is saved, and a `to` that names `{id}` once it is made.
    */
   editor_bar: z.optional(z.object({
-    kind_label: z.string(), untitled_label: z.string(), insert_label: z.string(), undo_label: z.string(), redo_label: z.string(),
+    path: z.string(), kind_label: z.string(), untitled_label: z.string(), insert_label: z.string(), undo_label: z.string(), redo_label: z.string(),
     settings: z.object({ label: z.string(), to: z.string() }), publish: z.optional(z.object({ label: z.string(), to: z.string() })), preview: z.optional(z.object({ label: z.string(), to: z.string() })),
   })),
   require_one_of: z.optional(z.array(z.string())),

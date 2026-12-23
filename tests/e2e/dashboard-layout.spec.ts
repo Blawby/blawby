@@ -3693,6 +3693,12 @@ test.describe('dashboard pane hierarchy', () => {
       const authorName = `Editorial byline ${crypto.randomUUID()}`
       await page.getByTestId('editor-settings').click()
       await expect(page.getByTestId('catalog-status')).toContainText('Published')
+      const visibility = await page.request.get(resolveDashboardRoute(`${articleList}/${id}/visibility`)!.documentPath)
+      expect(visibility.status()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await visibility.json()).fields.map(field => field.value)).toEqual(['listed'])
+      const stored = await mcpRequest(page.request, new URL(page.url()).origin, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: legal.organizationId, post_id: id } })
+      expect(stored.status()).toBe(200)
+      expect(mcpData<{ post: unknown }>(await stored.json()).post).toMatchObject({ status: 'published', visibility: 'listed' })
       await page.getByTestId('catalog-setting-author').click()
       await page.getByRole('button', { name: 'Add author', exact: true }).click()
       await page.getByRole('textbox', { name: 'Author name', exact: true }).fill(authorName)

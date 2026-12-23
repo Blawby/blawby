@@ -311,6 +311,14 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
 
     const replayed = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
     assert.equal(replayed.post.id, post.id, 'retrying the first key returns the first article')
+    const { updated_at } = (await getContentDocumentById(db, post.id))!
+    await assert.rejects(mcp('create_blog_post', article('first', 'Eleven Shopify tips')), (error: unknown) => {
+      assert(error instanceof HTTPError)
+      assert.equal(error.statusCode, 409)
+      assert.deepEqual(error.data, { code: 'ARTICLE_ALREADY_CREATED', id: post.id, updated_at }, 'other words under the key are refused with the article to save them to')
+      return true
+    })
+    assert.equal((await getContentDocumentById(db, post.id))!.updated_at, updated_at, 'the refusal wrote nothing')
 
     const attribution = () => db.prepare('SELECT created_by, site_author_id FROM content_documents WHERE id = ?').bind(post.id)
       .first<{ created_by: string; site_author_id: string | null }>()

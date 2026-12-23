@@ -9,13 +9,15 @@ import { useLink } from './link'
 
 interface Ask { title: string; description: string; confirmLabel: string; cancelLabel: string }
 
-/** A yes-or-no question the screen awaits: resolves true on the confirm button, false on cancel. */
+export type Confirm = (question: Ask) => Promise<boolean | undefined>
+
+/** A two-way question the screen awaits: resolves true on the confirm button, false on the other, and undefined when it is closed without an answer. */
 export function useConfirm(ink: CatalogInk | undefined) {
   const [ask, setAsk] = useState<Ask>()
-  const settle = useRef<(answer: boolean) => void>(undefined)
-  const confirm = (question: Ask) => new Promise<boolean>(resolve => { settle.current = resolve; setAsk(question) })
-  const close = (answer: boolean) => { settle.current?.(answer); setAsk(undefined) }
-  const dialog = <Modal visible={Boolean(ask)} transparent animationType="fade" onRequestClose={() => close(false)}>
+  const settle = useRef<(answer?: boolean) => void>(undefined)
+  const confirm: Confirm = question => new Promise(resolve => { settle.current = resolve; setAsk(question) })
+  const close = (answer?: boolean) => { settle.current?.(answer); setAsk(undefined) }
+  const dialog = <Modal visible={Boolean(ask)} transparent animationType="fade" onRequestClose={() => close()}>
     {ask && ink ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
       <View role="dialog" accessibilityLabel={ask.title} accessibilityViewIsModal style={{ ...dialogSurface(ink), maxWidth: 420 }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{ask.title}</Text>

@@ -45,6 +45,7 @@ import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
 import { BoxedTextField, FieldError, FieldFocus, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
+import type { Confirm } from './Actions'
 import { useImage, useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
 import { articleBlocksRequest, articleOf, blockProblem, parseArticleBlocks, reconcileBlocks, withTrailingText, type ArticleBlock, type ArticleBlockProblem } from '../../../../shared/article-blocks'
@@ -342,7 +343,7 @@ function formCommit(doc: CatalogScreenDocument) {
 }
 
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
-export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitle, unsaved, waiting, runSave, reveal, footerAction, render }: { route?: string; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, footerAction, render }: { route?: string; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const at = useAt()
   // Cancel returns to the sheet this one was opened from (a setting of Selected nights to its summary); a screen opened from an index closes.
@@ -405,6 +406,18 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     return next
   }
   const [busy, setBusy] = useState(false)
+  // A photo on its way up is part of what is saved: everything that ends the form waits for it, and the writing goes on.
+  const [uploads, setUploads] = useState(0)
+  async function during(run: () => Promise<void>) {
+    setUploads(count => count + 1)
+    try { await run() } finally { setUploads(count => count - 1) }
+  }
+  const waits = busy || uploads > 0
+  const idle = useRef<(() => void)[]>([])
+  const [, redraw] = useState(0)
+  /** Resolves once the form is drawn as it now stands, with nothing being saved or uploaded. */
+  const settledForm = () => new Promise<void>(resolve => { idle.current.push(resolve); redraw(count => count + 1) })
+  useEffect(() => { if (!waits) for (const resolve of idle.current.splice(0)) resolve() })
   const [failure, setFailure] = useState('')
   const [addingChoice, setAddingChoice] = useState<string>()
   const [choiceName, setChoiceName] = useState('')
@@ -438,7 +451,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     : changedFrom(field, field.slug_preview ? slugifyTitle(draft[field.key] ?? '') : draft[field.key]!)))
   useEffect(() => { unsaved?.(dirty) }, [unsaved, dirty])
   const synced = useRef({ doc, focused })
-  // Someone else changed what is being written here: it is not saved over theirs. A change to anything else on the record is no conflict.
+  // Someone else changed what is being written here: it is saved over theirs only when the writer says so. A change to anything else on the record is no conflict.
   const [conflict, setConflict] = useState(false)
   const settled = useRef(new Map<string, CatalogField['value']>())
   useLayoutEffect(() => {
@@ -515,7 +528,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     || commit?.kind === 'start_checkout'
   const requireValid = !sends || doc.require_valid_save || step?.controls || commit?.kind === 'submit_request' && commit.method === 'POST'
   // A failed submission can be retried when the server already persisted the edit.
-  const canSubmit = (sends || dirty || Boolean(failure)) && !conflict
+  const canSubmit = sends || dirty || Boolean(failure)
   const saveDisabled = Boolean(waiting) || Boolean(doc.save_blocked) || Boolean(Object.keys(broken).length) || Boolean(requireValid && !valid) || !canSubmit
   const saveLabel = (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const publish = doc.publish
@@ -546,11 +559,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   submit.current = () => { void save() }
   const publishNow = useRef(() => {})
   publishNow.current = () => { void save(false, false, true) }
-  // An editor's bar opens a screen about what is written: the writing is saved first where the screen is of the saved record.
+  // An editor's bar opens a screen about what is written: a new record is made first.
   const [writing, setWriting] = useState<EditorControls>()
   const openFromBar = useRef<NonNullable<FormCommit['editor']>['open']>(() => {})
-  openFromBar.current = (to, saved) => {
-    if (!to.includes('{id}') && !(saved && dirty)) go(to)
+  openFromBar.current = to => {
+    if (!to.includes('{id}')) go(to)
     else if (canSubmit) void save(false, false, false, to)
     else check(titleField)
   }
@@ -558,11 +571,35 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const writtenTitle = doc.editor_bar ? draft[titleField] ?? '' : ''
   useEffect(() => {
     if (!commit || !headerSave || !saveLabel) return
-    headerSave({ label: saveLabel, disabled: saveDisabled, busy, run: () => submit.current(),
-      ...doc.editor_bar && writing && { editor: { ...writing, title: writtenTitle, open: (to, saved) => openFromBar.current(to, saved) } },
+    headerSave({ label: saveLabel, disabled: saveDisabled, busy: waits, run: () => submit.current(),
+      ...doc.editor_bar && writing && { editor: { ...writing, title: writtenTitle, open: to => openFromBar.current(to) } },
       ...publish && { publish: { label: publish.label, disabled: !canPublish, run: () => publishNow.current() } } })
     return () => headerSave(undefined)
-  }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy, publish?.label, canPublish, Boolean(doc.editor_bar), writing, writtenTitle])
+  }, [headerSave, Boolean(commit), saveLabel, saveDisabled, waits, publish?.label, canPublish, Boolean(doc.editor_bar), writing, writtenTitle])
+  // What is written here is saved, or given up, before the reader is taken from it.
+  const settle = useRef<(to: string | undefined) => Promise<boolean>>(async () => true)
+  const resave = useRef<typeof save>(save)
+  resave.current = save
+  settle.current = async to => {
+    const status = doc.save_status, own = doc.editor_bar?.path
+    if (!dirty || !status) return true
+    const [path, query] = (to ?? '').split('?')
+    if (own && (path === own || path!.startsWith(`${own}/`))) {
+      // The browser goes on drawing this writing beside or under its own screens; the apps draw it again from the saved record.
+      const mode = new URLSearchParams(query).get('editMode')
+      return Platform.OS === 'web' && path === own && (!mode || mode === 'cover') || save(false, false, false, false)
+    }
+    const kept = await confirm({ title: status.leave_title, description: status.leave_detail, confirmLabel: doc.save_label!, cancelLabel: status.discard })
+    return kept === undefined ? false : !kept || resave.current(false, false, false, false)
+  }
+  const holds = Boolean(doc.save_status) && (dirty || uploads > 0)
+  const { holdWriting } = host
+  useLayoutEffect(() => {
+    if (!holds) return
+    holdWriting?.(async to => { await settledForm(); return settle.current(to) })
+    return () => holdWriting?.(undefined)
+  }, [holds, holdWriting])
+  const changedElsewhere = useRef(false)
   if (!commit) return render()
   /** Show invalid saved input immediately and validate new input after interaction. */
   const fieldMessage = (field: CatalogField) => {
@@ -617,9 +654,23 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
-  async function save(leaving = false, overriding = false, publishing = false, opens?: string): Promise<boolean> {
-    if (!commit || waiting || Object.keys(broken).length || (!publishing && !canSubmit) || busy || publishing && !canPublish) return false
-    return runSave(() => performSave(commit, leaving, overriding, publishing, opens))
+  async function save(leaving = false, overriding = false, publishing = false, opens?: string | false, again = false): Promise<boolean> {
+    if (!commit || waiting || Object.keys(broken).length || (!publishing && !canSubmit) || waits || publishing && !canPublish) return false
+    if (conflict) {
+      const status = doc.save_status!
+      const mine = await confirm({ title: status.conflict, description: status.conflict_detail, confirmLabel: status.keep, cancelLabel: status.load })
+      if (mine === undefined) return false
+      for (const field of synced.current.doc.fields) settled.current.set(field.key, field.value)
+      setConflict(false)
+      if (!mine) { reset(); return false }
+      await settledForm()
+      return resave.current(leaving, overriding, publishing, opens)
+    }
+    changedElsewhere.current = false
+    const done = await runSave(() => performSave(commit, leaving, overriding, publishing, opens, again))
+    if (done || !changedElsewhere.current) return done
+    await settledForm()
+    return resave.current(leaving, overriding, publishing, opens, true)
   }
 
   /** An article's block that cannot be saved, said at the block until what it holds is another. */
@@ -629,7 +680,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     setFailure(message)
   }
 
-  async function performSave(commit: NonNullable<ReturnType<typeof formCommit>>, leaving: boolean, overriding: boolean, publishing: boolean, opens?: string): Promise<boolean> {
+  async function performSave(commit: NonNullable<ReturnType<typeof formCommit>>, leaving: boolean, overriding: boolean, publishing: boolean, opens: string | false | undefined, again: boolean): Promise<boolean> {
     setBusy(true)
     setFailure('')
     setOverride(null)
@@ -710,7 +761,15 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           }
           response = await host.photos.post(commit.path, fields, pendingPhotos.map(photo => [photoParts.field, photo]))
           setPhotoDraft(current => current?.path === commit.path ? null : current)
-        } else response = await host.request(commit.path, commit.method, body)
+        } else response = await host.request(commit.path, commit.method, body).catch(async (cause: unknown) => {
+          // An earlier send of this form made the record and its answer was lost: what is written now is saved to that record.
+          const made = commit.resume && refusal(cause)
+          if (!made || made.code !== commit.resume!.code) throw cause
+          const { [commit.idempotency_key!]: _key, ...changes } = body
+          const { id, updated_at } = made.data
+          const updated = await host.request(commit.resume!.path.replace('{id}', encodeURIComponent(String(id))), 'PATCH', { ...changes, updated_at })
+          return { ...updated as object, id }
+        })
         if (publishing && publish) {
           const id = isRecord(response) ? getPath(response, publish.id_key) : undefined
           const revision = isRecord(response) ? getPath(response, publish.revision_key) : undefined
@@ -756,7 +815,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         const createdOrganization = commit.created_organization_key && isRecord(response) ? response[commit.created_organization_key] : undefined
         if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
         if (commit.return_key && typeof named !== 'string') throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
-        const to = typeof named === 'string' ? named : (opens ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
+        const to = opens === false ? undefined : typeof named === 'string' ? named : (opens ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         // What the bar opens over a saved record is left with Back; a record just created takes the place of its blank form.
         const replaces = !opens || opens.includes('{id}')
         if (!announce(response, () => { if (to) go(to, replaces) }) && to) go(to, replaces)
@@ -827,9 +886,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         return false
       }
       if (doc.save_status && commit.kind === 'submit_request' && commit.method === 'PATCH' && responseStatus(cause) === 409) {
-        // The record is read again. Someone else's change to what is written here is said as a conflict; to anything else, saving again keeps both.
+        // The record is read again and the save goes on from it: past someone else's change to anything not written here, and by the writer's word over one that is.
         await saved()
-        setFailure(doc.save_status.changed)
+        if (again) setFailure(doc.save_status.changed)
+        else changedElsewhere.current = true
         return false
       }
       const article = doc.fields.find(field => field.article_blocks)
@@ -1026,7 +1086,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
         : field.article_blocks && field.upload ? <EditorBoundary failed={cause => editorFailed(field.key, cause)}><Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-          <ArticleCanvas controls={setWriting} cover={new URLSearchParams(route?.split('?')[1]).get('editMode') === 'cover' ? () => { void host.openRoute({ to: route!.split('?')[0]!, presentation: 'page', replace: true }).catch((cause: unknown) => setFailure(say(cause))) } : undefined} refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
+          <ArticleCanvas during={during} controls={setWriting} cover={new URLSearchParams(route?.split('?')[1]).get('editMode') === 'cover' ? () => { void host.openRoute({ to: route!.split('?')[0]!, presentation: 'page', replace: true }).catch((cause: unknown) => setFailure(say(cause))) } : undefined} refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
             title={{ value: draft[field.article_blocks.title_field] ?? '', change: next => change(canvasTitle!, next), problem: canvasTitle && problemOf(canvasTitle) }}
             source={{ keys: source, add: key => setSource(current => new Set(current).add(key)) }} failed={cause => editorFailed(field.key, cause)} />
         </Suspense></EditorBoundary>

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { dismissPreviewToolbar, openTenantPage, saveDashboardFixesEvidence } from './helpers'
 import { seededSiteHeaders, seededSiteURL } from './test-env'
@@ -17,6 +18,59 @@ test.beforeEach(async ({ page, baseURL }) => {
   editor = `/api/editor/organizations/${organizationId}`
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
+})
+
+test('a draft whose first save lost its answer goes on as that article, and its captions are on its page', async ({ page, browser, baseURL }) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
+  const title = `E2E Lost answer ${Date.now()}`
+  const call = async <T>(toolName: string, args: Record<string, unknown>) => {
+    const answer = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: organizationId, ...args } })
+    expect(answer.status(), await answer.text()).toBe(200)
+    return mcpData<T>(await answer.json())
+  }
+  const creates = (url: URL) => url.pathname === `${editor}/blog/posts`
+  let articleId: string | undefined
+  try {
+    expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
+    // The article is made and the author never hears of it.
+    await page.route(creates, async route => {
+      articleId = (await (await route.fetch()).json() as { id: string }).id
+      await route.abort()
+    }, { times: 1 })
+    const save = page.getByRole('button', { name: 'Save draft', exact: true })
+    await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(title)
+    const body = page.getByRole('textbox', { name: 'Article body', exact: true })
+    await body.fill('The first words.')
+    await save.click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await body.fill('The words as they are now.')
+    await save.click()
+    await expect(page).toHaveURL(`/dashboard/${orgSlug}/website/blog/${articleId}`)
+    type Article = { post: { updated_at: string; status: string; public_path: string; content_blocks: Array<{ data: Record<string, unknown> }> } }
+    const { post: draft } = await call<Article>('get_blog_post', { post_id: articleId })
+    expect(draft).toMatchObject({ status: 'draft', content_blocks: [{ data: { markdown: 'The words as they are now.' } }] })
+    const list = await page.request.get(resolveDashboardRoute(`/dashboard/${orgSlug}/website/blog?collection=blog`)!.documentPath)
+    expect(catalogScreenDocumentSchema.parse(await list.json()).rows.filter(row => row.label === title).map(row => row.id)).toEqual([articleId])
+    // The first video is the page's header, a gallery's caption is for all its pictures, and a visitor reads both.
+    const { categories } = await call<{ categories: Array<{ id: string; name: string }> }>('list_article_categories', { collection: 'blog' })
+    const uploaded = await page.request.post(`${editor}/media/upload`, { headers: { origin: new URL(baseURL!).origin }, multipart: { image: { name: 'dining-room.avif', mimeType: 'image/avif', buffer: await readFile('tests/e2e/seed/media/dish.avif') } } })
+    expect(uploaded.status(), await uploaded.text()).toBe(200)
+    const { asset_id } = await uploaded.json() as { asset_id: string }
+    const { post } = await call<Article>('update_blog_post', { post_id: articleId, updated_at: draft.updated_at, category_id: categories.find(category => category.name === 'Kitchen')!.id, content_blocks: [
+      { type: 'video', data: { url: 'https://youtu.be/abc123DEF45', title: 'The kitchen', caption: 'Filmed before service.' } },
+      { type: 'gallery', data: { caption: 'The dining room, set for the evening.' }, media: [{ asset_id, slot: 'gallery' }] },
+    ] })
+    const { post: published } = await call<Article>('publish_blog_post', { post_id: articleId, updated_at: post.updated_at })
+    const anonymous = await browser.newContext()
+    try {
+      const visitor = await anonymous.newPage()
+      expect((await openTenantPage(visitor, new URL(published.public_path, seededSiteURL('restaurant')).toString(), seededSiteHeaders('restaurant')))?.status()).toBe(200)
+      await expect(visitor.getByText('Filmed before service.', { exact: true })).toBeVisible()
+      await expect(visitor.getByText('The dining room, set for the evening.', { exact: true })).toBeVisible()
+    } finally { await anonymous.close() }
+  } finally {
+    if (articleId) expect((await page.request.delete(`${editor}/blog/${articleId}`)).status()).toBe(200)
+  }
 })
 
 test('a new article saves its composed body as a draft, then publishes and retries publication without creating another article', async ({ page, browser, baseURL }, testInfo) => {

@@ -492,7 +492,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
-      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
+      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} confirm={asking.confirm} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />

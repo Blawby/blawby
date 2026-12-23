@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
@@ -611,6 +612,24 @@ for (const collection of ['blog', 'docs'] as const) {
         await page.getByTestId('block-more').filter({ visible: true }).click()
         await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click()
         await expect(page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })).toHaveText('Article keyword editing evidence.')
+        // Backspace at the start of its text runs it on into the block above, the cursor staying between the two; undo takes them apart again.
+        const copy = page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })
+        await copy.click()
+        await copy.press('Home')
+        await copy.press('x')
+        await expect(copy).toHaveText('xArticle keyword editing evidence.')
+        await copy.press('Backspace')
+        await expect(copy).toHaveText('Article keyword editing evidence.')
+        await copy.press('Backspace')
+        await expect(copy).toHaveCount(0)
+        await expect(body.first()).toHaveText('Article keyword editing evidence.Article keyword editing evidence.')
+        await expect(body.first()).toBeFocused()
+        await body.first().press('x')
+        await expect(body.first()).toHaveText('Article keyword editing evidence.xArticle keyword editing evidence.')
+        await body.first().press('Backspace')
+        await page.getByTestId('editor-undo').click()
+        await expect(copy).toHaveText('Article keyword editing evidence.')
+        await copy.click()
         await page.getByTestId('block-more').filter({ visible: true }).click()
         await page.getByRole('menuitem', { name: 'Remove block', exact: true }).click()
         await expect(page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })).toHaveCount(0)
@@ -730,6 +749,44 @@ for (const collection of ['blog', 'docs'] as const) {
         await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(callout)
         await gallery.click({ position: { x: 20, y: 20 } })
         await expect(gallery.getByRole('button', { name: 'Remove photo', exact: true })).toHaveCount(2)
+        // A photo still on its way up is part of the article: the writing goes on, and what ends it waits. Opening the settings then saves both.
+        const uploads = (url: URL) => url.pathname.endsWith('/media/upload')
+        let land = () => {}
+        const landed = new Promise<void>(resolve => { land = resolve })
+        await page.route(uploads, async route => { await landed; await route.continue() })
+        const chooser = page.waitForEvent('filechooser')
+        await gallery.getByRole('button', { name: 'Upload', exact: true }).click()
+        const uploaded = page.waitForResponse(response => uploads(new URL(response.url())))
+        await (await chooser).setFiles({ name: 'consultation-room.avif', mimeType: 'image/avif', buffer: await readFile('tests/e2e/seed/media/office.avif') })
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        await message.fill('Written while the photo went up.')
+        await expect(save).toBeDisabled()
+        await expect(settings).toBeDisabled()
+        await expect(page.getByTestId('catalog-publish')).toBeDisabled()
+        land()
+        const { asset_id } = await (await uploaded).json() as { asset_id: string }
+        await expect(gallery.getByRole('button', { name: 'Remove photo', exact: true })).toHaveCount(3)
+        await page.unroute(uploads)
+        await settings.click()
+        await expect(page).toHaveURL(`${root}/${id}/settings`)
+        const kept = await article()
+        expect(kept.content_blocks[0]!.data.body).toBe('Written while the photo went up.')
+        expect(kept.content_blocks[1]!.media!.map(item => item.asset_id)).toEqual([attorney!.id, tenant.media['family-gallery-2']!.id, asset_id])
+        // Leaving what is not saved asks once: discarded, the article is as it was; saved, it has what was written.
+        for (const [answer, words, stored] of [['Discard', 'Not kept.', 'Written while the photo went up.'], ['Save draft', 'Kept on the way out.', 'Kept on the way out.']] as const) {
+          expect((await page.goto(`${root}?collection=blog`))?.status()).toBe(200)
+          await page.getByRole('link').filter({ hasText: `${title} edited` }).first().click()
+          await expect(page).toHaveURL(new RegExp(`${root}/${id}`))
+          await message.fill(words)
+          await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+          await page.evaluate(() => history.back())
+          const leave = page.getByRole('dialog', { name: 'Save before you leave?', exact: true })
+          await expect(leave).toBeVisible()
+          await expect(page).toHaveURL(new RegExp(`${root}/${id}`))
+          await leave.getByRole('button', { name: answer, exact: true }).click()
+          await expect(page).toHaveURL(`${root}?collection=blog`)
+          expect((await article()).content_blocks[0]!.data.body).toBe(stored)
+        }
         expect((await page.goto(`${root}/${id}/settings`))?.status()).toBe(200)
         await expect(page.getByTestId('catalog-languages')).toContainText(/English · \d of \d translated/)
       }

@@ -39,7 +39,7 @@ export async function uploadChoice(host: DashboardHost, uploadPath: string, conf
 }
 
 /** Choose a photo already in the business's library, through the media list the upload beside it adds to: shared by every photo field. */
-export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, disabled, ink, pick, label }: { /** The button's words beside an Upload of the same size, in place of the sheet's own. */ label?: string; host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; videoLabel?: string; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
+export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, disabled, ink, pick, label, during = run => run() }: { /** Runs an upload made here, for a form that waits for it. */ during?(run: () => Promise<void>): Promise<void>; /** The button's words beside an Upload of the same size, in place of the sheet's own. */ label?: string; host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; videoLabel?: string; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
   const includeVideo = Boolean(videoLabel)
   const say = useMessage(undefined, host)
   const labels = useContext(MediaLibraryLabels)
@@ -81,7 +81,7 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
     <DocumentSheet visible={open} sheet={{ id: 'media-library', accessibility_label: labels.label, close_label: labels.close, compact_below: 768, max_width: 640, corner_radius: 20 }}
       ink={ink} busy={uploading} dismiss={close}>
       {() => <View style={{ width: '100%', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 12 }}>
-        {upload ? <OutlineButton label={upload.label} disabled={uploading} onPress={() => { void add(upload) }} ink={ink} /> : null}
+        {upload ? <OutlineButton label={upload.label} disabled={uploading} onPress={() => { void during(() => add(upload)) }} ink={ink} /> : null}
         {uploading ? <ActivityIndicator /> : null}
         {listFailure ? <ReadFailure message={listFailure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /> : !assets ? <ActivityIndicator /> : null}
         {assets && !assets.length && !failure ? <Text style={{ color: ink.secondary }}>{labels.empty}</Text> : null}

@@ -7,6 +7,7 @@ import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailF
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { Badge, PrimaryButton } from './Rows'
+import type { Confirm } from './Actions'
 import { SectionHeading } from '../FormControls'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -36,7 +37,7 @@ const DETAIL_GROUPS: Array<{ title: 'location' | 'contact' | 'team'; fields: Det
 
 /** The Airbnb sync checklist: every listing on the connected account, checked when it syncs; changes apply together and run on the server. */
 export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
-  confirm(question: { title: string; description: string; confirmLabel: string; cancelLabel: string }): Promise<boolean> }) {
+  confirm: Confirm }) {
   const say = useMessage(undefined, host)
   const control = doc.airbnb_sync
   const [workspace, setWorkspace] = useState<Workspace>()

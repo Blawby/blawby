@@ -170,21 +170,21 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
           callout_title: t('title'), callout_body: t('message'), cta_title: t('authoring_what_do_you_want_the_reader_to_do'), cta_detail: t('authoring_supporting_line_optional'), button_text: t('button_text'), button_link: t('button_url'),
           transcript_name: t('authoring_transcript_label'), transcript_text: t('authoring_paste_the_video_s_transcript'),
           missing_image: t('article_section_needs_a_photo'), missing_callout: t('article_callout_needs_words'), missing_transcript: t('article_section_needs_a_transcript'), missing_heading: t('article_section_needs_a_heading'), missing_step: t('article_steps_need_names'),
-          invalid_duration: t('article_length_format'), invalid_link: t('enter_a_valid_link'), refused_section: t('article_section_could_not_be_saved') },
+          invalid_duration: t('article_length_format'), invalid_link: t('enter_a_valid_link'), missing_link: t('article_call_to_action_needs_a_link'), refused_section: t('article_section_could_not_be_saved') },
       } },
   ]
 
   return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields, rows: [],
-    editor_bar: { kind_label: t('article'), untitled_label: t('untitled_post'), insert_label: t('add_a_block'), undo_label: t('undo'), redo_label: t('redo'),
+    editor_bar: { path: here, kind_label: t('article'), untitled_label: t('untitled_post'), insert_label: t('add_a_block'), undo_label: t('undo'), redo_label: t('redo'),
       settings: { label: t('article_settings'), to: `${here}/settings` },
       ...published ? {} : { publish: { label: t('publish'), to: `${here}/publish` } },
       ...view ? { preview: { label: t('preview'), to: here + PREVIEW } } : {} },
     save_in_header: true, require_valid_save: true, save_label: published ? t('save') : t('save_draft'),
-    save_status: { saving: t('saving'), failed: t('save_failed'), conflict: t('conflict_reload_to_reconcile'), unsaved: post ? t('unsaved_changes') : t('draft_not_saved'), saved: post ? t('saved') : t('draft_not_saved'), changed: t('article_changed_by_someone_else'), refused: t('article_could_not_be_saved') },
-    ...post ? {} : { error_messages: { ARTICLE_ALREADY_CREATED: t('draft_already_saved') } },
+    save_status: { saving: t('saving'), failed: t('save_failed'), conflict: t('article_someone_else_changed'), unsaved: post ? t('unsaved_changes') : t('draft_not_saved'), saved: post ? t('saved') : t('draft_not_saved'), changed: t('article_changed_by_someone_else'), refused: t('article_could_not_be_saved'),
+      conflict_detail: t('article_keep_or_load'), keep: t('keep_my_version'), load: t('load_the_latest'), leave_title: t('article_save_before_leaving'), leave_detail: t('article_has_unsaved_changes'), discard: t('discard') },
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', base: { updated_at: post.updated_at } }
-      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: here, base: { collection: collectionParam ?? 'blog' } },
+      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', resume: { code: 'ARTICLE_ALREADY_CREATED', path: `${api}/{id}` }, return_to: here, base: { collection: collectionParam ?? 'blog' } },
     ...post ? { preview: catalogPreview(locale, t('value_1_preview', { value_1: post.title || t('article') }), view, true),
       localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'), row_trigger: true,
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,

@@ -8,7 +8,7 @@ import { DateTimeField, dateKind } from '../DateTimeField'
 import { DocumentSheet } from '../DocumentSheet'
 import { IconButton, OutlineButton, TextField, type Problem } from '../FormControls'
 import { Plus, X } from '../Glyphs'
-import { ARTICLE_INSERTS, addCoverBlock, addTextAfter, blockProblem, blockText, duplicateBlock, insertBlock, isEmptyText, isTextBlock, isTextShape, markdownData, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
+import { ARTICLE_INSERTS, addCoverBlock, addTextAfter, blockProblem, blockText, duplicateBlock, insertBlock, isEmptyText, isTextBlock, isTextShape, markdownData, mergeUp, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
@@ -37,13 +37,15 @@ function InsertTile({ ink, icon, label, onPress }: { ink: CatalogInk; icon: stri
 }
 
 /** An article written where it is read: its title and its blocks as they read on the page, each edited in place. */
-export default function ArticleCanvas({ field, value, title, change, controls, cover, host, disabled, source, problem, refused, ink, failed }: {
+export default function ArticleCanvas({ field, value, title, change, controls, cover, during, host, disabled, source, problem, refused, ink, failed }: {
   field: CatalogField & { article_blocks: NonNullable<CatalogField['article_blocks']>; upload: NonNullable<CatalogField['upload']> }
   value: string; title: { value: string; change(next: string): void; problem?: Problem }; change(next: string): void; host: DashboardHost; disabled: boolean
   /** Tells the bar over the page what it can do here. */
   controls(next: EditorControls | undefined): void
   /** Opened to change the cover: the picture the article begins with is chosen, and this is told once it is. */
   cover?(): void
+  /** Runs an upload the article's save waits for. */
+  during(run: () => Promise<void>): Promise<void>
   /** The blocks edited as their Markdown source, by key: what the rich editor cannot keep. */
   source: { keys: ReadonlySet<string>; add(key: string): void }
   problem?: Problem
@@ -62,11 +64,11 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
   const [adding, setAdding] = useState(false)
   const [uploading, setUploading] = useState<string>()
   const [marks, setMarks] = useState<Record<string, TextMarks>>({})
-  const [run, setRun] = useState<{ key: string; n: number; command: TextCommand }>()
+  const [run, setRun] = useState<{ key: string; n: number; command: TextCommand | 'caret'; at?: number }>()
   const runs = useRef(0)
   const sections = useRef(new Map<string, React.ComponentRef<typeof View>>())
   // What takes the keyboard once it is drawn: a block that moved, the one beside a block that was added to or removed, or one of a block's steps.
-  const wanted = useRef<{ key: string; step?: number }>(undefined)
+  const wanted = useRef<{ key: string; step?: number; caret?: number }>(undefined)
   const chosen = useRef<ArticleInsert>(undefined)
 
   // Steps back and forward. A value from outside (the article as it was saved, or as someone else changed it) starts them again.
@@ -107,7 +109,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     if (!caret) return
     wanted.current = undefined
     caret.focus()
-    if (caret instanceof HTMLTextAreaElement) caret.setSelectionRange(caret.value.length, caret.value.length)
+    if (caret instanceof HTMLTextAreaElement) caret.setSelectionRange(target.caret ?? caret.value.length, target.caret ?? caret.value.length)
   })
   const show = (key: string) => { if (web) (sections.current.get(key) as unknown as HTMLElement | undefined)?.scrollIntoView({ block: 'center' }) }
   useEffect(() => { if (refused) show(refused.key) }, [refused])
@@ -118,7 +120,8 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     wanted.current = { key }
     setSelected(key)
     show(key)
-    cover()
+    // The apps would draw the screen again for the address without it, and lose the block just added.
+    if (web) cover()
   }, [Boolean(cover)])
 
   // The tools' row moves from over one block to over another: the page scrolls by as much, so the block pressed stays under the pointer.
@@ -165,7 +168,20 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     apply(next)
     focusOn(next[direction === 'back' ? Math.max(0, index - 1) : Math.min(index, next.length - 1)])
   }
-  function tell(key: string, command: TextCommand) { setRun({ key, n: ++runs.current, command }) }
+  function tell(key: string, command: TextCommand | 'caret', at?: number) { setRun({ key, n: ++runs.current, command, at }) }
+  /** The keyboard at one end of a text block runs it on into the text beside it, the cursor staying between the two; beside anything else it goes to that block. `at` is the cursor's place in the text it ends up in. */
+  function join(key: string, direction: 'back' | 'forward', at: number) {
+    const index = indexOf(key), beside = latest.current[index + (direction === 'back' ? -1 : 1)]
+    if (!beside) return
+    if (isEmptyText(beside)) { apply(removeBlock(latest.current, indexOf(keyOf(beside)))); return }
+    const later = direction === 'back' ? index : index + 1
+    const above = latest.current[later - 1]!, next = mergeUp(latest.current, later)
+    if (!next) { focusOn(beside); return }
+    apply(next)
+    focusOn(next[later - 1])
+    if (above.type === 'heading') wanted.current = { key: keyOf(above), caret: blockText(above).length }
+    else tell(keyOf(above), 'caret', at)
+  }
   /** Puts a block after the chosen one, or at the end of the article: in place of an empty line. */
   function insert(type: ArticleInsert) {
     const found = indexOf(selected), index = found < 0 ? latest.current.length - 1 : found
@@ -240,8 +256,8 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     } catch (cause) { failed(cause) } finally { setUploading(undefined) }
   }
   const photoSteps = (key: string, primary: boolean, pick: (choice: LibraryChoice) => void) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-    <Button ink={ink} primary={primary} label={labels.upload} disabled={disabled} busy={uploading === key} onPress={() => { void send(key, pick) }} />
-    <LibraryButton host={host} uploadPath={field.upload.path} accept="image" disabled={disabled || uploading === key} ink={ink} pick={pick} label={labels.media_library} upload={upload} />
+    <Button ink={ink} primary={primary} label={labels.upload} disabled={disabled} busy={uploading === key} onPress={() => { void during(() => send(key, pick)) }} />
+    <LibraryButton host={host} uploadPath={field.upload.path} accept="image" disabled={disabled || uploading === key} ink={ink} pick={pick} label={labels.media_library} upload={upload} during={during} />
   </View>
   const photoBox = (key: string, type: 'image' | 'gallery', pick: (choice: LibraryChoice) => void) => { const kind = inserts.find(entry => entry.value === type)!
     return <View style={{ gap: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: ink.field_border, borderRadius: 12, padding: 20 }}>
@@ -259,9 +275,9 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
       return <EditorBoundary failed={failed}><Suspense fallback={<ActivityIndicator color={ink.text} style={{ minHeight: 28 }} />}>
         <RichText label={field.label} canvas invalid={false} required={false} value={written} placeholder={canvas.placeholder} editable={!disabled} labels={canvas.rich_text}
           ink={{ text: ink.text, secondary: ink.secondary, border: ink.border, accent: ink.accent, muted: ink.muted, card: ink.card }}
-          inserts={slashInserts} run={run?.key === key ? { n: run.n, command: run.command } : undefined} onMarks={async next => setMarks(current => ({ ...current, [key]: next }))}
+          inserts={slashInserts} run={run?.key === key ? { n: run.n, command: run.command, at: run.at } : undefined} onMarks={async next => setMarks(current => ({ ...current, [key]: next }))}
           onChange={async next => write(key, next)} onSplit={async (type, before, after) => split(key, type, before, after)}
-          onBlockKey={async pressed => { if (pressed === 'up' || pressed === 'down') move(key, pressed === 'up' ? -1 : 1); else remove(key, pressed) }}
+          onBlockKey={async (pressed, at) => { if (pressed === 'up' || pressed === 'down') move(key, pressed === 'up' ? -1 : 1); else if (at === undefined) remove(key, pressed); else join(key, pressed, at) }}
           onFocusChange={async focused => { if (focused) choose(key) }}
           onSource={async () => source.add(key)} onFailure={async cause => failed(errorFromTelemetry(cause))} dom={{ matchContents: true, scrollEnabled: false }} />
       </Suspense></EditorBoundary>
@@ -272,6 +288,12 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
         const { key: pressed, metaKey, ctrlKey, shiftKey, altKey } = event.nativeEvent as unknown as KeyboardEvent
         if ((metaKey || ctrlKey) && shiftKey) { if (pressed !== 'ArrowUp' && pressed !== 'ArrowDown') return; event.preventDefault(); move(key, pressed === 'ArrowUp' ? -1 : 1) }
         else if (!metaKey && !ctrlKey && !altKey && isEmptyText(block) && (pressed === 'Backspace' || pressed === 'Delete')) { event.preventDefault(); remove(key, pressed === 'Backspace' ? 'back' : 'forward') }
+        else if (web && !metaKey && !ctrlKey && !altKey) {
+          const { selectionStart, selectionEnd, value: heading } = event.target as unknown as HTMLTextAreaElement
+          if (selectionStart !== selectionEnd) return
+          if (pressed === 'Backspace' && selectionStart === 0) { event.preventDefault(); join(key, 'back', -heading.length - 1) }
+          else if (pressed === 'Delete' && selectionStart === heading.length) { event.preventDefault(); join(key, 'forward', 0) }
+        }
       }}
       onChangeText={next => setData(key, { text: next.replace(/[\r\n]+/g, ' ') })} style={{ paddingHorizontal: 0, paddingVertical: 4, minHeight: 40, borderBottomWidth: 0, fontWeight: '600', ...block.level === 3 ? { fontSize: 20, lineHeight: 28 } : { fontSize: 24, lineHeight: 32 } }} />
     if (block.type === 'image') {

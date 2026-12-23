@@ -34,7 +34,7 @@ export interface RichTextLabels {
 }
 export interface RichTextInk { text: string; secondary: string; border: string; accent: string; muted: string; card: string }
 
-/** Where the keyboard moves the whole block, or removes it once it is empty. */
+/** Where the keyboard moves the whole block, or, at one end of its text, runs it on into the block beside it. */
 export type BlockKey = 'up' | 'down' | 'back' | 'forward'
 type SlashItem = { label: string; icon: LucideIcon; run(): void }
 /** The "/" menu while it is open: what matches what was typed after the slash, and where it hangs. */
@@ -58,11 +58,12 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
   label: string
   /** Drawn as the text it is, with no frame or toolbar: "/" on an empty line lists `inserts`, and the formatting is run from outside. */
   canvas?: boolean
-  /** The last command from outside, run once for each `n`. */
-  run?: { n: number; command: TextCommand }
+  /** The last command from outside, run once for each `n`; `caret` puts the cursor `at` a place in the text, counted from its end where it is negative. */
+  run?: { n: number; command: TextCommand | 'caret'; at?: number }
   /** The formatting at the cursor, as it changes. */
   onMarks?(marks: TextMarks): Promise<void>
-  onBlockKey?(key: BlockKey): Promise<void>
+  /** `at` is where the cursor will be once the text has run on into the block beside it; it is absent where this block is empty. */
+  onBlockKey?(key: BlockKey, at?: number): Promise<void>
   required: boolean
   /** The id of the words said under the field: its error. */
   describedBy?: string
@@ -102,15 +103,17 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
 
   const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
     ...describedBy ? { 'aria-describedby': describedBy } : {}, ...option ? { 'aria-controls': menuId, 'aria-activedescendant': option } : {} })
-  const editorProps = () => ({ attributes: attributes(), handleKeyDown: (view: { state: { doc: { textContent: string; childCount: number; firstChild: { isTextblock: boolean } | null } } }, event: KeyboardEvent) => {
+  const editorProps = () => ({ attributes: attributes(), handleKeyDown: (view: Editor['view'], event: KeyboardEvent) => {
     const send = latest.current.onBlockKey
     if (!send) return false
-    const { doc } = view.state
+    const { doc, selection } = view.state
     const key = (event.metaKey || event.ctrlKey) && event.shiftKey ? event.key === 'ArrowUp' ? 'up' : event.key === 'ArrowDown' ? 'down' : undefined
       : !event.metaKey && !event.ctrlKey && !event.altKey && !doc.textContent && doc.childCount === 1 && doc.firstChild?.isTextblock ? event.key === 'Backspace' ? 'back' : event.key === 'Delete' ? 'forward' : undefined : undefined
-    if (!key) return false
-    void send(key)
-    return true
+    if (key) { void send(key); return true }
+    if (!selection.empty || selection.$from.depth !== 1 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
+    if (event.key === 'Backspace' && selection.from === 1 && doc.firstChild?.type.name === 'paragraph') { void send('back', 1 - doc.content.size); return true }
+    if (event.key === 'Delete' && selection.from === doc.content.size - 1) { void send('forward', selection.from); return true }
+    return false
   } })
   /** The "/" menu, drawn by this component where the suggestion says the cursor is. */
   const slashMenu = () => Extension.create({ name: 'slashMenu', addProseMirrorPlugins() {
@@ -180,7 +183,8 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
   useEffect(() => {
     if (!editor || !run || run.n === ran.current) return
     ran.current = run.n
-    if (run.command === 'link') setLinking(current => current === null ? String(editor.getAttributes('link').href ?? '') : null)
+    if (run.command === 'caret') editor.commands.focus(run.at! < 0 ? editor.state.doc.content.size + run.at! : run.at!)
+    else if (run.command === 'link') setLinking(current => current === null ? String(editor.getAttributes('link').href ?? '') : null)
     else shape(run.command)
   }, [editor, run?.n])
 

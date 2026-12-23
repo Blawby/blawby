@@ -1,4 +1,4 @@
-import { markdownRequiresSourceMode } from './markdown-editor-mode'
+import { markdownRequiresSourceMode, markdownText } from './markdown-editor-mode'
 import { isSiteLink } from './site-link'
 import { videoDuration, youTubeVideoId } from './youtube-video'
 
@@ -57,7 +57,7 @@ export function withTrailingText(blocks: ArticleBlock[]): ArticleBlock[] {
 export const parseArticleBlocks = (value: string) => JSON.parse(value) as ArticleBlock[]
 
 /** What keeps a block from being saved, named as the canvas's words for it. */
-export type ArticleBlockProblem = 'missing_image' | 'missing_callout' | 'missing_transcript' | 'missing_heading' | 'missing_step' | 'incomplete_video' | 'invalid_duration' | 'invalid_link' | 'refused_section'
+export type ArticleBlockProblem = 'missing_image' | 'missing_callout' | 'missing_transcript' | 'missing_heading' | 'missing_step' | 'incomplete_video' | 'invalid_duration' | 'invalid_link' | 'missing_link' | 'refused_section'
 export function blockProblem({ type, data, media }: ArticleBlock): ArticleBlockProblem | undefined {
   if ((type === 'image' || type === 'gallery') && !media?.length) return 'missing_image'
   if (type === 'callout' && ![data.title, data.body].some(written) && ![data.items, data.buttons].some(list => Array.isArray(list) && list.length)) return 'missing_callout'
@@ -67,12 +67,15 @@ export function blockProblem({ type, data, media }: ArticleBlock): ArticleBlockP
   if (type === 'video' && (!youTubeVideoId(data.url) || !written(data.title))) return 'incomplete_video'
   if (type === 'video' && written(data.duration) && !videoDuration(data.duration)) return 'invalid_duration'
   if (type === 'cta' && written(data.url) && !isSiteLink(String(data.url))) return 'invalid_link'
+  if (type === 'cta' && written(data.label) && !written(data.url)) return 'missing_link'
 }
 
 /** An empty line the canvas offers to write in: the writer's place, not the article's. */
 const isPlace = (block: ArticleBlock) => !block.id && isEmptyText(block)
+/** A call to action nothing was written in: saving the article removes it. */
+const isBlankCta = ({ type, data, media }: ArticleBlock) => type === 'cta' && !media?.length && !Object.values(data).some(written)
 /** The blocks of the canvas that are the article's, in the order a request carries them. */
-export const articleOf = (canvas: ArticleBlock[]) => canvas.filter(block => !isPlace(block))
+export const articleOf = (canvas: ArticleBlock[]) => canvas.filter(block => !isPlace(block) && !isBlankCta(block))
 
 /** The article's blocks as a request carries them: a picture is its asset and its slot. */
 export function articleBlocksRequest(canvas: ArticleBlock[]) {
@@ -109,6 +112,30 @@ export function moveBlock(blocks: ArticleBlock[], index: number, direction: -1 |
   return withTrailingText(splice(splice(blocks, index, 1), target, 0, blocks[index]!))
 }
 
+/** Markdown that begins with a list, a quote, a heading, a code block, a table or a picture, not with a line of text. */
+const SHAPED = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|[>|]|```|~~~|!\[|(?:[-*_][^\S\n]*){3,}(?:\n|$))/
+/** Markdown whose last line closes a code block or is a rule, so nothing can follow it on that line. */
+const CLOSED = /(?:^|\n)\s*(?:```|~~~|-{3,}|\*{3,}|_{3,})\s*$/
+/** A line of Markdown as the words it shows. */
+const lineText = (line: string) => line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\\([\\`*_[\]~])|[*_~`]/g, (_mark, kept: string | undefined) => kept ?? '')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+
+/** The text block at `index` run on into the one above it, which keeps its place and its kind. Undefined where the two cannot be one: beside a picture, or a list under a heading. */
+export function mergeUp(blocks: ArticleBlock[], index: number): ArticleBlock[] | undefined {
+  const above = blocks[index - 1], block = blocks[index]
+  if (!above || !block || !isTextBlock(above) || !isTextBlock(block)) return undefined
+  if (above.type === 'heading') {
+    const [line = '', ...rest] = block.type === 'heading' ? [blockText(block)] : blockText(block).split(/\n[^\S\n]*\n/)
+    if (block.type === 'markdown' && SHAPED.test(line)) return undefined
+    return withTrailingText(splice(blocks, index - 1, 2, { ...above, data: { ...above.data, text: blockText(above) + (block.type === 'heading' ? line : lineText(line).replace(/\s*\n\s*/g, ' ')) } },
+      ...rest.length ? [{ ...block, data: { ...block.data, ...markdownData(rest.join('\n\n').trim(), block.data.editor_mode) } }] : []))
+  }
+  const before = blockText(above).replace(/\n+$/, '')
+  const after = block.type === 'heading' ? markdownText(blockText(block), false) : blockText(block)
+  const apart = block.type === 'markdown' && SHAPED.test(after) || CLOSED.test(before)
+  return splice(blocks, index - 1, 2, { ...above, data: { ...above.data, ...markdownData(before + (apart ? '\n\n' : '') + after, above.data.editor_mode === 'source' ? 'source' : block.data.editor_mode) } })
+}
+
 export const removeBlock = (blocks: ArticleBlock[], index: number): ArticleBlock[] => withTrailingText(splice(blocks, index, 1))
 
 /** The saved article on the canvas it was saved from: each block takes the id and content the server stored and keeps its place on screen, and so does an empty line. */
@@ -116,7 +143,7 @@ export function reconcileBlocks(canvas: ArticleBlock[], saved: ArticleBlock[]): 
   const sent = articleOf(canvas)
   if (sent.length !== saved.length || sent.some((block, index) => block.type !== saved[index]!.type || block.id && block.id !== saved[index]!.id)) return withTrailingText(saved)
   let at = 0
-  return withTrailingText(canvas.map(block => isPlace(block) ? block : { ...saved[at++]!, key: block.key ?? block.id }))
+  return withTrailingText(canvas.flatMap(block => isBlankCta(block) ? [] : isPlace(block) ? block : { ...saved[at++]!, key: block.key ?? block.id }))
 }
 
 const PLACEHOLDER = /\{\{\s*component\b[^}]*\}\}/gi

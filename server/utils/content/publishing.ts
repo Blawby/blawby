@@ -742,9 +742,9 @@ export async function getPublishedBlogPost(
 }
 
 /**
- * Creates an article: a draft, or with `publish` one that is live from the same write. The
- * idempotency key makes a repeat of the same request return the article it
- * made; a different request under the key conflicts; a deleted one is gone.
+ * Creates an article as a draft. The idempotency key makes a repeat of the
+ * same request return the article it made; a different request under the key
+ * is refused with that article and its revision; a deleted one is gone.
  */
 export async function createBlogPost(
   db: D1Database,
@@ -766,9 +766,9 @@ export async function createBlogPost(
   const replay = async () => {
     const record = await readCreationRecord(db, dedupeKey)
     if (!record) return null
-    if (record.requestHash !== requestHash) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency_key was already used for a different article', data: { code: 'ARTICLE_ALREADY_CREATED' } })
-    const existing = await queryFirst<{ id: string }>(db, "SELECT id FROM content_documents WHERE id = ? AND kind = 'article' AND row_role = 'root'", [record.entityId])
+    const existing = await queryFirst<{ id: string; updated_at: string }>(db, "SELECT id, updated_at FROM content_documents WHERE id = ? AND kind = 'article' AND row_role = 'root'", [record.entityId])
     if (!existing) throw new HTTPError({ statusCode: 410, statusMessage: 'The article this idempotency_key created has been deleted; it is not created again' })
+    if (record.requestHash !== requestHash) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency_key was already used for a different article', data: { code: 'ARTICLE_ALREADY_CREATED', ...existing } })
     await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: record.entityId }, actorId })
     return await createdArticleResult(db, record.entityId, organizationId, env)
   }

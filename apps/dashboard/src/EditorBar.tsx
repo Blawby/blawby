@@ -47,7 +47,7 @@ export function EditorBar({ ink, bar, commit, back, open, settingsOpen, closeSet
       {bar.preview ? <View style={wide}><Tool ink={ink} icon="i-lucide-eye" label={bar.preview.label} testID="editor-preview" onPress={() => open(bar.preview!.to)} /></View> : null}
       <Tool ink={ink} icon="i-lucide-panel-right" label={bar.settings.label} testID="editor-settings" filled={settingsOpen} expanded={settingsOpen} disabled={commit?.busy}
         onPress={settingsOpen ? closeSettings : editor && (() => editor.open(bar.settings.to))} />
-      {bar.publish ? <Button testID="catalog-publish" ink={ink} primary label={bar.publish.label} disabled={!editor || commit.busy} onPress={() => editor?.open(bar.publish!.to, true)} /> : null}
+      {bar.publish ? <Button testID="catalog-publish" ink={ink} primary label={bar.publish.label} disabled={!editor || commit.busy} onPress={() => editor?.open(bar.publish!.to)} /> : null}
     </View>
   </View>
 }

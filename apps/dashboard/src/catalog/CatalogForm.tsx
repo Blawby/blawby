@@ -754,11 +754,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           const nextPlan = planned?.data ?? steps!
           const next = nextPlan.find(entry => entry.id === following)
           if (!next) throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
-          for (const { response_key, field } of step.apply ?? []) {
-            const applied = isRecord(response) ? response[response_key] : undefined
-            if (typeof applied !== 'string' || draft[field]) continue
-            touched.current.add(field)
-            setDraft(current => ({ ...current, [field]: applied }))
+          const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
+          if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) {
+            touched.current.add(step.apply.field)
+            setDraft(current => ({ ...current, [step.apply!.field]: applied }))
           }
           if (next.controls) setDraft(current => ({ ...current, ...Object.fromEntries(next.controls!.filter(field => !touched.current.has(field.key)).map(field => [field.key, initialValue(field)])) }))
           setSteps(nextPlan)

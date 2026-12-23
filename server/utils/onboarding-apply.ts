@@ -206,11 +206,14 @@ export async function activateOnboardingDraft(env: CloudflareEnv, db: D1Database
 /** What follows a created website: its conversion, the owner's welcome and its social card. A request sends these after its response, and the runtime records one that fails. */
 async function announceWebsite(env: CloudflareEnv, db: D1Database, input: { organizationId: string; userId: string; origin: { headers: Headers } | null }) {
   const { organizationId } = input
-  const [completion] = await Promise.all([
+  const [completion, card] = await Promise.allSettled([
     completeOnboarding(env, db, organizationId, input.origin),
     refreshSocialCard({ db, env, owner: { owner_type: 'organization', owner_id: organizationId }, actorId: input.userId }).finally(() => purgePublicResourceCacheNow(env, organizationId)),
   ])
-  const failures = [completion.measurement, completion.owner_welcome_email].flatMap(outcome => outcome.status === 'failed' ? [outcome.reason] : [])
+  const failures = [
+    ...(completion.status === 'fulfilled' ? [completion.value.measurement, completion.value.owner_welcome_email].flatMap(outcome => outcome.status === 'failed' ? [outcome.reason] : []) : [completion.reason]),
+    ...(card.status === 'rejected' ? [card.reason] : []),
+  ]
   if (failures.length) throw new Error(`Website ${organizationId} was created, but: ${failures.join('; ')}`)
 }
 

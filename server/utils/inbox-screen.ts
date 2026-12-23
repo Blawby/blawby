@@ -674,7 +674,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
 
   const steps: CatalogScreenDocument['steps'] = homes.length ? [
     { id: 'edit', title, progress: '', next_label: preview, fields: [...fields.map(field => field.key), 'product_id'],
-      apply: [{ response_key: 'preview', field: 'preview' }], finish: { label: save, when: [{ field: 'product_id', values: [''] }] } },
+      apply: { response_key: 'preview', field: 'preview' }, finish: { label: save, when: [{ field: 'product_id', values: [''] }] } },
     { id: 'preview', title, progress: '', fields: ['preview'] },
   ] : undefined
   if (steps) fields.push(

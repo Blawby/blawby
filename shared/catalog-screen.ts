@@ -604,7 +604,7 @@ const catalogStepSchema = z.object({
   instructions: z.optional(z.array(z.string())),
   rows: z.optional(z.array(catalogRowSchema)),
   finish: z.optional(z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) })).check(z.minLength(1)) })),
-  apply: z.optional(z.array(z.object({ response_key: z.string(), field: z.string() }))),
+  apply: z.optional(z.object({ response_key: z.string(), field: z.string() })),
 })
 /** The ordered steps and their display text, used in the first document and when an answer changes the rest of the plan. */
 export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1))

@@ -10,7 +10,7 @@ import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { ADDRESS_LABELS, addressFields } from '~/server/utils/address-fields'
 import { TIMEZONE_OPTIONS, isValidTimezone, timezoneLabel } from '~/utils/timezone'
-import { getPhoneCountry, listPhoneCountries } from '~/utils/phone'
+import { listPhoneCountries } from '~/utils/phone'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { executeBatch } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -18,8 +18,6 @@ import { activateOnboardingDraftAndRoute } from '~/server/utils/onboarding-activ
 import { saveOnboardingDraft } from '~/server/utils/onboarding-apply'
 import { onboardingAnswers, onboardingFlow, readOnboardingFlow, type OnboardingFlow } from '~/server/utils/onboarding-flow'
 import { freeSystemSubdomain } from '~/server/utils/domains'
-import { autocompletePlaces, getPlaceDetails } from '~/server/utils/google-places'
-import { HOUR_MS, incrementHourlyRateLimit } from '~/server/utils/hourly-rate-limit'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
 import { deleteAbandonedDraftTenant } from '~/server/utils/tenant-deletion'
@@ -138,7 +136,7 @@ function onboardingSteps(flow: OnboardingFlow, locale: string): NonNullable<Cata
     id, title: t(STEP_TITLES[id]),
     progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: flow.steps.length }),
     next_label: t(action === 'commit' ? 'finish' : id === 'type' ? 'continue' : 'next'), fields: STEP_FIELDS[id].map(key),
-    ...(id === 'location' ? { apply: [{ response_key: 'proposed_timezone', field: key('timezone') }, { response_key: 'proposed_currency', field: key('currency') }] } : {}),
+    ...(id === 'location' ? { apply: { response_key: 'proposed_currency', field: key('currency') } } : {}),
   }))
 }
 
@@ -162,18 +160,6 @@ async function readSavedAnswers(db: D1Database, userId: string) {
 /** The website address shown under the business name as it is typed. */
 export async function readNameAddress(env: CloudflareEnv, db: D1Database, userId: string, name: string) {
   return { address: websiteHost(env, await nameAddress(env, db, await readSavedAnswers(db, userId), name)) }
-}
-
-/** The time zone Google Maps gives a typed address, in a country with several; none when the address names no place there. */
-async function addressTimezone(env: CloudflareEnv, db: D1Database, userId: string, sent: z.infer<typeof sentAnswers>) {
-  const lines = [sent.street_address, sent.city, sent.region, sent.postal_code].map(line => line.trim()).filter(Boolean)
-  if (!lines.length || !env.GOOGLE_PLACES_API_KEY) return null
-  if (!await incrementHourlyRateLimit(db, `rate:places-autocomplete:user:${userId}:${Math.floor(Date.now() / HOUR_MS)}`, 120, HOUR_MS)) throw new HTTPError({ statusCode: 429, message: 'Too many searches. Please try again later.', data: { code: 'RATE_LIMITED' } })
-  const sessionToken = crypto.randomUUID()
-  const [found] = await autocompletePlaces(env.GOOGLE_PLACES_API_KEY, [...lines, getPhoneCountry(sent.country)!.name].join(', ').slice(0, 200), sessionToken)
-  if (!found) return null
-  const place = await getPlaceDetails(env.GOOGLE_PLACES_API_KEY, found.google_place_id, { sessionToken, purpose: 'address' })
-  return place.address?.regionCode === sent.country ? place.timezone : null
 }
 
 /** Website setup as one form in steps. The answers go under `answers`; the server checks each step before the next opens and saves the draft when the owner exits or finishes. */
@@ -279,7 +265,7 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
     if (!finishing) {
       const following = ONBOARDING_STEP_IDS.slice(ONBOARDING_STEP_IDS.indexOf(step) + 1).find(id => flow.steps.some(entry => entry.id === id))
       if (!following) invalid(t('there_is_no_step_after_this_one'))
-      return { next: following, proposed_timezone: step === 'location' && !flow.proposedTimezone && !sent.timezone ? await addressTimezone(env, db, userId, sent) : null, proposed_currency: flow.proposedCurrency, steps: onboardingSteps(flow, locale) }
+      return { next: following, proposed_currency: flow.proposedCurrency, steps: onboardingSteps(flow, locale) }
     }
     if (!flow.canFinish) invalid(t('finish_the_earlier_questions_first'))
   }

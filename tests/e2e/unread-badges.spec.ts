@@ -152,7 +152,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     const retained = await inbox(owner)
     expect(retained.status(), await retained.text()).toBe(200)
     expect(await retained.json()).toMatchObject({ threads: [{ id: conversationId, preview: missedMessage }] })
-    const ownerPage = await browser.newPage({ baseURL: origin, storageState: await owner.storageState() })
+    const ownerPage = await browser.newPage({ baseURL: origin, storageState: await owner.storageState(), viewport: { width: 1280, height: 900 } })
     try {
       const connected = ownerPage.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
       await ownerPage.goto(`/dashboard/${slug}/messages/${conversationId}`)
@@ -161,6 +161,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await expect(ownerRow).toContainText(missedMessage)
       // Opened by its address, the conversation is in the list beside it, under its own kind.
       await expect(ownerPage.getByTestId('inbox-filter-team')).toHaveAttribute('aria-selected', 'true')
+      await ownerPage.screenshot({ path: testInfo.outputPath('messages-opened-by-address-1280.png') })
       const disconnected = ownerSocket.waitForEvent('close')
       const deleted = await owner.post('/api/auth/organization/delete', { headers, data: { organizationId } })
       expect(deleted.status(), await deleted.text()).toBe(200)

@@ -569,8 +569,10 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
   const show = (format: Format) => formatter(format, read.currency ?? null, context.reader.locale)
   const list = read.list
   const sameMoney = !prior || read.currency === prior.currency
-  const offeringRow = ({ key, values: [value] }: RowsRead['rows'][number], format: Format, earlierRows: RowsRead['rows'] | undefined) => {
-    const home = context.business.homes?.find(({ id, unit_id }) => id === key || unit_id === key)
+  const offeringRow = ({ key, label, values: [value] }: RowsRead['rows'][number], format: Format, earlierRows: RowsRead['rows'] | undefined) => {
+    // A unit's row has the name of one of its active homes, and that home's photo.
+    const home = context.business.homes?.filter(({ id, unit_id, name, active }) => id === key || (unit_id === key && active === 1 && name === label))
+      .sort((a, b) => a.id < b.id ? -1 : 1)[0]
     const before = earlierRows?.find(row => row.key === key)?.values[0]
     return {
       ...(home ? { image_url: home.image_url } : {}), ...(format === 'percent' ? { share: value } : {}),
@@ -952,7 +954,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     const homeParams = locationId ? [locationId] : []
     const queries: BatchQuery[] = [
       {
-        query: `SELECT COALESCE(c.unit_id, p.id) AS id, MIN(p.name) AS name FROM products p JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
+        query: `SELECT COALESCE(c.unit_id, p.id) AS id, MIN(p.name) AS name, MIN(p.created_at) AS created_at FROM products p JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
           WHERE p.organization_id = ${context.organization.sql} AND p.kind = 'stay' AND p.active = 1 ${locationId ? 'AND c.location_id = ?' : ''} ${inventory.sql} GROUP BY COALESCE(c.unit_id, p.id)`,
         params: [...context.organization.params, ...homeParams, ...inventory.params]
       },
@@ -973,10 +975,15 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
       queries,
       read(results: Row[][]): PageRead {
         const [homes, held, closed] = results
-        // The active homes form the same calendar inventory in both periods.
+        // Each active home is in the inventory from the day it was added, or from its first booked night when its bookings came with it.
         const booked = new Set(held!.map(row => `${row.product_id} ${row.date}`))
+        const since = new Map(homes!.map(row => [String(row.id), localDateAt(new Date(String(row.created_at)), context.reader.timezone)]))
+        for (const row of held!) {
+          const added = since.get(String(row.product_id))
+          if (added && String(row.date) < added) since.set(String(row.product_id), String(row.date))
+        }
         const blocked = new Set(closed!.map(row => `${row.product_id} ${row.date}`).filter(key => !booked.has(key)))
-        const nights = homes!.flatMap(row => context.dates
+        const nights = homes!.flatMap(row => context.dates.filter(date => date >= since.get(String(row.id))!)
           .map(date => ({ product_id: String(row.id), product_name: String(row.name), date, key: `${row.id} ${date}` })))
         const open = nights.filter(night => !blocked.has(night.key))
         const unbooked = open.filter(night => !booked.has(night.key)).length

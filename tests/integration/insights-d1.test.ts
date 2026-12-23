@@ -382,6 +382,11 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
       const detail = await readInsightsPage(db as never, reader, metric.page, overview.range, env)
       assert.equal(metric.display, detail.metrics.find(value => value.key === metric.key)!.display)
     }
+    // A home has no earlier rate to change from before the day it was added.
+    const added = await read('rates/occupancy-rate')
+    assert.equal(added.list?.kind, 'rows')
+    assert.deepEqual([metrics(added).occupancy, added.list.rows[0]!.change, added.series.charts.occupancy!.previous_points, added.series.charts.occupancy!.change_sentence], ['27.8%', '—', undefined, undefined])
+    await db.prepare("UPDATE products SET created_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").bind(home.id).run()
     const occupancy = await read('rates/occupancy-rate')
     assert.equal((await insightsIndex(db, reader)).sections[1]!.title, 'Occupancy & rates')
     // 20 nights, 2 closed: 5 of 18 open nights booked and 13 open nights unbooked.
@@ -438,6 +443,11 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     await db.prepare("INSERT INTO product_nights (organization_id, product_id, date, closed, closed_for_reservation, source, updated_at, updated_by) VALUES ('org-stays', ?, ?, 1, 1, 'import', ?, 'stays-owner')")
       .bind(sibling.id, addLocalDays(today, 18), new Date().toISOString()).run()
     assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '21.6%', nights_booked: '8 nights', nights_blocked: '3 nights', nights_unbooked: '29 nights' })
+    // An amount on the overview is short: a two-night stay sold for $1,300.00 last week.
+    await createStay(db, env, access, { product_id: home.id, idempotency_key: 'last-week', check_in_date: addLocalDays(today, -7), check_out_date: addLocalDays(today, -5),
+      adults: 2, guest_name: 'Cy', guest_email: 'cy@stays.example', total_minor: 130000 })
+    const sold = await insightsOverview(db, reader, '30', true)
+    assert.deepEqual([...sold.summary, ...sold.sections[1]!.metrics].filter(metric => metric.page === 'rates/nightly-rate').map(metric => [metric.key, metric.display]), [['income', '$1,300'], ['nightly_rate', '$650']])
     // The headline numbers of a business that books homes and experiences leave neither out, and each names its kind.
     const tour = await createProduct(db, { env, organizationId: 'org-stays', actor: { actorId: 'stays-owner' }, product: { kind: 'experience', name: 'Bay tour' } })
     await db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by) VALUES (?, 'org-stays', 'slot', 60, 4, 'business', 'stays-owner', 'stays-owner')").bind(tour.id).run()

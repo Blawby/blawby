@@ -97,10 +97,7 @@ export const usePublicPageData = async <T = Product>(options: {
   // Persistent chrome comes from the stable shell. Route-owned collections
   // come from the keyed page response and change with navigation.
   const { locations, config, organization, sections } = shell;
-  const google_maps = computed(() => ({
-    ...(shell.google_maps.value ?? {}),
-    reviews: data.value?.global_reviews ?? [],
-  }))
+  const global_reviews = computed(() => (data.value?.global_reviews ?? []) as ApiRecord[]);
   const products = computed(() => data.value?.products ?? []);
   const collections = computed(() => data.value?.collections ?? []);
   // ── Single location (for /locations/[slug]/* pages) ───────
@@ -113,7 +110,7 @@ export const usePublicPageData = async <T = Product>(options: {
   const location_reviews = computed(() => (data.value?.location_reviews ?? []) as ApiRecord[]);
 
   // ── Full page datasets (types A / E / F) ─────────────────
-  const reviews_aggregate = computed(() => (data.value?.reviews_aggregate ?? null) as ApiRecord | null);
+  const reviews_aggregate = computed(() => data.value?.reviews_aggregate ?? null);
   const reviews_list = computed(() => (data.value?.reviews_list ?? []) as ApiRecord[]);
   const media = computed(() => (data.value?.media ?? []) as ApiRecord[]);
   const qa_list = computed(() => (data.value?.qa_list ?? []) as ApiRecord[]);
@@ -173,7 +170,7 @@ export const usePublicPageData = async <T = Product>(options: {
     location,
     sections,
     config,
-    google_maps,
+    global_reviews,
     location_reviews,
     reviews_aggregate,
     reviews_list,

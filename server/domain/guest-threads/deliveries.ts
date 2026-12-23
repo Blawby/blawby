@@ -1,5 +1,6 @@
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { WebhookEventPayload } from 'resend'
+import { isDemoOrganization } from '~/shared/demo'
 import { groupMessagePhotos, messagePhotosQuery, type MessagePhotoRow } from './attachments'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import type { ReplyEmailEnv } from '~/server/utils/submission-messages'
@@ -128,14 +129,37 @@ async function alertEmailParent(db: DbClient, delivery: GuestThreadDeliveryRow, 
 export async function deliverReceiptEmail(db: DbClient, input: {
   env: ReplyEmailEnv; delivery: GuestThreadDeliveryRow; threadId: string | null; email: EmailInput; guard?: ConversationGuard
 }): Promise<GuestThreadDeliveryRow> {
-  let delivery = await getDeliveryById(db, input.delivery.id)
+  let delivery = await queryFirst<GuestThreadDeliveryRow & {
+    subdomain?: string | null
+  }>(db, `
+    SELECT d.*, o.subdomain
+    FROM guest_thread_deliveries d
+    LEFT JOIN messages m ON m.id = d.message_id
+    LEFT JOIN activity_entries a ON a.id = d.activity_entry_id
+    LEFT JOIN tasks t ON t.id = d.task_id
+    LEFT JOIN organization o ON o.id = coalesce(m.organization_id, a.organization_id, t.organization_id)
+    WHERE d.id = ?
+  `, [input.delivery.id])
   if (!delivery || delivery.message_id !== input.delivery.message_id || delivery.activity_entry_id !== input.delivery.activity_entry_id
     || delivery.task_id !== input.delivery.task_id || delivery.channel !== 'email') throw new Error('Email delivery does not match what it sends')
-  if (delivery.provider !== (getEmailDeliveryMode(input.env) === 'provider' ? 'resend' : 'log_only')) throw new Error('Email delivery mode differs from its recorded provider')
   // A guest's email is about one message of one conversation; an alert may be about a message, an audited event or a task.
   const message = delivery.message_id ? await queryFirst<{ conversation_id: string; sequence: number }>(db, 'SELECT conversation_id, sequence FROM messages WHERE id = ?', [delivery.message_id]) : null
   if (delivery.message_id && !message) throw new Error(`Email delivery ${delivery.id} names message ${delivery.message_id}, which does not exist`)
   if (input.threadId !== null && message?.conversation_id !== input.threadId) throw new Error('Email delivery does not belong to the targeted conversation')
+  const demo = isDemoOrganization(delivery)
+  const env = demo ? { ...input.env, EMAIL_DELIVERY_MODE: 'log_only' } : input.env
+  if (demo && delivery.provider === 'resend' && !delivery.provider_message_id && !isDeliverySent(delivery)) {
+    await execute(db, `UPDATE guest_thread_deliveries SET provider = 'log_only'
+      WHERE id = ? AND provider = 'resend' AND provider_message_id IS NULL
+      AND status NOT IN ('accepted', 'sent', 'delivered', 'read')`, [delivery.id])
+    const updated = await getDeliveryById(db, delivery.id)
+    if (!updated) throw new Error('Email delivery disappeared while setting its provider')
+    delivery = updated
+  }
+  if ((!demo || (!isDeliverySent(delivery) && !delivery.provider_message_id))
+    && delivery.provider !== (getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only')) {
+    throw new Error('Email delivery mode differs from its recorded provider')
+  }
   const threaded = input.threadId !== null
   try {
     if (!isDeliverySent(delivery) && !delivery.provider_message_id) {
@@ -174,7 +198,7 @@ export async function deliverReceiptEmail(db: DbClient, input: {
       }
       // The receipt's id is Resend's idempotency key, so sending it again sends nothing twice.
       // The email's RFC Message-ID arrives with Resend's delivered webhook.
-      const result = await sendEmail({ ...input.env, ...(snapshot.sender ? { EMAIL_FROM: snapshot.sender } : {}) }, { ...snapshot.message, idempotencyKey: delivery.id })
+      const result = await sendEmail({ ...env, ...(snapshot.sender ? { EMAIL_FROM: snapshot.sender } : {}) }, { ...snapshot.message, idempotencyKey: delivery.id })
       delivery = await recordDeliveryOutcome(db, {
         deliveryId: delivery.id, status: result.status,
         providerMessageId: result.status === 'sent' ? result.messageId : null,

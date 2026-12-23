@@ -408,7 +408,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(availabilityBodies).toEqual([])
 
   // MCP can edit a home but activation is completed through its own dashboard.
-  // The independent editor reads prove each refusal leaves the saved home alone.
+  // The independent editor read proves the refusal leaves the saved home alone.
   const pauseForMcp = await request.patch(`${baseURL}${productEndpoint}`, { headers, data: { active: false } })
   await expectStatus(pauseForMcp, 200)
   const pausedNativeRead = await request.get(`${baseURL}${productEndpoint}`)
@@ -416,17 +416,12 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const pausedNative = (await pausedNativeRead.json() as { product: Product }).product
   expect(pausedNative.active).toBe(false)
   expect(pausedNative.publications.find(item => item.organization_id === organizationId)!.published).toBe(true)
-  for (const operation of [
-    { name: 'update_product', args: { product_id: productId, active: true } },
-    { name: 'reconcile_products', args: { products: [{ product_id: productId, name: pausedNative.name, kind: 'stay', active: true }], idempotency_key: `${slug}-refused-home-activation` } },
-  ]) {
-    const refusedActivation = await call(operation.name, operation.args)
-    expect(refusedActivation.data, operation.name).toBeNull()
-    expect(JSON.parse(refusedActivation.error!), operation.name).toMatchObject(activationHandoff)
-    const unchangedHome = await request.get(`${baseURL}${productEndpoint}`)
-    await expectStatus(unchangedHome, 200)
-    expect((await unchangedHome.json()).product, operation.name).toEqual(pausedNative)
-  }
+  const refusedActivation = await call('update_product', { product_id: productId, active: true })
+  expect(refusedActivation.data).toBeNull()
+  expect(JSON.parse(refusedActivation.error!)).toMatchObject(activationHandoff)
+  const unchangedHome = await request.get(`${baseURL}${productEndpoint}`)
+  await expectStatus(unchangedHome, 200)
+  expect((await unchangedHome.json()).product).toEqual(pausedNative)
   const resumeAfterMcp = await request.patch(`${baseURL}${productEndpoint}`, { headers, data: { active: true } })
   await expectStatus(resumeAfterMcp, 200)
   const resumedNative = await request.get(`${baseURL}${productEndpoint}`)

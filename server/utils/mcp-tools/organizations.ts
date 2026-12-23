@@ -11,7 +11,7 @@ import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { getOrganizationForMcp } from '~/server/utils/mcp-workflows'
 import { resolveMcpWorkspace } from '~/server/utils/mcp-context'
 import { loadSettingsPayload, updateOrganizationSettingsFields } from '~/server/utils/organization-settings'
-import { organizationFontOptions, ORGANIZATION_FONT_PRESETS } from '~/shared/organization-fonts'
+import { ORGANIZATION_FONT_PRESETS } from '~/shared/organization-fonts'
 import { SITE_PALETTE_ROLES, STARTER_PALETTES, paletteContrast, type SitePalettePatch } from '~/shared/site-palette'
 import { SITE_RECIPE_DESCRIPTIONS, SITE_RECIPE_KEYS, SITE_RECIPE_OPTIONS } from '~/shared/site-recipe'
 import { resolveColor } from '~/utils/color-utils'
@@ -42,15 +42,15 @@ const ORGANIZATION_MEDIA_ITEM_SCHEMA = {
 
 const ANNOUNCEMENT_SCHEMA = {
   type: ['object', 'null'],
-  description: 'The universal announcement banner or modal shown to visitors on the public website, available to every theme. An image, when set, is a separate organization media placement (slot "announcement"), not a field here.',
+  description: 'Site-wide banner or modal; null removes it. Its image is set_media slot announcement.',
   properties: {
-    headline: { type: 'string', maxLength: 120, description: 'Required in every write, even an empty string when disabling without discarding it.' },
+    headline: { type: 'string', maxLength: 120, description: 'Required, "" if none.' },
     description: { type: ['string', 'null'], maxLength: 500 },
-    cta_label: { type: ['string', 'null'], description: 'Button label. Requires cta_url and vice versa.' },
-    cta_url: { type: ['string', 'null'], description: 'Button destination, http or https. Requires cta_label and vice versa.' },
-    dismissible: { type: 'boolean', description: 'Whether a visitor who closes it will not be shown it again on that device.' },
-    enabled: { type: 'boolean', description: 'Whether the announcement is currently shown. false keeps the saved content without showing it.' },
-    format: { type: 'string', enum: ['modal', 'banner'], description: 'Display style: modal popup dialog or top banner bar (default modal).' },
+    cta_label: { type: ['string', 'null'], description: 'With cta_url.' },
+    cta_url: { type: ['string', 'null'], description: 'With cta_label.' },
+    dismissible: { type: 'boolean', description: 'Closing it hides it for good on that device.' },
+    enabled: { type: 'boolean', description: 'false hides it but keeps the text.' },
+    format: { type: 'string', enum: ['modal', 'banner'], description: 'Default modal.' },
   },
   required: ['headline'],
 } as const
@@ -104,10 +104,10 @@ const socialCardRefreshSchema = {
 const NAVIGATION_LINK_SCHEMA = {
   type: 'object',
   properties: {
-    label: { type: ['string', 'null'], description: 'What the link says, up to 40 characters. A page link may leave it out to use the page\'s own title; a path or url link needs it.' },
+    label: { type: ['string', 'null'], description: 'Up to 40 characters; a page link may omit it.' },
     target: {
       type: 'object',
-      description: 'Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).',
+      description: 'One of: page_id, path (a route such as /blog) or url (https, outside).',
       properties: { page_id: { type: 'string' }, path: { type: 'string' }, url: { type: 'string' } },
       additionalProperties: false,
     },
@@ -118,12 +118,12 @@ const NAVIGATION_LINK_SCHEMA = {
 
 const NAVIGATION_SCHEMA = {
   type: ['object', 'null'],
-  description: 'The website\'s header links, header button and footer link columns, the same on every page. Each part left null uses the site\'s own automatic links; null for the whole value returns everything to automatic. Privacy, terms and cookie links are always in the footer.',
+  description: 'Every page’s header and footer. A part left null is automatic; null resets all. Legal links always show.',
   properties: {
     header: {
       type: ['array', 'null'],
       maxItems: 8,
-      description: 'Header links in order. An item with children is a dropdown (one level, up to 12 links).',
+      description: 'An item with children is a dropdown, up to 12 links.',
       items: {
         anyOf: [
           NAVIGATION_LINK_SCHEMA,
@@ -131,7 +131,7 @@ const NAVIGATION_SCHEMA = {
         ],
       },
     },
-    header_action: { anyOf: [{ ...NAVIGATION_LINK_SCHEMA, required: ['label', 'target'] }, { type: 'null' }], description: 'The header button.' },
+    header_action: { anyOf: [{ ...NAVIGATION_LINK_SCHEMA, required: ['label', 'target'] }, { type: 'null' }] },
     footer_columns: {
       type: ['array', 'null'],
       maxItems: 4,
@@ -191,19 +191,19 @@ const ORGANIZATION_SETTINGS_READ_PROPERTIES = {
 
 export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
   globalTool(withToolAnnotations({
-    name: 'get_website_draft', description: 'Read your saved website setup. Omit draft_id to resume your unfinished website.',
+    name: 'get_website_draft', description: 'Read a saved website draft; without draft_id, your unfinished one.',
     domain: 'organizations', minimumRole: 'admin',
     inputSchema: { type: 'object', properties: { draft_id: { type: 'string', minLength: 1 } }, additionalProperties: false },
     outputSchema: websiteDraftOutputSchema,
   })),
   globalTool(withToolAnnotations({
-    name: 'save_website_draft', description: 'Save website answers without publishing. Use the returned draft_id and updated_at for changes; reuse the creation key on retry.',
+    name: 'save_website_draft', description: 'Save website answers as a draft without publishing.',
     domain: 'organizations', minimumRole: 'admin',
     inputSchema: { type: 'object', properties: {
-      draft_id: { type: 'string', minLength: 1, description: 'Existing draft to edit; omit when creating.' }, updated_at: { type: 'string', format: 'date-time', description: 'Required when editing: the revision returned by get_website_draft.' },
+      draft_id: { type: 'string', minLength: 1, description: 'Existing draft to edit; omit when creating.' }, updated_at: { type: 'string', format: 'date-time', description: 'Required to edit; from get_website_draft.' },
       idempotency_key: { type: 'string', minLength: 1, maxLength: 200, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' },
-      name: { type: 'string', minLength: 1, maxLength: 200, pattern: '^[\\s\\S]*\\S[\\s\\S]*$', description: 'Required when creating; omitted on an edit to retain it.' },
-      vertical: { type: 'string', enum: ALL_VERTICALS, description: 'Required when creating; omitted on an edit to retain it.' }, source_locale: { type: 'string', enum: PLATFORM_LOCALES.map(locale => locale.locale), description: 'Required when creating; a saved draft cannot be relabelled into another language.' },
+      name: { type: 'string', minLength: 1, maxLength: 200, pattern: '^[\\s\\S]*\\S[\\s\\S]*$', description: 'Required to create.' },
+      vertical: { type: 'string', enum: ALL_VERTICALS, description: 'Required to create.' }, source_locale: { type: 'string', enum: PLATFORM_LOCALES.map(locale => locale.locale), description: 'Required to create; then fixed.' },
       currency: currencyCodeSchema, timezone: timezoneSchema,
       subdomain: { type: 'string', minLength: 1, maxLength: 63, pattern: '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$' },
       location: websiteDraftLocationSchema,
@@ -213,7 +213,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     outputSchema: websiteDraftOutputSchema,
   })),
   globalTool(withToolAnnotations({
-    name: 'publish_website', description: 'Publish a saved website draft, select it as your workspace and notify Blawby operators by email. Finish any returned missing fields before retrying. Repeating a completed publication can resend the operator email.',
+    name: 'publish_website', description: 'Publish a website draft and select it as your workspace. Fill any missing fields it returns, then retry.',
     domain: 'organizations', minimumRole: 'admin',
     inputSchema: { type: 'object', properties: { draft_id: { type: 'string', minLength: 1 }, updated_at: { type: 'string', format: 'date-time' } }, required: ['draft_id', 'updated_at'], additionalProperties: false },
     outputSchema: { type: 'object', properties: {
@@ -222,22 +222,22 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     }, required: ['organization_id', 'location_id', 'draft_id', 'public_url', 'ready', 'context'], additionalProperties: false },
   })),
   organizationTool({
-    name: 'list_organization_members', description: 'Read the business’s teammates and invitations. Member IDs identify organization memberships; user IDs identify people.',
+    name: 'list_organization_members', description: 'List teammates and invitations, with member IDs and user IDs.',
     domain: 'organizations', minimumRole: 'admin', inputSchema: { limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } },
     outputSchema: { type: 'object', properties: { members: { type: 'array', items: { ...memberObject, properties: { ...memberObject.properties, user: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, email: { type: 'string' }, image: { type: ['string', 'null'] } }, required: ['id', 'name', 'email'] } }, required: [...memberObject.required, 'user'] } }, total: { type: 'integer', minimum: 0 }, invitations: { type: 'array', items: invitationObject } }, required: ['members', 'total', 'invitations'], additionalProperties: false },
   }),
   organizationTool({
-    name: 'invite_organization_member', description: 'Invite a teammate by email using Better Auth. The invitation remains pending until they accept. Set resend only when the user wants an existing invitation sent again.',
+    name: 'invite_organization_member', description: 'Invite a teammate by email. resend sends a pending invitation again.',
     domain: 'organizations', minimumRole: 'admin', inputSchema: { email: { type: 'string', format: 'email' }, role: roleField, resend: { type: 'boolean' } }, required: ['email', 'role'],
     outputSchema: { type: 'object', properties: { invitation: invitationObject }, required: ['invitation'], additionalProperties: false },
   }),
   organizationTool({
-    name: 'update_organization_member_role', description: 'Change a teammate’s business role. Better Auth enforces owner privileges and protects the last owner.',
+    name: 'update_organization_member_role', description: 'Change a teammate’s role.',
     domain: 'organizations', minimumRole: 'admin', inputSchema: { member_id: { type: 'string' }, role: roleField }, required: ['member_id', 'role'],
     outputSchema: { type: 'object', properties: { member: memberObject }, required: ['member'], additionalProperties: false },
   }),
   organizationTool({
-    name: 'remove_organization_member', description: 'Remove a teammate’s membership in this business. Better Auth enforces removal permissions and protects the last owner.',
+    name: 'remove_organization_member', description: 'Remove a teammate from this business.',
     domain: 'organizations', minimumRole: 'admin', inputSchema: { member_id: { type: 'string' } }, required: ['member_id'],
     outputSchema: { type: 'object', properties: { member: memberObject }, required: ['member'], additionalProperties: false },
   }),
@@ -248,7 +248,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
   }),
   globalTool(withToolAnnotations({
       name: 'list_organizations',
-      description: "List sites available to the signed-in user and the current account identity. Match the requested site against these results and use its internal ID; a public URL, domain or business name is not an organization_id.",
+      description: 'List the businesses you can use, with their IDs.',
       domain: 'organizations',
       minimumRole: 'admin',
       inputSchema: { type: 'object', properties: { ...paginationInputSchema }, additionalProperties: true },
@@ -267,7 +267,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     })),
   organizationTool({
       name: 'get_organization',
-      description: "Read the selected Blawby site’s identity, public address and settings. organization_id is the internal ID returned by get_workspace_context or list_organizations, not a URL, domain or business name.",
+      description: 'Read the site’s identity, public address and settings.',
       domain: 'organizations',
       minimumRole: 'admin',
       outputSchema: {
@@ -296,7 +296,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'get_organization_settings',
-      description: "Read editable settings for the selected Blawby site. Use its internal organization_id from get_workspace_context or list_organizations, not its public URL, domain or name.",
+      description: 'Read the site’s editable settings.',
       domain: 'organizations',
       minimumRole: 'admin',
       outputSchema: {
@@ -313,17 +313,17 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_organization_settings',
-      description: "Change the selected site’s brand, description, website font, colors, button and heading styling, contact email, default currency, visitor announcement banner/popup, header and footer navigation, inquiry form questions or Live/Draft status. Only supplied settings change. An announcement or the navigation replaces all its fields, and null removes it. Logos and announcement images are separate media placements; this tool does not change them. Returns the updated settings. Published website settings change immediately; this does not create a short post, blog article or social publication.",
+      description: 'Change the site’s name, description, fonts, colors, styling, contact email, currency, announcement, navigation, inquiry questions or live status. An announcement or navigation is replaced whole. Published sites change at once.',
       domain: 'organizations',
       minimumRole: 'admin',
       inputSchema: {
         name: { type: 'string' },
         brand_description: { type: 'string' },
-        font_preset: { type: 'string', enum: [...ORGANIZATION_FONT_PRESETS], description: `Website heading and body fonts, on every template: ${organizationFontOptions().map(option => `${option.value} (${option.label})`).join(', ')}. Thai, Vietnamese and Japanese text renders in every choice.` },
+        font_preset: { type: 'string', enum: [...ORGANIZATION_FONT_PRESETS], description: 'Website heading and body fonts. All of them render Thai, Vietnamese and Japanese.' },
         ...Object.fromEntries(SITE_RECIPE_KEYS.map(key => [key, { type: 'string', enum: [...SITE_RECIPE_OPTIONS[key]], description: SITE_RECIPE_DESCRIPTIONS[key] }])),
         palette: {
           type: ['object', 'null'],
-          description: `Website colors, each with a light and a dark value. Roles: ${SITE_PALETTE_ROLES.map(entry => `${entry.role} (${entry.rule})`).join(' ')} Start from a starter (${STARTER_PALETTES.map(entry => entry.id).join(', ')}) and/or name only the roles to change; colors are #RRGGBB or a plain description such as "forest green". Borders and tints are derived. null returns to the default colors. The result reports any text or button pair below WCAG AA contrast.`,
+          description: 'Name a starter and/or only the roles to change, as #RRGGBB or a plain description such as "forest green". null: default colors. The result reports poor contrast.',
           properties: {
             starter: { type: 'string', enum: STARTER_PALETTES.map(entry => entry.id) },
             light: PALETTE_COLORS_SCHEMA,
@@ -332,19 +332,19 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
           additionalProperties: false,
         },
         announcement: ANNOUNCEMENT_SCHEMA,
-        contact_email: { type: ['string', 'null'], description: 'Public contact email shown to guests. Pass null to clear it.' },
-        address_visibility: { type: 'string', enum: ['visible', 'hidden'], description: 'Show or hide office addresses on service websites.' },
-        default_currency: { ...currencyCodeSchema, description: 'ISO 4217 code. Existing prices keep their stored currency and amount; nothing is converted.' },
-        timezone: { ...timezoneSchema, description: 'The business\'s reporting timezone: the day boundaries of its analytics. Bookings keep their location\'s or provider\'s timezone.' },
-        status: { type: 'string', enum: ['published', 'draft', 'active', 'inactive'], description: 'Website status: published/active is Live (public and indexable), draft/inactive is Draft (preview only). A suspended website cannot be changed.' },
+        contact_email: { type: ['string', 'null'], description: 'Public; null clears it.' },
+        address_visibility: { type: 'string', enum: ['visible', 'hidden'], description: 'Service websites’ office addresses.' },
+        default_currency: { ...currencyCodeSchema, description: 'ISO 4217; existing prices are not converted.' },
+        timezone: { ...timezoneSchema, description: 'For analytics days; bookings use the location’s.' },
+        status: { type: 'string', enum: ['published', 'draft', 'active', 'inactive'], description: 'published or active: live. draft or inactive: preview only.' },
         press_email: { type: 'string' },
         partnerships_email: { type: 'string' },
         catering_email: { type: 'string' },
         careers_email: { type: 'string' },
-        inquiry_questions: { ...formQuestionsJsonSchema('write'), description: 'The inquiry (quote or lead) form\'s own questions, asked beside the shared contact fields wherever the site places its contact form. Replaces the saved list; read get_organization_settings first and keep existing IDs.' },
-        expected_inquiry_questions_revision: { type: 'string', description: 'inquiry_questions_revision from get_organization_settings; required with inquiry_questions.' },
+        inquiry_questions: { ...formQuestionsJsonSchema('write'), description: 'Extra inquiry form questions. Replaces all; keep IDs from get_organization_settings.' },
+        expected_inquiry_questions_revision: { type: 'string', description: 'From get_organization_settings; required with inquiry_questions.' },
         navigation: NAVIGATION_SCHEMA,
-        expected_navigation_revision: { type: 'string', description: 'navigation_revision from get_organization_settings; required with navigation.' },
+        expected_navigation_revision: { type: 'string', description: 'From get_organization_settings; required with navigation.' },
       },
       outputSchema: {
         type: 'object',
@@ -365,7 +365,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'set_consultation_mode',
-      description: 'Choose native legal consultation bookings, an external scheduler, or Contact on the Schedule page. Supply external_url to connect a scheduler; omission retains the saved URL. Null clears the URL only when not using the external scheduler.',
+      description: 'Choose how legal consultations are booked: in Blawby, with an external scheduler (external_url), or by contact form.',
       domain: 'organizations', minimumRole: 'admin', inputSchema: { mode: { type: 'string', enum: ['native', 'external_url', 'native_disabled'] }, external_url: { type: ['string', 'null'] } },
       required: ['mode'],
       outputSchema: { type: 'object', properties: { settings: { type: 'object', properties: { mode: { type: 'string', enum: ['native', 'external_url', 'native_disabled'] }, external_url: { type: ['string', 'null'] } }, required: ['mode', 'external_url'] } }, required: ['settings'] },

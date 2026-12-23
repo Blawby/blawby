@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { dismissPreviewToolbar } from './helpers'
+import { dismissPreviewToolbar, captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
@@ -149,7 +149,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
     if (sent.url().includes('/api/dashboard/google-places/')) placesRequests.push(sent.url())
   })
   await page.getByRole('textbox', { name: 'Business name' }).fill(name)
-  await expect(page.getByRole('textbox', { name: 'Import from Google Maps', exact: true })).toHaveAttribute('placeholder', 'Search for your business')
+  await expect(page.getByRole('searchbox', { name: 'Import from Google Maps', exact: true })).toHaveAttribute('placeholder', 'Search for your business')
   await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue(name)
   await exitSetup()
   await continueSetup(2)
@@ -161,20 +161,43 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(next).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(3)).toBeVisible()
-  await pick('Country', 'Thailand')
-  await expect(select('Country')).toHaveText('Thailand')
+  // With no address yet only the search shows; entering it manually opens the address under it.
+  await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Street address' })).toHaveCount(0)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await captureWholePage(page, info.outputPath('account-setup-business-address-new-375.png'))
+  await page.setViewportSize(viewport)
+  await page.getByRole('searchbox', { name: 'Enter your address', exact: true }).fill('Ao')
+  await page.getByRole('button', { name: 'Enter address manually', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toBeVisible()
+  await expect(next).toBeDisabled()
+  await pick('Country / region', 'Thailand')
+  await expect(select('Country / region')).toHaveText('Thailand')
   await expect(next).toBeEnabled()
   await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
+  await page.setViewportSize({ width: 375, height: 900 })
+  await captureWholePage(page, info.outputPath('account-setup-business-address-thailand-375.png'))
+  await page.setViewportSize(viewport)
   await exitSetup()
   await continueSetup(3, 5)
-  await expect(select('Country')).toHaveText('Thailand')
+  await expect(select('Country / region')).toHaveText('Thailand')
   await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Ao Nang')
   await advance('Next', 4, 5)
   await expect(choice('English')).toBeVisible()
   await expect(select('Time zone')).toHaveCount(0)
   await advance('Back', 3, 5)
+  // A business picked from Google Maps fills the address. Edited by hand, the address is no longer that listing's, so the draft saved below imports nothing from it.
+  await advance('Back', 2, 5)
+  await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'mall', name: 'Harbour Mall', address_label: 'Krabi', business: true }] } }))
+  await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'TH', addressLines: [], locality: 'Krabi' }, timezone: 'Asia/Bangkok' } }))
+  await page.getByRole('searchbox', { name: 'Import from Google Maps', exact: true }).fill('Harbour Mall')
+  await page.getByRole('button', { name: 'Harbour Mall Krabi', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue('Harbour Mall')
+  await page.getByRole('textbox', { name: 'Business name' }).fill(name)
+  await advance('Next', 3, 5)
+  await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Krabi')
   await page.getByRole('textbox', { name: 'City or town' }).clear()
-  await pick('Country', 'United States')
+  await pick('Country / region', 'United States')
   await advance('Next', 4)
   await expect(next).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
@@ -382,7 +405,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
       await expect.poll(() => button.evaluate(element => getComputedStyle(element).boxShadow)).toContain(background)
     }
   } finally { await recipePage.close() }
-  expect(placesRequests).toEqual([])
+  // Only the import searched Google Maps: typing the business name does not.
+  expect(placesRequests.map(url => new URL(url).pathname)).toEqual(['/api/dashboard/google-places/autocomplete', '/api/dashboard/google-places/details'])
 })
 
 test('Today resumes the activated restaurant menu without borrowing another business location', async ({ request, playwright, page, baseURL }, testInfo) => {
@@ -433,7 +457,7 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   await expect(page.getByRole('heading', { name: 'No menu yet', exact: true })).toBeVisible()
   await expect(page.getByText('Add your menu to start taking orders.', { exact: true })).toBeVisible()
   await expect(page.getByTestId('empty-action')).toHaveText('Create menu')
-  await page.screenshot({ path: testInfo.outputPath('account-setup-empty-restaurant-catalog-375.png') })
+  await captureWholePage(page, testInfo.outputPath('account-setup-empty-restaurant-catalog-375.png'))
   await page.getByTestId('empty-action').click()
   await expect(page).toHaveURL(firstMenu)
   await page.goto(`/dashboard/${created.organization_slug}/products/new`)

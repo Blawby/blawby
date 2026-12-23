@@ -3,15 +3,13 @@ import { z } from 'zod'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
-import { prepareStayHomesDocument, requireManager, stayAccessFor } from '~/server/domain/stays'
+import { prepareStayHomesDocument, requireManager, stayAccessFor, stayHomeNeeds } from '~/server/domain/stays'
 import { prepareAirbnbSyncChange } from '~/server/integrations/channex/airbnb-sync'
 import { MAX_D1_BATCH_STATEMENTS, type BatchQuery } from '~/server/db'
 import { prepareProductPublication, productPublicationWriteError } from '~/server/utils/product-management'
 import { publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { activationTermsSchema } from '~/shared/catalog-screen'
 import { applicationLocale } from '~/server/utils/localization'
-import { platformText } from '~/shared/platform-locales'
-import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { MAX_HOMES_QUOTE, executeWithinCapacity, homeActivationTerms, homesQuote, prepareHomesQuote } from '~/server/utils/billing'
 
 /** Publish the named drafts using the same listing publication and Airbnb operations as their individual editors. */
@@ -42,22 +40,18 @@ export default defineHandler(async event => {
   const publications = drafts.filter(home => !home.airbnb_listings.length)
   const writes: BatchQuery[] = []
   const locale = applicationLocale(event)
-  // Every home that is not ready is named at once, by what it needs.
-  const unready = { STAY_BOOKING_INCOMPLETE: [] as string[], STAY_PHOTOS_REQUIRED: [] as string[] }
+  // Every home that is not ready is named at once, each with all it needs.
+  const unready = publications.flatMap(home => {
+    const needs = stayHomeNeeds(home, locale)
+    return needs.length ? [`${home.internal_name}: ${needs.map(need => need.label).join(' · ')}`] : []
+  })
+  if (unready.length) throw new HTTPError({ statusCode: 409, message: unready.join('\n') })
   for (const home of publications) {
     const publication = await prepareProductPublication(db, { organizationId: organization.id, productId: home.product_id,
-      published: true, actor: { actorId: userId }, env, locale }).catch((error: unknown) => {
-      const code = error instanceof HTTPError ? (error.data as { code?: string } | undefined)?.code : undefined
-      if (code !== 'STAY_BOOKING_INCOMPLETE' && code !== 'STAY_PHOTOS_REQUIRED') throw error
-      unready[code].push(home.internal_name)
-    })
-    if (!publication) continue
+      published: true, actor: { actorId: userId }, env, locale })
     if (!publication.writes.length) throw new HTTPError({ statusCode: 409, statusMessage: 'The listing changed. Refresh the catalog.' })
     writes.push(...publication.writes)
   }
-  const needs = ([['STAY_BOOKING_INCOMPLETE', 'cms.homes_need_nightly_price'], ['STAY_PHOTOS_REQUIRED', 'cms.homes_need_photos']] as const).filter(([code]) => unready[code].length)
-  if (needs.length) throw new HTTPError({ statusCode: 409, data: { code: needs[0]![0] }, statusMessage: needs.map(([code, key]) =>
-    platformText(locale, key, { homes: new Intl.ListFormat(locale).format(unready[code]), count: STAY_SETUP_MIN_PHOTOS })).join(' ') })
   const jobs = listingIds.length ? await prepareAirbnbSyncChange(env, db, organization.id, userId, { sync: listingIds.map(listing_id => ({ listing_id })) }) : null
   if (jobs) writes.push(...jobs.writes)
   if (writes.length + 1 > MAX_D1_BATCH_STATEMENTS) throw new HTTPError({ statusCode: 422, statusMessage: 'Choose fewer listings for this activation' })

@@ -3,7 +3,8 @@ import type { OfferingSetupAnswer, OfferingSetupField } from '~/shared/offering-
 import { getLocation, updateLocation } from '~/server/utils/location-management'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { invalidOfferingAnswer, offeringField, offeringSetupChanged, submittedValue, type OfferingSetupContext } from '~/server/utils/offering-setup'
-import { getPhoneCountry, listPhoneCountries } from '~/utils/phone'
+import { addressParts } from '~/server/utils/address-fields'
+import { getPhoneCountry } from '~/utils/phone'
 import { postalAddressFromAnswers, type PostalAddress } from '~/utils/postal-address'
 
 export function offeringHasStreetAddress(address: PostalAddress | null) {
@@ -13,24 +14,25 @@ export function offeringHasStreetAddress(address: PostalAddress | null) {
   return Boolean(street && street !== area && street !== address.sublocality && street !== address.postalCode)
 }
 
-export function offeringAddressFields({ locale, t }: OfferingSetupContext, address: PostalAddress | null, defaults?: {
+export const OFFERING_ADDRESS_REQUIRED: readonly string[] = ['country', 'street_address', 'city']
+
+/** An address step's answers, by the keys the released apps' own screens and the shared address fields both send. */
+export function offeringAddressFields({ locale }: OfferingSetupContext, address: PostalAddress | null, defaults?: {
   country?: string | null
   city?: string | null
   region?: string | null
   postalCode?: string | null
-}): OfferingSetupField[] {
-  const countries = new Intl.DisplayNames(locale, { type: 'region' })
+}, unfinished?: Record<string, string>): OfferingSetupField[] {
   const street = offeringHasStreetAddress(address)
-  return [
-    offeringField('country', t('country'), 'country', address?.regionCode ?? defaults?.country ?? '', {
-      choices: listPhoneCountries().map(({ code, name, emoji }) => ({ value: code, label: countries.of(code) ?? name, flag: emoji })),
-    }),
-    offeringField('street_address', t('street_address'), 'text', street ? address?.addressLines[0] : ''),
-    offeringField('address_line_2', t('offering_setup_unit_floor_building'), 'text', street ? address?.addressLines.slice(1).join(', ') : '', { optional: true }),
-    offeringField('city', t('city_or_town'), 'text', address?.locality ?? defaults?.city ?? ''),
-    offeringField('region', t('province_or_region'), 'text', address?.administrativeArea ?? defaults?.region ?? '', { optional: true }),
-    offeringField('postal_code', t('postal_code'), 'text', address?.postalCode ?? defaults?.postalCode ?? '', { optional: true }),
-  ]
+  return addressParts(locale, { country: address?.regionCode ?? defaults?.country, street_address: street ? address?.addressLines[0] : null, address_line_2: street ? address?.addressLines.slice(1).join(', ') : null,
+    sublocality: address?.sublocality, city: address?.locality ?? defaults?.city, region: address?.administrativeArea ?? defaults?.region, postal_code: address?.postalCode ?? defaults?.postalCode, ...unfinished })
+    .map(({ key, label, value, choices }) => offeringField(key, label, key === 'country' ? 'country' : 'text', value,
+      { ...(choices ? { choices } : {}), ...(OFFERING_ADDRESS_REQUIRED.includes(key) ? {} : { optional: true }) }))
+}
+
+/** The fields an unfinished address is kept by: the step's own, and the neighbourhood where the country chosen in the form has one. */
+export function answeredAddressFields(fields: readonly OfferingSetupField[], answer: OfferingSetupAnswer): readonly OfferingSetupField[] {
+  return !submittedValue(answer, 'sublocality') || fields.some(field => field.key === 'sublocality') ? fields : [...fields, offeringField('sublocality', '', 'text', '', { optional: true })]
 }
 
 export async function saveOfferingAddress(context: OfferingSetupContext, locationId: string, answer: OfferingSetupAnswer) {
@@ -49,7 +51,8 @@ export async function saveOfferingAddress(context: OfferingSetupContext, locatio
   const address = postalAddressFromAnswers({
     country, streetAddress, city, addressLine2: submittedValue(answer, 'address_line_2'),
     region: submittedValue(answer, 'region'), postalCode: submittedValue(answer, 'postal_code'),
-    sublocality: sameStreet ? existing.sublocality : undefined,
+    // An answer from a screen that does not ask for the neighbourhood keeps the one saved with the same street.
+    sublocality: 'sublocality' in answer.values ? submittedValue(answer, 'sublocality') : sameStreet ? existing.sublocality : undefined,
   })
   if (!address) throw invalidOfferingAnswer(t('offering_setup_enter_street_and_city'))
   if (current.address?.languageCode) address.languageCode = current.address.languageCode

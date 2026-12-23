@@ -8,7 +8,7 @@ import { createLocation, type LocationRecord } from '~/server/utils/location-man
 import { setSingleMediaPlacement } from '~/server/utils/media-placement'
 import { parseOnboardingDraftPayload, type OnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
 import { creationRequestHash } from '~/server/utils/organization-events'
-import { offeringAddressFields, offeringHasStreetAddress, saveOfferingAddress } from '~/server/utils/offering-address'
+import { answeredAddressFields, offeringAddressFields, offeringHasStreetAddress, saveOfferingAddress } from '~/server/utils/offering-address'
 import {
   createProduct,
   setProductLocation, updateProduct,
@@ -152,7 +152,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
     ] },
     'venue-street': { title: t('offering_setup_experience_address_prompt'), fields: offeringAddressFields(context, addressLocation?.address ?? null, {
       country: addressLocation?.slug === 'main' ? details?.country : undefined,
-    }) },
+    }, partialAddress?.values) },
     'venue-directions': { title: t('offering_setup_experience_meeting_point_prompt'), fields: [
       offeringField('meeting_point', t('offering_setup_meeting_directions'), 'textarea', meetingPoint, { max_length: PRODUCT_LIMITS.description }),
     ] },
@@ -180,9 +180,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
     ] },
   }
   const question = questions[step]
-  const fields = step === 'venue-street' && partialAddress
-    ? question.fields.map(field => ({ ...field, value: partialAddress.values[field.key] ?? field.value }))
-    : question.fields
+  const { fields } = question
   if (!answer) return offeringScreen(t, {
     id: step, ...question, fields, index, total: steps.length, backTo: index ? stepPath(steps[index - 1]) : exitTo, exitTo, revision,
   })
@@ -202,9 +200,10 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
     if (result.meta.changes !== 1) throw offeringSetupChanged(t)
   }
   if (exit && fields.some(field => !field.optional && !submittedValue(answer, field.key))) {
-    const values = Object.fromEntries(fields.map(field => [field.key, submittedValue(answer, field.key)]))
+    const answered = step === 'venue-street' ? answeredAddressFields(fields, answer) : fields
+    const values = Object.fromEntries(answered.map(field => [field.key, submittedValue(answer, field.key)]))
     if (product) {
-      const changed = fields.some(field => values[field.key] !== field.value)
+      const changed = answered.some(field => values[field.key] !== field.value)
       if (step === 'venue-street' && location && addressRevision && (changed || !partialAddress)) {
         await saveProgress('first_experience_venue_address', { product_id: product.id, location_id: location.id, partial: { location_revision: addressRevision, values } })
       } else if (step === 'venue-directions' && location && meetingStep !== 'venue-directions') {

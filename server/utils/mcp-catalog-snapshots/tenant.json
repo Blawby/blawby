@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:d1f0d1b5303585fd70a3cb01a4d0b5b0112a4cdf8b5685f2bd75ddc2310eb33c",
-  "documentationFingerprint": "sha256:35fc74e0dcb8d97ced53b7ea3afb4c8e776116fb31bcd82df848203e1a92fbd2",
+  "fingerprint": "sha256:835b523454bc3d953ad1a7b6a6903845c13545499215f625fc16f2bf73b839d6",
+  "documentationFingerprint": "sha256:ba2171b6518ef7c096f0c84b735e7c2c85b4c6ab24a07b1c5daaf397ae7a293b",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -8186,6 +8186,189 @@
       "domain": "content",
       "minimumRole": "admin",
       "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "assign_google_ads_campaign_budget",
+      "title": "Assign Google Ads campaign budget",
+      "description": "Move campaigns onto an existing budget (budget_id) or a new shared one. daily_budget_micros on an existing budget changes it for every campaign that uses it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "budget_id"
+            ]
+          },
+          {
+            "required": [
+              "name",
+              "daily_budget_micros"
+            ]
+          }
+        ],
+        "properties": {
+          "budget_id": {
+            "description": "Existing budget; several campaigns need a shared one.",
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "campaign_ids": {
+            "description": "Campaigns to move.",
+            "items": {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "daily_budget_micros": {
+            "description": "Account currency micros, for a new budget or budget_id.",
+            "minimum": 1000000,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name for a new shared budget.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "validate_only": {
+            "description": "Google checks the change without making it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "campaign_ids"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "budget_id": {
+            "description": "The assigned budget; null when validate_only creates one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "campaigns": {
+            "description": "Each moved campaign as Google reports it afterwards; empty when validate_only.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bidding_strategy_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "budget_campaign_ids": {
+                  "description": "Every campaign not removed that uses this budget.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "budget_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "budget_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "campaign_id": {
+                  "type": "string"
+                },
+                "daily_budget_micros": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "portfolio_strategy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "shared_budget": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "campaign_id",
+                "name",
+                "status",
+                "bidding_strategy_type",
+                "portfolio_strategy",
+                "budget_id",
+                "budget_name",
+                "daily_budget_micros",
+                "shared_budget",
+                "budget_campaign_ids"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "validate_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "budget_id",
+          "validate_only",
+          "campaigns"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Assign Google Ads campaign budget"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
       "fileParams": [],
       "uiResourceUri": null
     },
@@ -47785,6 +47968,347 @@
       "domain": "stays",
       "minimumRole": "admin",
       "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "duplicate_google_ads_search_campaign",
+      "title": "Duplicate Google Ads search campaign",
+      "description": "Copy a Search campaign with all its settings, ad groups, keywords and ads. Its own budget is copied; a shared budget stays shared. Enabling the copy can spend budget. validate_only checks it first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bidding": {
+            "description": "Defaults to the source’s.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "MAXIMIZE_CLICKS",
+                      "MAXIMIZE_CONVERSIONS"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "cpc_bid_ceiling_micros": {
+                    "description": "Maximum CPC in account currency micros.",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "location": {
+                    "enum": [
+                      "ANYWHERE_ON_PAGE",
+                      "TOP_OF_PAGE",
+                      "ABSOLUTE_TOP_OF_PAGE"
+                    ],
+                    "type": "string"
+                  },
+                  "location_fraction_micros": {
+                    "description": "Share in micros: 750000 is 75%.",
+                    "maximum": 1000000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "enum": [
+                      "TARGET_IMPRESSION_SHARE"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "location",
+                  "location_fraction_micros",
+                  "cpc_bid_ceiling_micros"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "budget_id": {
+            "description": "A shared budget; defaults to the source’s.",
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Unique in the account.",
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "source_campaign_id": {
+            "description": "From list_google_ads_campaigns.",
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "status": {
+            "description": "Defaults to the source’s.",
+            "enum": [
+              "ENABLED",
+              "PAUSED"
+            ],
+            "type": "string"
+          },
+          "validate_only": {
+            "description": "Google checks the change without making it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source_campaign_id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "ad_groups": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "ad_group_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "ad_group_id",
+                "name",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ads": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "ad_group_id": {
+                  "type": "string"
+                },
+                "ad_id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "ad_group_id",
+                "ad_id",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "campaign": {
+            "additionalProperties": false,
+            "properties": {
+              "bidding_strategy_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "budget_campaign_ids": {
+                "description": "Every campaign not removed that uses this budget.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "budget_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "budget_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "campaign_id": {
+                "type": "string"
+              },
+              "daily_budget_micros": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "portfolio_strategy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "shared_budget": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "campaign_id",
+              "name",
+              "status",
+              "bidding_strategy_type",
+              "portfolio_strategy",
+              "budget_id",
+              "budget_name",
+              "daily_budget_micros",
+              "shared_budget",
+              "budget_campaign_ids"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "campaign_id": {
+            "description": "The new campaign; null when validate_only.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "copies": {
+            "description": "Each source resource and the resource Google created from it.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "copy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resource_type": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource_type",
+                "source",
+                "copy"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Source settings the copy does not carry, and why.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "resource_type": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource_type",
+                "source",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "source_campaign_id": {
+            "type": "string"
+          },
+          "validate_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source_campaign_id",
+          "campaign_id",
+          "validate_only",
+          "copies",
+          "skipped",
+          "campaign",
+          "ad_groups",
+          "ads"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Duplicate Google Ads search campaign"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
       "fileParams": [],
       "uiResourceUri": null
     },
@@ -120413,27 +120937,30 @@
     {
       "name": "update_google_ads_campaign",
       "title": "Update Google Ads campaign",
-      "description": "Pause or enable a campaign, or change its daily budget. A shared budget’s new amount applies to every campaign on it. Enabling or raising a budget can increase spend. budget_id comes from get_google_ads_campaign.",
+      "description": "Pause or enable a campaign, or change its daily budget or bidding. A shared budget’s new amount applies to every campaign on it. Enabling or raising a budget can increase spend. budget_id comes from get_google_ads_campaign.",
       "inputSchema": {
         "additionalProperties": false,
-        "oneOf": [
+        "allOf": [
           {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "budget_id"
-                  ]
-                },
-                {
-                  "required": [
-                    "daily_budget_micros"
-                  ]
-                }
+            "dependentRequired": {
+              "budget_id": [
+                "daily_budget_micros"
+              ],
+              "daily_budget_micros": [
+                "budget_id"
               ]
-            },
+            }
+          }
+        ],
+        "anyOf": [
+          {
             "required": [
               "status"
+            ]
+          },
+          {
+            "required": [
+              "bidding"
             ]
           },
           {
@@ -120444,6 +120971,65 @@
           }
         ],
         "properties": {
+          "bidding": {
+            "description": "MAXIMIZE_CONVERSIONS has no target CPA.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "MAXIMIZE_CLICKS",
+                      "MAXIMIZE_CONVERSIONS"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "cpc_bid_ceiling_micros": {
+                    "description": "Maximum CPC in account currency micros.",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "location": {
+                    "enum": [
+                      "ANYWHERE_ON_PAGE",
+                      "TOP_OF_PAGE",
+                      "ABSOLUTE_TOP_OF_PAGE"
+                    ],
+                    "type": "string"
+                  },
+                  "location_fraction_micros": {
+                    "description": "Share in micros: 750000 is 75%.",
+                    "maximum": 1000000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "enum": [
+                      "TARGET_IMPRESSION_SHARE"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "location",
+                  "location_fraction_micros",
+                  "cpc_bid_ceiling_micros"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "budget_id": {
             "description": "From get_google_ads_campaign; a shared budget changes every campaign on it.",
             "pattern": "^[0-9]+$",
@@ -120472,6 +121058,10 @@
               "PAUSED"
             ],
             "type": "string"
+          },
+          "validate_only": {
+            "description": "Google checks the change without making it.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -120483,9 +121073,94 @@
         "$defs": {},
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
+          "bidding": {
+            "additionalProperties": true,
+            "description": "Google’s bidding settings after the change, as get_google_ads_campaign reads them; null when validate_only.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "budget_id": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "campaign": {
+            "additionalProperties": false,
+            "description": "What Google reports after the change; null when validate_only.",
+            "properties": {
+              "bidding_strategy_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "budget_campaign_ids": {
+                "description": "Every campaign not removed that uses this budget.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "budget_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "budget_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "campaign_id": {
+                "type": "string"
+              },
+              "daily_budget_micros": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "portfolio_strategy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "shared_budget": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "campaign_id",
+              "name",
+              "status",
+              "bidding_strategy_type",
+              "portfolio_strategy",
+              "budget_id",
+              "budget_name",
+              "daily_budget_micros",
+              "shared_budget",
+              "budget_campaign_ids"
+            ],
+            "type": [
+              "object",
               "null"
             ]
           },
@@ -120503,6 +121178,9 @@
               "string",
               "null"
             ]
+          },
+          "validate_only": {
+            "type": "boolean"
           }
         },
         "required": [

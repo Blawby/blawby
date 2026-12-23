@@ -1126,6 +1126,7 @@
   "cms.request_money": "お金をリクエスト",
   "cms.request_from": "リクエスト先",
   "cms.request_money_amount_help": "上限は{value_1}です。最も古い未払い分から充当されます。",
+  "cms.request_money_minimum_help": "Stripe の最低請求額は {value_1} です。",
   "cms.request_money_autopay_help": "期限が来ている全額をリクエストすると、以降の家賃を期日に請求することをStripeに承認するようゲストに依頼します。",
   "cms.how_much_would_you_like_to_request_from_value_1": "{value_1}さんにいくらリクエストしますか？",
   "cms.amount_value_1": "金額（{value_1}）",

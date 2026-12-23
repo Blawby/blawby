@@ -1091,6 +1091,7 @@
   "cms.request_money": "申請收款",
   "cms.request_from": "收款對象",
   "cms.request_money_amount_help": "最多 {value_1}。優先支付最早的欠款。",
+  "cms.request_money_minimum_help": "Stripe 的最低收款金額為 {value_1}。",
   "cms.request_money_autopay_help": "如果申請包含所有到期款項，也會請房客授權 Stripe 在到期日收取之後的租金。",
   "cms.how_much_would_you_like_to_request_from_value_1": "您想向{value_1}申請多少？",
   "cms.amount_value_1": "金額（{value_1}）",

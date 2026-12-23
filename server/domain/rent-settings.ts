@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { execute, queryFirst, type DbClient } from '~/server/db'
+import { execute, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
 import { rentScheduleSchema } from '~/shared/stay-installments'
 import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
@@ -20,6 +20,9 @@ export const rentSettingsSchema = z.object({
     /** The money the invitation asked for now, and what the stay had paid when it did. */
     requested_minor: z.number().int().positive().optional(),
     requested_paid_minor: z.number().int().optional(),
+    /** The key it was requested under, and what it pays toward. */
+    requested_key: z.string().optional(),
+    requested_covers: z.array(z.object({ period_start: z.string().nullable(), label: z.string() })).optional(),
     stopping_at: z.string().optional(),
   }).optional(),
 })
@@ -69,16 +72,24 @@ export async function rentReviewKey(version: number, periods: NonNullable<Return
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export async function writeRentSetting(db: DbClient, input: {
+type RentSettingWrite = {
   organizationId: string; bookingId: string; version: number; key: keyof RentSettings;
   value: NonNullable<RentSettings[keyof RentSettings]> | null; expectedSession?: string | null
-}) {
+}
+
+/** One setting's write, for the batch of the operation it belongs to. It changes no row once the reservation has changed. */
+export function rentSettingQuery(input: RentSettingWrite): BatchQuery {
   const key = '$.' + input.key
-  const result = await execute(db, `UPDATE bookings SET rent_settings_json=CASE WHEN ? IS NULL
+  return { query: `UPDATE bookings SET rent_settings_json=CASE WHEN ? IS NULL
     THEN json_remove(coalesce(rent_settings_json,'{}'), ?) ELSE json_set(coalesce(rent_settings_json,'{}'), ?, json(?)) END
     WHERE organization_id=? AND id=? AND version=? AND status='confirmed'
     ${input.expectedSession === undefined ? '' : "AND json_extract(rent_settings_json,'$.autopay.session_id') IS ?"}`,
-  [input.value === null ? null : JSON.stringify(input.value), key, key, JSON.stringify(input.value),
-    input.organizationId, input.bookingId, input.version, ...(input.expectedSession === undefined ? [] : [input.expectedSession])])
+  params: [input.value === null ? null : JSON.stringify(input.value), key, key, JSON.stringify(input.value),
+    input.organizationId, input.bookingId, input.version, ...(input.expectedSession === undefined ? [] : [input.expectedSession])] }
+}
+
+export async function writeRentSetting(db: DbClient, input: RentSettingWrite) {
+  const { query, params } = rentSettingQuery(input)
+  const result = await execute(db, query, params)
   if (result.meta.changes !== 1) throw new HTTPError({ statusCode: 409, message: 'The reservation changed. Reload it and try again.' })
 }

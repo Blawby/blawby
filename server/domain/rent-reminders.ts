@@ -101,7 +101,9 @@ export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, orga
     const date = localDateAt(new Date(stripe.scheduled_at * 1000), state.stay.timezone)
     payment = `Stripe has scheduled an automatic payment of ${amount} for ${formatCalendarDate(date, 'en', { month: 'long', day: 'numeric', year: 'numeric' })}. No payment is needed now.`
   } else if (stripe?.pay_url) {
-    payment = `${amount} ${tense} ${due}. Pay your rent through Stripe:\n${stripe.pay_url}`
+    // The month is part of money already requested: that request's page is the one way to pay it.
+    const pay = stripe.requested_minor ? `Pay the ${formatMinorAmount(stripe.requested_minor, state.stay.currency, 'en')} requested` : 'Pay your rent'
+    payment = `${amount} ${tense} ${due}. ${pay} through Stripe:\n${stripe.pay_url}`
   }
   return `Rent for ${state.booking.home_name}\n\n${payment}\n\nTurn off rent reminders:\n${url.href}`
 }

@@ -5,7 +5,7 @@ import { depositReceivedSql } from '~/server/domain/deposits'
 import { bookingDay } from '~/server/domain/requests'
 import type { StayLedgerPeriod, StayOnlinePayment, StayPayment } from '~/server/domain/stays'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
-import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
+import { currencyFractionDigits, isCurrencyCode, stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
 import { depositLabel } from '~/shared/deposits'
 import type { ProductKind } from '~/shared/product-details'
 import { contractualRentPeriods, enteredStayInstallments, rentDueOn, rentProjectionEnd, rentScheduleSchema, type RentSchedule, type StayInstallment } from '~/shared/stay-installments'
@@ -435,26 +435,39 @@ export interface RequestableMoney {
   /** The rent or balance due to date, oldest first, and its sum: what a request asks for unless the host changes it. */
   due: Due[]
   due_minor: number
-  /** Everything still owed on the stay, due or not: the most a request may ask for. */
+  /** Everything still owed that Stripe does not already charge on the authorized payment method, due or not: the most a request may ask for. */
   owed_minor: number
+  /** Stripe's minimum charge amount. Less than this owed cannot be requested. */
+  minimum_minor: number
+  /** Stripe accepts only multiples of this: ten in a three-decimal currency. */
+  step_minor: number
   currency: CurrencyCode
   /** Later months remain at a monthly rate and Stripe does not collect them yet. */
   autopay: boolean
 }
 
-type RequestSettings = { autopay?: { activated_at?: string; requested_minor?: number }; rent_schedule?: { stopped_on?: string } }
+type RequestSettings = { autopay?: { activated_at?: string; period_start: string; requested_minor?: number }; rent_schedule?: { stopped_on?: string } }
+
+/** When Stripe charges an authorized payment method for a month: 9:00 on its due date, in the home's clock. */
+export const rentChargedAt = (dueOn: string, timezone: string) => localDateTimeToInstant(dueOn, '09:00', timezone, 'compatible').getTime()
 
 /** Null for a stay paid through its own checkout, and when nothing is due. */
 export function requestableMoney(row: UnpaidRow, now = new Date()): RequestableMoney | null {
   if (row.unit !== 'nights' || row.installments_json || !isCurrencyCode(row.currency)) return null
   const today = localDateAt(now, row.timezone)
-  const owed = bookingDues(row, row, now).filter(due => due.reason !== 'deposit')
+  const { autopay, rent_schedule: schedule } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
+  const dues = bookingDues(row, row, now).filter(due => due.reason !== 'deposit')
+  // Money requested pays the oldest month first, so it stops before the first month autopay still has to charge.
+  const charged = autopay?.activated_at ? dues.findIndex(due => due.period_start !== null && due.period_start >= autopay.period_start && rentChargedAt(due.due_on, row.timezone) > now.getTime()) : -1
+  const owed = charged < 0 ? dues : dues.slice(0, charged)
   const due = owed.filter(entry => entry.due_on <= today)
   if (!due.length) return null
-  const sum = (dues: Due[]) => dues.reduce((total, entry) => total + entry.owed_minor, 0)
-  const { autopay, rent_schedule: schedule } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
+  // https://docs.stripe.com/currencies#three-decimal
+  const step = currencyFractionDigits(row.currency) === 3 ? 10 : 1
+  const sum = (entries: Due[]) => Math.floor(entries.reduce((total, entry) => total + entry.owed_minor, 0) / step) * step
   return {
     reason: due[0]!.reason === 'rent' ? 'rent' : 'balance', due, due_minor: sum(due), owed_minor: sum(owed), currency: row.currency,
+    minimum_minor: Math.max(stripeMinimumCharge(row.currency), step), step_minor: step,
     autopay: Boolean(row.monthly_rate_minor && !autopay?.activated_at && !schedule?.stopped_on && owed.some(entry => entry.reason === 'rent' && entry.due_on > today)),
   }
 }

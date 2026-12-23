@@ -18,7 +18,7 @@ import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { currencySymbol } from '~/server/utils/offering-setup'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
-import { isCurrencyCode, currencyFractionDigits, stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
+import { isCurrencyCode, currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -259,11 +259,11 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       return form(t('request_money'), [
         { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: t('amount_value_1', { value_1: currency }), placeholder: t('amount_value_1', { value_1: currency }),
           kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(ask.due_minor, currency),
-          min: Math.min(stripeMinimumCharge(currency), ask.owed_minor), max: ask.owed_minor,
-          // What the amount covers, then its bounds.
+          min: ask.minimum_minor, max: ask.owed_minor,
+          // What the amount covers, then its bounds. Less owed than Stripe's minimum leaves no amount that can be sent.
           note: [...ask.due.map(due => ask.reason === 'rent' && due.period_start && due.period_end
             ? t('value_1_value_2_left', { value_1: formatCalendarRange(due.period_start, due.period_end, locale), value_2: formatMinorAmount(due.owed_minor, currency, locale) }) : due.label),
-          [t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) }), ...(ask.autopay ? [t('request_money_autopay_help')] : [])].join(' ')].join('\n') },
+          [...(ask.owed_minor < ask.minimum_minor ? [t('request_money_minimum_help', { value_1: formatMinorAmount(ask.minimum_minor, currency, locale) })] : [t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) })]), ...(ask.autopay && ask.owed_minor >= ask.minimum_minor ? [t('request_money_autopay_help')] : [])].join(' ')].join('\n') },
         { key: 'note', section_heading: t('note'), label: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: '', rows: 5, max_length: 1000,
           character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true },
       ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },

@@ -44,7 +44,7 @@ import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/ca
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
-import { deleteSessionPayment, dispatchStayCheckoutDeadlines, readHomeCalendar, recordSessionPayment, requestStayMoney } from '../../server/domain/stays.ts'
+import { deleteSessionPayment, dispatchStayCheckoutDeadlines, readHomeCalendar, recordSessionPayment, recordStayPayment, requestStayMoney } from '../../server/domain/stays.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
@@ -56,7 +56,7 @@ import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, p
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { configureRentReminders, rentReminderMessage, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
+import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
 import { inviteRentAutopay, openStayRentInvoice, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
 import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
@@ -1632,10 +1632,10 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
  } finally { await runtime.dispose() }
 })
 
-test('money requested for a hand-entered lease pays its oldest month first, and a request for everything due authorizes the later months', { timeout: 120_000 }, async t => {
+/** A five-month lease entered by hand: three months due, two to come, with Stripe answering for the business's account. */
+async function handEnteredLease(t: TestContext) {
  const { db, runtime, env: bootEnv } = await boot()
- try {
-  const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_proof', STRIPE_PAYMENTS_METHOD_CONFIGURATION: 'pmc_proof' } as CloudflareEnv
+  const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_proof', STRIPE_PAYMENTS_METHOD_CONFIGURATION: 'pmc_proof' } as CloudflareEnv
   const first = new Date()
   first.setUTCDate(1)
   const day = (offset: number) => new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + offset, 1)).toISOString().slice(0, 10)
@@ -1654,18 +1654,10 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
      payload: threadPayloadForGuest({ name: 'Tenant', email: 'tenant@mail-fixture.blawby.com' }), created_at: NOW }).map(write => db.prepare(write.query).bind(...write.params)),
   ])
   await writeExistingPaymentTasks(db, ORG, { write: true })
-  const card = async () => {
-   const plan = prepareToday({ slug: 'payments', userId: 'host', range: 'today', now: new Date(), staffAccessWrites: false, presentation: { env, event: new H3Event(new Request('https://proof.example/')) } })
-   const { action, to } = (await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).cards.find(entry => entry.id === `unpaid:${bookingId}`)!
-   return { title: action.title, detail: action.detail, to }
-  }
-  const editor = `/dashboard/payments/bookings/${bookingId}/payment`
-  assert.deepEqual(await card(), { title: 'Set up payments', detail: '$3,000 to collect', to: '/dashboard/payments/payments' })
-  await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,fee_mode,stripe_refreshed_at,created_at,updated_at) VALUES('ask-account',?,'acct_seller',0,'US','ready','active','standard',?,?,?)").bind(ORG, NOW, NOW, NOW).run()
-  assert.deepEqual(await card(), { title: 'Request money', detail: '$3,000 to collect', to: `${editor}?rent_action=request` })
-
+  const connectStripe = () => db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,fee_mode,stripe_refreshed_at,created_at,updated_at) VALUES('ask-account',?,'acct_seller',0,'US','ready','active','standard',?,?,?)").bind(ORG, NOW, NOW, NOW).run()
   type Invoice = { id: string; status: string; amount: number; fee: number; collection_method: string; auto_advance: boolean; at: number | null; metadata: Record<string, string> }
   const invoices = new Map<string, Invoice>()
+  const refusal = { message: '' }
   const sessions = new Map<string, { id: string; status: string; metadata: Record<string, string> }>()
   const metadataOf = (body: URLSearchParams) => Object.fromEntries([...body].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]))
   const sessionBody = (session: { id: string; status: string; metadata: Record<string, string> }) => ({ ...session, mode: 'setup', customer: 'cus_ask', setup_intent: 'seti_ask', livemode: false, url: `https://checkout.stripe.com/c/setup/${session.id}` })
@@ -1676,6 +1668,7 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
    const body = new URLSearchParams(String(init?.body ?? ''))
    const [, , resource, id, action] = request.pathname.split('/')
    if (resource === 'customers') return Response.json({ id: 'cus_ask' })
+   if (resource === 'invoiceitems' && refusal.message) return Response.json({ error: { type: 'invalid_request_error', message: refusal.message } }, { status: 400 })
    if (resource === 'invoiceitems') { invoices.get(body.get('invoice')!)!.amount = Number(body.get('amount')); return Response.json({ id: 'ii_ask' }) }
    if (resource === 'setup_intents') return Response.json({ id: 'seti_ask', status: 'succeeded', customer: 'cus_ask', payment_method: 'pm_ask' })
    if (resource === 'checkout') {
@@ -1713,7 +1706,28 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   const months = async () => (await rentState(db, ORG, bookingId))!.periods.map(period => period.paid_minor)
   const messages = async () => (await db.prepare("SELECT body FROM messages WHERE conversation_id='ask-conversation' AND dedupe_key LIKE '%:money-request:%' ORDER BY created_at, id").all<{ body: string }>()).results.map(row => row.body)
 
-  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'too-much', amount_minor: 500001 }), /\$0\.50 to \$5,000\.00/)
+  const authorize = async (id: string) => {
+   sessions.get(id)!.status = 'complete'
+   for (const event of [`evt_${id}`, `evt_${id}_again`]) await processPaymentEvent(db, getStripe(env), { id: event, type: 'checkout.session.completed', livemode: false, account: 'acct_seller', data: { object: sessionBody(sessions.get(id)!) } } as unknown as Stripe.Event, env)
+  }
+  return { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, refusal, pay, authorize, access, owed, months, messages }
+}
+
+test('money requested for a hand-entered lease pays its oldest month first, and a request for everything due authorizes the later months', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, pay, authorize, access, owed, months, messages } = await handEnteredLease(t)
+ try {
+  const card = async () => {
+   const plan = prepareToday({ slug: 'payments', userId: 'host', range: 'today', now: new Date(), staffAccessWrites: false, presentation: { env, event: new H3Event(new Request('https://proof.example/')) } })
+   const { action, to } = (await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).cards.find(entry => entry.id === `unpaid:${bookingId}`)!
+   return { title: action.title, detail: action.detail, to }
+  }
+  const editor = `/dashboard/payments/bookings/${bookingId}/payment`
+  assert.deepEqual(await card(), { title: 'Set up payments', detail: '$3,000 to collect', to: '/dashboard/payments/payments' })
+  await connectStripe()
+  assert.deepEqual(await card(), { title: 'Request money', detail: '$3,000 to collect', to: `${editor}?rent_action=request` })
+
+  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'too-much', amount_minor: 500001 }), /at most \$5,000\.00/)
+  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'too-little', amount_minor: 49 }), /minimum charge amount is \$0\.50/)
   assert.equal(invoices.size, 0)
 
   // Part of what is due: one plain link, sent once however often the send is repeated.
@@ -1740,8 +1754,7 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   assert.match((await messages()).find(body => body !== part)!, /https:\/\/checkout\.stripe\.com\/c\/setup\/cs_1/)
   assert.deepEqual(await owed(), [{ owed: 150000, requested: 150000 }])
   assert.equal(invoices.size, 1, 'nothing is charged before the tenant authorizes it')
-  sessions.get('cs_1')!.status = 'complete'
-  for (const id of ['evt_ask', 'evt_ask_again']) await processPaymentEvent(db, getStripe(env), { id, type: 'checkout.session.completed', livemode: false, account: 'acct_seller', data: { object: sessionBody(sessions.get('cs_1')!) } } as unknown as Stripe.Event, env)
+  await authorize('cs_1')
   const collected = [...invoices.values()].slice(1).map(invoice => [invoice.collection_method, invoice.status, invoice.amount, invoice.at && new Date(invoice.at * 1000).toISOString().slice(0, 10)])
   assert.deepEqual(collected, [['charge_automatically', 'open', 150000, null], ['charge_automatically', 'draft', 100000, day(1)], ['charge_automatically', 'draft', 100000, day(2)]])
   await pay('in_2')
@@ -1749,6 +1762,65 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   assert.deepEqual(await owed(), [])
   assert.deepEqual([...invoices.values()].slice(2).map(invoice => invoice.status), ['draft', 'draft'])
   assert.deepEqual((await db.prepare("SELECT status, count(*) AS n FROM tasks WHERE subject_id=? GROUP BY status ORDER BY status").bind(bookingId).all()).results, [{ status: 'done', n: 3 }, { status: 'open', n: 2 }])
+ } finally { await runtime.dispose() }
+})
+
+test('a month of a stay has one open way to pay it at a time', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, refusal, pay, authorize, access, owed, months, messages } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  const ask = (idempotency_key: string, amount_minor?: number) => requestStayMoney(db, env, access, bookingId, { idempotency_key, amount_minor })
+  const open = () => [...invoices.values()].filter(invoice => invoice.status === 'open').map(invoice => [invoice.id, invoice.amount])
+  const remind = (month: string) => rentReminderMessage(db, env, ORG, bookingId, `${rentReminderPrefix(bookingId)}${month}:3`, new Date().toISOString())
+  const settings = async (value: Record<string, unknown>) => db.prepare("UPDATE bookings SET rent_settings_json=json_patch(coalesce(rent_settings_json,'{}'),?) WHERE id=?").bind(JSON.stringify(value), bookingId).run()
+
+  // Stripe refuses the invoice: nothing is asked of the guest, and the stay takes a payment made outside Stripe.
+  refusal.message = 'Invalid amount'
+  await assert.rejects(ask('refused', 250000), /Invalid amount/)
+  refusal.message = ''
+  assert.deepEqual(await owed(), [{ owed: 300000, requested: null }])
+  assert.deepEqual(await messages(), [])
+  await recordStayPayment(db, env, access, bookingId, { idempotency_key: 'cash', amount_minor: 100000, method: 'cash', paid_on: day(-2), period_start: day(-2) })
+  assert.deepEqual(await months(), [100000, 0, 0, 0, 0])
+  assert.deepEqual(open(), [])
+
+  // A reminder's link for a month, then a request that covers it: the request takes its place, and the next reminder carries the request.
+  await settings({ collection_start: day(-1), reminders_enabled_at: NOW })
+  assert.match((await remind(day(0)))!, /Pay your rent through Stripe/)
+  const [[link] = []] = open()
+  // A guest who cannot be reached: the link they already have stays open.
+  await db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email',NULL) WHERE id='ask-conversation'").run()
+  await assert.rejects(ask('unreachable', 150000), /no email or Blawby account/)
+  assert.deepEqual(open(), [[link, 100000]])
+  await db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email','tenant@mail-fixture.blawby.com') WHERE id='ask-conversation'").run()
+  await ask('both', 150000)
+  assert.equal(invoices.get(link as string)!.status, 'void')
+  const [[request] = [], ...others] = open()
+  assert.deepEqual(others, [])
+  assert.match((await remind(day(0)))!, new RegExp(`Pay the \\$1,500\\.00 requested through Stripe:\\nhttps://invoice\\.stripe\\.com/i/${request}`))
+  await assert.rejects(openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(0), sendKey: null }), /already requested/)
+  assert.deepEqual(open(), [[request, 150000]])
+
+  // The same key returns the request it made, unpaid or paid, and never makes another.
+  const made = invoices.size
+  assert.equal((await ask('both')).amount_minor, 150000)
+  await pay(request as string)
+  assert.deepEqual((await ask('both', 150000)).covers.length, 2)
+  await assert.rejects(ask('both', 50000), /another amount/)
+  assert.equal(invoices.size, made)
+  assert.deepEqual(await months(), [100000, 100000, 50000, 0, 0])
+
+  // Autopay charges the later months: a request asks for what it will not, and leaves its invoices alone.
+  const review = (await rentState(db, ORG, bookingId))!
+  await inviteRentAutopay(db, env, { organizationId: ORG, bookingId, periodStart: day(1), idempotencyKey: 'later-months', reviewKey: await rentReviewKey(review.booking.version, review.periods) })
+  await authorize('cs_1')
+  const scheduled = () => [...invoices.values()].filter(invoice => invoice.auto_advance).map(invoice => [invoice.status, invoice.amount])
+  assert.deepEqual(scheduled(), [['draft', 100000], ['draft', 100000]])
+  await assert.rejects(ask('later-too', 50001), /at most \$500\.00/)
+  assert.deepEqual([(await ask('overdue')).amount_minor, (await owed())[0]], [50000, { owed: 50000, requested: 50000 }])
+  await pay([...invoices.keys()].at(-1)!)
+  assert.deepEqual(await months(), [100000, 100000, 100000, 0, 0])
+  assert.deepEqual(scheduled(), [['draft', 100000], ['draft', 100000]])
  } finally { await runtime.dispose() }
 })
 

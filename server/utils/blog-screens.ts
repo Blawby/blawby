@@ -21,7 +21,7 @@ import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
 /** An article's settings sheet, the check before it is published, and the editor each of their rows opens: `article_field` by the path each is at. */
-const ARTICLE_SETTINGS = ['settings', 'publish', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords'] as const
+const ARTICLE_SETTINGS = ['settings', 'publish', 'cover', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords'] as const
 type ArticleSetting = typeof ARTICLE_SETTINGS[number]
 type CategoryTrees = Record<string, ReturnType<typeof readArticleCategories>>
 type Author = { id: string; name: string }
@@ -212,14 +212,13 @@ function articleSettingsDocument(event: H3Event, slug: string, organization: Das
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const here = `${articleBase(slug)}/${encodeURIComponent(post.id)}`
   const { row, ...rows } = articleRows(locale, slug, post, collection, 'settings')
-  const first = articleBlocksOf(post)[0]
-  const cover = first?.type === 'image' ? mediaStillUrl(first.media?.find(item => item.slot === 'media') as Parameters<typeof mediaStillUrl>[0]) ?? null : null
+  const cover = post.cover ? mediaStillUrl(post.cover) ?? null : null
   const others = languages.filter(language => !language.is_source)
   const source = languages.find(language => language.is_source)
   if (!source) throw new Error(`Organization ${organization.id} has no source language`)
   const sourceName = new Intl.DisplayNames([locale], { type: 'language' }).of(source.locale)!
   return { title: t('article'), presentation: dashboardPresentation, fields: [], row_style: 'values', groups: [{ id: 'main', label: '' }], rows: [
-    { id: 'cover', group: 'main', label: t('cover_photo'), image: cover, value: t(cover ? 'change' : 'add_photo'), to: `${here}?editMode=cover` },
+    row('cover', t('cover_photo'), t(cover ? 'change' : 'add_photo'), { image: cover }),
     post.status === 'published' ? { id: 'status', group: 'main', label: t('status'), value: t('published') } : row('publish', t('status'), t('draft'), { id: 'status' }),
     rows.visibility,
     ...articleView(organization, post, env) ? [{ id: 'preview', group: 'main', label: t('preview'), value: t('open'), to: here + PREVIEW }] : [],
@@ -256,7 +255,7 @@ function articleSettingDocument(event: H3Event, slug: string, organization: Dash
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const back = `${articleBase(slug)}/${encodeURIComponent(post.id)}/${from}`
-  const title = { visibility: 'visibility', slug: 'url_slug', author: 'authoring_author', category: 'category', excerpt: 'excerpt', 'seo-keywords': 'seo_keywords' }[setting]
+  const title = { cover: 'cover_photo', visibility: 'visibility', slug: 'url_slug', author: 'authoring_author', category: 'category', excerpt: 'excerpt', 'seo-keywords': 'seo_keywords' }[setting]
   return { title: t(title), presentation: dashboardPresentation, back_to: back, fields: settingFields(locale, slug, organization, post, setting, collection, trees, authors), rows: [],
     save_label: t('save'), cancel_label: t('cancel'), error_messages: { SLUG_IN_USE: t('custom_link_taken'), ARTICLE_CHANGED: t('article_changed_by_someone_else') }, desktop_cancel: true, require_valid_save: true,
     commit: { kind: 'submit_request', path: `${articleApi(organization)}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at }, return_to: back, refresh_on_refusal: ['ARTICLE_CHANGED'] } }
@@ -279,6 +278,8 @@ function settingFields(locale: string, slug: string, organization: DashboardOrga
         choices: tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') })) },
     ]
   }
+  if (setting === 'cover') return [{ key: 'cover_asset_id', label: t('cover_photo'), kind: 'upload', value: post.cover?.asset_id ?? '', display_url: post.cover?.public_url ?? null, optional: true, empty_as_null: true,
+    upload: { ...photoUpload(locale, organization.id), choose_label: t('add_photo'), replace_label: t('change_photo') } }]
   if (setting === 'author') return [{ key: 'site_author_id', label: t('authoring_author'), kind: 'select', value: String(post.site_author_id ?? ''), optional: true, empty_as_null: true,
     choices: [{ value: '', label: t('no_author') }, ...authors.map(person => ({ value: person.id, label: person.name }))],
     add_choice: { path: `${articleApi(organization)}/authors`, label: t('add_author'), name_label: t('author_name'), response_key: 'author', max_length: 200 } }]

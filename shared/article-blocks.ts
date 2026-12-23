@@ -91,7 +91,6 @@ export function insertBlock(blocks: ArticleBlock[], index: number, type: Article
   const block = start(type)
   return withTrailingText(isEmptyText(blocks[index]) ? splice(blocks, index, 1, block) : splice(blocks, index + 1, 0, block))
 }
-export const addCoverBlock = (blocks: ArticleBlock[]): ArticleBlock[] => [create('image', STARTS.image()), ...blocks]
 export const addTextAfter = (blocks: ArticleBlock[], index: number): ArticleBlock[] => splice(blocks, index + 1, 0, text())
 
 /** Puts a block at the cursor of a text block: the text before it stays, and the text after it follows the new block. On an empty line the block takes its place. */

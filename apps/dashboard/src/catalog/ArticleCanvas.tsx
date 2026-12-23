@@ -8,7 +8,7 @@ import { DateTimeField, dateKind } from '../DateTimeField'
 import { DocumentSheet } from '../DocumentSheet'
 import { IconButton, OutlineButton, TextField, type Problem } from '../FormControls'
 import { Plus, X } from '../Glyphs'
-import { ARTICLE_INSERTS, addCoverBlock, addTextAfter, blockProblem, blockText, duplicateBlock, insertBlock, isEmptyText, isTextBlock, isTextShape, markdownData, mergeUp, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
+import { ARTICLE_INSERTS, addTextAfter, blockProblem, blockText, duplicateBlock, insertBlock, isEmptyText, isTextBlock, isTextShape, markdownData, mergeUp, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
@@ -37,13 +37,11 @@ function InsertTile({ ink, icon, label, onPress }: { ink: CatalogInk; icon: stri
 }
 
 /** An article written where it is read: its title and its blocks as they read on the page, each edited in place. */
-export default function ArticleCanvas({ field, value, title, change, controls, cover, during, host, disabled, source, problem, refused, ink, failed }: {
+export default function ArticleCanvas({ field, value, title, change, controls, during, host, disabled, source, problem, refused, ink, failed }: {
   field: CatalogField & { article_blocks: NonNullable<CatalogField['article_blocks']>; upload: NonNullable<CatalogField['upload']> }
   value: string; title: { value: string; change(next: string): void; problem?: Problem }; change(next: string): void; host: DashboardHost; disabled: boolean
   /** Tells the bar over the page what it can do here. */
   controls(next: EditorControls | undefined): void
-  /** Opened to change the cover: the picture the article begins with is chosen, and this is told once it is. */
-  cover?(): void
   /** Runs an upload the article's save waits for. */
   during(run: () => Promise<void>): Promise<void>
   /** The blocks edited as their Markdown source, by key: what the rich editor cannot keep. */
@@ -113,16 +111,6 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
   })
   const show = (key: string) => { if (web) (sections.current.get(key) as unknown as HTMLElement | undefined)?.scrollIntoView({ block: 'center' }) }
   useEffect(() => { if (refused) show(refused.key) }, [refused])
-  useEffect(() => {
-    if (!cover) return
-    if (latest.current[0]?.type !== 'image') apply(addCoverBlock(latest.current))
-    const key = keyOf(latest.current[0]!)
-    wanted.current = { key }
-    setSelected(key)
-    show(key)
-    // The apps would draw the screen again for the address without it, and lose the block just added.
-    if (web) cover()
-  }, [Boolean(cover)])
 
   // The tools' row moves from over one block to over another: the page scrolls by as much, so the block pressed stays under the pointer.
   const held = useRef<{ body: Element; top: number }>(undefined)
@@ -304,7 +292,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
       if (!picture) return photoBox(key, 'image', pick)
       return <View style={{ gap: 12 }}>
         <View>
-          {url ? <Image source={{ uri: url }} accessibilityLabel={canvas.block_labels.image} resizeMode={index === 0 ? 'cover' : 'contain'} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12 }} />
+          {url ? <Image source={{ uri: url }} accessibilityLabel={canvas.block_labels.image} resizeMode="contain" style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12 }} />
             : <View style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Text style={muted}>{labels.photo_not_ready}</Text></View>}
           {picture.kind === 'video' ? <VideoMark ink={ink} /> : null}
           {active ? <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} onPress={() => set([])} ink={ink} /></View> : null}

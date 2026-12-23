@@ -151,10 +151,13 @@ function mediaFreeBlockData(type: ContentBlockType, value: unknown, field: strin
   // field on the page.
   if (type === 'markdown') {
     if (typeof data.markdown !== 'string') badRequest(`${field}.markdown is required`)
+    const markdown: string = data.markdown
+    // Left out, the mode follows the text: tables and raw HTML open in source.
+    if (data.editor_mode === undefined) data = { ...data, editor_mode: markdownRequiresSourceMode(markdown) ? 'source' : 'rich' }
     if (data.editor_mode !== 'rich' && data.editor_mode !== 'source') {
       badRequest(`${field}.editor_mode must be rich or source`)
     }
-    if (data.editor_mode === 'rich' && markdownRequiresSourceMode(data.markdown)) {
+    if (data.editor_mode === 'rich' && markdownRequiresSourceMode(markdown)) {
       badRequest(`${field} uses markdown tables or raw HTML, which require editor_mode source`)
     }
   }

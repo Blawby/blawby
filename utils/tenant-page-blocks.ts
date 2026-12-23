@@ -284,10 +284,9 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
   markdown: blockDefinitionWithMetadata('markdown', platformText(locale, 'cms_metadata.registry.text_71988c'), 'i-lucide-text', platformText(locale, 'cms_metadata.registry.paragraphs_lists_and_links_4dbffc'), ALL_RECIPES, {
     title: text(platformText(locale, 'cms.title')),
     markdown: { kind: 'markdown', label: platformText(locale, 'cms_metadata.registry.text_71988c'), required: true, section: 'content' },
-    // The writer requires this; it was declared nowhere, so nothing could tell
-    // an author or an assistant that a text block must name its editor mode.
+    // Left out, the writer takes it from the text: source for tables or raw HTML, otherwise rich.
     editor_mode: {
-      kind: 'enum', label: platformText(locale, 'cms_metadata.registry.editor_936a16'), required: true, translatable: false, section: 'content', default: 'rich',
+      kind: 'enum', label: platformText(locale, 'cms_metadata.registry.editor_936a16'), translatable: false, section: 'content', default: 'rich',
       options: [{ value: 'rich', label: platformText(locale, 'cms_metadata.registry.rich_text_650545') }, { value: 'source', label: platformText(locale, 'cms_metadata.registry.markdown_source_580118') }],
     },
   }, { accessibility: 'required', seo: 'inherited' }),

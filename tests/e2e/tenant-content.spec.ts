@@ -541,7 +541,7 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect(keywords).toHaveValue('')
 
       // The article is written in place: "/" puts a block at the cursor, the bar's + offers the blocks by name, and the keyboard moves the block it is on.
-      type Written = Post & { title: string; excerpt: string | null; updated_at: string; content_blocks: Array<{ id: string; type: string; data: Record<string, unknown>; media?: Array<{ asset_id: string }> }> }
+      type Written = Post & { title: string; excerpt: string | null; cover: { asset_id: string } | null; updated_at: string; content_blocks: Array<{ id: string; type: string; data: Record<string, unknown>; media?: Array<{ asset_id: string }> }> }
       const article = async () => await call('get_blog_post', { post_id: id! }) as Written
       const body = page.getByRole('textbox', { name: 'Article body', exact: true })
       const save = page.getByRole('button', { name: 'Save draft', exact: true })
@@ -655,6 +655,20 @@ for (const collection of ['blog', 'docs'] as const) {
       await settings.click()
       for (const name of ['Status Draft', 'Visibility Listed', 'Category Not set', 'Excerpt Not set', 'SEO keywords Not set']) await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
       if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-375.png', true)
+      if (collection === 'blog') {
+        // The cover is the article's own picture, set on its own screen and not a block of its text.
+        await row('cover').click()
+        await expect(page).toHaveURL(`${root}/${id}/cover`)
+        const cover = page.locator('#dashboard-panel-blog-article-cover')
+        await cover.getByRole('button', { name: 'Media library', exact: true }).click()
+        await page.getByRole('button', { name: 'The waiting room', exact: true }).click()
+        await cover.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(page).toHaveURL(`${root}/${id}/settings`)
+        await expect(row('cover')).toContainText('Change')
+        const covered = await article()
+        expect(covered.cover?.asset_id).toBe(tenant.media['family-gallery-2']!.id)
+        expect(covered.content_blocks.map(block => block.id)).toEqual(composed.content_blocks.map(block => block.id))
+      }
       await row('excerpt').click()
       await expect(page).toHaveURL(`${root}/${id}/excerpt`)
       // An article with no excerpt of its own is introduced by how it opens.

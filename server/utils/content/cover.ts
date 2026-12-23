@@ -1,13 +1,15 @@
+import type { DbClient } from '~/server/db'
+import { badRequest } from '~/server/utils/api-response'
+import { buildSingleMediaPlacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
+
 /**
- * An article's cover is its leading image block: the `image` block at position 0
- * of the document, whose asset sits in the block's own `media` placement.
+ * A document's cover is its `cover` picture: the one `cover` placement on the
+ * document, set by `cover_asset_id` on the article and page writes or by
+ * set_media. A translation has no cover of its own; it shows its source's.
  *
- * There is no second place to put a post's photo. The featured placement that
- * used to live on the document itself was the same picture under a second name,
- * and a post that held the asset in both printed it twice. Readers that need
- * the cover — hero, list cards, share metadata, social cards — all derive it
- * from the same leading block through these two fragments. A translation's
- * leading block is the one that translates the article's.
+ * The cover is drawn above an article's blocks, on its cards, in its email and
+ * on its share card. Nothing else is a cover: an image block is a picture in
+ * the text wherever it sits.
  */
 
 export interface CoverMedia {
@@ -25,19 +27,15 @@ export const COVER_SELECT =
   `cover_placement.asset_id AS cover_asset_id, cover_asset.public_url AS cover_public_url, cover_asset.thumbnail_url AS cover_thumbnail_url,
       cover_asset.kind AS cover_kind, cover_asset.alt_text AS cover_alt_text, cover_asset.width AS cover_width, cover_asset.height AS cover_height`
 
-/**
- * Joins the leading image block and its active asset for the document aliased
- * `document`. One block, by construction: the join is on the block's id, chosen
- * by a subquery, so a document whose rows disagree about position 0 still
- * yields one row rather than one per block.
- */
+/** The source document's id for the document aliased `document`: itself, or the root a translation represents. */
+export function coverOwnerSql(document: string) {
+  return `CASE WHEN ${document}.row_role = 'representation' THEN ${document}.root_id ELSE ${document}.id END`
+}
+
+/** Joins the cover placement and its active asset for the document aliased `document`. */
 export function coverJoinSql(document: string) {
-  return `LEFT JOIN content_blocks cover_block ON cover_block.id = (
-      SELECT lead.id FROM content_blocks lead
-         LEFT JOIN content_blocks source ON source.id = lead.source_block_id
-       WHERE lead.document_id = ${document}.id AND lead.parent_block_id IS NULL AND COALESCE(source.position, lead.position) = 0 AND lead.type = 'image'
-       ORDER BY lead.created_at, lead.id LIMIT 1)
-    LEFT JOIN media_placements cover_placement ON cover_placement.owner_type = 'content_block' AND cover_placement.owner_id = cover_block.id AND cover_placement.slot = 'media' AND cover_placement.sort_order = 0 AND cover_placement.status = 'active'
+  return `LEFT JOIN media_placements cover_placement ON cover_placement.owner_type = 'content_document' AND cover_placement.owner_id = ${coverOwnerSql(document)}
+      AND cover_placement.slot = 'cover' AND cover_placement.sort_order = 0 AND cover_placement.status = 'active'
     LEFT JOIN media_assets cover_asset ON cover_asset.id = cover_placement.asset_id AND cover_asset.status = 'active'`
 }
 
@@ -54,7 +52,7 @@ type CoverColumns = {
 const text = (value: unknown) => typeof value === 'string' ? value : null
 const size = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null
 
-/** Lifts the `cover_*` columns selected by `COVER_SELECT` into one `cover` value, or `null` when the post has no leading image. */
+/** Lifts the `cover_*` columns selected by `COVER_SELECT` into one `cover` value, or `null` when the document has no cover. */
 export function attachCoverMedia<T extends CoverColumns>(record: T): T & { cover: CoverMedia | null } {
   const {
     cover_asset_id: assetId, cover_public_url: publicUrl, cover_thumbnail_url: thumbnailUrl,
@@ -67,4 +65,15 @@ export function attachCoverMedia<T extends CoverColumns>(record: T): T & { cover
       ? { asset_id: assetId, public_url: text(publicUrl), thumbnail_url: text(thumbnailUrl), kind: text(kind), alt_text: text(altText), width: size(width), height: size(height) }
       : null,
   }
+}
+
+/** The document's cover set to one picture of the business, or cleared: `cover_asset_id` on an article or page write. */
+export async function documentCoverQueries(db: DbClient, input: { organizationId: string; documentId: string; assetId: string | null | undefined; now: string; current?: string | null }) {
+  if (input.assetId === undefined || input.assetId === (input.current ?? null)) return []
+  const assetId = input.assetId === null ? null : input.assetId.trim()
+  if (assetId === '') badRequest('cover_asset_id must name a picture, or be null to remove the cover')
+  if (assetId) await hydrateMediaPlacementRefs(db, { organizationId: input.organizationId, refs: [{ asset_id: assetId, slot: 'cover' }], allowedKinds: ['image'], fieldName: 'cover_asset_id' })
+  return buildSingleMediaPlacementQueries({ organizationId: input.organizationId,
+    placement: { owner_type: 'content_document', owner_id: input.documentId, slot: 'cover' },
+    media: assetId ? [{ asset_id: assetId }] : [], now: input.now })
 }

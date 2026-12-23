@@ -35,11 +35,10 @@
       </div>
     </header>
 
-    <!--
-      The cover is the article's leading image block — rendered below in the
-      hero position — so an article that opens with text has no cover, and there
-      is no second place a picture could be duplicated from.
-    -->
+    <!-- The cover is the article's own picture, above its text; a lead video takes its place on the page and it stays the share card. -->
+    <figure v-if="cover?.public_url && !leadVideo" class="mb-8" data-cover>
+      <img :src="cover.public_url" :alt="cover.alt_text ?? ''" class="aspect-video w-full rounded-2xl object-cover">
+    </figure>
 
     <slot name="before-content" />
 
@@ -52,13 +51,12 @@
         <component :is="`h${Math.max(2, Math.min(6, block.level || 2))}`" v-else-if="block.type === 'heading'" :id="`${headingAnchor(String(block.data.text || ''))}-${index}`" class="scroll-mt-28 text-2xl font-semibold">
           {{ block.data.text }}
         </component>
-        <!-- The leading image block is the article's cover: same footprint as the old hero, and the share card derives from it. -->
-        <figure v-else-if="block.type === 'image'" class="space-y-3" :data-cover="index === 0 ? '' : undefined">
-          <div v-if="blockMedia(block)[0]?.kind === 'video' && blockMedia(block)[0]?.public_url" :class="index === 0 ? 'aspect-video w-full overflow-hidden rounded-2xl' : 'max-h-[70vh]'">
-            <MediaPreview :item="{ url: String(blockMedia(block)[0]?.public_url), kind: 'video', poster: blockMedia(block)[0]?.thumbnail_url || undefined, alt: blockMedia(block)[0]?.alt_text || undefined }" :controls="reducedMotion === 'reduce'" :fill="index === 0" :class="index === 0 ? undefined : 'max-h-[70vh]'" />
+        <figure v-else-if="block.type === 'image'" class="space-y-3">
+          <div v-if="blockMedia(block)[0]?.kind === 'video' && blockMedia(block)[0]?.public_url" class="max-h-[70vh]">
+            <MediaPreview :item="{ url: String(blockMedia(block)[0]?.public_url), kind: 'video', poster: blockMedia(block)[0]?.thumbnail_url || undefined, alt: blockMedia(block)[0]?.alt_text || undefined }" :controls="reducedMotion === 'reduce'" class="max-h-[70vh]" />
           </div>
-          <img v-else-if="blockMedia(block)[0]?.public_url" :src="String(blockMedia(block)[0]?.public_url)" :alt="String(blockMedia(block)[0]?.alt_text ?? '')" :class="index === 0 ? 'aspect-video w-full rounded-2xl object-cover' : 'mx-auto max-h-[70vh] max-w-full object-contain'">
-          <div v-else class="flex min-h-48 items-center justify-center bg-black/5 text-sm opacity-70">{{ index === 0 ? t('cms.authoring_choose_a_cover_photo') : t('cms.authoring_choose_an_image') }}</div>
+          <img v-else-if="blockMedia(block)[0]?.public_url" :src="String(blockMedia(block)[0]?.public_url)" :alt="String(blockMedia(block)[0]?.alt_text ?? '')" class="mx-auto max-h-[70vh] max-w-full object-contain">
+          <div v-else class="flex min-h-48 items-center justify-center bg-black/5 text-sm opacity-70">{{ t('cms.authoring_choose_an_image') }}</div>
           <figcaption v-if="block.data.caption" class="text-center text-sm opacity-70">{{ block.data.caption }}</figcaption>
         </figure>
         <figure v-else-if="block.type === 'video'" class="space-y-3">
@@ -156,6 +154,7 @@ function subscribeBlock(block: BlogEditorBlock) {
 const props = withDefaults(defineProps<{
   title: string
   blocks: BlogEditorBlock[]
+  cover?: { public_url?: string | null; alt_text?: string | null } | null
   excerpt?: string | null
   publishedAt?: string | null
   updatedAt?: string | null
@@ -166,13 +165,12 @@ const props = withDefaults(defineProps<{
   showHeader?: boolean
   showMeta?: boolean
 }>(), {
-  excerpt: null, publishedAt: null, updatedAt: null, authorName: null, authorImage: null, organizationName: null,
+  cover: null, excerpt: null, publishedAt: null, updatedAt: null, authorName: null, authorImage: null, organizationName: null,
   site: 'tenant', showHeader: true, showMeta: true,
 })
 const authorInitials = computed(() => String(props.authorName || props.organizationName || 'A').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase())
 provideMediaPreviews(ref(false))
 const reducedMotion = usePreferredReducedMotion()
-const hasCover = computed(() => props.blocks[0]?.type === 'image')
 /**
  * A published article with a video leads with it, under the title: Google
  * indexes a video only on a watch page, one where the video is the main thing
@@ -182,7 +180,7 @@ const hasCover = computed(() => props.blocks[0]?.type === 'image')
 const leadIndex = computed(() => !props.showHeader ? -1 : props.blocks.findIndex(block => block.type === 'video'))
 const leadVideo = computed(() => props.blocks[leadIndex.value] ?? null)
 const shownBlocks = computed(() => props.blocks.map((block, index) => ({ block, index }))
-  .filter(({ index }) => leadIndex.value < 0 || (index !== leadIndex.value && !(index === 0 && hasCover.value))))
+  .filter(({ index }) => index !== leadIndex.value))
 function formatDate(value: string) { return formatTimestamp(value, registryLocale.value, 'UTC', { dateStyle: 'medium' }) }
 // At two hundred words a minute, from the words a reader reads: a transcript repeats the video, so it is not counted.
 const readMinutes = computed(() => {

@@ -261,10 +261,10 @@ export async function socialCardRefreshOwnersForPlacement(db: DbClient, placemen
         ? [{ owner_type: 'organization', owner_id: placement.owner_id }]
         : []
     case 'content_block': {
-      // Only a top-level block's own picture can be a document's leading
-      // picture. The home page is not a card of its own and is not the
-      // organization's either: that card draws the share image.
-      if (placement.slot !== 'media') return []
+      // Only a top-level block's own picture, or a gallery's first, can be a
+      // document's leading picture. The home page is not a card of its own and
+      // is not the organization's either: that card draws the share image.
+      if (placement.slot !== 'media' && placement.slot !== 'gallery') return []
       const document = await queryFirst<{ id: string }>(db, `
         SELECT d.id
           FROM content_blocks cb
@@ -276,9 +276,18 @@ export async function socialCardRefreshOwnersForPlacement(db: DbClient, placemen
       `, [placement.owner_id])
       return document ? [{ owner_type: 'content_document', owner_id: document.id }] : []
     }
+    case 'content_document': {
+      // A translation draws its source's cover, so a cover change redraws every language.
+      if (placement.slot !== 'cover') return []
+      const documents = await queryAll<{ id: string }>(db, `
+        SELECT d.id FROM content_documents d
+         WHERE (d.id = ? OR (d.row_role = 'representation' AND d.root_id = ?))
+           AND d.kind IN ('page','article','social_post') AND (d.kind != 'page' OR d.path != '/')
+      `, [placement.owner_id, placement.owner_id])
+      return documents.map(({ id }) => ({ owner_type: 'content_document' as const, owner_id: id }))
+    }
     case 'business_location':
     case 'product':
-    case 'content_document':
     case 'review':
       return CARD_PICTURE_SLOT[placement.owner_type] === placement.slot
         ? [{ owner_type: placement.owner_type, owner_id: placement.owner_id }]
@@ -352,18 +361,22 @@ async function readSocialCardSources(db: DbClient, owner: SocialCardOwner) {
     owners: {
       sql: `SELECT cb.id FROM content_blocks cb LEFT JOIN content_blocks source ON source.id = cb.source_block_id
         JOIN media_placements mp ON mp.owner_type = 'content_block' AND mp.owner_id = cb.id
-          AND mp.organization_id = ${organizationId.sql} AND mp.slot = 'media' AND mp.status = 'active'
+          AND mp.organization_id = ${organizationId.sql} AND mp.slot IN ('media', 'gallery') AND mp.status = 'active'
         JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
         WHERE cb.document_id = ? AND cb.parent_block_id IS NULL ORDER BY COALESCE(source.position, cb.position) LIMIT 1`,
       params: [owner.owner_id],
     },
+  }), mediaPlacementsQuery({
+    organizationId,
+    ownerType: 'content_document',
+    owners: { sql: "SELECT d.root_id FROM content_documents d WHERE d.id = ? AND d.row_role = 'representation'", params: [owner.owner_id] },
   }))
   if (isPlatformHome) queries.push({
     query: `SELECT cb.data_json FROM content_documents d JOIN content_blocks cb ON cb.document_id = d.id
       WHERE d.organization_id = ${organizationId.sql} AND d.kind = 'page' AND d.row_role = 'root'
         AND d.path = '/' AND cb.type = 'hero' AND cb.parent_block_id IS NULL ORDER BY cb.position LIMIT 1`,
   })
-  const [ownerRow, site, placements, brand, cards, extra] = await executeBatch(db, queries.map((statement, index) =>
+  const [ownerRow, site, placements, brand, cards, extra, sourceCover] = await executeBatch(db, queries.map((statement, index) =>
     index === 0 || index === 4 ? statement : {
       query: `WITH card_owner AS (${scope}) ${statement.query}`, params: [owner.owner_id, ...(statement.params ?? [])],
     }), { operation: 'Read the social card and its source media' })
@@ -376,7 +389,11 @@ async function readSocialCardSources(db: DbClient, owner: SocialCardOwner) {
     organization,
     ownerMedia: groupMediaPlacements(placements!.results).get(owner.owner_id) ?? [],
     organizationMedia: organization ? groupMediaPlacements(brand!.results).get(organization.id) ?? [] : [],
-    leadingMedia: isDocument ? [...groupMediaPlacements(extra!.results).values()].flat() : [],
+    // A document's pictures in the order its card prefers them: its cover (a translation's is its source's), then its first block's picture or gallery.
+    documentPictures: isDocument ? [
+      ...(sourceCover!.results.length ? [...groupMediaPlacements(sourceCover!.results).values()].flat() : groupMediaPlacements(placements!.results).get(owner.owner_id) ?? []).filter(item => item.slot === 'cover'),
+      ...[...groupMediaPlacements(extra!.results).values()].flat().filter(item => item.slot === 'media' || item.slot === 'gallery'),
+    ] : null,
     cards: cards!.results as StoredSocialCard[],
   }
 }
@@ -430,15 +447,16 @@ export async function refreshSocialCard(input: {
   // regenerate fails that write: the batch paths below record the failure.
   const { db, env, owner } = input
   const claimGuard = socialCardClaimGuard(input.claim)
-  const { ownerRecord, organization, ownerMedia, organizationMedia, leadingMedia, cards } = await readSocialCardSources(db, owner)
+  const { ownerRecord, organization, ownerMedia, organizationMedia, documentPictures, cards } = await readSocialCardSources(db, owner)
   if (!ownerRecord || !organization) return await clearSocialCard(input, cards, 'owner_not_found')
   if (owner.owner_type === 'business_location' && publicLocationIsProtected(ownerRecord.is_stay_location)) return await clearSocialCard(input, cards, 'private_location')
   const title = ownerRecord.title?.trim()
   const organizationName = organization.name?.trim() || null
   if (!title || !organizationName) return await clearSocialCard(input, cards, 'missing_content')
 
-  const source = leadingMedia.length
-    ? resolveOwnerPicture('content_block', leadingMedia, organizationMedia)
+  // A document's card: its cover, else its first picture, else the business's share image.
+  const source = documentPictures
+    ? resolveOwnerPicture('content_document', documentPictures.map(item => ({ ...item, slot: 'cover' })), organizationMedia)
     : resolveOwnerPicture(owner.owner_type, ownerMedia, organizationMedia)
   const logo = organizationMedia.find(item => item.slot === 'logo' && mediaStillUrl(item)) ?? null
   const current = ownerMedia.find(item => item.slot === 'social_card') ?? null

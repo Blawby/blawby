@@ -610,8 +610,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     const [path, query] = (to ?? '').split('?')
     if (own && (path === own || path!.startsWith(`${own}/`))) {
       // The browser goes on drawing this writing beside or under its own screens; the apps draw it again from the saved record.
-      const mode = new URLSearchParams(query).get('editMode')
-      return Platform.OS === 'web' && path === own && (!mode || mode === 'cover') || save(false, false, false, false)
+      return Platform.OS === 'web' && path === own && !new URLSearchParams(query).get('editMode') || save(false, false, false, false)
     }
     const kept = await confirm({ title: status.leave_title, description: status.leave_detail, confirmLabel: doc.save_label!, cancelLabel: status.discard })
     return kept === undefined ? false : !kept || resave.current(false, false, false, false)
@@ -1114,7 +1113,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
         : field.article_blocks && field.upload ? <EditorBoundary failed={cause => editorFailed(field.key, cause)}><Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-          <ArticleCanvas during={during} controls={setWriting} cover={new URLSearchParams(route?.split('?')[1]).get('editMode') === 'cover' ? () => { void host.openRoute({ to: route!.split('?')[0]!, presentation: 'page', replace: true }).catch((cause: unknown) => setFailure(say(cause))) } : undefined} refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
+          <ArticleCanvas during={during} controls={setWriting} refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
             title={{ value: draft[field.article_blocks.title_field] ?? '', change: next => change(canvasTitle!, next), problem: canvasTitle && problemOf(canvasTitle) }}
             source={{ keys: source, add: key => setSource(current => new Set(current).add(key)) }} failed={cause => editorFailed(field.key, cause)} />
         </Suspense></EditorBoundary>

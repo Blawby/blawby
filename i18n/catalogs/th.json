@@ -903,7 +903,6 @@
   "cms.choose_photos_or_drag_them_here": "เลือกรูปภาพหรือลากมาที่นี่",
   "cms.use_my_current_location": "ใช้ตำแหน่งปัจจุบันของฉัน",
   "cms.location_access_refused": "ไม่ได้รับอนุญาตให้เข้าถึงตำแหน่ง คุณยังค้นหาที่อยู่ได้",
-  "cms.location_pin_selected": "เลือกหมุดตำแหน่งแล้ว กรอกที่อยู่เพื่อดำเนินการต่อ",
   "cms.location_lookup_failed": "ไม่สามารถระบุตำแหน่งได้ โปรดค้นหาที่อยู่",
   "cms.permission_location": "ใช้ตำแหน่งของคุณเพื่อปักหมุดที่พักบนแผนที่",
   "cms.permission_photos": "เลือกรูปภาพเพื่อเพิ่มลงในธุรกิจของคุณ",

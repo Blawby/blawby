@@ -18,6 +18,7 @@ export function addressSearch(locale: string, targets: PlaceTargets, place: Part
   const t = (key: string) => platformText(locale, `cms.${key}`)
   return { key: 'address_search', label: t('stay_setup_address_search'), placeholder: t('stay_setup_address_search'), hide_label: true, kind: 'place', value: '', optional: true, display_only: true,
     place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details',
+      current_location: { label: t('use_my_current_location'), denied: t('location_access_refused'), failed: t('location_lookup_failed') },
       purpose: 'address', min_length: 3, attribution: 'Google Maps', targets,
       empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
       search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again'), ...place }, ...extra }
@@ -37,7 +38,7 @@ export function addressParts(locale: string, value: Partial<Record<AddressPart, 
 }
 
 /**
- * An address as every screen asks for it, following Airbnb: "Enter your address" searches, and the grouped box below it holds the address
+ * An address as every screen asks for it, following Airbnb: "Enter your address" searches, "Use my current location" finds the address there, and the grouped box below it holds the address
  * found or typed. A screen with no address yet shows only the search until a result is chosen or the address is entered manually.
  */
 export function addressFields(locale: string, options: {

@@ -4429,7 +4429,6 @@ export default {
     "choose_photos_or_drag_them_here": "Choose photos or drag them here",
     "use_my_current_location": "Use my current location",
     "location_access_refused": "Location access was declined; you can still search for your address.",
-    "location_pin_selected": "Your location pin is selected. Enter your street address to continue.",
     "location_lookup_failed": "Could not get your location. Search for your address.",
     "permission_location": "Use your location to place your home on the map.",
     "permission_photos": "Choose photos to add to your business.",

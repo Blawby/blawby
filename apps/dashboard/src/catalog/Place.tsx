@@ -1,7 +1,9 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
-import { Text, TextInput } from '../Typography'
+import { Text } from '../Typography'
+import { SearchField } from '../FormControls'
+import { Navigation } from '../ScreenGlyphs'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { readPin, writePin } from './pinShared'
@@ -51,15 +53,18 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
       if (request === latest.current) setSuggestions(response.suggestions as Suggestion[])
     } catch (cause) { if (request === latest.current) setFailure({ message: say(cause, 'read', place.search_failed_label), retry: () => { setFailure(undefined); setBusy(true); void search(input, ++latest.current) } }) } finally { if (request === latest.current) setBusy(false) }
   }
-  async function choose(suggestion: Suggestion) {
+  /** Fill the address from a suggestion, or from where the reader is: there the pin is their own position, and the search text stays. */
+  async function choose(suggestion: Suggestion | { latitude: number; longitude: number }) {
+    const here = 'latitude' in suggestion ? suggestion : null
+    const name = 'latitude' in suggestion ? text : suggestion.name
     const session = token.current ?? newRequestId()
     token.current = null
-    chosen.current = suggestion.name
+    chosen.current = name
     if (timer.current) clearTimeout(timer.current)
     const request = ++latest.current
-    setSuggestions(undefined); setFailure(undefined); setStreetless(false); setBusy(true); setText(suggestion.name)
+    setSuggestions(undefined); setFailure(undefined); setStreetless(false); setBusy(true); setText(name)
     try {
-      const details = await host.request(place.details_path, 'POST', { google_place_id: suggestion.google_place_id, session_token: session, purpose: place.purpose })
+      const details = await host.request(place.details_path, 'POST', { ...'latitude' in suggestion ? suggestion : { google_place_id: suggestion.google_place_id }, session_token: session, purpose: place.purpose })
       if (!isRecord(details)) throw new Said(place.details_failed_label)
       const address = isRecord(details.address) ? details.address : {}
       const lines = Array.isArray(address.addressLines) ? address.addressLines.map(String) : []
@@ -67,12 +72,14 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
       const complete = typeof address.regionCode === 'string' && Array.isArray(address.addressLines)
       if (!complete && !place.fields) throw new Said(place.no_address_label)
       const t = place.targets
-      const fill: Record<string, string> = { [field.key]: suggestion.name }
+      const fill: Record<string, string> = { [field.key]: name }
       if (t.country) fill[t.country] = typeof address.regionCode === 'string' ? address.regionCode : ''
       if (t.address) fill[t.address] = t.address_line_2 ? lines[0] ?? '' : lines.join(', ')
       if (t.address_line_2) fill[t.address_line_2] = lines.slice(1).join(', ')
-      if (t.name) fill[t.name] = suggestion.name
-      if (t.place_id) fill[t.place_id] = suggestion.google_place_id
+      if ('google_place_id' in suggestion) {
+        if (t.name) fill[t.name] = suggestion.name
+        if (t.place_id) fill[t.place_id] = suggestion.google_place_id
+      }
       if (t.city) fill[t.city] = typeof address.locality === 'string' ? address.locality : ''
       if (t.state) fill[t.state] = typeof address.administrativeArea === 'string' ? address.administrativeArea : ''
       if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
@@ -83,13 +90,14 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
         fill[t.latitude] = ''
         fill[t.longitude] = ''
       }
-      if (typeof details.latitude === 'number' && typeof details.longitude === 'number') {
-        const candidate = writePin(details.latitude, details.longitude)
+      const { latitude, longitude } = here ?? details
+      if (typeof latitude === 'number' && typeof longitude === 'number') {
+        const candidate = writePin(latitude, longitude)
         if (readPin(candidate)) {
           if (t.pin) fill[t.pin] = candidate
           if (t.latitude && t.longitude) {
-            fill[t.latitude] = String(details.latitude)
-            fill[t.longitude] = String(details.longitude)
+            fill[t.latitude] = String(latitude)
+            fill[t.longitude] = String(longitude)
           }
         }
       }
@@ -100,19 +108,17 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
     const control = place.current_location!
     setLocationMessage(''); setBusy(true)
     try {
-      if (!host.currentLocation) { setLocationMessage(control.failed); return }
-      const point = await host.currentLocation()
-      if (!point) { setLocationMessage(control.denied); return }
-      setValues({ [control.pin_field]: writePin(point.latitude, point.longitude) })
-      setLocationMessage(control.selected)
-      open()
+      const point = await host.currentLocation?.()
+      if (point) await choose(point)
+      else setLocationMessage(point === null ? control.denied : control.failed)
     } catch { setLocationMessage(control.failed) } finally { setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
-    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} placeholderTextColor={ink.secondary} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id && !field.display_only}
-      style={{ color: ink.text, borderColor: ink.field_border, borderWidth: 1, borderRadius: 12, padding: 12 }} />
+    <SearchField label={field.label} placeholder={field.placeholder} value={text} setValue={type} autoFocus={!place.targets.place_id && !field.display_only} disabled={disabled} ink={ink} />
     {busy ? <ActivityIndicator /> : null}
-    {place.current_location ? <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void currentLocation()} style={{ minHeight: 48, justifyContent: 'center' }}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{place.current_location.label}</Text></Pressable> : null}
+    {place.current_location && !suggestions?.length && !(place.fields && opened) ? <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void currentLocation()} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}><Navigation size={20} color={ink.text} /></View>
+      <Text style={{ flex: 1, color: ink.text }}>{place.current_location.label}</Text></Pressable> : null}
     {locationMessage ? <Text accessibilityLiveRegion="polite" style={{ color: ink.secondary }}>{locationMessage}</Text> : null}
     {suggestions?.map(suggestion => <Pressable key={suggestion.google_place_id} accessibilityRole="button" accessibilityLabel={`${suggestion.name} ${suggestion.address_label}`} disabled={disabled} onPress={() => void choose(suggestion)}
       style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink.border }}>

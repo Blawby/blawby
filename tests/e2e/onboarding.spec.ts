@@ -149,7 +149,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
     if (sent.url().includes('/api/dashboard/google-places/')) placesRequests.push(sent.url())
   })
   await page.getByRole('textbox', { name: 'Business name' }).fill(name)
-  await expect(page.getByRole('textbox', { name: 'Import from Google Maps', exact: true })).toHaveAttribute('placeholder', 'Search for your business')
+  await expect(page.getByRole('searchbox', { name: 'Import from Google Maps', exact: true })).toHaveAttribute('placeholder', 'Search for your business')
   await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue(name)
   await exitSetup()
   await continueSetup(2)
@@ -164,7 +164,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   // With no address yet only the search shows; entering it manually opens the address under it.
   await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Street address' })).toHaveCount(0)
-  await page.getByRole('textbox', { name: 'Enter your address', exact: true }).fill('Ao')
+  await page.getByRole('searchbox', { name: 'Enter your address', exact: true }).fill('Ao')
   await page.getByRole('button', { name: 'Enter address manually', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toBeVisible()
   await expect(next).toBeDisabled()

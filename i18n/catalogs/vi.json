@@ -903,7 +903,6 @@
   "cms.choose_photos_or_drag_them_here": "Chọn ảnh hoặc kéo vào đây",
   "cms.use_my_current_location": "Sử dụng vị trí hiện tại",
   "cms.location_access_refused": "Quyền truy cập vị trí đã bị từ chối; bạn vẫn có thể tìm kiếm địa chỉ.",
-  "cms.location_pin_selected": "Đã chọn ghim vị trí. Nhập địa chỉ để tiếp tục.",
   "cms.location_lookup_failed": "Không thể lấy vị trí. Hãy tìm kiếm địa chỉ.",
   "cms.permission_location": "Sử dụng vị trí của bạn để đánh dấu chỗ ở trên bản đồ.",
   "cms.permission_photos": "Chọn ảnh để thêm vào doanh nghiệp của bạn.",

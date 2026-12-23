@@ -864,7 +864,6 @@
   "cms.choose_photos_or_drag_them_here": "Scegli le foto o trascinale qui",
   "cms.use_my_current_location": "Usa la mia posizione attuale",
   "cms.location_access_refused": "L’accesso alla posizione è stato rifiutato; puoi ancora cercare il tuo indirizzo.",
-  "cms.location_pin_selected": "La tua posizione è selezionata. Inserisci il tuo indirizzo per continuare.",
   "cms.location_lookup_failed": "Impossibile ottenere la posizione. Cerca il tuo indirizzo.",
   "cms.permission_location": "Usa la tua posizione per collocare il tuo alloggio sulla mappa.",
   "cms.permission_photos": "Scegli le foto da aggiungere alla tua attività.",

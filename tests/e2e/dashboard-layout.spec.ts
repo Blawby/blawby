@@ -379,7 +379,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await expect(page.getByRole('heading', { name: 'Your listings', exact: true })).toBeVisible()
 
   await open(page, `${listing}/location/pin`)
-  await expect(page.getByRole('textbox', { name: 'Enter your address' })).toBeVisible()
+  await expect(page.getByRole('searchbox', { name: 'Enter your address' })).toBeVisible()
   await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-pin-placed', 'false')
   await expect(page.getByTestId('catalog-save')).toBeDisabled()
   await picture('pin')
@@ -523,7 +523,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     expect(streetAddress).toBeTruthy()
     await street.fill(`${streetAddress} East`)
     await expect(pinNote).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Enter your address' })).toBeVisible()
+    await expect(page.getByRole('searchbox', { name: 'Enter your address' })).toBeVisible()
     await picture('manual-address')
     // The saved street typed back is no change to it: the note goes, and saving the unit keeps the pin.
     await street.fill(streetAddress)
@@ -590,7 +590,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     const replacement = { regionCode: 'TH', languageCode: 'th', addressLines: ['88 ถนนมหาราช'], sublocality: 'ปากน้ำ', locality: 'เมืองกระบี่', administrativeArea: 'กระบี่', postalCode: '81000' }
     await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'maharat-88', name: '88 ถนนมหาราช', address_label: 'กระบี่' }] } }))
     await open(page, `${listing}/location/address/${place.slug}`)
-    const addressSearch = page.getByRole('textbox', { name: 'Enter your address' })
+    const addressSearch = page.getByRole('searchbox', { name: 'Enter your address' })
     const found = page.getByRole('button', { name: '88 ถนนมหาราช กระบี่', exact: true })
     // A search left without choosing a result changes nothing: the saved address is still on the form, and is what a save keeps.
     await addressSearch.fill('ถนนมหาราช')

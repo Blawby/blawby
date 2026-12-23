@@ -864,7 +864,6 @@
   "cms.choose_photos_or_drag_them_here": "Fotos auswählen oder hierher ziehen",
   "cms.use_my_current_location": "Meinen aktuellen Standort verwenden",
   "cms.location_access_refused": "Der Standortzugriff wurde abgelehnt; du kannst weiter nach deiner Adresse suchen.",
-  "cms.location_pin_selected": "Dein Standort ist markiert. Gib deine Anschrift ein, um fortzufahren.",
   "cms.location_lookup_failed": "Dein Standort konnte nicht ermittelt werden. Suche nach deiner Adresse.",
   "cms.permission_location": "Verwende deinen Standort, um dein Zuhause auf der Karte zu markieren.",
   "cms.permission_photos": "Wählen Sie Fotos aus, um sie Ihrem Unternehmen hinzuzufügen.",

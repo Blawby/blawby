@@ -60,7 +60,6 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
           required: ['street_address', 'city'], confirm: true, targets: { pin: 'pin', timezone: key('timezone') },
           clears: part => part === 'address_line_2' ? [] : [key('latitude'), key('longitude'), ...(part === 'country' || part === 'region' ? [key('timezone')] : [])],
           search: { key: key('address_query'), value: String(answers.address_query ?? ''), display_only: undefined },
-          place: { current_location: { label: t('use_my_current_location'), denied: t('location_access_refused'), selected: t('location_pin_selected'), failed: t('location_lookup_failed'), pin_field: 'pin' } },
           followed_by: [{ key: key('timezone'), label: t('time_zone'), kind: 'select', value: String(answers.timezone ?? ''),
             choices: [...new Set([String(answers.timezone ?? ''), ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) }],
         }))

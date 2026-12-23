@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { autocompletePlaces, getPlaceDetails } from '../../server/utils/google-places.ts'
+import { autocompletePlaces, findPlaceAt, getPlaceDetails } from '../../server/utils/google-places.ts'
 
 const SESSION = '3f1c2a4e-8b7d-4c1e-9a2b-5d6e7f8a9b0c'
 
@@ -42,4 +42,13 @@ test('Place Details answers the phone in E.164, from the number that names its c
   assert.equal((listed.result as { phone: string | null }).phone, '+66952932112')
   const unlisted = await capture({ id: 'ChIJ-a' }, () => getPlaceDetails('key-1', 'ChIJ-a'))
   assert.equal((unlisted.result as { phone: string | null }).phone, null)
+})
+
+test('a position resolves to its nearest street address, or to its road where there is none', async () => {
+  const point = { latitude: 8.0325, longitude: 98.8225 }
+  const area = [{ placeId: 'plus', types: ['plus_code'] }, { placeId: 'road', types: ['route'] }]
+  const street = await capture({ results: [...area, { placeId: 'house', types: ['premise'], postalAddress: { addressLines: ['8'] } }] }, () => findPlaceAt('key-1', point))
+  assert.equal(street.result, 'house')
+  assert.equal((await capture({ results: area }, () => findPlaceAt('key-1', point))).result, 'road')
+  await assert.rejects(capture({}, () => findPlaceAt('key-1', point)), /no place/)
 })

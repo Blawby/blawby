@@ -864,7 +864,6 @@
   "cms.choose_photos_or_drag_them_here": "選擇照片或將其拖曳至此處",
   "cms.use_my_current_location": "使用我的目前位置",
   "cms.location_access_refused": "位置存取遭拒，但你仍可搜尋地址。",
-  "cms.location_pin_selected": "已選擇位置標記。請輸入街道地址以繼續。",
   "cms.location_lookup_failed": "無法取得位置。請搜尋地址。",
   "cms.permission_location": "使用你的位置在地圖上標記房源。",
   "cms.permission_photos": "選擇要新增至您企業的相片。",

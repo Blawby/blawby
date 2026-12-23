@@ -9,7 +9,7 @@ import { createProduct, setProductPublication } from '../../server/utils/product
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { createTables } from './support/table-product.ts'
-import { createStay, createStayRequest, quoteStay, readPublicStayHome, recordStayPayment, stayCheckoutPolicy, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, createStayRequest, quoteStay, readPublicStayHome, recordStayPayment, stayCheckoutPolicy, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
 import { addHomePhotos } from './support/home-photos.ts'
@@ -432,6 +432,19 @@ test('Today shows every booking type as one card for its own business, with the 
     const homesOnly = await calendarOf({})
     assert.deepEqual([shows(homesOnly), homesOnly!.filters, homesOnly!.toolbar], [['homes', [home.id]], undefined, []])
     assert.deepEqual(shows(await calendarOf({ product_id: home.id, month: inTwoDays.slice(0, 7) })), ['homes', [home.id]])
+    // A stay holds its nights on All Homes until it is cancelled, and then marks nothing.
+    const held = async () => {
+      const operation = (await calendarOf({ from: inTwoDays }))!.business_calendar!.operation
+      assert.ok(operation?.kind === 'inventory' && operation.scope)
+      const { homes, bookings } = operation.scope.all_homes_window
+      return { bars: bookings.map(booking => booking.booking_id), nights: homes.flatMap(row => row.nights.filter(night => night.booking_id !== null || !night.available).map(night => [night.date, night.booking_id])) }
+    }
+    const nightsOf = (id: string, ...days: number[]) => days.map(offset => [addLocalDays(inTwoDays, offset), id])
+    const cleo = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'cleo-stay', check_in_date: addLocalDays(inTwoDays, 4), check_out_date: addLocalDays(inTwoDays, 6),
+      adults: 1, children: 0, guest_name: 'Cleo Grant', guest_email: 'cleo@proof.example', guest_phone: '+12025550103', total_minor: 30_000 })
+    assert.deepEqual(await held(), { bars: [stay.id, cleo.id], nights: [...nightsOf(stay.id, 0, 1, 2), ...nightsOf(cleo.id, 4, 5)] })
+    await cancelStay(db, env, manager, cleo.id, { version: cleo.version, actorRole: 'owner' })
+    assert.deepEqual(await held(), { bars: [stay.id], nights: nightsOf(stay.id, 0, 1, 2) })
     await calendarOf({ view: 'month' }, 404)
     await calendarOf({}, 404, inTwoDays)
 

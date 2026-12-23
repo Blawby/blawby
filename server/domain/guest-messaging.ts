@@ -11,8 +11,8 @@ import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { getStay, readStayHome, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { isValidInstant, localNow } from '~/utils/timezone'
 import { platformText } from '~/shared/platform-locales'
-import { isScheduledCancellationCode, scheduledCancellationReason, isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, SCHEDULE_LIMITS, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
-import { CHECK_IN_MESSAGE_TITLE, planTemplateMessages, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
+import { CHECK_IN_MESSAGE_TITLE, isScheduledCancellationCode, scheduledCancellationReason, messageListPage, messageText, messagingError, parseGuestMessageSchedule, SCHEDULE_LIMITS, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
+import { planTemplateMessages, planUnreachableStays, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 
 export interface MessageTemplateRow {
@@ -223,6 +223,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
     messagingError(500, 'MESSAGE_TEMPLATE_READBACK_FAILED', 'The automatic message was saved but its value was not returned; reload before saving again', 'template')
   }
   if (schedule !== null) await planTemplateMessages(db, saved, now)
+  await planUnreachableStays(db, access.organizationId, now)
   const messages = await queryAllPages<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.template_id = ? ORDER BY m.id`, [access.organizationId, saved.id])
   try {
     for (const message of messages) await publishScheduledGuestMessageChange(db, env, message)
@@ -250,6 +251,7 @@ export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublica
     query: `DELETE FROM message_templates WHERE organization_id = ? AND id = ? AND version = ?`, params: [access.organizationId, templateId, current.version],
   }, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId, eventType: 'message_template.deleted', entityType: 'message_template', entityId: templateId, onlyIfPreviousChangedOneRow: true })], { operation: 'Delete message template' })
   if (results[1]?.meta.changes !== 1) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
+  await planUnreachableStays(db, access.organizationId, now)
   const ids = (results[0]?.results as Array<Pick<ScheduledGuestMessageRow, 'id'>>).map(({ id }) => id)
   try {
     const messages = ids.length ? await queryAll<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id IN (SELECT value FROM json_each(?))`, [access.organizationId, d1JsonStringSet(ids)]) : []
@@ -326,7 +328,7 @@ export interface ScheduledGuestMessageRow {
   body: string
   due_at: string | null
   timezone: string | null
-  status: 'pending' | 'sending' | 'sent' | 'failed' | 'needs_review' | 'cancelled' | 'skipped'
+  status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled' | 'skipped'
   reason: string | null
   error_code: string | null
   error_field: string | null
@@ -355,13 +357,12 @@ export function scheduledGuestMessage(row: ScheduledGuestMessageRow, locale = 'e
   timestamp(row.updated_at, 'updated_at')
   for (const [field, value] of [['due_at', row.due_at], ['started_at', row.started_at], ['sent_at', row.sent_at]] as const) if (value !== null) timestamp(value, field)
   if (row.due_at === null && row.status !== 'failed' && row.status !== 'skipped') messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no due time', 'due_at')
-  if ((row.status === 'failed' || row.status === 'needs_review') && (!row.reason?.trim() || !row.error_code?.trim() || !row.error_field?.trim())) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The failed message has incomplete error context', 'error_code')
+  if (row.status === 'failed' && (!row.reason?.trim() || !row.error_code?.trim() || !row.error_field?.trim())) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The failed message has incomplete error context', 'error_code')
   if (row.status === 'sent' && (row.sent_at === null || row.message_id === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The sent message has no message or send time', 'message_id')
   const { error_code, booking_cancelled, ...message } = row
   if (row.status === 'cancelled' && isScheduledCancellationCode(error_code)) {
     return { ...message, error_code, reason: platformText(locale, `cms.${scheduledCancellationReason(error_code, booking_cancelled === 1)}`) }
   }
-  if (error_code !== null && !isScheduledFailureCode(error_code)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message failure could not be read', 'error_code')
   return { ...message, error_code }
 }
 
@@ -391,7 +392,7 @@ export async function listScheduledGuestMessages(db: DbClient, principal: Member
 export function prepareScheduledGuestMessages(query: MessageListQuery, conversationId: string | null, productId: string | null) {
   const manages = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))
   return {
-    statement: { query: `SELECT scheduled.*, ${scheduledTemplateChangedSql('scheduled')} AS template_changed, COALESCE(scheduled.timezone, b.timezone, ps.timezone, l.timezone, o.timezone) AS display_timezone,
+    statement: { query: `SELECT scheduled.*, COALESCE(scheduled.timezone, b.timezone, ps.timezone, l.timezone, o.timezone) AS display_timezone,
       CASE WHEN scheduled.booking_id IS NULL THEN NULL ELSE ${guestMessageBookingJsonSql('b')} END AS booking, sent.body AS sent_body
     FROM (${SCHEDULED_MESSAGE_VIEW_SQL}
     WHERE m.organization_id = ${BATCH_VIEWER.organization} AND m.task_id IS NULL AND ((m.author_user_id IS NULL AND ${manages}) OR m.author_user_id = ${BATCH_VIEWER.user})
@@ -406,11 +407,11 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
     LEFT JOIN messages sent ON sent.organization_id = scheduled.organization_id AND sent.id = scheduled.message_id
     ORDER BY scheduled.created_at DESC, scheduled.id DESC`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
     read(result: D1Result) {
-      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; template_changed: 0 | 1; booking: string | null; sent_body: string | null })[]
+      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; booking: string | null; sent_body: string | null })[]
       const page = messageListPage(rows.map(row => {
         if (row.display_timezone === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no time zone', 'timezone')
-        const { template_changed, booking, sent_body, ...message } = row
-        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, template_changed: template_changed === 1, booking_cancelled: row.booking_cancelled === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking, sent_body }
+        const { booking, sent_body, ...message } = row
+        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, booking_cancelled: row.booking_cancelled === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking, sent_body }
       }), query)
       return { messages: page.items, pagination: page.pagination }
     },

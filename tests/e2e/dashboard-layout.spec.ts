@@ -1,8 +1,8 @@
-import { access, writeFile } from 'node:fs/promises'
+import { access, readFile, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration, captureWholePage } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -24,6 +24,7 @@ import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
+import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 import { resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -1120,26 +1121,17 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await open(page, root + '?range=upcoming')
   await expect(page.getByText(/upcoming reservations/)).toBeVisible()
   const upcoming = bookings.filter(entry => entry.product_id === home.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))
-  const first = upcoming[0]!
   const next = upcoming[1]!
   const other = bookings.filter(entry => entry.product_id === otherHome.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))[1]!
   const line = page.getByTestId(`line:booking:${next.booking_id}`)
-  const cleaningLine = async (card = line) => (await card.textContent())?.split(' · ').slice(1, 3).join(' · ')
-  await expect.poll(cleaningLine).toBe('Not cleaned yet · no cleaner confirmed')
-  const endpoint = `/api/organizations/${tenant.organizationId}/tasks`
-  const jobs = await page.request.get(endpoint, { params: { range: 'upcoming', kind: 'turnover' } })
-  expect(jobs.status(), await jobs.text()).toBe(200)
-  const { sections } = await jobs.json() as { sections: Array<{ tasks: Array<{ id: string; booking_id: string; version: number }> }> }
-  const turnover = sections.flatMap(section => section.tasks).find(task => task.booking_id === first.booking_id)
-  if (!turnover) throw new Error('The first seeded stay must have an open turnover')
-  const accepted = await page.request.post(`${endpoint}/${turnover.id}/accept`, { headers: authRequestHeaders(baseURL!), data: { version: turnover.version } })
-  expect(accepted.status(), await accepted.text()).toBe(200)
-  await page.reload()
+  const cleaningLine = async (card = line) => (await card.textContent())?.split(' · ')[1]
+  // These homes have no cleaner: their cleans are the host's own, with nobody to confirm.
+  await expect.poll(cleaningLine).toBe('Not cleaned yet')
   const unaccepted = page.getByTestId(`line:booking:${other.booking_id}`)
-  await expect.poll(cleaningLine).toBe('Not cleaned yet · E2E confirmed')
-  await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet · no cleaner confirmed')
+  await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet')
+  for (const card of [line, unaccepted]) await expect(card).not.toContainText('no cleaner confirmed')
   await line.scrollIntoViewIfNeeded()
-  await shot('upcoming-375')
+  await captureWholePage(page, testInfo.outputPath('stay-host-parity-upcoming-375.png'))
   await unaccepted.scrollIntoViewIfNeeded()
   await shot('upcoming-unaccepted-375')
 
@@ -1163,7 +1155,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const nights = calendarDayOffset(stay.check_in_date, stay.check_out_date)
   await record.getByTestId('catalog-total').scrollIntoViewIfNeeded()
   await expect(record.getByTestId('catalog-total')).toContainText(`Total for ${nights} nights`)
-  await shot('booking-total-375')
+  await captureWholePage(page, testInfo.outputPath('stay-host-parity-booking-total-375.png'))
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
@@ -1193,6 +1185,18 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   const root = `/dashboard/${tenant.slug}`
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  // The guest of Cabin 05 has a photo on their account; the others have none.
+  const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  await loginAs(guest.request, baseURL!, 'user-e2e-lodging-invitee')
+  const origin = new URL(baseURL!).origin
+  const uploaded = await page.request.post(`/api/editor/organizations/${tenant.organizationId}/media/upload`, { headers: { origin }, multipart: {
+    image: { name: 'portrait.avif', mimeType: 'image/avif', buffer: await readFile(new URL('./seed/media/portrait.avif', import.meta.url)) } } })
+  expect(uploaded.status(), await uploaded.text()).toBe(200)
+  const picture = async (image: string | null) => {
+    const updated = await guest.request.post(`${baseURL}/api/auth/update-user`, { headers: { origin }, data: { image } })
+    expect(updated.status(), await updated.text()).toBe(200)
+  }
+  await picture((await uploaded.json() as { public_url: string }).public_url)
   const offer = page.getByTestId('notification-offer')
   await page.addLocatorHandler(offer, () => offer.getByTestId('notification-dismiss').click())
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
@@ -1208,12 +1212,16 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 05', { exact: true }) })
     await expect(staying).toContainText('All day')
     await expect(staying).toContainText('stays for 2 more days')
+    // A card shows its guest: their photo, or the initial of their name.
+    await expect(staying.locator('[data-testid^="guest-letter:"]')).toHaveCount(0)
+    const arriving = page.locator('[data-testid^="today-item:arrival:"]').filter({ has: page.getByText('Cabin 28', { exact: true }) })
+    await expect(arriving.locator('[data-testid^="guest-letter:"]')).toHaveText('M')
     const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid^="today-section:"])')
       .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
     expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
     await expectDashboardFont(staying.getByText('All day', { exact: true }))
     await staying.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
+    await captureWholePage(page, testInfo.outputPath(`stay-host-parity-today-${width}.png`))
     const thread = await staying.getAttribute('href')
     expect(thread).toMatch(new RegExp(`^${root}/messages/[^/?]+$`))
     const journeyRequests: string[] = []
@@ -1244,13 +1252,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       expect(reservationResponse.status()).toBe(200)
       const reservationAhead = catalogScreenDocumentSchema.parse(await reservationResponse.json()).read_ahead ?? []
       expect(reservationAhead.map(to => to.split('?')[0]!.slice(declared[0]!.length)).sort()).toEqual(['/dates', '/manage'])
-      // On a wide screen the reservation already sits beside the thread, so the screens it declares are background reads too.
-      // The conversation list is a pane beside it too, and names the conversations it reads ahead.
-      const list = await page.request.get(resolveDashboardLevels(thread!)[0]!.documentPath)
-      expect(list.status()).toBe(200)
-      const listAhead = ((await list.json()).screen.read_ahead as string[]).filter(to => to.startsWith(`${root}/messages/`))
-      expect(listAhead.length).toBeGreaterThan(0)
-      const ahead = [...declared, ...width === 375 ? [] : [...reservationAhead, ...listAhead]].map(to => resolveDashboardRoute(to)!.documentPath)
+      // On a wide screen the Messages list and the reservation sit beside the thread, so the screens they declare are background reads too.
+      const listResponse = await page.request.get(resolveDashboardLevels(`${root}/messages`).at(-1)!.documentPath)
+      expect(listResponse.status()).toBe(200)
+      const { screen: list } = layoutDocumentSchema.parse(await listResponse.json())
+      const ahead = [...declared, ...width === 375 ? [] : [...reservationAhead, ...list.read_ahead ?? []]].map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
@@ -1354,7 +1360,6 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
 
-  const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
   try {
     const trip = await guest.newPage()
     await trip.exposeFunction('captureItinerary', (body: string) => { printedItinerary = body })
@@ -1362,12 +1367,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       window.print = () => { void (window as unknown as { captureItinerary(body: string): Promise<void> }).captureItinerary(document.body.innerText) }
     })
     await dismissPreviewToolbar(trip)
-    await loginAs(trip.request, baseURL!, 'user-e2e-lodging-invitee')
     await open(trip, `/dashboard/account/activity/stay/${conversation}`)
     await expect(trip.getByRole('heading', { name: 'Getting there', exact: true })).toBeVisible()
     await expect(trip.getByText('Directions from your host', { exact: true })).toBeVisible()
     await expect(trip.getByText('House manual', { exact: true })).toBeVisible()
-    // The address and directions are the guest's: the address copies, and Get directions opens the home's Google Maps search.
+    // The address and directions are the guest's: the address copies, and Get directions opens Google Maps at that address.
     await guest.grantPermissions(['clipboard-read', 'clipboard-write'])
     const address = trip.getByTestId('catalog-address')
     const addressText = await address.innerText()
@@ -1376,14 +1380,14 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(copied.length).toBeGreaterThan(0)
     expect(addressText).toContain(copied)
     const directions = trip.getByTestId('catalog-directions_link')
-    const directionsHref = new URL((await directions.getAttribute('href'))!, trip.url())
+    const directionsHref = (await directions.getAttribute('href'))!
+    expect(directionsHref).toBe(`https://maps.google.com/maps?${new URLSearchParams({ q: copied })}`)
+    // What the tap opens is the app's; where Google then sends it, or whether it answers a CI runner, is Google's.
     const maps = guest.waitForEvent('page')
+    const asked = guest.waitForEvent('request', request => request.isNavigationRequest() && request.url() === directionsHref)
     await directions.click()
+    await asked
     const destination = await maps
-    await destination.waitForURL(/^https:\/\/www\.google\.com\/maps\?/, { waitUntil: 'domcontentloaded' })
-    const opened = new URL(destination.url())
-    expect(opened.origin + opened.pathname).toBe('https://www.google.com/maps')
-    expect([...opened.searchParams]).toEqual([...directionsHref.searchParams])
     await destination.close()
     await trip.bringToFront()
     // The guest's own trip keeps its travel itinerary.
@@ -1391,7 +1395,10 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect.poll(() => printedItinerary).toContain('Travel itinerary')
     expect(printedItinerary).toContain('Cabin 05')
     await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-guest-trip-375.png') })
-  } finally { await guest.close() }
+  } finally {
+    await picture(null)
+    await guest.close()
+  }
 })
 
 test('Upcoming opens the guest composer with the complete editable welcome draft', async ({ page, baseURL }, testInfo) => {
@@ -4745,7 +4752,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   }
   const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
   expect(loaded.length).toBeGreaterThan(15)
-  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Demo Guest')
+  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Eva Novak')
   await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
   const pane = page.locator('#dashboard-panel-organization-messages')
   const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))
@@ -4774,7 +4781,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   expect(await page.evaluate(() => (window as unknown as { inboxSpinnerSeen: boolean }).inboxSpinnerSeen)).toBe(false)
 })
 
-test('a failed check-in send has the same reason in Today and its thread, where the host can refresh it', async ({ page, baseURL }, testInfo) => {
+test('a stay with no guest email asks for it in Today, and its check-in instructions go once it is added', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
@@ -4783,6 +4790,7 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     await dismissPreviewToolbar(page)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.setViewportSize({ width: 375, height: 812 })
+    await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
     await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
     const now = new Date()
     const today = localDateAt(now, tenant.timezone)
@@ -4790,7 +4798,7 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     const arrival = addLocalDays(today, localPartsAt(now, tenant.timezone).hour >= 10 ? 1 : 0)
     const home = tenant.products['cabin-02']!
     const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
-      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Delivery Guest', adults: 1, children: 0, infants: 0,
+      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Clara Weiss', adults: 1, children: 0, infants: 0,
       total_minor: 10_000, idempotency_key: crypto.randomUUID(),
     } })
     expect(created.status(), await created.text()).toBe(201)
@@ -4799,31 +4807,34 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     expect(saved.status()).toBe(200)
     const conversationId = (await saved.json()).booking.conversation_id as string
     expect(conversationId).toBeTruthy()
-    await expect.poll(async () => {
-      const outbox = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
-      expect(outbox.status(), await outbox.text()).toBe(200)
-      const { messages } = await outbox.json() as { messages: Array<{ booking_id: string; status: string; error_code: string | null }> }
-      const message = messages.find(item => item.booking_id === bookingId)
-      return message && { status: message.status, error_code: message.error_code }
-    }, { timeout: 30_000 }).toEqual({ status: 'failed', error_code: 'GUEST_UNREACHABLE' })
-    const history = await page.request.get(`/api/messages/${conversationId}`)
-    expect(history.status()).toBe(200)
-    const { failed_sends: failures } = await history.json() as { failed_sends: Array<{ title: string; reason: string }> }
-    expect(failures).toHaveLength(1)
-    const reason = failures[0]!.reason
-    expect(reason).toBeTruthy()
-    await page.goto(`/dashboard/${tenant.slug}`)
-    await expect(page.getByText(reason, { exact: true })).toBeVisible()
+    const outbox = async () => {
+      const response = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
+      expect(response.status(), await response.text()).toBe(200)
+      const { messages } = await response.json() as { messages: Array<{ booking_id: string; template_title: string; status: string }> }
+      return messages.filter(item => item.booking_id === bookingId).map(({ template_title, status }) => ({ template_title, status }))
+    }
+    const card = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: 'Add Clara’s email' })
+    await expect(async () => {
+      await page.goto(`/dashboard/${tenant.slug}`)
+      await expect(card).toBeVisible({ timeout: 5_000 })
+    }).toPass({ timeout: 30_000 })
+    await expect(card).toContainText('Add email')
+    await expect(card).toContainText('Check-in instructions')
+    expect(await outbox()).toEqual([])
+    await card.scrollIntoViewIfNeeded()
+    await captureWholePage(page, testInfo.outputPath('today-add-email-375.png'))
+    await card.getByText('Add email', { exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/bookings/${bookingId}/guest`))
+    await page.getByLabel(/^Email/).fill('clara.weiss@playwright.example')
+    await page.getByTestId('catalog-save').click()
+    // Saving returns to Today, where the card was opened.
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}`)
+    await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ template_title: 'Check-in instructions', status: 'sent' }])
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
-    const bubble = page.getByTestId('conversation-failed-send')
-    await expect(bubble).toContainText('Check-in instructions')
-    await expect(bubble).toContainText(reason)
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === `/api/messages/${conversationId}` && response.request().method() === 'GET')
-    await bubble.getByRole('button', { name: 'Refresh status', exact: true }).click()
-    expect((await refreshed).status()).toBe(200)
-    await expect(bubble).toContainText(reason)
-    await expect(bubble.getByRole('button', { name: 'Open booking', exact: true })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('stay-host-parity-failed-send-375.png') })
+    await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(page.locator('[data-testid^="today-item:"]').first()).toBeVisible()
+    await expect(card).toHaveCount(0)
   } finally {
     try {
       if (bookingId) {

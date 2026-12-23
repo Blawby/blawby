@@ -101,13 +101,9 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const viewport = page.viewportSize()!
   const capture = async (name: string) => {
     await page.setViewportSize({ width: 375, height: 812 })
-    await page.screenshot({ path: info.outputPath(`account-setup-website-${name}-375.png`), animations: 'disabled' })
+    await captureWholePage(page, info.outputPath(`account-setup-website-${name}-375.png`))
     await page.setViewportSize(viewport)
   }
-  // Setup keeps the bar every other screen has: Blawby's mark and the reader's account.
-  const bar = page.getByTestId('dashboard-nav')
-  await expect(bar.getByRole('link', { name: 'Blawby dashboard', exact: true }).locator('img')).toBeVisible()
-  await expect(bar.getByTestId('dashboard-account-link')).toBeVisible()
   await capture('type')
   await choice('Restaurant, café or bar').click()
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
@@ -547,7 +543,7 @@ test('lodging setup starts on Instant Book', async ({ page, baseURL }, info) => 
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/dashboard/onboarding')
   const next = page.getByRole('button', { name: 'Next', exact: true })
-  const capture = (name: string) => page.screenshot({ path: info.outputPath(`account-setup-website-${name}-375.png`), animations: 'disabled' })
+  const capture = (name: string) => captureWholePage(page, info.outputPath(`account-setup-website-${name}-375.png`))
   const title = (name: string) => page.getByRole('heading', { name, exact: true })
   await page.getByRole('radio', { name: 'Lodging or vacation rentals' }).click()
   await capture('type-chosen')

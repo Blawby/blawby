@@ -421,11 +421,12 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const connectedWindow = (await readSettings('/availability-window')).fields[0]!
     assert.equal(connectedWindow.value, '730')
     assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '730'), { value: '730', label: '24 months', body: { max_days_notice: 730 } })
-    assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '0')?.body, { max_days_notice: 0 })
+    assert.equal(connectedWindow.choices?.some(choice => choice.value === '0'), false)
     const listingWindow = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'availability/availability-window'), { headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(listingWindow.status, 200, await listingWindow.clone().text())
     const listingField = catalogScreenDocumentSchema.parse(await listingWindow.json()).fields[0]!
     assert.equal(listingField.value, connectedWindow.value)
+    assert.equal(listingField.choices?.some(choice => choice.value === '0'), false)
     assert.equal(listingField.choices?.find(choice => choice.value === '730')?.label, connectedWindow.choices?.find(choice => choice.value === '730')?.label)
     const titleResponse = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'name'), {
       headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },

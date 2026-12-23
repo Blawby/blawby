@@ -273,15 +273,17 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   // The summary holds only what acts on the selected nights: whether they are open, their price, their custom settings and a stay on them.
   // The home's default price and name are the listing's (Calendar settings · Pricing, the listing editor), and its calendar is the one beside this sheet.
   const closed = same(night => night.closed)
-  // Free nights are open (✓) or unavailable (✕), or some of each; booked nights alone have nothing to choose.
+  // Free nights are open (✓) or unavailable (✕), or some of each; booked nights alone, and nights outside the booking window, have nothing to choose.
+  const open = same(night => night.available)
+  const outsideWindow = free.some(({ night }) => !night.closed && !night.available)
   const setClosed = (next: boolean) => {
     const label = t(next ? 'block_all_value_1' : 'open_all_value_1', { value_1: nouns })
     return closed !== undefined ? request(t(next ? 'block_value_1' : 'open_selected_value_1', { value_1: nouns }), { closed: next })
       : request(label, { closed: next }, { title: t('mixed_availability'), detail: platformText(locale, `cms_semantics.${next ? 'block' : 'open'}_selected_dates`, { count: free.length }),
         confirm_label: label, cancel_label: t(next ? 'keep_dates_open' : 'keep_dates_blocked') })
   }
-  const availability: CatalogScreenDocument['rows'][number] = free.length ? { id: 'availability', label: t(closed === undefined ? 'mixed_availability' : closed ? 'unavailable' : 'available'), status: closed === false ? 'success' : 'neutral',
-    ...(access.manage ? { segments: [{ id: 'off', label: t('unavailable'), ...(closed === true && { selected: true as const }), action: setClosed(true) }, { id: 'on', label: t('available'), ...(closed === false && { selected: true as const }), action: setClosed(false) }] } : {}) }
+  const availability: CatalogScreenDocument['rows'][number] = free.length ? { id: 'availability', label: t(open === undefined ? 'mixed_availability' : open ? 'available' : 'unavailable'), status: open ? 'success' : 'neutral',
+    ...(access.manage && !outsideWindow ? { segments: [{ id: 'off', label: t('unavailable'), ...(closed === true && { selected: true as const }), action: setClosed(true) }, { id: 'on', label: t('available'), ...(closed === false && { selected: true as const }), action: setClosed(false) }] } : {}) }
     : { id: 'availability', status: 'neutral', label: chosen.length ? t('unavailable') : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }
   // A home that shares availability and holds these nights is named under their state.
   const heldBy = new Set(chosen.flatMap(({ night }) => !night.connected_calendar && night.sibling_closure?.reason || []))

@@ -832,7 +832,7 @@ export interface BookedRecordInRange {
  */
 export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string; to: string; search?: undefined } | { search: BookingSearch; from?: undefined; to?: undefined }) & {
   pending?: boolean; cancelled?: boolean; guest?: boolean;
-  includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includePayments?: boolean; includeOverbooking?: boolean;
+  includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includePayments?: boolean; includeOverbooking?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
   calendarHomes?: BatchQuery & { includeTimed?: boolean; paged?: boolean };
   /** Whether each record names its session's conversation the viewer answers; the agenda does not draw it. */
@@ -847,13 +847,15 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
-  // A search reads only the bookings whose details the viewer may read, since it matches their guests.
-  const cleaning = range.includeCalendarGrants && viewer.role && !range.search
+  const cleaning = (range.includeCleaningCalendar || (range.includeCalendarGrants && !range.search)) && viewer.role
     ? `(b.product_session_id IS NULL AND ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'cleaning_calendar', viewer.role)})`
     : '0'
   const calendar = range.includeCalendarGrants && viewer.role && !range.search
     ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
   const guestName = "json_extract(r.payload_json, '$.guest.name')"
+  const cleaningMatch = range.search && range.includeCleaningCalendar
+    ? searchFieldsMatchSql(range.search.q, [bookingGuestFirstNameSql(guestName), 'COALESCE(sc.internal_name, p.name)'])
+    : null
   const calendarGuestName = range.guest ? guestName : `CASE WHEN k.viewer_known OR ${cleaning} THEN ${guestName} END`
   // What was paid toward the booking's total, and what it owes, only for the people who manage the business.
   // A deposit, held or kept for damage, is not payment for the booking.
@@ -988,10 +990,20 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-     ${range.guest ? '' : `WHERE k.viewer_known OR ${calendar} OR ${cleaning}`}
+     ${range.guest ? '' : `WHERE (k.viewer_known OR ${calendar} OR ${cleaning})
+       ${cleaningMatch ? `AND CASE WHEN k.viewer_known THEN 1 ELSE ${cleaningMatch.sql} END` : ''}`}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
-    params: [...recordParams, ...(range.search ? [range.search.limit, range.search.offset] : [])],
+    params: [...recordParams, ...cleaningMatch?.params ?? [], ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
+}
+
+/** The first word exposed by stayGuestFirstName, using JavaScript's whitespace code points. */
+function bookingGuestFirstNameSql(name: string): string {
+  const spaces = '9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279'
+  const trimmedName = `ltrim(${name}, char(${spaces}))`
+  return `substr(${trimmedName}, 1, (SELECT min(at) FROM (
+    SELECT instr(${trimmedName} || ' ', char(value)) AS at FROM json_each('[${spaces}]')
+  ) WHERE at > 0) - 1)`
 }
 
 /** A booking search: its words, and the page of matches newest first. */

@@ -9,10 +9,10 @@ import { platformText } from '~/shared/platform-locales'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { INBOX_FILTER_KEYS, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
-import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
+import { messageTemplate, messageTemplateQuery, messageOfferingCountQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
-import { isScheduledCancellationCode, isScheduledFailureCode, scheduledCancellationReason, SCHEDULED_FAILURE_REASONS, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
+import { isScheduledCancellationCode, isScheduledFailureCode, SCHEDULE_LIMITS, scheduledCancellationReason, SCHEDULED_FAILURE_REASONS, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices, scheduleWords } from '~/server/utils/message-schedule-presentation'
@@ -29,7 +29,7 @@ import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { threadScreenPane } from '~/server/utils/thread-screen'
-import { dateTimeFormat, formatTimestampWithZone } from '~/utils/timezone'
+import { formatTimestampWithZone } from '~/utils/timezone'
 import { requestNow } from '~/server/utils/request-scope'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
@@ -341,16 +341,16 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   const list = (offset?: number) => quickRepliesLink(slug, { conversationId: under, mailbox, ...manage && { manage: true as const }, offset, inbox: under === undefined ? inboxScreenFilters(url.searchParams) : undefined })
   const plan = prepareMessageTemplates({ sql: BATCH_VIEWER.organization }, page)
   const { env, organization, rows, session } = await readDashboardMemberResources(event, { slug }, [
-    plan.statement,
+    plan.statement, messageOfferingCountQuery(BATCH_VIEWER.organization),
     ...(conversationId ? [conversationMessageVariablesQuery(conversationAccessQuery({ query: BATCH_VIEWER.user }, conversationId)), sourceLocaleQuery({ sql: BATCH_VIEWER.organization })] : []),
     // Manage, opened from a conversation, is the reader's only while they can see that conversation, as its picker is.
     ...(under !== undefined && manage ? [conversationAccessQuery({ query: BATCH_VIEWER.user }, under)] : []),
   ])
-  const conversation = conversationId ? rows[1]!.results[0] as ConversationMessageVariablesRow | undefined : undefined
+  const conversation = conversationId ? rows[2]!.results[0] as ConversationMessageVariablesRow | undefined : undefined
   if (conversationId && (!conversation || conversation.organization_id !== organization.id || conversation.viewer_role !== 'member' || conversation.kind === 'team')) conversationAccessDenied()
-  const opener = under !== undefined && manage ? rows[1]!.results[0] as ConversationAccessRow | undefined : undefined
+  const opener = under !== undefined && manage ? rows[2]!.results[0] as ConversationAccessRow | undefined : undefined
   if (under !== undefined && manage && (!opener || opener.organization_id !== organization.id || opener.viewer_role !== 'member' || opener.kind === 'team')) conversationAccessDenied()
-  const sourceLocale = conversation ? sourceLocaleFromRows(organization.id, rows[2]!.results).locale : null
+  const sourceLocale = conversation ? sourceLocaleFromRows(organization.id, rows[3]!.results).locale : null
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const { templates, pagination } = plan.read(rows[0]!.results as Parameters<typeof plan.read>[0])
   const base = list().to
@@ -362,10 +362,11 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   if (access.manage && !conversationId) heading.push({ ...label('quick-reply-new', t('create'), 'primary'), action: detail('new'), accessibility_label: t('new_quick_reply') })
   const variableLabels = messageVariableLabels(organization.vertical)
   const scope = scheduleWords(organization.vertical)
-  /** A quick reply as Airbnb's card: its title, its text on one line, and its schedule or that it has none. An agency books nothing, so its replies have none to say. */
+  const offered = (rows[1]!.results[0] as { count: number }).count
+  /** A quick reply as Airbnb's card: its title, its text on one line, how many homes it is for and when it is sent. One without a schedule is for all of them; a business with nothing to book has neither to say. */
   const card = (template: typeof templates[number]): Node => {
-    const schedule = template.schedule ? [t(`schedule_${scope}_scope_count`, { count: template.schedule.product_ids.length }), t('scheduled'), messageScheduleLabel(template.schedule, organization.vertical, locale)].join(' · ')
-      : organization.vertical === 'agency' ? null : t('quick_reply_not_scheduled')
+    const schedule = template.schedule || offered ? [t(`schedule_${scope}_scope_count`, { count: template.schedule?.product_ids.length ?? offered }),
+      ...template.schedule ? [t('scheduled'), messageScheduleLabel(template.schedule, organization.vertical, locale)] : [t('quick_reply_not_scheduled')]].join(' · ') : null
     return { ...group('column', 'quick-reply:' + template.id, 'card', [
       label('quick-reply-name:' + template.id, template.title, 'title'),
       { ...label('quick-reply-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => t(variableLabels[key])) },
@@ -478,7 +479,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...back_to && { back_to }, refresh_control, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', heading), body: group('column', 'scheduled-body', 'body', body) } } }
 }
 
-/** Creating or editing a quick reply is one form, scheduled or not; its offerings, moments and timing come from the workspace. */
+/** Creating or editing a quick reply, in Airbnb's two steps: its name and text, then what it is for and when it is sent. A business with nothing to book has the first alone. */
 export async function readMessageTemplateForm(event: H3Event, slug: string, templateId: string, under?: { conversationId: string; mailbox?: ConversationMailbox }, fromSettings?: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const text = words(locale)
@@ -499,7 +500,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId)) + '?' + new URLSearchParams({ org: slug })
   // It returns to the list it was opened from: under Messaging settings, or the conversation's Manage list.
   const returnTo = quickRepliesLink(slug, under ? { ...under, manage: true } : { inbox: inboxScreenFilters(new URLSearchParams(fromSettings)) }).to
-  const remove = text('delete_quick_reply')
+  const remove = text('delete_template')
   const field = (key: string, label: string, kind: CatalogField['kind'], value: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value, kind, optional: false, ...extra })
   const vertical = organization.vertical
   const lodging = vertical === 'lodging'
@@ -509,19 +510,22 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const writing = [
     field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100 }),
     field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000, rows: 7,
-      insertions: { choices: variableKeys.map(key => ({ label: text(variableLabels[key]), value: '{{' + key + '}}' })), unavailable: text('editor_unavailable') } }),
+      insertions: { choices: variableKeys.map(key => ({ label: text(variableLabels[key]), value: '{{' + key + '}}' })), add_label: text('add_details'), close_label: text('close'), unavailable: text('editor_unavailable') } }),
   ]
   const common: CatalogScreenDocument = {
     // Saving an existing reply waits for a change.
-    title: template?.title ?? text('new_quick_reply'), presentation: dashboardPresentation, save_label: text(creating ? 'create' : 'save'), cancel_label: text('cancel'), require_valid_save: true, ...!creating && { allow_unchanged: false }, fields: writing,
-    rows: template ? [{ id: 'delete', label: remove, status: 'error',
+    title: text('edit_template'), presentation: dashboardPresentation, save_label: text('save'), require_valid_save: true, ...!creating && { allow_unchanged: false }, fields: writing,
+    rows: [],
+    ...template && { footer_action: { id: 'delete', label: remove,
       action: { kind: 'request', label: remove, return_to: returnTo, requests: [{ path, method: 'DELETE', body: { version: template.version } }],
         // What the confirmation says follows whether it has sends waiting.
-        confirm: { title: remove, detail: text(stored ? 'its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation' : 'deleting_quick_reply_help'), confirm_label: remove, cancel_label: text('cancel') } } }] : [],
+        confirm: { title: remove, detail: text(stored ? 'its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation' : 'deleting_quick_reply_help'), confirm_label: remove, cancel_label: text('cancel') } } } },
     commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: { ...(template && { version: template.version }), ...(!stored && { schedule: null }) }, return_to: returnTo },
   }
   if (!offerings.length) return finishCatalogDocument(event, common)
-  const schedule = stored ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: [], channels: undefined }
+  // Every home is chosen until the reader narrows them, as a reply with no schedule is for all of them; past what one schedule can name, the reader chooses.
+  const every = offerings.length > SCHEDULE_LIMITS.offerings ? [] : offerings.map(offering => offering.id)
+  const schedule = stored ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: every, channels: undefined }
   const choices = scheduleChoices(vertical, locale)
   const days = choices.days.map(({ value, ...names }) => ({ value: 'd:' + value, ...names, body: { 'schedule.offset_days': value } }))
   const hours = choices.hours.map(({ value, ...names }) => ({ value: 'h:' + value, ...names, body: { 'schedule.offset_hours': value } }))
@@ -539,11 +543,13 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const selected = !stored ? 'none' : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
     : 'offset_days' in schedule && schedule.offset_days === -1 && schedule.local_time === (schedule.trigger === 'check_in' ? '10:00' : '18:00') ? schedule.trigger : 'custom'
   const pending = template ? Number((rows[2]!.results[0] as { count: number }).count) : null
-  return finishCatalogDocument(event, { ...common,
-    fields: [
+  const { footer_action, ...form } = common
+  const scope = scheduleWords(vertical)
+  const unscheduled = [{ field: 'quick_schedule', values: ['none'] }]
+  const fields: CatalogField[] = [
       ...writing,
-      field('quick_schedule', text('when_to_send'), 'radio', selected, {
-        display_only: true, ...(pending !== null && { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { count: pending, value_1: pending }) } } } }),
+      field('quick_schedule', text('schedule_message'), 'radio', selected, {
+        display_only: true, hide_label: true, ...(pending !== null && { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { count: pending, value_1: pending }) } } } }),
         choices: [{ value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } }, ...presets, { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} }],
       }),
       field('trigger', text('schedule_event'), 'select', messageScheduleTriggerValue(schedule), { choices: choices.triggers, visible_when: custom }),
@@ -557,26 +563,37 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
         inline_toggle: true, visible_when: [{ field: 'quick_schedule', values: ['check_in', 'custom'] }, { field: 'trigger', values: ['check_in'] }],
       })] : []),
       field('schedule.product_ids', choices.scope, 'tags', '', {
-        values: [...schedule.product_ids], ...(lodging && { placeholder: text('search_homes') }), visible_when: active,
-        choices: offerings.map(offering => ({ value: offering.id, label: offering.name, ...(offering.timezone ? { description: dateTimeFormat(locale, { timeZone: offering.timezone, timeZoneName: 'longGeneric' })
-          .formatToParts(requestNow(event)).find(part => part.type === 'timeZoneName')!.value } : {}) })),
+        hide_label: true, values: [...schedule.product_ids], ...(lodging && { placeholder: text('search_homes') }), visible_when: active,
+        ...every.length > 1 && { select_every: { all: text('select_all'), none: text('select_none') } },
+        choices: offerings.map(offering => ({ value: offering.id, label: offering.name })),
       }),
       field('schedule.channels', text('booking_channels'), 'tags', '', {
-        values: schedule.channels ?? [], optional: true, empty_as_null: true, visible_when: active,
-        hint: text('all_booking_channels_when_none_selected'),
+        hide_label: true, values: schedule.channels ?? [], optional: true, empty_as_null: true, visible_when: active,
         choices: STAY_CHANNELS.map(value => ({ value, label: value === 'direct' ? text('direct_booking_channel') : STAY_CHANNEL_LABELS[value] })),
       }),
-    ],
-    field_sheet: { title: text('scheduling'), fields: ['quick_schedule', 'trigger', 'timing', 'schedule.local_time'],
-      apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close') },
-    field_summary: { fields: ['timing', 'trigger', 'schedule.local_time'],
-      template: text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }), locale,
-      templates: [
-        { field: 'quick_schedule', values: ['none'], template: text('quick_reply_not_scheduled') },
-        ...presets.map(preset => ({ field: 'quick_schedule', values: [preset.value], template: preset.label })),
-        { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value), template: '{1}' },
-        ...[{ field: 'timing', values: hours.map(hour => hour.value) }, { field: 'schedule.local_time', values: [''] }]
-          .map(rule => ({ ...rule, template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) })),
-      ] },
-  })
+  ]
+  const sentence = { fields: ['timing', 'trigger', 'schedule.local_time'],
+    template: text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }), locale,
+    templates: [
+      { field: 'quick_schedule', values: ['none'], template: text('quick_reply_not_scheduled') },
+      ...presets.map(preset => ({ field: 'quick_schedule', values: [preset.value], template: preset.label })),
+      { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value), template: '{1}' },
+      ...[{ field: 'timing', values: hours.map(hour => hour.value) }, { field: 'schedule.local_time', values: [''] }]
+        .map(rule => ({ ...rule, template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) })),
+    ] }
+  return finishCatalogDocument(event, { ...form, fields, steps: [
+    { id: 'edit', title: text('edit_template'), progress: '', next_label: text('next'), fields: writing.map(item => item.key) },
+    { id: 'review', title: text('review_template'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
+      review: { edit_label: text('edit'), apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close'), rows: [
+        { id: 'template', label: text('edit_template'), step: 'edit', value: { field: 'title' } },
+        // Which homes and channels a reply is for is part of its schedule: without one it is for all of them.
+        { id: 'offerings', label: text(`schedule_${scope}_choose`), value: { field: 'schedule.product_ids', count: text('value_1_selected', { value_1: '{count}' }) },
+          sheet: { title: text(`schedule_${scope}_choose`), fields: ['schedule.product_ids'] },
+          fixed: { when: unscheduled, value: text('value_1_selected', { value_1: offerings.length }) } },
+        { id: 'channels', label: text('booking_channels'), value: { field: 'schedule.channels', empty: text('all_channels') },
+          sheet: { title: text('booking_channels'), fields: ['schedule.channels'] }, fixed: { when: unscheduled, value: text('all_channels') } },
+        { id: 'schedule', label: text('scheduled_for'), value: { sentence },
+          sheet: { title: text('schedule_message'), note: text(`schedule_${scope}_zone`), fields: ['quick_schedule', 'trigger', 'timing', 'schedule.local_time', 'schedule.send_if_booked_late'] } },
+      ] } },
+  ] })
 }

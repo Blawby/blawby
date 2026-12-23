@@ -48,8 +48,8 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
       hint: t('bookings_already_made_keep_the_version_they_signed'),
       upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'file', accept: 'pdf', ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: product.agreement ? t('replace_pdf') : t('upload_a_pdf'), replace_label: t('replace_pdf'), remove_label: t('remove_the_agreement'), ...(product.agreement?.file_name ? { file_name: product.agreement.file_name } : {}) } }], presentation.agreement_template_intro)
     if (leaf === 'template') return { ...form(t('write_your_template'), [{ key: 'text', label: t('write_your_template'), kind: 'textarea', value: '', max_length: MAX_AGREEMENT_TEMPLATE_LENGTH,
-      placeholder: t('write_your_wording_here_choose_a_field_above_to_fill_it_in'),
-      insertions: { choices: presentation.agreement_template_fields.map(field => ({ label: field.label, value: `{{${field.key}}}` })), unavailable: t('editor_unavailable') },
+      placeholder: t('write_your_wording_here_add_details_to_fill_it_in'),
+      insertions: { choices: presentation.agreement_template_fields.map(field => ({ label: field.label, value: `{{${field.key}}}` })), add_label: t('add_details'), close_label: t('close'), unavailable: t('editor_unavailable') },
       character_count: { label: t('characters_used', { value_1: '{length}', value_2: '{limit}' }), locale },
       hint: t('up_to_value_1_characters_start_a_line_with_for_a_heading_signature', { value_1: MAX_AGREEMENT_TEMPLATE_LENGTH.toLocaleString(locale) }) }], presentation.agreement_template_intro),
       values_from: { path, loading_label: t('loading'), retry_label: t('try_again'), fields: ['text'] } }

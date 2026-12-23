@@ -355,6 +355,8 @@ const catalogFieldSchema = z.object({
   selected_limits: z.optional(z.object({ field: z.string(), choices: z.optional(z.array(z.string())), values: z.record(z.string(), z.number()), call_to_action: z.optional(z.object({ label: z.string(), url: z.string() })) })),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
+  /** A list chosen all at once: the one control says `all` until everything is chosen, then `none`. */
+  select_every: z.optional(z.object({ all: z.string(), none: z.string() })),
   slug_preview: z.optional(z.object({ prefix: z.string(), unchanged: z.string() })),
   video_url: z.optional(z.literal(true)),
   initial_group: z.optional(z.string().check(z.minLength(1))),
@@ -362,8 +364,8 @@ const catalogFieldSchema = z.object({
   hide_label: z.optional(z.literal(true)),
   rows: z.optional(z.int().check(z.positive())),
   character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
-  /** A plain-text field with variables: each `value` token is shown as a chip named `label` and stored as the token. `unavailable` is said when its editor cannot open. */
-  insertions: z.optional(z.object({ choices: z.array(z.object({ label: z.string(), value: z.string() })).check(z.minLength(1)), unavailable: z.string() })),
+  /** A plain-text field with variables: each `value` token is shown as a chip named `label` and stored as the token. `add_label` opens the list to add one from. `unavailable` is said when its editor cannot open. */
+  insertions: z.optional(z.object({ choices: z.array(z.object({ label: z.string(), value: z.string() })).check(z.minLength(1)), add_label: z.string(), close_label: z.string(), unavailable: z.string() })),
   inline_toggle: z.optional(z.literal(true)),
   percent_card: z.optional(z.object({ field: z.string() })),
   selection_group: z.optional(z.object({ id: z.string(), max: z.int().check(z.positive()), icon: z.string() })),
@@ -592,6 +594,25 @@ const threadSchema = z.object({
 })
 export type ThreadScreen = z.infer<typeof threadSchema>
 
+const fieldRulesSchema = z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }))
+/**
+ * What a form in steps holds, one row an answer: its value, and Edit, which returns to a step or opens a sheet of the answer's fields, applied together.
+ * The value is a field's text, a list's `count` or its chosen names (`empty` when none is), or a sentence made of fields. While `fixed` holds, the
+ * answer follows from another: it says that value and has no Edit.
+ */
+const catalogReviewSchema = z.object({
+  edit_label: z.string(), apply_label: z.string(), cancel_label: z.string(), close_label: z.string(),
+  rows: z.array(z.object({
+    id: z.string(), label: z.string(),
+    step: z.optional(z.string()),
+    sheet: z.optional(z.object({ title: z.string(), note: z.optional(z.string()), fields: z.array(z.string()).check(z.minLength(1)) })),
+    value: z.object({ field: z.optional(z.string()), count: z.optional(z.string()), empty: z.optional(z.string()),
+      sentence: z.optional(z.object({ fields: z.array(z.string()), template: z.string(), locale: z.string(),
+        templates: z.array(z.object({ field: z.string(), values: z.array(z.string()), template: z.string() })) })) }),
+    fixed: z.optional(z.object({ when: fieldRulesSchema, value: z.string() })),
+  })),
+})
+
 const catalogStepSchema = z.object({
   id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
   introduction: z.optional(z.object({ title: z.string(), detail: z.string(), image: z.string(), progress: z.optional(z.object({ label: z.string(), position: z.int().check(z.gte(0)), total: z.int().check(z.positive()), segmented: z.optional(z.boolean()) })) })),
@@ -599,7 +620,8 @@ const catalogStepSchema = z.object({
   base: z.optional(formBodySchema),
   instructions: z.optional(z.array(z.string())),
   rows: z.optional(z.array(catalogRowSchema)),
-  finish: z.optional(z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) })).check(z.minLength(1)) })),
+  review: z.optional(catalogReviewSchema), footer_action: z.optional(catalogRowSchema),
+  finish: z.optional(z.object({ label: z.string(), when: fieldRulesSchema.check(z.minLength(1)) })),
   apply: z.optional(z.object({ response_key: z.string(), field: z.string() })),
 })
 /** The ordered steps and their display text, used in the first document and when an answer changes the rest of the plan. */
@@ -707,7 +729,7 @@ const catalogScreenSchema = z.object({
     date_cancellation_policy_label: z.optional(z.string()), date_cancellation_policy_prompt: z.optional(z.string()),
     prompt: z.string(), review: z.string(), assistants: z.array(z.object({ label: z.string(), chat: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() })),
-  /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
+  /** A form in steps: each step shows the named fields. With the commit's `step_key` it is sent before the next opens; without one the last step sends them all. `apply` copies a response value into an empty field. */
   steps: z.optional(catalogStepsSchema),
   setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
   setup_progress_label: z.optional(z.string()),
@@ -829,16 +851,6 @@ const catalogScreenSchema = z.object({
     required_field: z.optional(z.string()),
     any_content: z.optional(z.array(z.string())),
     targets: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.record(z.string(), z.string())) })),
-  })),
-  /** Edit related fields together before applying them to the current form draft. */
-  field_sheet: z.optional(z.object({
-    title: z.string(), fields: z.array(z.string()).check(z.minLength(1)),
-    apply_label: z.string(), cancel_label: z.string(), close_label: z.string(),
-  })),
-  /** The sheet's answer in one sentence, on the button that opens it. */
-  field_summary: z.optional(z.object({
-    fields: z.array(z.string()), template: z.string(), locale: z.optional(z.string()),
-    templates: z.optional(z.array(z.object({ field: z.string(), values: z.array(z.string()), template: z.string() }))),
   })),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: z.optional(catalogScreenActionSchema),

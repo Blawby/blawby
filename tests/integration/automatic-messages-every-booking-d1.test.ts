@@ -178,7 +178,8 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.equal(choices('timing').find(offset => offset.value === value)?.label, label)
     }
     const fields = Object.fromEntries((form.fields as Array<{ key: string }>).map((field: { key: string }) => [field.key, field]))
-    assert.deepEqual(fields['schedule.product_ids'].values, [])
+    // A new reply is for everything that can be booked until some are chosen.
+    assert.deepEqual(fields['schedule.product_ids'].values, [consultation])
     assert.deepEqual(fields['schedule.channels'].values, [])
     assert.equal(fields.trigger.value, 'check_in')
     assert.equal(fields.timing.value, 'd:-1')

@@ -138,6 +138,9 @@ export function messageOfferingsQuery(organization: string | { sql: string }) {
     ORDER BY name, p.id`, params: typeof organization === 'string' ? [organization] : [] }
 }
 
+/** How many homes, experiences or tables a message can be for. */
+export const messageOfferingCountQuery = (organization: string): BatchQuery => ({ query: `SELECT count(*) AS count FROM product_booking_configs WHERE organization_id = ${organization}`, params: [] })
+
 export function readMessageOfferings(offerings: MessageOfferingRow[]) {
   for (const offering of offerings) {
     if (!offering.name?.trim()) messagingError(500, 'INVALID_MESSAGE_OFFERING', `Offering ${offering.id} has no name`, 'offerings')

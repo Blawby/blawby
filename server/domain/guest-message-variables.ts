@@ -4,7 +4,7 @@ import { stayGuestFirstName } from '~/shared/bookings'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
-import { isScheduledFailureCode, messagingError, scheduledFailureCause } from './guest-message-schedule'
+import { messagingError } from './guest-message-schedule'
 import { readBookedRecordWindow, type BookedRecord } from './requests'
 
 export const GUEST_MESSAGE_VARIABLES = [
@@ -161,13 +161,12 @@ export function previewGuestMessage(body: string, booking: Omit<GuestMessageBook
 }
 
 /**
- * A scheduled message as its guest receives it: a sent one as it was delivered; one whose fill failed, none, as its reason says;
+ * A scheduled message as its guest receives it: a sent one as it was delivered;
  * otherwise an automatic message filled from its booking (guestMessageBookingJsonSql) as the send fills it, and a reply as written.
  * Null when there is no text to show.
  */
-export function scheduledGuestMessageText(message: { body: string; template_id: string | null; status: string; error_code: string | null; booking: GuestMessageBooking | null; sent_body: string | null }, sourceLocale: string): string | null {
+export function scheduledGuestMessageText(message: { body: string; template_id: string | null; status: string; booking: GuestMessageBooking | null; sent_body: string | null }, sourceLocale: string): string | null {
   if (message.status === 'sent') return message.sent_body
-  if (message.status === 'failed' && isScheduledFailureCode(message.error_code) && scheduledFailureCause(message.error_code) === 'plan') return null
   if (message.template_id === null || !hasGuestMessageVariables(message.body)) return message.body
   return message.booking === null ? null : previewGuestMessage(message.body, message.booking, sourceLocale)
 }

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { appendMessage } from '../../server/domain/conversations.ts'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3Event } from 'nitro/h3'
@@ -116,19 +115,13 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     await queue.drain(env, 'stay.changed')
     assert.deepEqual([(await planned(fay.id, welcome.id))?.status, (await planned(fay.id, welcome.id))?.due_at], ['pending', new Date(Date.parse(hourAgo) + 5 * 60_000).toISOString()])
     assert.equal((await planned(fay.id, arrival.id))?.status, 'pending')
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, new Date().toISOString()), { sent: 1, failed: 0, needs_review: 0 })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, new Date().toISOString()), { sent: 1, failed: 0 })
     assert.deepEqual(await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND event_name = 'thread.scheduled_message'").bind(fay.conversation_id).first(), { body: 'Hey Fay, thanks for booking.' })
     assert.equal(await db.prepare('SELECT status FROM tasks WHERE dedupe_key = ?').bind(`guest_contact:${fay.id}`).first('status'), 'done')
 
-    // A send recorded under Cy's key with other words cannot be reconciled
-    // automatically; it goes to review rather than being sent again.
-    const cyWelcome = (await planned(cy.id, welcome.id))!
-    await appendMessage(db, { id: 'earlier-attempt', conversationId: cy.conversation_id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, channel: 'email', body: 'Different words',
-      eventName: 'thread.scheduled_message', payload: { request_hash: 'other' }, dedupeKey: `guest-thread-operation:${cy.conversation_id}:scheduled-guest-message:${cyWelcome.id}` })
-
     // Eve's conversation is addressed through Channex. The provider's answer to
     // the read before any send is malformed, so nothing is sent and the
-    // message fails with the provider's typed facts instead of staying sending.
+    // message fails with the provider's reason instead of staying sending.
     await db.prepare(`INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
       VALUES (?, ?, 'channex', 'property', 'room', 'rate', 'complete', 1)`).bind(ORG, cabin.id).run()
     await db.prepare(`INSERT INTO product_airbnb_listings (organization_id, product_id, listing_id, channel_id, import_stage, enabled)
@@ -146,11 +139,11 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     // Ten minutes later every welcome is due and no arrival note is.
     const later = new Date(Date.now() + 10 * 60_000).toISOString()
     try {
-      assert.partialDeepStrictEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 1, failed: 1, needs_review: 1 })
+      assert.partialDeepStrictEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 2, failed: 1 })
     } finally { globalThis.fetch = realFetch }
     assert.deepEqual(providerCalls.filter(call => call.startsWith('POST')), [])
     const providerFailed = (await planned(eve.id, welcome.id))!
-    assert.deepEqual([providerFailed.status, providerFailed.error_code, providerFailed.error_field, providerFailed.message_id, providerFailed.sent_at], ['failed', 'INVALID_PROVIDER_RESPONSE', 'data', null, null])
+    assert.deepEqual([providerFailed.status, providerFailed.error_code, providerFailed.error_field, providerFailed.message_id, providerFailed.sent_at], ['failed', 'DELIVERY_FAILED', 'delivery', null, null])
     assert.ok(providerFailed.reason)
 
     const sent = (await planned(ana.id, welcome.id))!
@@ -171,19 +164,12 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const { sections } = await listTasks(db, viewer, parseTaskListQuery({ kind: 'message_delivery' }), new Date(later))
     const contactTask = sections.flatMap(section => section.tasks).find(task => task.booking_id === dee.id)
     assert.deepEqual([contactTask?.title, contactTask?.detail], ['Add Dee’s email', 'Welcome'])
-    const review = (await planned(cy.id, welcome.id))!
-    assert.deepEqual([review.status, review.error_code, review.error_field, review.sent_at], ['needs_review', 'IDEMPOTENCY_CONFLICT', 'idempotencyKey', null])
-    assert.ok(review.reason)
     for (const stay of [ana, cy, eve]) assert.equal((await planned(stay.id, arrival.id))?.status, 'pending')
 
-    // A failed message shows in its conversation with what its cause offers: Resend for a failed provider call, and its automatic message
-    // once that changed since it was planned.
+    // A failed message shows in its conversation with why, and can be sent again.
     const failedSends = async (conversationId: string) => (await conversationPageFor(db, env, OWNER, conversationId) as ConversationPage)
     // The unsent message reads as its guest would have received it, filled as Ana's was.
-    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.id, send.remedy, send.fix, send.body]), [[providerFailed.id, 'resend', undefined, 'Hey Eve, thanks for booking.']])
-    await db.prepare('UPDATE message_templates SET version = version + 1 WHERE id = ?').bind(welcome.id).run()
-    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.remedy, send.fix?.label]), [['fix', 'Edit automatic message']])
-    await db.prepare('UPDATE message_templates SET version = version - 1 WHERE id = ?').bind(welcome.id).run()
+    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.id, send.reason, send.body]), [[providerFailed.id, 'The message could not be delivered. Check the recipient’s contact details before trying again.', 'Hey Eve, thanks for booking.']])
     // Past twenty, the thread shows the newest twenty and its line to Sent and upcoming, which lists them all.
     await db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20)
       INSERT INTO scheduled_guest_messages (id, organization_id, conversation_id, author_user_id, body, due_at, status, reason, error_code, error_field, started_at, created_at, updated_at)
@@ -197,7 +183,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     await db.prepare("DELETE FROM scheduled_guest_messages WHERE id LIKE 'later-reply-%'").run()
 
     // A repeated run sends nothing again and changes no recorded outcome.
-    assert.deepEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 0, failed: 0, needs_review: 0, next: (await planned(ana.id, arrival.id))?.due_at })
+    assert.deepEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 0, failed: 0, next: (await planned(ana.id, arrival.id))?.due_at })
     assert.equal(await db.prepare("SELECT count(*) AS n FROM messages WHERE event_name = 'thread.scheduled_message'").first('n'), 3)
 
     // A schedule saved after its event has passed records the miss instead of sending late.

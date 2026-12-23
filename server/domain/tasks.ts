@@ -1,4 +1,4 @@
-import { CHECK_IN_MESSAGE_TITLE, SCHEDULED_FAILURE_REASONS } from '~/server/domain/guest-message-schedule'
+import { CHECK_IN_MESSAGE_TITLE } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
@@ -374,7 +374,7 @@ export function moveOutTurnoverQueries(input: { organizationId: string; stayId: 
 }
 
 /**
- * An automatic message that failed or needs review is someone's work while the visit is actionable.
+ * An automatic message that failed is someone's work while the visit is actionable.
  * A member's own send-later reply that failed is shown to its author in its conversation instead.
  */
 export function messageDeliveryTaskQueries(messageId: string, now: string, stay?: Pick<BookedRecord, 'organization_id' | 'timezone' | 'ends_at' | 'actual_check_out_date' | 'status'>): BatchQuery[] {
@@ -386,7 +386,7 @@ export function messageDeliveryTaskQueries(messageId: string, now: string, stay?
           (SELECT b.location_id FROM bookings b WHERE b.organization_id = m.organization_id AND b.id = m.booking_id),
           m.timezone, 'open', 'message_delivery:' || m.id, 1, ?, ?
         FROM scheduled_guest_messages m
-       WHERE m.id = ? AND m.status IN ('failed', 'needs_review') AND m.author_user_id IS NULL AND (? IS NULL OR ? > ?)
+       WHERE m.id = ? AND m.status = 'failed' AND m.author_user_id IS NULL AND (? IS NULL OR ? > ?)
       ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, version = tasks.version + 1, updated_at = excluded.updated_at
         WHERE ? IS NOT NULL AND tasks.status IN ('open', 'cancelled')`,
     params: [crypto.randomUUID(), now, now, messageId, deadline, deadline, now, deadline],
@@ -708,7 +708,7 @@ function stayFacts(row: StayRow): StayFacts {
   return { ...row, ...stayWindowOf(row) }
 }
 type BookedRow = { id: string; conversation_id: string | null; starts_at: string; ends_at: string; timezone: string; product_kind: ProductKind; unit: 'slot' | 'nights'; party_size: number }
-type DeliveryTaskMessage = { id: string; template_title: string; status: string; guest_unreachable: 0 | 1; conversation_id: string | null; booking_id: string }
+type DeliveryTaskMessage = { id: string; template_title: string; conversation_id: string | null; booking_id: string }
 
 interface Context {
   slug: string
@@ -810,7 +810,7 @@ function taskContextParts(org: string): BatchQuery[] {
   return [
     query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
     query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
-    query(`SELECT m.id, m.booking_id, m.template_title, m.status, COALESCE(m.error_code = 'GUEST_UNREACHABLE', 0) AS guest_unreachable,
+    query(`SELECT m.id, m.booking_id, m.template_title,
       (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id
       FROM listed task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
       WHERE task.subject_type = 'scheduled_guest_message'`),
@@ -1018,8 +1018,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       booking_id = message.booking_id
       // Only what our own record knows: the message, and that it did not send.
       error = ct('task_message_didn_t_send', { message: message.template_title })
-      // An unreachable guest reads as the conversation's sentence for that failure.
-      detail = message.guest_unreachable ? ct(SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE) : message.status === 'needs_review' ? ct('task_send_was_already_used') : ct('task_send_it_yourself_from_the_conversation')
+      detail = ct('task_send_it_yourself_from_the_conversation')
       const stay = context.stay(message.booking_id)
       // Who it was for, by first name: the sheet's short name for the subject.
       let subject = who(null)

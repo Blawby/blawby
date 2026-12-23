@@ -538,8 +538,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           {row.send.body ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View> : null}
           <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.reason}</Text>
           {button(L('cms.refresh_status'), () => void refresh(true), false, 'conversation-refresh-send')}
-          {row.send.remedy === 'resend' ? button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')
-            : row.send.fix ? button(row.send.fix.label, () => open(row.send.fix!.to), false, 'conversation-fix-send') : null}
+          {button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')}
         </View>
         : renderRun(row))}
     </ScrollView>

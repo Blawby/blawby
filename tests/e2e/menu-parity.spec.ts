@@ -6,7 +6,6 @@ import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
-import { captureWholePage } from './helpers'
 import { localSql } from './test-env'
 
 test.use({ viewport: { width: 375, height: 900 } })

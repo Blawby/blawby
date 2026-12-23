@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:dfec0b22b0e510de6d869d254bd2b5d316653812cef9286f898a306aabf310b4",
-  "documentationFingerprint": "sha256:61bdf246702ab8fdfbb52fd0284db499c4f393cd229a46861d1d1ab69edbfa89",
+  "fingerprint": "sha256:3cea914a9070c765a86817f01e2e610a2c19c1c7d178d15c372e21772217d0f0",
+  "documentationFingerprint": "sha256:e22a5a80dc981cf3f4d8913a5645be219a47a8d0635676393ce97bd6266a0657",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -23712,7 +23712,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{attorney_name}}, {{party_size}}.",
+            "description": "Plain text; may use {{guest_first_name}}, {{guest_last_name}}, {{guest_name}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{nights}}, {{party_size}}, {{confirmation_code}}, {{total_price}}, {{attorney_name}}, {{product_name}}, {{locality}}, {{address}}, {{wifi_network}}, {{wifi_password}}, {{bedrooms}}, {{beds}}, {{bathrooms}}, {{host_first_name}}, {{host_last_name}}, {{contact_phone}}, {{directions}}, {{getting_around}}, {{neighborhood_description}}, {{check_in_method}}, {{checkout_instructions}}, {{house_rules}}, {{house_manual}}, {{guest_access}}, {{interaction_with_guests}}. A send fails where its booking has no value for one it uses.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -113795,7 +113795,7 @@
     {
       "name": "set_product_agreement_template",
       "title": "Set product agreement template",
-      "description": "Save a listing’s own agreement text, or null to remove it. Placeholders: {{business_name}}, {{client_name}}, {{client_email}}, {{host_name}}, {{offering}}, {{address}}, {{start_date}}, {{end_date}}, {{price}}, {{payment_schedule}}, {{deposit}}, {{cancellation_policy}}, {{today}}. A line starting \"# \" is a heading. Send it with send_booking_agreement.",
+      "description": "Save a listing’s own agreement text, or null to remove it. Placeholders: {{client_name}}, {{client_email}}, {{start_date}}, {{end_date}}, {{price}}, {{payment_schedule}}, {{deposit}}, {{cancellation_policy}}, {{today}}, {{business_name}}, {{host_name}}, {{offering}}, {{address}}. A line starting \"# \" is a heading. Send it with send_booking_agreement.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -127593,7 +127593,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{attorney_name}}, {{party_size}}.",
+            "description": "Plain text; may use {{guest_first_name}}, {{guest_last_name}}, {{guest_name}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{nights}}, {{party_size}}, {{confirmation_code}}, {{total_price}}, {{attorney_name}}, {{product_name}}, {{locality}}, {{address}}, {{wifi_network}}, {{wifi_password}}, {{bedrooms}}, {{beds}}, {{bathrooms}}, {{host_first_name}}, {{host_last_name}}, {{contact_phone}}, {{directions}}, {{getting_around}}, {{neighborhood_description}}, {{check_in_method}}, {{checkout_instructions}}, {{house_rules}}, {{house_manual}}, {{guest_access}}, {{interaction_with_guests}}. A send fails where its booking has no value for one it uses.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"

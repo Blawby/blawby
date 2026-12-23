@@ -5,7 +5,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { editorProductPane } from '~/server/utils/dashboard-editor-resources'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareAgreementTemplate } from '~/server/domain/agreement-templates'
-import { agreementTemplatePresentation, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
+import { AGREEMENT_TEMPLATE_FIELD_GROUPS, agreementTemplateFieldLabel, agreementTemplatePresentation, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
 import { agreementLabel, hasAgreement } from '~/shared/agreements'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -49,7 +49,12 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
       upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'file', accept: 'pdf', ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: product.agreement ? t('replace_pdf') : t('upload_a_pdf'), replace_label: t('replace_pdf'), remove_label: t('remove_the_agreement'), ...(product.agreement?.file_name ? { file_name: product.agreement.file_name } : {}) } }], presentation.agreement_template_intro)
     if (leaf === 'template') return { ...form(t('write_your_template'), [{ key: 'text', label: t('write_your_template'), kind: 'textarea', value: '', max_length: MAX_AGREEMENT_TEMPLATE_LENGTH,
       placeholder: t('write_your_wording_here_add_details_to_fill_it_in'),
-      insertions: { choices: presentation.agreement_template_fields.map(field => ({ label: field.label, value: `{{${field.key}}}` })), add_label: t('add_details'), close_label: t('close'), unavailable: t('editor_unavailable') },
+      insertions: { groups: ([
+        [product.kind === 'service' ? 'client_information' : product.kind === 'stay' ? 'tenant_information' : 'guest_information', AGREEMENT_TEMPLATE_FIELD_GROUPS.guest],
+        [product.kind === 'service' ? 'consultation_information' : 'booking_information', AGREEMENT_TEMPLATE_FIELD_GROUPS.booking],
+        [product.kind === 'stay' ? 'home_information' : 'location_information', AGREEMENT_TEMPLATE_FIELD_GROUPS.listing],
+      ] as const).map(([heading, keys]) => ({ label: t(heading), choices: keys.map(key => ({ label: agreementTemplateFieldLabel(product.kind, key, locale), value: `{{${key}}}` })) })),
+        add_label: t('add_details'), help: t('agreement_details_help'), done_label: t('done'), cancel_label: t('cancel'), close_label: t('close'), unavailable: t('editor_unavailable') },
       character_count: { label: t('characters_used', { value_1: '{length}', value_2: '{limit}' }), locale },
       hint: t('up_to_value_1_characters_start_a_line_with_for_a_heading_signature', { value_1: MAX_AGREEMENT_TEMPLATE_LENGTH.toLocaleString(locale) }) }], presentation.agreement_template_intro),
       values_from: { path, loading_label: t('loading'), retry_label: t('try_again'), fields: ['text'] } }

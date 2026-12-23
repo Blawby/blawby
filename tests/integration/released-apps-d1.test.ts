@@ -6,6 +6,7 @@ import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { createTenantPage } from '../../server/utils/content/pages.ts'
 import { createStay, setStayNights } from '../../server/domain/stays.ts'
+import { readGuestMessageBooking, renderGuestMessage } from '../../server/domain/guest-message-variables.ts'
 import { PLATFORM_LOCALES } from '../../shared/platform-locales.ts'
 import { addLocalDays } from '../../shared/calendar-date.ts'
 import { formatCalendarDate, formatCalendarRange } from '../../utils/timezone.ts'
@@ -481,6 +482,15 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   const today = new Date().toISOString().slice(0, 10)
   const checkout = (options: Intl.DateTimeFormatOptions) => formatCalendarDate(addLocalDays(today, 23), 'en', { month: 'short', day: 'numeric', ...options })
   await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'omar', guest_name: 'Omar Reyes', check_in_date: addLocalDays(today, 20), check_out_date: addLocalDays(today, 23), adults: 3, total_minor: 45_000 })
+  // A message about the stay is filled from its reservation and home in the one read a send makes.
+  await db.batch([
+    db.prepare("UPDATE product_stay_configs SET wifi_network = 'Cabin Guest', bedrooms = 2, check_in_method = 'keypad' WHERE product_id = ?").bind(cabin.id),
+    db.prepare("UPDATE products SET details_json = json_object('house_rules', 'Shoes off inside') WHERE id = ?").bind(cabin.id),
+  ])
+  const stay = await db.prepare('SELECT id, upper(substr(id, 1, 8)) AS code FROM bookings WHERE product_id = ?').bind(cabin.id).first<{ id: string; code: string }>()
+  const filled = await readGuestMessageBooking(db, ORG, { query: 'br.id = ?', params: [stay!.id] })
+  assert.equal(renderGuestMessage('{{guest_last_name}} {{party_size}} {{nights}} {{confirmation_code}} {{total_price}} {{product_name}} {{bedrooms}} {{wifi_network}} {{check_in_method}} {{house_rules}} {{host_first_name}}', filled!.booking, 'en'),
+    `Reyes 3 3 ${stay!.code} $450.00 Cabin 7 2 Cabin Guest Keypad Shoes off inside Owner`)
   await queue.drain(env, 'stay.changed')
   await queue.drain(env, 'jobs.changed')
   const row = async (from: 'app' | 'dashboard') => {

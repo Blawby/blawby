@@ -149,7 +149,10 @@ async function writeTemplate(page: Page, info: TestInfo, index: string, template
     await editor.press('ArrowRight')
     await editor.press('ArrowRight')
     await page.getByRole('button', { name: 'Add details', exact: true }).click()
-    await page.getByRole('dialog', { name: 'Add details', exact: true }).getByRole('button', { name: 'Tenant name', exact: true }).click()
+    const details = page.getByRole('dialog', { name: 'Add details', exact: true })
+    await expect(details.getByRole('heading', { level: 3 })).toHaveText(['Tenant information', 'Booking information', 'Home information'])
+    await details.getByRole('button', { name: 'Tenant name', exact: true }).click()
+    await details.getByRole('button', { name: 'Done', exact: true }).click()
     // The variable is a chip named by its label inside the text, where the caret was; the template stores its token.
     const wording = 'Hi{{client_name}} there'
     await expect(editor).toHaveText('HiTenant name there')
@@ -176,7 +179,6 @@ async function writeTemplate(page: Page, info: TestInfo, index: string, template
     await editor.fill('x'.repeat(20_000))
     await editor.press('End')
     await page.getByRole('button', { name: 'Add details', exact: true }).click()
-    const details = page.getByRole('dialog', { name: 'Add details', exact: true })
     await expect(details.getByRole('button', { name: 'Tenant name', exact: true })).toBeDisabled()
     await details.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()

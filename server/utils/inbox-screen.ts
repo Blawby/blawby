@@ -10,7 +10,7 @@ import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/se
 import { INBOX_FILTER_KEYS, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingCountQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
-import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
+import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLE_GROUPS, guestMessageInsertions, offersGuestMessageVariable, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow, type GuestMessageVariable } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
 import { isScheduledCancellationCode, isScheduledFailureCode, SCHEDULE_LIMITS, scheduledCancellationReason, SCHEDULED_FAILURE_REASONS, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
@@ -335,18 +335,46 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     ...slug !== null && (values.mailbox === 'blocked' || values.from_settings !== undefined) && { back_to: settingsBackTo(slug, values.from_settings) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',pushed ? header.slice(0, 1) : header),body:group('column','inbox-body','body',pushed ? [...header.slice(1), ...body] : body)} }
 }
 
-function messageVariableLabels(vertical: string | null): Record<typeof GUEST_MESSAGE_VARIABLES[number], string> {
+/** Each detail's name to this business, as Airbnb names it to a host. */
+function messageVariableLabel(vertical: string | null, key: GuestMessageVariable, locale: string): string {
   const lodging = vertical === 'lodging'
   const legal = vertical === 'service'
   const restaurant = vertical === 'restaurant'
+  const agency = vertical === 'agency'
+  return platformText(locale, ({
+    guest_first_name: legal ? 'cms.message_client_first_name' : restaurant ? 'cms.message_party_first_name' : agency ? 'cms.first_name' : 'cms.guest_first_name',
+    guest_last_name: legal ? 'cms.message_client_last_name' : restaurant ? 'cms.message_party_last_name' : agency ? 'cms.last_name' : 'cms.guest_last_name',
+    guest_name: legal ? 'cms.message_client_name' : restaurant ? 'cms.message_party_name' : agency ? 'cms.full_name' : 'cms.guest_full_name',
+    checkin_date: lodging ? 'cms.automatic_arrival_date' : legal ? 'cms.message_consultation_date' : 'cms.message_booking_date',
+    checkin_time: lodging ? 'cms.automatic_arrival_time' : legal ? 'cms.message_consultation_time' : 'cms.message_booking_time',
+    checkout_date: lodging ? 'cms.automatic_departure_date' : legal ? 'cms.message_consultation_end_date' : 'cms.message_booking_end_date',
+    checkout_time: lodging ? 'cms.automatic_departure_time' : legal ? 'cms.message_consultation_end_time' : 'cms.message_booking_end_time',
+    nights: 'cms.message_nights', party_size: lodging ? 'cms.number_of_guests' : 'cms.party_size', confirmation_code: 'cms.confirmation_code', total_price: 'cms.total_trip_price',
+    attorney_name: 'cms.message_attorney_name', product_name: 'cms.home_name', locality: 'cms.location_city', address: 'cms.address', wifi_network: 'cms.wifi_network', wifi_password: 'cms.wifi_password',
+    bedrooms: 'cms.bedrooms', beds: 'cms.beds', bathrooms: 'cms.bathrooms', host_first_name: 'cms.host_first_name', host_last_name: 'cms.host_last_name', contact_phone: 'cms.host_phone_number',
+    directions: 'cms.directions', getting_around: 'stay.getting_around', neighborhood_description: 'stay.neighborhood_description', check_in_method: 'cms.check_in_method',
+    checkout_instructions: 'cms.checkout_instructions', house_rules: 'cms.house_rules', house_manual: 'cms.house_manual',
+    guest_access: 'cms_metadata.registry.guest_access_a96229', interaction_with_guests: 'cms_metadata.registry.interaction_with_guests_d20960',
+  } satisfies Record<GuestMessageVariable, string>)[key])
+}
+
+/** Airbnb's "Add details" for this business: the most used first, then each detail under what it is about. */
+function messageInsertions(vertical: string | null, locale: string): NonNullable<CatalogField['insertions']> {
+  const text = words(locale)
+  const lodging = vertical === 'lodging'
+  const legal = vertical === 'service'
+  const agency = vertical === 'agency'
+  const group = (label: string, keys: readonly GuestMessageVariable[]) => ({ label: text(label), choices: keys.filter(key => offersGuestMessageVariable(vertical, key))
+    .map(key => ({ label: messageVariableLabel(vertical, key, locale), value: `{{${key}}}` })) })
+  const groups = [
+    group(legal ? 'client_information' : agency ? 'contact_information' : 'guest_information', GUEST_MESSAGE_VARIABLE_GROUPS.guest),
+    group(lodging ? 'trip_information' : legal ? 'consultation_information' : 'booking_information', GUEST_MESSAGE_VARIABLE_GROUPS.trip),
+    group(lodging ? 'home_information' : 'location_information', GUEST_MESSAGE_VARIABLE_GROUPS.listing),
+  ].filter(entry => entry.choices.length)
   return {
-    guest_first_name: legal ? 'message_client_first_name' : restaurant ? 'message_party_first_name' : 'first_name',
-    guest_name: legal ? 'message_client_name' : restaurant ? 'message_party_name' : 'full_name',
-    address: 'address', nights: 'message_nights', attorney_name: 'message_attorney_name', party_size: 'party_size',
-    checkin_date: lodging ? 'automatic_arrival_date' : legal ? 'message_consultation_date' : 'message_booking_date',
-    checkin_time: lodging ? 'automatic_arrival_time' : legal ? 'message_consultation_time' : 'message_booking_time',
-    checkout_date: lodging ? 'automatic_departure_date' : legal ? 'message_consultation_end_date' : 'message_booking_end_date',
-    checkout_time: lodging ? 'automatic_departure_time' : legal ? 'message_consultation_end_time' : 'message_booking_end_time',
+    groups: groups.length === 1 ? groups : [group('most_popular', ['guest_first_name', 'guest_last_name', 'checkin_date', 'checkin_time', 'checkout_date', 'checkout_time']), ...groups],
+    add_label: text('add_details'), help: text(lodging ? 'message_details_home' : legal ? 'message_details_client' : agency ? 'message_details_contact' : 'message_details_booking'),
+    done_label: text('done'), cancel_label: text('cancel'), close_label: text('close'), unavailable: text('editor_unavailable'),
   }
 }
 
@@ -388,7 +416,6 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   const create: Node | null = access.manage && !conversationId ? { ...group('row', 'quick-reply-new', 'create', [
     { kind: 'icon', id: 'quick-reply-new-icon', style: 'createIcon', icon: 'i-lucide-pencil', symbol: 'pencil' }, label('quick-reply-new-label', t('create'), 'createLabel'),
   ]), action: detail('new'), accessibility_label: t('create') } : null
-  const variableLabels = messageVariableLabels(organization.vertical)
   const scope = scheduleWords(organization.vertical)
   const offered = (rows[1]!.results[0] as { count: number }).count
   /** A quick reply as Airbnb's card: its title, its text on one line, how many homes it is for and when it is sent. One without a schedule is for all of them; a business with nothing to book has neither to say. */
@@ -399,7 +426,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
       : offered ? label(id, count + t('quick_reply_not_scheduled'), 'coverage') : null
     return { ...group('column', 'quick-reply:' + template.id, 'card', [
       label('quick-reply-name:' + template.id, template.title, 'card_title'),
-      { ...label('quick-reply-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => t(variableLabels[key])) },
+      { ...label('quick-reply-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => messageVariableLabel(organization.vertical, key, locale)) },
       ...schedule ? [schedule] : [],
     ]), role: 'listitem', ...access.manage ? { action: detail(template.id) } : {} }
   }
@@ -540,14 +567,11 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const field = (key: string, label: string, kind: CatalogField['kind'], value: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value, kind, optional: false, ...extra })
   const vertical = organization.vertical
   const lodging = vertical === 'lodging'
-  const variableLabels = messageVariableLabels(vertical)
-  const variableKeys = GUEST_MESSAGE_VARIABLES.filter(key => vertical === 'agency' ? key === 'guest_first_name' || key === 'guest_name'
-    : key === 'nights' ? lodging : key === 'attorney_name' ? vertical === 'service' : key === 'party_size' ? vertical === 'restaurant' : true)
   const writing = [
     // The message is written as it reads: its name as the heading, then its text.
     field('title', text('name'), 'text', template?.title ?? '', { canvas: 'heading', placeholder: text('name'), trim: true, max_length: 100 }),
     field('body', text('message'), 'textarea', template?.body ?? '', { canvas: 'body', placeholder: text('message'), trim: true, max_length: 5000, rows: 7,
-      insertions: { choices: variableKeys.map(key => ({ label: text(variableLabels[key]), value: '{{' + key + '}}' })), add_label: text('add_details'), close_label: text('close'), unavailable: text('editor_unavailable') } }),
+      insertions: messageInsertions(vertical, locale) }),
   ]
   const common: CatalogScreenDocument = {
     // Saving an existing reply waits for a change.

@@ -36,6 +36,7 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Plus, Search, X } from '../Glyphs'
 import { Check } from '../ScreenGlyphs'
+import { Chip } from '../Chips'
 import { SaveBar, SurfaceBack, SurfaceInset, TextStep } from '../SaveBar'
 import { useBreakpoints } from '../shell/breakpoints'
 import { DocumentSheet } from '../DocumentSheet'
@@ -343,24 +344,39 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
   </View>
 }
 
-/** The text with its variables and the list of the variables to add, opened from the button under it or, on a writing canvas, from the form's footer. */
+/** The text with its variables, and Airbnb's "Add details" over it: the details under their headings, those chosen put in the text on Done. It opens from the button under the text or, on a writing canvas, from the form's footer. */
 function TokenField({ insertions, chrome, open, setOpen, ...editor }: Omit<React.ComponentProps<typeof TokenText>, 'variables' | 'insert'> & {
   insertions: NonNullable<CatalogField['insertions']>; chrome: CatalogInk; open: boolean; setOpen(open: boolean): void }) {
   const [insert, setInsert] = useState<React.ComponentProps<typeof TokenText>['insert']>()
+  const variables = insertions.groups.flatMap(group => group.choices)
+  // In the order they were chosen, which is the order they are written in.
+  const [chosen, setChosen] = useState<typeof variables>([])
   const { value, maxLength, editable } = editor
+  const room = maxLength === undefined ? Infinity : maxLength - value.length - chosen.reduce((length, variable) => length + variable.value.length + 1, 0)
+  const close = () => { setOpen(false); setChosen([]) }
   return <View style={{ gap: 12 }}>
-    <TokenText {...editor} variables={insertions.choices} insert={insert} />
+    <TokenText {...editor} variables={variables} insert={insert} />
     {editor.canvas ? null : <OutlineButton ink={chrome} icon={Plus} label={insertions.add_label} disabled={!editable} onPress={() => setOpen(true)} />}
     <DocumentSheet visible={open} sheet={{ id: 'token-choices', accessibility_label: insertions.add_label, close_label: insertions.close_label, compact_below: 768, max_width: 560, corner_radius: 20 }}
-      colors={{ background: chrome.background, foreground: chrome.text, scrim: chrome.scrim }} busy={false} dismiss={() => setOpen(false)}>
-      {() => <View style={{ width: '100%', padding: 24, gap: 12 }}>
-        <SectionHeading ink={chrome} label={insertions.add_label} />
-        <View>{insertions.choices.map(variable => {
-          const disabled = maxLength !== undefined && value.length + variable.value.length > maxLength
-          return <Pressable key={variable.value} accessibilityRole="button" disabled={disabled} style={{ paddingVertical: 14 }}
-            onPress={() => { setInsert(current => ({ variable, number: (current?.number ?? 0) + 1 })); setOpen(false) }}>
-            <Text style={{ color: disabled ? chrome.disabled : chrome.text, fontSize: 16, lineHeight: 24 }}>{variable.label}</Text></Pressable>
-        })}</View>
+      colors={{ background: chrome.background, foreground: chrome.text, scrim: chrome.scrim }} busy={false} dismiss={close} footer={() => <View style={{ paddingHorizontal: 24 }}>
+        <SaveBar ink={chrome} save={<Button ink={chrome} primary label={insertions.done_label} onPress={() => {
+          if (chosen.length) setInsert(current => ({ variables: chosen, number: (current?.number ?? 0) + 1 }))
+          close()
+        }} />}><TextStep ink={chrome} label={insertions.cancel_label} onPress={close} /></SaveBar>
+      </View>}>
+      {() => <View style={{ width: '100%', padding: 24, paddingTop: 56, gap: 32 }}>
+        <View style={{ gap: 8 }}>
+          <SectionHeading ink={chrome} label={insertions.add_label} />
+          <Text style={{ color: chrome.secondary, fontSize: 16, lineHeight: 24 }}>{insertions.help}</Text>
+        </View>
+        {insertions.groups.map((group, index) => <View key={group.label} role="group" aria-label={group.label} style={{ gap: 16, ...index ? { borderTopWidth: 1, borderColor: chrome.border, paddingTop: 32 } : {} }}>
+          <Text accessibilityRole="header" aria-level={3} style={{ color: chrome.text, fontSize: 18, lineHeight: 24, fontWeight: '600' as const }}>{group.label}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{group.choices.map(variable => {
+            const on = chosen.some(entry => entry.value === variable.value)
+            return <Chip key={variable.value} tinted accessibilityRole="button" aria-pressed={on} selected={on} label={variable.label} ink={chrome} disabled={!on && variable.value.length > room}
+              onPress={() => setChosen(on ? chosen.filter(entry => entry.value !== variable.value) : [...chosen, variable])} />
+          })}</View>
+        </View>)}
       </View>}
     </DocumentSheet>
   </View>
@@ -1015,7 +1031,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
             <TokenField insertions={field.insertions} chrome={ink} canvas={field.canvas === 'body'} open={addingTo === field.key} setOpen={open => setAddingTo(open ? field.key : undefined)} onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
               placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} maxLength={field.max_length}
-              ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card, disabled: ink.disabled }}
+              ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, tint: ink.today_fill, card: ink.card, disabled: ink.disabled }}
               echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
               dom={{ matchContents: true, scrollEnabled: false }} />
           </Suspense></EditorBoundary>
@@ -1124,7 +1140,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const addDetails = canvasTokens ? <Pressable accessibilityRole="button" accessibilityLabel={canvasTokens.insertions!.add_label} disabled={busy} onPress={() => setAddingTo(canvasTokens.key)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
       <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Plus size={18} color={ink.text} /></View>
-      <View style={{ borderRadius: 999, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: ink.muted }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{canvasTokens.insertions!.add_label}</Text></View>
+      <View style={{ borderRadius: 999, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: ink.today_fill }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{canvasTokens.insertions!.add_label}</Text></View>
     </Pressable> : null
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   const form = render(<View style={{ gap: 24, flexGrow: focusedFigure || doc.save_label && !doc.rows.length ? 1 : 0,

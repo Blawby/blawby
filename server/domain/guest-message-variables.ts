@@ -1,17 +1,36 @@
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { stayGuestFirstName } from '~/shared/bookings'
+import { stayGuestFirstName, stayGuestLastName } from '~/shared/bookings'
 import { calendarDayOffset } from '~/shared/calendar-date'
+import { isCurrencyCode } from '~/shared/currencies'
+import { RESERVATION_HOST_SQL } from '~/shared/member-scheduling'
+import { negotiatePlatformLocale } from '~/shared/platform-locales'
+import { formatMinorAmount } from '~/shared/prices'
+import { stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
+import { stayCheckInMethods, stayCheckoutTasks, type StayCheckInMethod, type StayCheckoutTask } from '~/shared/stay-listing'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
-import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
+import { formatCalendarDate, formatTime, formatTimestamp } from '~/utils/timezone'
 import { isScheduledFailureCode, messagingError, scheduledFailureCause } from './guest-message-schedule'
 import { readBookedRecordWindow, type BookedRecord } from './requests'
 
-export const GUEST_MESSAGE_VARIABLES = [
-  'guest_first_name', 'guest_name', 'address', 'nights',
-  'checkin_date', 'checkin_time', 'checkout_date', 'checkout_time', 'attorney_name', 'party_size',
-] as const
-type Variable = typeof GUEST_MESSAGE_VARIABLES[number]
+/** Every detail a message can carry, under the headings the editor lists them in. */
+export const GUEST_MESSAGE_VARIABLE_GROUPS = {
+  guest: ['guest_first_name', 'guest_last_name', 'guest_name'],
+  trip: ['checkin_date', 'checkin_time', 'checkout_date', 'checkout_time', 'nights', 'party_size', 'confirmation_code', 'total_price', 'attorney_name'],
+  listing: ['product_name', 'locality', 'address', 'wifi_network', 'wifi_password', 'bedrooms', 'beds', 'bathrooms', 'host_first_name', 'host_last_name', 'contact_phone',
+    'directions', 'getting_around', 'neighborhood_description', 'check_in_method', 'checkout_instructions', 'house_rules', 'house_manual', 'guest_access', 'interaction_with_guests'],
+} as const
+export const GUEST_MESSAGE_VARIABLES = [...GUEST_MESSAGE_VARIABLE_GROUPS.guest, ...GUEST_MESSAGE_VARIABLE_GROUPS.trip, ...GUEST_MESSAGE_VARIABLE_GROUPS.listing]
+export type GuestMessageVariable = typeof GUEST_MESSAGE_VARIABLES[number]
+type Variable = GuestMessageVariable
+/** Those every booking can fill; the rest are a home's, but for a consultation's attorney and a table's party. */
+const EVERY_BOOKING: readonly Variable[] = ['guest_first_name', 'guest_last_name', 'guest_name', 'checkin_date', 'checkin_time', 'checkout_date', 'checkout_time', 'address']
+/** Whether a business of this vertical is offered the detail. */
+export function offersGuestMessageVariable(vertical: string | null, key: Variable): boolean {
+  if (vertical === 'agency') return (GUEST_MESSAGE_VARIABLE_GROUPS.guest as readonly Variable[]).includes(key)
+  if (key === 'attorney_name') return vertical === 'service'
+  return EVERY_BOOKING.includes(key) || vertical === 'lodging' || key === 'party_size' && vertical === 'restaurant'
+}
 
 const tokenPattern = /\{\{([^{}]*)\}\}/g
 
@@ -38,12 +57,48 @@ export interface GuestMessageBooking extends Pick<BookedRecord, 'id' | 'starts_a
   address: string | null
   attorney_name?: string | null
   party_size?: number | null
+  contact_phone?: string | null
+  confirmation_code?: string | null
+  total_minor?: number | null
+  currency?: string | null
+  /** A stay's home (GuestMessageHome) as JSON; null for any other booking. */
+  home_json?: string | null
 }
+interface GuestMessageHome {
+  product_name: string
+  host_name: string | null
+  bedrooms: number | null
+  beds: number | null
+  bathrooms: number | null
+  check_in_method: StayCheckInMethod | null
+  wifi_network: string | null
+  wifi_password: string | null
+  directions: string | null
+  house_manual: string | null
+  checkout_instructions: string
+  details_json: string
+}
+/** The home a booking is a stay at, by its own key. D1 takes 32 arguments to a function, so the home is one value of the booking's; `|| ''` keeps it text inside another JSON object. */
+const homeSql = (booking: string) => `(SELECT json_object('product_name', home_product.name, 'host_name', json_extract(${RESERVATION_HOST_SQL}, '$.name'), 'bedrooms', home.bedrooms, 'beds', home.beds, 'bathrooms', home.bathrooms,
+        'check_in_method', home.check_in_method, 'wifi_network', home.wifi_network, 'wifi_password', home.wifi_password, 'directions', home.directions, 'house_manual', home.house_manual,
+        'checkout_instructions', home.checkout_instructions, 'details_json', home_product.details_json) || ''
+      FROM product_stay_configs home JOIN products home_product ON home_product.id = home.product_id AND home_product.organization_id = home.organization_id
+      JOIN product_booking_configs home_config ON home_config.product_id = home.product_id AND home_config.organization_id = home.organization_id
+      LEFT JOIN member m ON m.id = home_config.assigned_member_id AND m.organizationId = home.organization_id
+      LEFT JOIN user u ON u.id = m.userId
+      LEFT JOIN member_scheduling ms ON ms.member_id = home_config.assigned_member_id AND ms.organization_id = home.organization_id
+      WHERE home.product_id = ${booking}.product_id AND home.organization_id = ${booking}.organization_id)`
 
 /** What a message's variables are read from, by the aliases of its booking, location, attorney and conversation. */
 const variableColumns = (at: { booking: string; location: string; attorney: string; conversation: string }) => ({
   address: `${at.location}.address`, party_size: `${at.booking}.party_size`, attorney_name: `${at.attorney}.name`,
   guest_name: `json_extract(${at.conversation}.payload_json, '$.guest.name')`, guest_locale: `json_extract(${at.conversation}.payload_json, '$.guest.locale')`,
+  contact_phone: `CASE WHEN ${at.location}.status = 'active' THEN ${at.location}.phone END`,
+  // The code the guest's own reservation shows.
+  confirmation_code: `COALESCE(${at.booking}.channel_booking_id, upper(substr(${at.booking}.id, 1, 8)))`,
+  // A channel's amount can be what it pays the host, which is not the guest's price.
+  total_minor: `CASE WHEN ${at.booking}.owner = 'app' THEN ${at.booking}.total_minor END`, currency: `${at.booking}.currency`,
+  home_json: homeSql(at.booking),
 })
 const selectList = (columns: Record<string, string>) => Object.entries(columns).map(([key, column]) => `${column} AS ${key}`).join(', ')
 /** A booking's nights or its session slot, as BOOKING_RECORDS_SQL reads its unit. */
@@ -122,20 +177,49 @@ function fillGuestMessage(body: string, guestName: string | null, booking: Guest
     const at = window()?.[point]
     return booking && at?.instant ? formatTimestamp(at.instant, locale, booking.timezone, { timeStyle: 'short' }) : null
   }
+  const home = booking?.home_json ? JSON.parse(booking.home_json) as GuestMessageHome : null
+  const details = home ? JSON.parse(home.details_json) as ProductDetails : {}
+  const detail = (key: keyof ProductDetails) => typeof details[key] === 'string' ? details[key] : null
+  const number = (value: number | null | undefined) => value == null ? null : new Intl.NumberFormat(locale).format(value)
+  const words = () => negotiatePlatformLocale(locale)
+  const address = () => booking ? parsePostalAddress(booking.address) : null
   const values: Record<Variable, () => string | null> = {
     guest_first_name: () => stayGuestFirstName(guestName),
+    guest_last_name: () => stayGuestLastName(guestName),
     guest_name: () => guestName,
-    address: () => booking ? formatPostalAddress(parsePostalAddress(booking.address)) : null,
+    address: () => formatPostalAddress(address()),
+    locality: () => address()?.locality ?? null,
     nights: () => {
       const dates = booking?.unit === 'nights' && window()
-      return dates ? new Intl.NumberFormat(locale).format(calendarDayOffset(dates.start.date, dates.end.date)) : null
+      return dates ? number(calendarDayOffset(dates.start.date, dates.end.date)) : null
     },
     checkin_date: () => date('start'),
     checkin_time: () => time('start'),
     checkout_date: () => date('end'),
     checkout_time: () => time('end'),
     attorney_name: () => booking?.attorney_name ?? null,
-    party_size: () => booking?.party_size == null ? null : new Intl.NumberFormat(locale).format(booking.party_size),
+    party_size: () => number(booking?.party_size),
+    confirmation_code: () => booking?.confirmation_code ?? null,
+    total_price: () => booking?.total_minor != null && isCurrencyCode(booking.currency) ? formatMinorAmount(booking.total_minor, booking.currency, locale) : null,
+    contact_phone: () => booking?.contact_phone ?? null,
+    product_name: () => home?.product_name ?? null,
+    host_first_name: () => stayGuestFirstName(home?.host_name ?? null),
+    host_last_name: () => stayGuestLastName(home?.host_name ?? null),
+    bedrooms: () => number(home?.bedrooms),
+    beds: () => number(home?.beds),
+    bathrooms: () => number(home?.bathrooms),
+    wifi_network: () => home?.wifi_network ?? null,
+    wifi_password: () => home?.wifi_password ?? null,
+    directions: () => home?.directions ?? null,
+    house_manual: () => home?.house_manual ?? null,
+    check_in_method: () => home?.check_in_method ? stayCheckInMethods(words())[home.check_in_method].label : null,
+    checkout_instructions: () => home ? (JSON.parse(home.checkout_instructions) as { task: StayCheckoutTask; details: string | null }[])
+      .map(step => stayCheckoutTasks(words())[step.task].label + (step.details ? `: ${step.details}` : '')).join('\n') : null,
+    house_rules: () => stayHouseRuleLines(details, value => formatTime(value, locale), words()).join('\n'),
+    getting_around: () => detail('getting_around'),
+    neighborhood_description: () => detail('neighborhood_description'),
+    guest_access: () => detail('guest_access'),
+    interaction_with_guests: () => detail('interaction_with_guests'),
   }
   const replacements: (string | null)[] = []
   for (const [, name] of tokens) {

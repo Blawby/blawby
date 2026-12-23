@@ -170,6 +170,11 @@ export function localDateTimeToInstant(date: string, time: string, timeZone: str
   return parseDateTime(`${date}T${time}`).toDate(timeZone, disambiguation)
 }
 
+/** The last moment of a calendar date on a zone's clock: when something due that day, with no time of its own, is due. */
+export const endOfLocalDay = (date: string, timeZone: string) => localDateTimeToInstant(date, '23:59:59.999', timeZone, 'later').toISOString()
+/** The instant is a day and no time: the last minute of its day, as `endOfLocalDay` stores it and the released iOS apps send it. */
+export const isEndOfLocalDay = (instant: string, timeZone: string) => localNow(timeZone, new Date(instant)).time === '23:59'
+
 // Countries whose territory lies in exactly one IANA zone, from the tz database's
 // zone.tab (one row per country). Multi-zone countries (US, AU, BR, ID, …) are
 // deliberately absent: seeding a zone for them would be a guess, so the owner

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:d51a1be52ac52c33521da8749cd1b96397999593d5c0699896f9db179efaf33a",
-  "documentationFingerprint": "sha256:051fb380d5f38dd986adc6a677d59eb5eb9ce5afed3d6490b5ad7670f00a0d64",
+  "fingerprint": "sha256:48df92bd8ae095fd9d020e5e1b4e1f4167719f0d86305b702882add7c0b714e0",
+  "documentationFingerprint": "sha256:3b5b83cc0c82c1d5baeab9863c5f21f6f1ba20437fe7f0c4d1f37b6487b56ed6",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -15525,7 +15525,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                        "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                         "type": "string"
                       },
                       "state": {
@@ -15606,6 +15606,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -42937,7 +42993,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                        "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                         "type": "string"
                       },
                       "state": {
@@ -43018,6 +43074,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -83376,7 +83488,6 @@
                     "sending",
                     "sent",
                     "failed",
-                    "needs_review",
                     "cancelled",
                     "skipped"
                   ],
@@ -84171,7 +84282,7 @@
                                 "type": "array"
                               },
                               "label": {
-                                "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                                "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                                 "type": "string"
                               },
                               "state": {
@@ -84252,6 +84363,62 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "outcome": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "closed_at": {
+                                "type": "string"
+                              },
+                              "closed_by": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "photos": {
+                                "items": {
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "thumbnail_url": {
+                                      "type": "string"
+                                    },
+                                    "url": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "url",
+                                    "thumbnail_url"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "note",
+                              "photos",
+                              "closed_at",
+                              "closed_by"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
                       },
                       "overdue": {
                         "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -108770,7 +108937,7 @@
     {
       "name": "resend_scheduled_guest_message",
       "title": "Resend scheduled guest message",
-      "description": "Send a failed message again as it was saved. Only for provider or delivery failures; fix other causes first.",
+      "description": "Send a failed message again as it was saved.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -108886,7 +109053,6 @@
                   "sending",
                   "sent",
                   "failed",
-                  "needs_review",
                   "cancelled",
                   "skipped"
                 ],
@@ -110424,7 +110590,6 @@
                   "sending",
                   "sent",
                   "failed",
-                  "needs_review",
                   "cancelled",
                   "skipped"
                 ],
@@ -116338,7 +116503,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                        "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                         "type": "string"
                       },
                       "state": {
@@ -116419,6 +116584,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
@@ -145441,7 +145662,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "description": "\"Confirmed by Ann\", \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
+                        "description": "\"Confirmed by Ann\", \"Assigned to Ann\" for the home’s own host, who has nothing to accept, \"Not confirmed yet\" or \"Offered to the home’s cleaners\".",
                         "type": "string"
                       },
                       "state": {
@@ -145522,6 +145743,62 @@
                   "string",
                   "null"
                 ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "closed_at": {
+                        "type": "string"
+                      },
+                      "closed_by": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "photos": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "thumbnail_url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "note",
+                      "photos",
+                      "closed_at",
+                      "closed_by"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
                 "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",

@@ -51,6 +51,8 @@ export interface JobFacts {
   party: number | null
   /** The day of the checkout, or the day a repair is due. */
   date: string | null
+  /** On the notice that it left whoever had it: the first name of who has it now, null while it is offered to the home's cleaners. */
+  given_to?: string | null
 }
 
 /** A job named as Today's card names it: "Clean up after Nadia's group of 2", or a repair's title. */
@@ -64,9 +66,15 @@ export function jobTitle(job: Pick<JobFacts, 'kind' | 'title' | 'guest' | 'party
   return title.charAt(0).toUpperCase() + title.slice(1)
 }
 
+/** What became of a job that left its conversation or changed hands in it. */
+export function jobHandover(job: Pick<JobFacts, 'status' | 'given_to'>, locale: string): string {
+  if (job.status !== 'open') return platformText(locale, `cms.${job.status}`)
+  return job.given_to ? platformText(locale, 'cms.value_1_has_this_job_now', { value_1: job.given_to }) : platformText(locale, 'cms.task_offered_to_the_home_s_cleaners')
+}
+
 /** The notice that a job left its conversation; under the job's own title and home it does not say them again. */
 export function jobNotice(job: JobFacts, titled: boolean, locale: string): string {
-  return [platformText(locale, `cms.${job.status === 'open' ? 'no_longer_yours' : job.status}`), ...titled ? [] : [jobTitle(job, locale), job.home],
+  return [jobHandover(job, locale), ...titled ? [] : [jobTitle(job, locale), job.home],
     job.date && formatCalendarDate(job.date, locale, { weekday: 'short', month: 'short', day: 'numeric' })].filter(Boolean).join(' · ')
 }
 

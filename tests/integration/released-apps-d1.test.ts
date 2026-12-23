@@ -489,7 +489,7 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   const cabin = await home('Cabin 7')
   const today = new Date().toISOString().slice(0, 10)
   const checkout = (options: Intl.DateTimeFormatOptions) => formatCalendarDate(addLocalDays(today, 23), 'en', { month: 'short', day: 'numeric', ...options })
-  await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'omar', guest_name: 'Omar Reyes', check_in_date: addLocalDays(today, 20), check_out_date: addLocalDays(today, 23), adults: 3, total_minor: 45_000 })
+  await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'omar', guest_name: 'Omar Reyes', guest_email: 'omar@proof.example', check_in_date: addLocalDays(today, 20), check_out_date: addLocalDays(today, 23), adults: 3, total_minor: 45_000 })
   // A message about the stay is filled from its reservation and home in the one read a send makes.
   await db.batch([
     db.prepare("UPDATE product_stay_configs SET wifi_network = 'Cabin Guest', bedrooms = 2, check_in_method = 'keypad' WHERE product_id = ?").bind(cabin.id),

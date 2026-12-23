@@ -6,7 +6,7 @@ import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { HISTORY_DELIVERY_COLUMNS, HISTORY_DELIVERY_FIELDS, groupMessageDeliveries, type HistoryDelivery } from './guest-threads/deliveries'
 import type { ConversationMessage, InboxFile } from '~/shared/messages-contract'
 import type { GuestThreadEntryAttachmentViewModel } from './guest-threads/types'
-import type { TaskStatus } from './tasks'
+import { hostHoldsCleanSql, type TaskStatus } from './tasks'
 import { referenceAssetsSql } from './turnover-checklists'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 
@@ -125,9 +125,9 @@ export function conversationHistorySql(
         THEN (SELECT t.status FROM tasks t WHERE t.organization_id = m.organization_id
           AND t.id = substr(json_extract(m.payload_json, '$.key'), 5, instr(substr(json_extract(m.payload_json, '$.key'), 5) || ':', ':') - 1))
         END AS job_status,
-      -- An open clean: whether its cleaner has accepted it (#2091).
+      -- An open clean: whether its cleaner has accepted it (#2091). The home's host has nothing to accept.
       CASE WHEN m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:') = 1
-        THEN (SELECT CASE WHEN t.kind <> 'turnover' OR t.status <> 'open' THEN NULL
+        THEN (SELECT CASE WHEN t.kind <> 'turnover' OR t.status <> 'open' OR ${hostHoldsCleanSql('t')} THEN NULL
             WHEN t.accepted_member_id IS NOT NULL AND t.accepted_member_id = t.assigned_member_id THEN 'confirmed' ELSE 'not_confirmed' END
           FROM tasks t WHERE t.organization_id = m.organization_id
           AND t.id = substr(json_extract(m.payload_json, '$.key'), 5, instr(substr(json_extract(m.payload_json, '$.key'), 5) || ':', ':') - 1))

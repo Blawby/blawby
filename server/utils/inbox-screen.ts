@@ -12,7 +12,7 @@ import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingCountQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLE_GROUPS, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, guestMessageVariableLabel, messageHomesQuery, offersGuestMessageVariable, unsetHomeVariables, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow, type GuestMessageVariable, type MessageHomeRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
-import { isScheduledCancellationCode, isScheduledFailureCode, SCHEDULE_LIMITS, scheduledCancellationReason, SCHEDULED_FAILURE_REASONS, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
+import { isScheduledCancellationCode, SCHEDULE_LIMITS, scheduledCancellationReason, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices, scheduleWords } from '~/server/utils/message-schedule-presentation'
@@ -436,7 +436,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
     layout: { styles, header: group('row', 'quick-replies-header', 'headerLine', heading), body: group('column', 'quick-replies-body', 'body', body) } } }
 }
 
-const scheduledStatus = { pending: 'cms.scheduled', sending: 'cms_metadata.messages.sending', sent: 'cms_metadata.messages.sent', failed: 'cms.failed', needs_review: 'cms.needs_review', cancelled: 'cms.cancelled', skipped: 'cms.skipped' } as const
+const scheduledStatus = { pending: 'cms.scheduled', sending: 'cms_metadata.messages.sending', sent: 'cms_metadata.messages.sent', failed: 'cms.failed', cancelled: 'cms.cancelled', skipped: 'cms.skipped' } as const
 
 /** The outbox: automatic messages for managers and each member's own send-later replies, with cancel on the pending ones. */
 export async function readScheduledMessagesScreen(event: H3Event, path: unknown): Promise<{ screen: LayoutScreen; session_id: string }> {
@@ -469,7 +469,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   const at = (value: string, timezone: string) => formatTimestampWithZone(value, locale, timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   const items = messages.map(message => {
     const id = message.id
-    const failing = message.status === 'failed' || message.status === 'needs_review'
+    const failing = message.status === 'failed'
     const lines: Node[] = [
       group('row', 'scheduled-head:' + id, 'statusLine', [label('scheduled-title:' + id, message.template_title ?? t('your_reply_sent_later'), 'statusTitle'), label('scheduled-status:' + id, platformText(locale, scheduledStatus[message.status]), failing ? 'bold' : 'detail')]),
     ]
@@ -481,18 +481,13 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.status === 'cancelled' && isScheduledCancellationCode(code)) {
       lines.push(label('scheduled-reason:' + id, t(scheduledCancellationReason(code, message.booking_cancelled)), 'detail'))
     }
-    if (failing && isScheduledFailureCode(code)) lines.push(label('scheduled-reason:' + id, t(SCHEDULED_FAILURE_REASONS[code]), 'detail'))
+    if (failing) lines.push(label('scheduled-reason:' + id, t('scheduled_failure_delivery'), 'detail'))
     const controls: Node[] = []
     if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, t('open_conversation'), 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
     if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, t('edit_quick_reply'), 'action'), action: link(quickRepliesLink(slug).to + '/' + encodeURIComponent(message.template_id), 'quick_reply_editor') })
     const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
-    // A message that failed when it was sent can be sent again, by whoever could have cancelled it; one that failed while planned is fixed at its cause.
-    const remedy = message.status === 'failed' && message.message_id === null && isScheduledFailureCode(code)
-      ? scheduledFailureRemedy({ ...message, error_code: code }) : null
-    // Edit quick reply is offered above whenever there is one; any other fix for the cause joins it.
-    const fix = remedy && remedy !== 'edit_automatic_message' && (message.author_user_id === null ? access.manage : message.author_user_id === userId) ? scheduledFailureFix(locale, slug, remedy, message) : undefined
-    if (fix) controls.push({ ...label('scheduled-fix:' + id, fix.label, 'action'), action: link(fix.to, 'scheduled_fix') })
-    const resendable = remedy === 'resend' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
+    // A message that failed before reaching its conversation can be sent again, by whoever could have cancelled it.
+    const resendable = failing && message.message_id === null && message.conversation_id !== null && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
     if (resendable) controls.push({ ...label('scheduled-resend:' + id, t('resend'), 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/resend?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'sent' } }, failure: { title: platformText(locale, 'cms.not_sent'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })
     if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, t('cancel_scheduled_message'), 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } }, failure: { title: platformText(locale, 'cms.the_request_could_not_be_cancelled'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })
     if (controls.length) lines.push(group('row', 'scheduled-controls:' + id, 'controls', controls))

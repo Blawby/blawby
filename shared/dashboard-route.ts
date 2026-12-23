@@ -343,7 +343,8 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     const leaf = named(entry.leaf!, params)
     const bookingId = params.record_id!
     const query = new URLSearchParams(context.query as Record<string, string>)
-    const back = leaf === 'guest-review' && context.query.back ? context.query.back : screenAddress(context.path.replace(/\/[^/]+$/, ''), query, entry.query)
+    // Today opens these two itself and is where they return.
+    const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(context.path.replace(/\/[^/]+$/, ''), query, entry.query)
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
       : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: screenAddress(context.path, query) } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back })

@@ -96,6 +96,6 @@ export const layoutScreenSchema = z.object({ title: z.string(), read_ahead: dash
   back_to: z.optional(z.string().check(z.refine(isDashboardPath))), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>
 
-/** A layout screen response: the screen, the reader's unread state when it has one, and the session it was read for. */
-export const layoutDocumentSchema = z.object({ screen: layoutScreenSchema, has_unread: z.optional(z.boolean()), session_id: z.optional(z.string().check(z.minLength(1))) })
+/** A layout screen response: the screen, the reader's unread state and whether work of theirs is overdue or due today when it read them, and the session it was read for. */
+export const layoutDocumentSchema = z.object({ screen: layoutScreenSchema, has_unread: z.optional(z.boolean()), has_today_work: z.optional(z.boolean()), session_id: z.optional(z.string().check(z.minLength(1))) })
 export type LayoutDocument = z.infer<typeof layoutDocumentSchema>

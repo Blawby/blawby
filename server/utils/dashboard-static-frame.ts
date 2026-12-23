@@ -139,7 +139,7 @@ function todayFrame(document: unknown) {
 }
 
 export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[],
-  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words'], url: URL, editorScripts: readonly string[], entry: string) {
+  document: unknown, marks: Parameters<typeof dashboardNavMarkup>[3], account: { name: string; image: string | null }, words: DashboardPage['app_words'], url: URL, editorScripts: readonly string[], entry: string) {
   const level = levels.at(-1)
   const calendar = level?.screen === 'business_calendar' ? calendarFrame(document, url) : undefined
   // Keep downloading the entry while the frame loads its fonts. The frame's script starts it after paint and after the other deferred chunks.
@@ -148,7 +148,7 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
   }
   const preview = calendar ?? (level?.screen === 'today' ? todayFrame(document) : level?.screen === 'business_calendar' ? calendarYearFrame(document) : undefined)
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
-  const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
+  const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, marks, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
   // Fetch the editors after the opening calendar paints. Metro still evaluates them through its existing import.
   const warm = calendar && editorScripts.length ? `requestAnimationFrame(()=>{
     const read=()=>{

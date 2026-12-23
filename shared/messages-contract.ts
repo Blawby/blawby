@@ -180,12 +180,10 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   job_responses?: Record<string, { task_id: string; version: number }>
   /** For whoever creates tasks in a guest conversation: where a guest's report is, to make a maintenance job of it. */
   maintenance?: { product_id: string | null; location_id: string | null; guest: string }
-  /** For a member: the newest scheduled messages to this conversation that failed before any of it reached the thread, in place at the time they were to go, with why and what to do. */
+  /** For a member: the newest scheduled messages to this conversation that failed before any of it reached the thread, in place at the time they were to go. Each can be sent again. */
   failed_sends?: Array<{ id: string; title: string; reason: string; sent_at: string
-    /** The message as its guest would have received it; absent when the send could not fill it from the booking, which its reason says. */
-    body?: string
-    /** Resend when its provider call or delivery failed; otherwise its reason, with the control that fixes its cause where there is one. */
-    remedy: 'resend' | 'fix'; fix?: { label: string; to: string } }>
+    /** The message as its guest would have received it; absent when its booking cannot fill it. */
+    body?: string }>
   /** When more failed than failed_sends shows: the line that opens the outbox, which lists them all. */
   failed_sends_outbox?: { label: string; to: string }
 }

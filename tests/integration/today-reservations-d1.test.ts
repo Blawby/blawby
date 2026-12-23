@@ -5,22 +5,30 @@ import { Miniflare } from 'miniflare'
 import { hashPassword } from 'better-auth/crypto'
 import { H3, H3Event } from 'h3'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
-import { createProduct } from '../../server/utils/product-management.ts'
+import { createProduct, setProductPublication } from '../../server/utils/product-management.ts'
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { createTables } from './support/table-product.ts'
-import { cancelStay, createStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, createStayRequest, quoteStay, readPublicStayHome, recordStayPayment, stayCheckoutPolicy, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
+import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
 import { sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
 import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
-import { handleTaskTools } from '../../server/utils/mcp-tools/tasks.ts'
+import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
+import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
+import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
+import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
+import { handleTaskTools, TASK_TOOLS } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
 import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import accountOrganizationsRoute from '../../server/api/account/organizations.get.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { bookingScreenEndpoint, catalogScreenDocumentSchema, teamScreenEndpoint } from '../../shared/catalog-screen.ts'
@@ -29,6 +37,8 @@ import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
 import bookingRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import createTaskRoute from '../../server/api/organizations/[organization_id]/tasks/index.post.ts'
+import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -93,11 +103,14 @@ async function boot(calendarInstant?: Date) {
     if (calendarInstant && event.url.pathname === '/api/dashboard/bookings/calendar') event.context.__requestNow = calendarInstant
   })
   app.get('/api/dashboard/today', todayRoute)
+  app.get('/api/account/organizations', accountOrganizationsRoute)
   app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/dashboard/bookings', bookingsRoute)
   app.get('/api/dashboard/bookings/:booking_id', bookingRoute)
   app.get('/api/dashboard/bookings/calendar', calendarRoute)
   app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
+  app.post('/api/organizations/:organization_id/tasks', createTaskRoute)
+  app.post('/api/organizations/:organization_id/tasks/:task_id/complete', completeTaskRoute)
   const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
     const headers = new Headers({ origin: 'https://proof.example' })
     if (native) headers.set('authorization', `Bearer ${token}`)
@@ -233,16 +246,18 @@ test('Today shows every booking type as one card for its own business, with the 
     const visit = (instant: string) => `${new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(instant))} · ${new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit', timeZoneName: 'shortGeneric' }).format(new Date(instant))}`
     const record = async (conversationId: string) => String(await db.prepare('SELECT booking_id FROM conversations WHERE id = ?').bind(conversationId).first('booking_id'))
 
+    // A card about one person shows them, a class everyone booked into it.
+    assert.deepEqual([...law.cards, ...bistro.cards, ...studio.cards].map(card => card.guest?.initial ?? null), ['E', 'I', 'N', null])
     // Each business sees its own bookings and nothing of another's, in the business's own word.
     assert.deepEqual(law.cards.map(shape), [
-      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: 'Help Eva get ready' }, to: `/dashboard/law/messages/${evaConsultation}` },
-      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: 'See if they have any questions' }, to: `/dashboard/law/messages/${ianConsultation}` },
+      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${evaConsultation}` },
+      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${ianConsultation}` },
     ])
     assert.deepEqual([law.title, law.cards[0]!.when], ['You have 2 upcoming consultations', visit(estate.startsAt)])
     // A class is one card for everyone booked into it, and opens the date's own conversation to write to them all.
     const classConversation = String(await db.prepare("SELECT id FROM conversations WHERE kind = 'session' AND product_session_id = ?").bind(pottery.session.id).first('id'))
     assert.deepEqual(studio.cards.map(shape), [
-      { id: `class:${pottery.session.id}`, headline: 'Wheel Throwing Class', line: 'studio office · 3 guests', action: { title: 'Message guests', detail: 'Write once to everyone booked' },
+      { id: `class:${pottery.session.id}`, headline: 'Wheel Throwing Class', line: 'studio office · 3 guests', action: { title: 'Message guests', detail: '', icon: 'i-lucide-messages-square' },
         to: `/dashboard/studio/messages/${classConversation}` },
     ])
     assert.equal(studio.title, 'You have 1 upcoming class')
@@ -254,9 +269,9 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(nativeTurnover.kind, 'turnover')
     assert.equal(nativeTurnover.status, 'open')
     assert.deepEqual(inn.cards.map(shape), [
-      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: 'Help Diana get ready' }, to: `/dashboard/inn/messages/${stay.conversation_id}` },
+      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/inn/messages/${stay.conversation_id}` },
       // The owner's own clean opens the job's conversation, where its Done is.
-      { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: 'Tap Done when it’s finished' },
+      { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: '', icon: 'i-lucide-brush-cleaning' },
         to: `/dashboard/inn/messages/${await db.prepare("SELECT id FROM conversations WHERE kind = 'team' AND booking_id = ?").bind(stay.id).first('id')}` },
     ])
     assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
@@ -270,7 +285,7 @@ test('Today shows every booking type as one card for its own business, with the 
     }
     const upcoming = todayScreenResponseSchema.parse(await readDocument('/api/dashboard/today?org=inn&range=upcoming&document=true'))
     const upcomingCard = upcoming.screen.layout.body.children?.find(node => node.id === 'today-list')?.children?.find(node => node.id === `today-item:booking:${stay.id}`)
-    assert.deepEqual(upcomingCard?.children?.map(node => node.id.split(':')[0]), ['when', 'image', 'title', 'line', 'divider', 'action'])
+    assert.deepEqual(upcomingCard?.children?.map(node => node.id.split(':')[0]), ['when', 'guest-initial', 'title', 'line', 'divider', 'action'])
     assert.equal(upcomingCard?.action?.kind === 'route' && upcomingCard.action.to, inn.cards[0]!.to)
 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
@@ -319,7 +334,7 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(hours?.lines, hoursEditor.rows.slice(1).map(row => `${row.label} · ${row.summary}`))
     // A restaurant has no host-written preparation, so its reservation has no welcome.
     assert.deepEqual(bistro.cards.map(shape), [
-      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: 'See if they have any questions' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
+      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
     ])
     assert.equal(bistro.title, 'You have 1 upcoming reservation')
     // Upcoming bookings are not today's: Today holds only the setup a business that cannot take payment has left.
@@ -458,8 +473,8 @@ test('Today retains the preceding clean on a same-day arrival before and after i
       const result = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
       assert.ok(result.cards.find(card => card.id === `departure:${departure.id}`))
       const card = result.cards.find(card => card.id === `arrival:${arrival.id}`)
-      assert.match(card?.line ?? '', /Turnover home · Not cleaned yet/)
-      assert.equal(card?.action.title, 'Not cleaned yet')
+      // The line says how the clean stands; the strip names what the tap opens.
+      assert.deepEqual([card?.line, card?.action.title], ['Turnover home · Not cleaned yet', 'Say hello to your guests'])
     }
   } finally { await runtime.dispose() }
 })
@@ -510,4 +525,246 @@ test('All Homes marks the reader’s today in its header and each home’s civil
   } finally {
     await runtime.dispose()
   }
+})
+
+test('Today and Tasks say the same next step for a task, and Tasks says whose it is and what kind', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, events, app, token, event, today } = await boot()
+  try {
+    const day = addLocalDays(localDateAt(new Date(), ZONE), 2)
+    // Sam is an attorney at the firm and Mia cleans at the inn.
+    const signIn = async (id: string, name: string, org: Org, role: string) => {
+      await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(id, name, `${id}@proof.example`).run()
+      await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, 0, 0)").bind(`${id}-account`, id, id, await hashPassword(PASSWORD)).run()
+      await db.prepare('INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, 0)').bind(`${org}-${id}`, org, id, role).run()
+      const signed = await createAuth(env).api.signInEmail({ body: { email: `${id}@proof.example`, password: PASSWORD }, asResponse: true })
+      assert.equal(signed.status, 200)
+      return signed.headers.get('set-auth-token')!
+    }
+    await signIn('sam', 'Sam Hill', 'law', 'admin')
+    const miaToken = await signIn('mia', 'Mia Torres', 'inn', 'cleaner')
+
+    // The words of one task's card on the Tasks list, top to bottom, without the clock's.
+    const card = async (org: Org, id: string, bearer = token!, range = 'today') => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/today?${new URLSearchParams({ document: 'true', view: 'tasks', org, range })}`, {
+        headers: { authorization: `Bearer ${bearer}`, origin: 'https://proof.example' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const { screen } = layoutDocumentSchema.parse(await response.json())
+      const words = new Map<string, string>()
+      const visit = (node: DashboardLayoutNode) => { if (node.text) words.set(node.id, node.text); node.children?.forEach(visit) }
+      visit(screen.layout.body)
+      return ['title', 'line', 'action-title', 'action-detail'].map(part => words.get(`${part}:task:${id}`))
+    }
+    // The dot on the Today tab, as the shell, Today and Tasks each answer it.
+    const dot = async (org: Org, bearer = token!) => {
+      const read = async (path: string) => {
+        const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, { headers: { authorization: `Bearer ${bearer}`, origin: 'https://proof.example' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+        assert.equal(response.status, 200, await response.clone().text())
+        return response.json()
+      }
+      const { organizations } = await read('/api/account/organizations') as { organizations: Array<{ slug: string; has_today_work: boolean }> }
+      return [organizations.find(entry => entry.slug === org)?.has_today_work, (await read(`/api/dashboard/today?document=true&org=${org}`) as { has_today_work: boolean }).has_today_work,
+        (await read(`/api/dashboard/today?document=true&view=tasks&org=${org}`) as { has_today_work: boolean }).has_today_work]
+    }
+    const on = [true, true, true], off = [false, false, false]
+    assert.deepEqual(await dot('law'), off)
+    const task = async (kind: string, bookingId: string) => String(await db.prepare("SELECT id FROM tasks WHERE kind = ? AND status = 'open' AND ? IN (subject_id, (SELECT booking_id FROM scheduled_guest_messages g WHERE g.id = subject_id))").bind(kind, bookingId).first('id'))
+
+    // The firm proposed Eva another time: it has nothing to accept or decline.
+    const estate = await offering(db, env, 'law', { kind: 'service', name: 'Estate Planning Consultation', day })
+    const laterAt = localDateTimeToInstant(day, '15:00', ZONE, 'compatible').toISOString()
+    const [later] = await createSession(db, { env, organizationId: 'law', productId: estate.product.id, locationId: 'law-site', startsAt: laterAt, endsAt: new Date(Date.parse(laterAt) + 3_600_000).toISOString(), actorId: OWNER, idempotencyKey: 'later' })
+    const eva = await createProductBooking(event(), { organizationId: 'law', slug: estate.product.slug, financialWritesAllowed: false, operator: operator('eva'),
+      body: { guest_name: 'Eva Ortiz', guest_email: 'eva@proof.example', product_session_id: estate.session.id, party_size: 1 } })
+    assert.equal(eva.status, 201, JSON.stringify(eva.body))
+    const evaId = String(eva.body.booking_id)
+    const version = Number(await db.prepare('SELECT version FROM bookings WHERE id = ?').bind(evaId).first('version'))
+    await changeBooking(db, env, { organizationId: 'law', bookingId: evaId, actorUserId: OWNER, body: { product_session_id: later!.id, party_size: 1, version }, apply: false, idempotencyKey: 'propose' }, 'en')
+    await events.drain(env, 'booking.change')
+    const proposal = await task('booking_change', evaId)
+    assert.deepEqual(await card('law', proposal, token!, 'upcoming'), ['Change proposed to Eva', 'Estate Planning Consultation', 'Change proposal waiting on the client', undefined])
+    const proposed = (await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)
+    assert.deepEqual([proposed?.headline, proposed?.action], ['Change proposed to Eva', { title: 'Change proposal waiting on the client', detail: '', icon: 'i-lucide-calendar-check' }])
+
+    assert.deepEqual(await dot('law'), on)
+
+    // A consultation whose name was left blank is still about a client and a consultation.
+    await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.name', '') WHERE organization_id = 'law' AND booking_id = ?").bind(evaId).run()
+    assert.equal((await card('law', proposal, token!, 'upcoming'))[0], 'Change proposed to a client')
+    assert.equal((await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`)?.headline, 'Change proposed to a client')
+    assert.deepEqual((await today('law', 'upcoming')).cards.find(item => item.id === `booking:${evaId}`)?.action, { title: 'Open the consultation', detail: '', icon: 'i-lucide-calendar-check' })
+
+    // A request Sam looks after is still the owner's to review.
+    const review = await offering(db, env, 'law', { kind: 'service', name: 'Initial Case Review', day })
+    await db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, timezone, weekly_json, time_off_json, updated_at, updated_by)
+      SELECT 'law-sam', organization_id, 'Sam Hill', 1, timezone, weekly_json, '[]', updated_at, updated_by FROM member_scheduling WHERE member_id = 'law-owner'`).run()
+    await setProductBookingConfig(db, { organizationId: 'law', productId: review.product.id, actorId: OWNER, env, patch: { confirmation_mode: 'review', assigned_member_id: 'law-sam' } })
+    const requestedAt = localDateTimeToInstant(day, '18:00', ZONE, 'compatible').toISOString()
+    const [requested] = await createSession(db, { env, organizationId: 'law', productId: review.product.id, locationId: 'law-site', startsAt: requestedAt, endsAt: new Date(Date.parse(requestedAt) + 3_600_000).toISOString(), actorId: OWNER, idempotencyKey: 'requested' })
+    const ian = await createProductBooking(event(), { organizationId: 'law', slug: review.product.slug, financialWritesAllowed: false, operator: operator('ian'),
+      body: { guest_name: 'Ian Reed', guest_email: 'ian@proof.example', product_session_id: requested!.id, party_size: 1 } })
+    assert.equal(ian.status, 201, JSON.stringify(ian.body))
+    assert.deepEqual(await card('law', await task('booking_review', String(ian.body.booking_id)), token!, 'upcoming'),
+      ['Ian wants to book', 'Initial Case Review · Assigned to Sam', 'Review the request', undefined])
+    assert.deepEqual((await today('law', 'today')).cards.find(item => item.id === `booking:${ian.body.booking_id}`)?.action, { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' })
+
+    // Diana was added with no email: her welcome is not stored, and her stay asks for the address it needs.
+    const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
+    const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Seaview Cottage', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'inn-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1, assigned_member_id: 'inn-mia' },
+    } })
+    await saveMessageTemplate(db, env, manager, null, { title: 'Welcome', body: 'Thanks for booking.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [home.id] } })
+    const stay = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'diana', check_in_date: day, check_out_date: addLocalDays(day, 3), adults: 2, guest_name: 'Diana Lee', total_minor: 45_000 })
+    await events.drain(env, 'stay.changed')
+    const messages = () => db.prepare('SELECT template_title, status FROM scheduled_guest_messages WHERE booking_id = ? ORDER BY due_at').bind(stay.id).all().then(rows => rows.results)
+    assert.deepEqual(await messages(), [])
+    const contact = await task('message_delivery', stay.id)
+    assert.deepEqual(await card('inn', contact), ['Add Diana’s email', 'Seaview Cottage', 'Add email', 'Welcome'])
+    const asked = (await today('inn', 'today')).cards.find(item => item.id === `task:${contact}`)
+    assert.deepEqual([asked?.headline, asked?.line, asked?.action, asked?.to],
+      ['Add Diana’s email', 'Seaview Cottage', { title: 'Add email', detail: 'Welcome', icon: 'i-lucide-pencil' }, `/dashboard/inn/bookings/${stay.id}/guest?${new URLSearchParams({ back: '/dashboard/inn' })}`])
+    // It is the owner's to do today; the cleaner's own job is days away.
+    assert.deepEqual([await dot('inn'), await dot('inn', miaToken)], [on, off])
+    // Nothing failed, so the day counts it as a task.
+    assert.equal((await today('inn', 'today')).title, 'You have 1 task')
+    // The welcome fell due while she could not be reached; with her email it is planned as her booking would have planned it, and goes.
+    const due = new Date(Date.now() + 10 * 60_000).toISOString()
+    assert.deepEqual(await sendDueOutbox(db, env, 'inn', due).then(({ sent, failed }) => ({ sent, failed })), { sent: 0, failed: 0 })
+    await updateStay(db, env, manager, stay.id, { version: stay.version, guest_email: 'diana@proof.example' }, 'en')
+    await events.drain(env, 'stay.changed')
+    assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'pending' }])
+    assert.equal(await db.prepare('SELECT status FROM tasks WHERE id = ?').bind(contact).first('status'), 'done')
+    assert.equal((await today('inn', 'today')).cards.some(item => item.id === `task:${contact}`), false)
+    await sendDueOutbox(db, env, 'inn', due)
+    assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'sent' }])
+
+    assert.deepEqual(await dot('inn'), off)
+
+    // Noah arrives today owing his stay: once what he paid elsewhere is recorded, nothing is left for today.
+    const arrives = localDateAt(new Date(), ZONE)
+    const noah = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'noah', check_in_date: arrives, check_out_date: addLocalDays(arrives, 1), adults: 1, guest_name: 'Noah Kim', guest_email: 'noah@proof.example', total_minor: 15_000 })
+    await events.drain(env, 'stay.changed')
+    const owing = async () => (await today('inn', 'today')).cards.find(item => item.id === `unpaid:${noah.id}`)
+    const owed = await owing()
+    assert.deepEqual([owed?.headline, owed?.guest, owed?.action.title], ['Noah’s stay balance is unpaid', { image_url: null, initial: 'N' }, 'Message Noah'])
+    assert.deepEqual(await dot('inn'), on)
+    await recordStayPayment(db, env, manager, noah.id, { amount_minor: 15_000, method: 'cash', paid_on: arrives, idempotency_key: 'noah-cash' })
+    assert.equal(await owing(), undefined)
+    assert.deepEqual(await dot('inn'), off)
+
+    // Mia is the cottage's host, so its clean is hers with nothing to accept, and the owner reads that she has it.
+    const clean = await task('turnover', stay.id)
+    assert.deepEqual(await card('inn', clean, miaToken, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Open the job', undefined])
+    assert.deepEqual(await card('inn', clean, token!, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Mia has it', undefined])
+
+    // MCP answers the same clean with the fields its schema declares, and none of how a card draws it.
+    const membership = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
+    const answer = async (range: 'today' | 'upcoming') => ((await handleTaskTools({ toolName: 'list_tasks', args: { range },
+      organization: { env, db, membership: membership!, organizationId: 'inn', userId: OWNER, role: 'owner', isPlatformAdmin: false, scopes: [] } })) as { sections: Array<{ tasks: Array<Record<string, unknown>> }> })
+      .sections.flatMap(section => section.tasks).find(item => item.id === clean)
+    const answered = await answer('upcoming')
+    const declared = (TASK_TOOLS.find(tool => tool.name === 'complete_task')!.outputSchema as unknown as { properties: { task: { properties: Record<string, unknown> } } }).properties.task.properties
+    assert.deepEqual([answered?.title, answered?.outcome, Object.keys(answered!).filter(key => !(key in declared))], ['Clean up after Diana’s group of 2', null, []])
+
+    // Mia closes it in the dashboard; an assistant can then say who did and what they wrote.
+    const done = await app.request(Object.assign(new Request(`https://proof.example/api/organizations/inn/tasks/${clean}/complete`, { method: 'POST', body: JSON.stringify({ note: 'Left the spare key inside.' }),
+      headers: { authorization: `Bearer ${miaToken}`, origin: 'https://proof.example', 'content-type': 'application/json' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(done.status, 200, await done.clone().text())
+    const closedAt = await db.prepare('SELECT closed_at FROM tasks WHERE id = ?').bind(clean).first('closed_at')
+    assert.deepEqual((await answer('today'))?.outcome, { note: 'Left the spare key inside.', photos: [], closed_at: closedAt, closed_by: 'Mia Torres' })
+  } finally { await runtime.dispose() }
+})
+
+test('the dot is on exactly when the member has a task due today or earlier', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, events } = await boot()
+  try {
+    const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
+    const day = localDateAt(new Date(), ZONE)
+    const noon = (offset: number) => localDateTimeToInstant(addLocalDays(day, offset), '12:00', ZONE)
+    for (const [id, role] of [['mia', 'cleaner'], ['hana', 'host']]) {
+      await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(id, id, `${id}@proof.example`).run()
+      await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, 'inn', ?, ?, 0)").bind(`inn-${id}`, id, role).run()
+    }
+    // One read of Today at `now`: its cards, after checking its dot. Every card here is a task unless `dot` says otherwise.
+    const today = async (userId: string, now = new Date(), dot?: boolean) => {
+      const plan = prepareToday({ slug: 'inn', userId, range: 'today', now, document: true })
+      const { cards, document } = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+      assert.equal(document?.has_today_work, dot ?? cards.length > 0, JSON.stringify(cards.map(card => card.id)))
+      return cards.map(card => card.id)
+    }
+    const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Seaview Cottage', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'inn-site', check_in_time: null, check_out_time: null, max_guests: 6, min_nights: 1, assigned_member_id: 'inn-mia' },
+    } })
+
+    // A home with no checkout time: its clean is on the checkout day, not the evening before that day begins in UTC.
+    const stay = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'diana', check_in_date: addLocalDays(day, 4), check_out_date: addLocalDays(day, 6), adults: 2, guest_name: 'Diana Lee', total_minor: 0 })
+    await events.drain(env, 'stay.changed')
+    const clean = `task:${await db.prepare("SELECT id FROM tasks WHERE kind = 'turnover' AND subject_id = ?").bind(stay.id).first('id')}`
+    assert.deepEqual(await today('mia', noon(5)), [])
+    assert.deepEqual(await today('mia', noon(6)), [clean])
+    // The guest staying the night before is a reservation the day lists, and its heading counts it.
+    const midstay = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: noon(5), document: true })
+    const { title, cards: staying } = await midstay.read(await db.batch(midstay.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+    assert.deepEqual([title, staying.map(card => card.id)], ['You have 1 reservation', [`staying:${stay.id}`]])
+    // The host sees the guest leave, which is information; the clean is Mia's task, so the host has no dot.
+    assert.deepEqual(await today(OWNER, noon(6), false), [`departure:${stay.id}`])
+
+    // A deposit is work until it is received.
+    await setBookingDeposit(db, env, manager, stay.id, 20_000)
+    assert.deepEqual(await today(OWNER), [`unpaid:${stay.id}`])
+    await recordDepositEntry(db, env, manager, stay.id, { kind: 'received', amount_minor: 20_000, method: 'cash', paid_on: day, idempotency_key: 'diana-deposit' })
+    assert.deepEqual(await today(OWNER), [])
+
+    // A request is work for whoever may answer it, until its dates have passed.
+    await addHomePhotos(db, 'inn', home.id)
+    await writeMemberScheduling({ env, userId: OWNER, organizationId: 'inn' }, 'inn-mia', { updated_at: null, public_name: 'Mia', public_approved: true })
+    await setProductPublication(db, { env, organizationId: 'inn', productId: home.id, published: true, actor: { actorId: OWNER } })
+    const listing = await readPublicStayHome(db, 'inn', home.id)
+    const quote = await quoteStay(db, 'inn', listing, { check_in_date: addLocalDays(day, 10), check_out_date: addLocalDays(day, 12), adults: 2 })
+    const request = await createStayRequest(db, env, { organizationId: 'inn', buyerUserId: 'hana', key: 'ana', fingerprint: 'ana', home: listing, quote, policy: stayCheckoutPolicy(listing.guestTerms, quote),
+      guest: { name: 'Ana Ruiz', email: 'ana@proof.example', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
+    const owner = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
+    const grant = (access: 'calendar_and_messaging' | 'operations') => setListingAccess(db, env, { ...owner!, env }, { listingId: home.id, memberId: 'inn-hana', access })
+    await grant('calendar_and_messaging')
+    assert.deepEqual([await today(OWNER), await today('hana')], [[`booking:${request.id}`], []])
+    await grant('operations')
+    assert.deepEqual(await today('hana'), [`booking:${request.id}`])
+    // 5:30 PM in Los Angeles the evening before checkout is already the checkout's date in UTC.
+    assert.deepEqual(await today(OWNER, localDateTimeToInstant(addLocalDays(day, 11), '17:30', ZONE)), [`booking:${request.id}`])
+    assert.deepEqual([await today(OWNER, noon(13)), await today('hana', noon(13))], [[], []])
+  } finally { await runtime.dispose() }
+})
+
+test('a task due on a date is due at the end of that date where the task is, whatever clock the person adding it is on', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, app, token } = await boot()
+  try {
+    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
+      SELECT 'inn-east', organization_id, 'east', 'East site', status, 'Asia/Bangkok', opening_hours, created_at, updated_at FROM business_locations WHERE id = 'inn-site'`).run()
+    const request = async (path: string, device: string, body?: Record<string, unknown>) => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+        headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json', 'x-blawby-timezone': device } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.ok(response.ok, await response.clone().text())
+      return response.json()
+    }
+    const dotAt = async (now: number) => {
+      const plan = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: new Date(now), document: true })
+      return (await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).document?.has_today_work
+    }
+    for (const [device, zone, place] of [['Asia/Taipei', ZONE, {}], ['America/New_York', 'Asia/Bangkok', { location_id: 'inn-east' }]] as const) {
+      const day = localDateAt(new Date(), zone)
+      const starts = localDateTimeToInstant(day, '00:00', zone, 'compatible').getTime(), ends = localDateTimeToInstant(addLocalDays(day, 1), '00:00', zone, 'compatible').getTime()
+      const { task } = await request('/api/organizations/inn/tasks', device, { title: 'Order more candles', due_at: day, ...place, idempotency_key: `candles-${zone}` }) as { task: { id: string } }
+      assert.equal(await db.prepare('SELECT due_at FROM tasks WHERE id = ?').bind(task.id).first('due_at'), new Date(ends - 1).toISOString())
+      assert.deepEqual([await dotAt(starts - 1), await dotAt(starts), await dotAt(ends - 1)], [false, true, true])
+      const { cards } = await request('/api/dashboard/today?org=inn&range=today', device) as Today
+      assert.equal(cards.find(card => card.id === `task:${task.id}`)?.when, 'Due today')
+
+      // The time it was done is the task's own clock, named to a reader on another.
+      await request(`/api/organizations/inn/tasks/${task.id}/complete`, device, {})
+      const page = async (reader: string) => catalogScreenDocumentSchema.parse(await request(`/api/dashboard/catalog?${new URLSearchParams({ org: 'inn', document: 'true', view: 'tasks', leaf: 'task', task_id: task.id })}`, reader)).rows.find(row => row.id === 'summary')?.summary
+      assert.match(String(await page(device)), zone === ZONE ? /Done at \d+:\d\d\s[AP]M PT$/ : /Done at \d+:\d\d\s[AP]M Thailand Time$/)
+      assert.match(String(await page(zone)), /Done at \d+:\d\d\s[AP]M$/)
+    }
+  } finally { await runtime.dispose() }
 })

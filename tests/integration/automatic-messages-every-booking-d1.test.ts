@@ -326,8 +326,8 @@ test('consultations, classes and table bookings are sent their automatic message
     // Ten days on, every due message has gone out, once, into its own conversation.
     const later = hourOn(10, 0)
     for (const [organizationId, expected] of [[law.organizationId, 2], [studio.organizationId, 1], [bistro.organizationId, 1]] as const) {
-      assert.deepEqual(await sendDueOutbox(db, env, organizationId, later), { sent: expected, failed: 0, needs_review: 0, next: null })
-      assert.deepEqual(await sendDueOutbox(db, env, organizationId, later), { sent: 0, failed: 0, needs_review: 0, next: null })
+      assert.deepEqual(await sendDueOutbox(db, env, organizationId, later), { sent: expected, failed: 0, next: null })
+      assert.deepEqual(await sendDueOutbox(db, env, organizationId, later), { sent: 0, failed: 0, next: null })
     }
     const conversation = async (organizationId: string, requestId: string) => (await db.prepare(`SELECT body FROM messages
       WHERE organization_id = ? AND conversation_id = ? AND event_name = 'thread.scheduled_message' ORDER BY sequence`).bind(organizationId, requestId).all<{ body: string }>()).results.map(row => row.body)
@@ -370,15 +370,6 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.deepEqual(row.children?.map(({ text }: DashboardLayoutNode) => text), [
         'Assigned attorney', 'This conversation is missing some of the details this reply needs.',
       ])
-    })
-
-    await t.test('an unrecognized stored outbox failure refuses the document read', async () => {
-      const sent = await planned(ana.bookingId, prepare.id)
-      assert.ok(sent?.id)
-      await db.prepare("UPDATE scheduled_guest_messages SET status = 'failed', reason = 'Fixture diagnostic', error_code = 'UNKNOWN_TEST_CODE', error_field = 'delivery' WHERE id = ?").bind(sent.id).run()
-      const path = '/dashboard/' + law.organizationId + '/messages/scheduled?' + new URLSearchParams({ conversation_id: ana.requestId })
-      const response = await request('/api/dashboard/scheduled-guest-messages?' + new URLSearchParams({ path }), 'GET', 500)
-      assert.partialDeepStrictEqual(response, { data: { code: 'INVALID_SCHEDULED_MESSAGE', field: 'error_code' } })
     })
   } finally {
     await runtime.dispose()

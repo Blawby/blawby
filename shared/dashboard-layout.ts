@@ -88,6 +88,8 @@ export const layoutScreenSchema = z.object({ title: z.string(), read_ahead: dash
   fit_sheet: z.optional(z.literal(true)),
   /** The screen's one action, floating at the bottom centre over its content, as Airbnb's Create over its quick replies. */
   floating: z.optional(dashboardLayoutNodeSchema),
+  /** From the pane width the screen is a column with this in the rest of the frame, as Airbnb's quick replies beside what to do with them. */
+  beside: z.optional(dashboardLayoutNodeSchema),
   /** Where the header's Back goes when it is not the level above, as a list opened from a sheet returns to that sheet: a path in the same workspace's dashboard (`dashboardBackTo`). */
   back_to: z.optional(z.string().check(z.refine(isDashboardPath))), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>

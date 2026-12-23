@@ -731,6 +731,8 @@ const catalogScreenSchema = z.object({
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() })),
   /** A form in steps: each step shows the named fields. With the commit's `step_key` it is sent before the next opens; without one the last step sends them all. `apply` copies a response value into an empty field. */
   steps: z.optional(catalogStepsSchema),
+  /** From the pane width the first step stands beside the last, its review, and one Save sends them. */
+  steps_beside: z.optional(z.literal(true)),
   setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
   setup_progress_label: z.optional(z.string()),
   active_step: z.optional(z.string()),

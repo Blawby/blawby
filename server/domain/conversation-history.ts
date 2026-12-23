@@ -357,7 +357,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     }
     if (!head) return { conversation_id: conversation.id, ...result }
     if (context.roster === null) throw new Error('Conversation roster was not read')
-    const roster = JSON.parse(context.roster) as ConversationParticipantRow[]
+    const roster = (JSON.parse(context.roster) as ConversationParticipantRow[]).map(person => ({ ...person, name: person.name ?? guestName }))
     const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
     const job = jobs[0]
     const jobActions = Object.fromEntries(jobs.flatMap(({ message_id, task_id }) => message_id === null ? [] : [[message_id, task_id] as const]))

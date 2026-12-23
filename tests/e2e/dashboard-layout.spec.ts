@@ -2,7 +2,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -29,6 +29,9 @@ const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 const EVIDENCE_PHONE = { ...PHONE, width: 375 }
 const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
+
+/** A quick reply's editor on the step it is named for. */
+const quickReply = (page: Page, step: string) => page.locator('#dashboard-panel-quick-reply').filter({ has: page.getByRole('heading', { name: step, exact: true }) })
 
 /** The panes on screen, left to right, by the id of the level each one draws. */
 async function visiblePanes(page: Page): Promise<string[]> {
@@ -3884,6 +3887,7 @@ test.describe('dashboard pane hierarchy', () => {
     // What they open goes back to them, still over the inbox as it was filtered.
     for (const [name, url, id] of [['Past conversations', 'past?from_settings=unread%3D1', 'messages-past'], ['Blocked guests', 'blocked?from_settings=unread%3D1', 'messages-blocked'],
       ['Sent and upcoming', 'scheduled?from_settings=unread%3D1', 'scheduled-guest-messages'],
+      ['Suggested replies', 'settings/suggested-replies?unread=1', 'suggested-replies'],
       ['Manage quick replies', 'settings/quick-replies?unread=1', 'quick-replies']] as const) {
       await open(page, `${settings}?unread=1`)
       await panel.getByText(name, { exact: true }).click()
@@ -3893,6 +3897,18 @@ test.describe('dashboard pane hierarchy', () => {
       await back(id).click()
       await expect(page).toHaveURL(`${settings}?unread=1`)
     }
+    // Suggested replies is on or off in a sheet of its own, which says what the drafts use, and stays as it was left.
+    await open(page, `${settings}/suggested-replies`)
+    const suggestions = page.getByRole('dialog', { name: 'Suggested replies', exact: true })
+    await expect(suggestions.getByText("AI suggests replies using the conversation, the reservation and the information you've provided about the home.", { exact: true })).toBeInViewport({ ratio: 1 })
+    const suggested = suggestions.getByRole('switch', { name: 'Suggested replies', exact: true })
+    await expect(suggested).toBeChecked()
+    await page.screenshot({ path: testInfo.outputPath('messages-suggested-replies-375.png') })
+    await suggested.click()
+    await open(page, `${settings}/suggested-replies`)
+    await expect(suggested).not.toBeChecked()
+    await suggested.click()
+    await expect(suggested).toBeChecked()
     // On a wide screen the panel closes to the conversation that was open, not the list's first.
     await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, messages)
@@ -3984,9 +4000,32 @@ test.describe('dashboard pane hierarchy', () => {
     expect(JSON.stringify(quickList)).toContain(title)
     await expect(page.getByTestId(`quick-reply-schedule:${created.id}`)).toHaveText('1 home · Scheduled · 1 day before check-in at 10:00 AM')
     await expect(page.getByText('Customize and schedule replies to frequently asked questions.', { exact: true })).toBeVisible()
-    await page.setViewportSize(WIDE)
+    await expect(page.getByText('Your quick replies', { exact: true })).toHaveCount(0)
+    await captureWholePage(page, testInfo.outputPath('messages-quick-replies-list-375.png'))
+    // On a wide screen the list is a column beside what to do with it, and the reply it opens is written beside its review.
+    await page.setViewportSize({ width: 1280, height: 900 })
     await expect(page.getByTestId('quick-reply-new')).toBeInViewport({ ratio: 1 })
-    await page.screenshot({ path: testInfo.outputPath('messages-quick-replies-1440.png') })
+    await expect(page.getByText('Your quick replies', { exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByText('Edit or create a new message template.', { exact: true })).toBeInViewport({ ratio: 1 })
+    const listed = (await page.getByTestId(`quick-reply:${created.id}`).boundingBox())!
+    expect(listed.x + listed.width).toBeLessThanOrEqual(480)
+    await captureWholePage(page, testInfo.outputPath('messages-quick-replies-list-1280.png'))
+    await page.getByTestId(`quick-reply:${created.id}`).click()
+    await expect(page).toHaveURL(`${path}/${created.id}`)
+    await expectPanes(page, ['quick-reply'])
+    await expect(page.getByTestId('step-edit').getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(title)
+    await expect(page.getByTestId('step-edit').getByRole('button', { name: 'Add details', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByTestId('step-review').getByText('1 day before check-in at 10:00 AM', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('step-review').getByTestId('catalog-delete')).toHaveText('Delete template')
+    await expect(page.getByTestId('step-review').getByTestId('catalog-save')).toHaveText('Save')
+    await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0)
+    await captureWholePage(page, testInfo.outputPath('messages-quick-reply-editor-review-1280.png'))
+    await edit('Scheduled for').click()
+    await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('radio', { name: "Don't schedule", exact: true })).toBeInViewport({ ratio: 1 })
+    await captureWholePage(page, testInfo.outputPath('messages-quick-reply-schedule-1280.png'))
+    await page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
+    await back('quick-reply').click()
+    await expect(page).toHaveURL(path)
     await page.setViewportSize(EVIDENCE_PHONE)
     await writeFile(testInfo.outputPath('calendar-saved-message-quick-document.json'), JSON.stringify(quickList))
     const nativePage = await page.request.get(api)
@@ -4008,8 +4047,14 @@ test.describe('dashboard pane hierarchy', () => {
     created.version = held.version
     try {
       await open(page, path + '/' + created.id)
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveText('Your Nights nights arrival details are ready.')
+      await captureWholePage(page, testInfo.outputPath('messages-quick-reply-editor-375.png'))
       await page.getByRole('button', { name: 'Next', exact: true }).click()
+      await expect(review('schedule')).toBeVisible()
+      await captureWholePage(page, testInfo.outputPath('messages-quick-reply-review-375.png'))
       await edit('Scheduled for').click()
+      await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('radio', { name: "Don't schedule", exact: true })).toBeVisible()
+      await captureWholePage(page, testInfo.outputPath('messages-quick-reply-schedule-375.png'))
       await expect(page.getByRole('radio', { name: '1 day before check-in at 10:00 AM', exact: true })).toBeChecked()
       await page.getByRole('radio', { name: '1 day before checkout at 6:00 PM', exact: true }).click()
       await expect(page.getByRole('switch', { name: 'Send if booked late', exact: true })).toHaveCount(0)
@@ -4052,6 +4097,16 @@ test.describe('dashboard pane hierarchy', () => {
       if (!stay?.conversation_id) throw new Error('The lodging fixture requires a booked conversation')
       const conversation = `${messages}/${stay.conversation_id}`
       await open(page, conversation)
+      await expect(page.getByRole('button', { name: 'Attach', exact: true })).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: testInfo.outputPath('messages-conversation-375.png') })
+      // Everyone in it is listed with what they are here, the guest too.
+      await page.getByRole('button', { name: 'Details', exact: true }).click()
+      const people = page.getByTestId('conversation-details')
+      await expect(people.getByText('Host', { exact: true })).toBeVisible()
+      await expect(people.getByText('Booker', { exact: true })).toBeVisible()
+      await people.getByText('Mute this conversation', { exact: true }).click({ trial: true })
+      await captureWholePage(page, testInfo.outputPath('messages-in-this-conversation-375.png'))
+      await page.getByTestId('conversation-sheet').getByRole('button', { name: 'Close', exact: true }).click()
       await page.getByRole('button', { name: 'Attach', exact: true }).click()
       await page.getByRole('button', { name: 'Quick replies', exact: true }).click()
       await expect(page).toHaveURL(`${conversation}/quick-replies`)
@@ -4111,9 +4166,9 @@ test.describe('dashboard pane hierarchy', () => {
     const replies = `/dashboard/${restaurant.slug}/messages/settings/quick-replies`
     await open(page, replies)
     await page.getByRole('link', { name: 'Create', exact: true }).click()
-    const form = page.getByRole('dialog', { name: 'New quick reply', exact: true })
-    const editing = page.getByRole('dialog', { name: 'Edit template', exact: true })
-    const reviewing = page.getByRole('dialog', { name: 'Review template', exact: true })
+    const form = quickReply(page, 'New quick reply')
+    const editing = quickReply(page, 'Edit template')
+    const reviewing = quickReply(page, 'Review template')
     const edit = (label: string) => reviewing.getByRole('button', { name: `Edit, ${label}`, exact: true })
     // The shown choice is the one whose stored value the form document holds, read through the document's own endpoint.
     const formDocument = await page.request.get('/api/dashboard/message-templates/new', { params: { org: restaurant.slug, view: 'form' } })
@@ -4194,8 +4249,8 @@ test.describe('dashboard pane hierarchy', () => {
       await page.setViewportSize(PHONE)
       const replies = `/dashboard/${tenant.slug}/messages/settings/quick-replies`
       await open(page, `${replies}/new`)
-      const form = page.getByRole('dialog', { name: 'New quick reply', exact: true })
-      const reviewing = page.getByRole('dialog', { name: 'Review template', exact: true })
+      const form = quickReply(page, 'New quick reply')
+      const reviewing = quickReply(page, 'Review template')
       const edit = (label: string) => reviewing.getByRole('button', { name: `Edit, ${label}`, exact: true })
       await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
       await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Hey ')

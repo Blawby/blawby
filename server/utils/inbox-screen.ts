@@ -89,9 +89,9 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
   const parsed = parseGuestThreadListQuery({ limit: '15', ...params })
   if (settings !== undefined) {
-    if (settings !== '1' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
+    if (settings !== '1' && settings !== 'suggested-replies' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => ({
-      screen: messagingSettings(organization.slug, organization.vertical, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search })), session_id: session.session.id,
+      screen: (settings === '1' ? messagingSettings : suggestedRepliesSetting)(organization.slug, organization.vertical, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search })), session_id: session.session.id,
     }) }
     return { pane }
   }
@@ -150,6 +150,7 @@ const styles: DashboardLayout['styles'] = {
     avatar_frame: { grow: false, width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
     // A pushed level's compact title, one line between Back and its actions.
+    besideTitle: { foreground: 'text', font_family: 'Jost', font_weight: 700, font_size: 26, line_height: 32, text_align: 'center' },
     pushedTitle: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: 16, line_height: 24, text_align: 'center', max_lines: 1 },
     title: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, max_lines: 1 },
     titleLine: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, max_lines: 1 },
@@ -179,10 +180,7 @@ function messagingSettings(slug: string, vertical: string | null, locale: string
   ]), accessibility_label: text, action })
   const links: Node[] = [
     entry('quick-replies', t('manage_quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { inbox: inboxScreenFilters(new URLSearchParams(inbox)) }) }),
-    group('row', 'messaging-suggestions-row', 'settingRow', [
-      { kind: 'icon', id: 'messaging-icon-suggestions', style: 'icon', icon: 'i-lucide-sparkles', symbol: 'sparkles' },
-      { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: t('suggested_replies'), accessibility_label: t('suggested_replies'), style: 'settingLabel' },
-    ]),
+    entry('suggestions', t('suggested_replies'), 'i-lucide-sparkles', 'sparkles', { kind: 'route', presentation: 'page', ...messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(inbox)), 'suggested-replies') }),
     entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past', from_settings: inbox }) }),
     entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(scheduledMessagesLink(slug, new URLSearchParams(inbox && { from_settings: inbox })).to, 'scheduled_messages')),
     entry('blocked', t('blocked_value_1', { value_1: getVerticalCopy(vertical, locale).guestsLabelPlural }), 'i-lucide-ban', 'nosign',
@@ -196,6 +194,23 @@ function messagingSettings(slug: string, vertical: string | null, locale: string
       header: group('row', 'messaging-settings-header', 'headerLine', [{ ...label('messaging-settings-title', title, 'pushedTitle'), role: 'heading' }]),
       body: group('column', 'messaging-settings-body', 'body', [
         ...rows,
+      ]),
+    },
+  }
+}
+
+/** Suggested replies, on or off for the reader, and what they are drafted from; its Back is Messaging settings. */
+function suggestedRepliesSetting(slug: string, vertical: string | null, locale: string, inbox: string): LayoutScreen {
+  const t = words(locale)
+  const title = t('suggested_replies')
+  return {
+    title, header_dismiss: true, fit_sheet: true, back_to: settingsBackTo(slug, inbox), presentation: p,
+    layout: {
+      styles,
+      header: group('row', 'suggested-replies-header', 'headerLine', [{ ...label('suggested-replies-title', title, 'pushedTitle'), role: 'heading' }]),
+      body: group('column', 'suggested-replies-body', 'body', [
+        { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: title, accessibility_label: title, style: 'settingLabel' },
+        label('suggested-replies-about', t(vertical === 'lodging' ? 'suggested_replies_use_home' : 'suggested_replies_use_booking'), 'about_page'),
       ]),
     },
   }
@@ -365,7 +380,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   const locale = applicationLocale(event)
   const t = words(locale)
   const title = t(conversationId ? 'quick_replies' : 'manage_quick_replies')
-  const heading: Node[] = [{ ...label('quick-replies-title', title, under === undefined ? 'pushedTitle' : 'heading'), role: 'heading' }]
+  const heading: Node[] = [{ ...label('quick-replies-title', title, 'heading'), role: 'heading' }]
   const create: Node | null = access.manage && !conversationId ? { ...group('row', 'quick-reply-new', 'create', [
     { kind: 'icon', id: 'quick-reply-new-icon', style: 'createIcon', icon: 'i-lucide-pencil', symbol: 'pencil' }, label('quick-reply-new-label', t('create'), 'createLabel'),
   ]), action: detail('new'), accessibility_label: t('create') } : null
@@ -404,6 +419,11 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   if (conversationId && access.manage) body.push({ ...label('quick-replies-manage', t('manage_quick_replies'), 'action'), action: { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { conversationId, mailbox, manage: true }) } })
   // The list's Back is its route's own: to the conversation, the picker or Messaging settings it was opened from, as Airbnb's Manage quick replies.
   return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...create && { floating: create },
+    ...!conversationId && { beside: group('column', 'quick-replies-beside', 'center', [
+      { kind: 'image', id: 'quick-replies-beside-image', style: 'empty', url: '/images/empty-states/messages.webp' },
+      label('quick-replies-beside-title', t('your_quick_replies'), 'besideTitle'),
+      ...access.manage ? [label('quick-replies-beside-detail', t('edit_or_create_a_new_message_template'))] : [],
+    ]) },
     layout: { styles, header: group('row', 'quick-replies-header', 'headerLine', heading), body: group('column', 'quick-replies-body', 'body', body) } } }
 }
 
@@ -594,7 +614,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       ...[{ field: 'timing', values: hours.map(hour => hour.value) }, { field: 'schedule.local_time', values: [''] }]
         .map(rule => ({ ...rule, template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) })),
     ] }
-  return finishCatalogDocument(event, { ...form, fields, steps: [
+  return finishCatalogDocument(event, { ...form, fields, steps_beside: true, steps: [
     { id: 'edit', title, progress: '', next_label: text('next'), fields: writing.map(item => item.key) },
     { id: 'review', title: text('review_template'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
       review: { edit_label: text('edit'), apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close'), rows: [

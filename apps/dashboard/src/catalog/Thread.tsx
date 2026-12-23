@@ -428,7 +428,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const renderRun = (row: Extract<Row, { type: 'run' }>) => {
     const first = row.runs[0]!
     const team = conversation.kind === 'team'
-    const person = conversation.participants.find(candidate => candidate.id === first.author_user_id)
+    const person = first.author_user_id === null ? undefined : conversation.participants.find(candidate => candidate.id === first.author_user_id)
     if (team && row.runs.every(entry => entry.automatic)) return <View key={row.key} style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>{row.runs.map(entry => entry.job
       ? <View key={entry.id} testID="conversation-job-card" style={{ width: '100%', maxWidth: 448, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 6,
         boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>

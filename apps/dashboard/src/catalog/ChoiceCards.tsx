@@ -87,7 +87,6 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
               {choice.image ? <Image aria-hidden source={{ uri: new URL(choice.image, origin).href }} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}
             </View> : null}
           </View></>}
-          {!tiles && !compact && checked ? <View aria-hidden><Check size={18} color={ink.text} /></View> : null}
         </Pressable>
         {consequence?.note || choiceLink ? <View style={{ width: '100%', gap: 4 }}>
           {consequence?.note ? <Text nativeID={noteId} style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{consequence.note}</Text> : null}

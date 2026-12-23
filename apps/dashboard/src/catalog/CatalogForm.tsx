@@ -1,5 +1,5 @@
 import { parsePostInput, PostValidationError, providerCaption } from '../../../../shared/posts'
-import React, { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
 import { resolveDashboardRoute } from '../../../../shared/dashboard-route'
@@ -36,7 +36,8 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Plus, Search, X } from '../Glyphs'
 import { Check } from '../ScreenGlyphs'
-import { SaveBar, TextStep } from '../SaveBar'
+import { SaveBar, SurfaceBack, SurfaceInset, TextStep } from '../SaveBar'
+import { useBreakpoints } from '../shell/breakpoints'
 import { DocumentSheet } from '../DocumentSheet'
 import { SheetFooter } from './SheetFooter'
 import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
@@ -411,7 +412,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const [stepId, setStepId] = useState(doc.active_step ?? doc.steps?.[0]?.id)
   // The steps the reader came through: Back returns to them, so a step the server skipped is skipped again.
   const [visited, setVisited] = useState<string[]>([])
-  const stepIndex = Math.max(0, steps?.findIndex(entry => entry.id === stepId) ?? 0)
+  // Beside its review, the first step is written where the review reads it, and the form is on its last step throughout.
+  const beside = useBreakpoints().lg && doc.steps_beside && steps ? steps[0] : undefined
+  const back = useContext(SurfaceBack)
+  const inset = useContext(SurfaceInset)
+  const stepIndex = beside ? steps!.length - 1 : Math.max(0, steps?.findIndex(entry => entry.id === stepId) ?? 0)
   const step = doc.setup_step ?? steps?.[stepIndex]
   const image = useImage()
   const [introduced, setIntroduced] = useState<string[]>([])
@@ -419,7 +424,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
   // The page is named for what is on screen: a stage's introduction before the step it introduces.
-  const title = introduction?.title ?? step?.title
+  const title = beside?.title ?? introduction?.title ?? step?.title
   useEffect(() => { retitle?.(title) }, [retitle, title])
   const [fileNames, setFileNames] = useState<Record<string, string>>({})
   const formFields = [...doc.fields, ...steps?.flatMap(entry => entry.controls ?? []) ?? []]
@@ -930,7 +935,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     if (value.count) return value.count.replace('{count}', String(chosen.length))
     return doc.fields.find(field => field.key === value.field)?.choices?.filter(choice => chosen.includes(choice.value)).map(choice => choice.label).join(', ') || value.empty || ''
   }
-  const canvasTokens = review ? undefined : fields.find(field => field.insertions && field.canvas === 'body' && !(field.key in broken))
+  const written = beside ? fields.filter(field => beside.fields.includes(field.key)) : review ? [] : fields
+  const canvasTokens = written.find(field => field.insertions && field.canvas === 'body' && !(field.key in broken))
   const trackFocus = (key: string, active: boolean) => setFocused(current => active ? key : current === key ? undefined : current)
   const renderField = (field: CatalogField) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}>
     {drawField(field)}
@@ -1110,8 +1116,13 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View>
   }
+  const addDetails = canvasTokens ? <Pressable accessibilityRole="button" accessibilityLabel={canvasTokens.insertions!.add_label} disabled={busy} onPress={() => setAddingTo(canvasTokens.key)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
+      <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Plus size={18} color={ink.text} /></View>
+      <View style={{ borderRadius: 999, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: ink.muted }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{canvasTokens.insertions!.add_label}</Text></View>
+    </Pressable> : null
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
-  return render(<View style={{ gap: 24, flexGrow: focusedFigure || doc.save_label && !doc.rows.length ? 1 : 0,
+  const form = render(<View style={{ gap: 24, flexGrow: focusedFigure || doc.save_label && !doc.rows.length ? 1 : 0,
     ...(focusedFigure ? { justifyContent: 'center', paddingBottom: 40 } : {}),
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
     {doc.unsaved_label && (dirty || !doc.saved_label) ? <Text style={{ color: ink.secondary }}>{doc.unsaved_label}</Text> : null}
@@ -1125,8 +1136,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     </View> : null}
     {!introduction && toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
-    <GroupedFields fields={introduction || review ? [] : fields} ink={ink} render={renderField} />
-    {review ? <View style={{ gap: 16 }}>{review.rows.map(row => {
+    <GroupedFields fields={introduction || beside ? [] : written} ink={ink} render={renderField} />
+    {review ? <View style={{ gap: 16 }}>{review.rows.filter(row => !beside || !row.step).map(row => {
       const sheetFields = fields.filter(field => row.sheet?.fields.includes(field.key))
       return <View key={row.id} testID={`review-${row.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, borderWidth: 1, borderRadius: 12, borderColor: ink.border }}>
         <View style={{ flex: 1, gap: 2 }}>
@@ -1182,15 +1193,27 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
     save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={!introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>
-      {canvasTokens ? <Pressable accessibilityRole="button" accessibilityLabel={canvasTokens.insertions!.add_label} disabled={busy} onPress={() => setAddingTo(canvasTokens.key)}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
-        <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Plus size={18} color={ink.text} /></View>
-        <View style={{ borderRadius: 999, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: ink.muted }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{canvasTokens.insertions!.add_label}</Text></View>
-      </Pressable> : null}
+      {beside ? null : addDetails}
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={catalogExitIsEmpty(commit.exit.empty, { ...draft, ...lists }) ? commit.exit.empty?.label ?? commit.exit.label : commit.exit.label} onPress={() => void save(true)} /> : null}
       {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
       {footAction && footerAction ? <TextStep testID={`catalog-${footAction.id}`} ink={ink} disabled={busy || Boolean(waiting)} label={footAction.label} onPress={() => footerAction(footAction)} /> : null}
   </SheetFooter> : null)
+  if (!beside) return form
+  return <View style={{ flex: 1, minHeight: 0, flexDirection: 'row' }}>
+    <View testID={`step-${beside.id}`} style={{ flex: 1, minWidth: 0, borderRightWidth: 1, borderRightColor: ink.border }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: inset }}>
+        {back}<SectionHeading label={beside.title} ink={ink} />
+      </View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 24, paddingHorizontal: inset, paddingBottom: inset }}>
+        <GroupedFields fields={written} ink={ink} render={renderField} />
+      </ScrollView>
+      <View style={{ minHeight: 80, justifyContent: 'center', alignItems: 'flex-start', paddingHorizontal: inset }}>{addDetails}</View>
+    </View>
+    <View testID={`step-${step!.id}`} style={{ flex: 1, minWidth: 0 }}>
+      <View style={{ justifyContent: 'center', minHeight: 64, paddingVertical: 12, paddingHorizontal: inset }}><SectionHeading label={step!.title} ink={ink} /></View>
+      {form}
+    </View>
+  </View>
 }

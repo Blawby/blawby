@@ -145,7 +145,8 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'messages/settings': { id: 'messaging-settings', index: 'when-open', aside: true },
   // The lists it opens and the mailboxes under Messages are pages of their own; a static segment beats `:conversation_id`.
   'messages/settings/quick-replies': { id: 'quick-replies', index: true, frame: true },
-  'messages/settings/quick-replies/:template_id': { id: 'quick-reply', index: false },
+  'messages/settings/quick-replies/:template_id': { id: 'quick-reply', index: true, frame: true },
+  'messages/settings/suggested-replies': { id: 'suggested-replies', index: false, aside: true, under: 'messages' },
   'messages/past': { id: 'messages-past', index: true, frame: true },
   'messages/blocked': { id: 'messages-blocked', index: true, frame: true },
   'messages/scheduled': { id: 'scheduled-guest-messages', index: false, aside: true, query: ['conversation_id', 'offset', 'from_settings'] },
@@ -153,7 +154,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   ...Object.fromEntries(CONVERSATION_ROOTS.flatMap(([root]) => [
     [`${root}/:conversation_id/quick-replies`, { id: 'conversation-quick-replies', index: false, aside: true }],
     [`${root}/:conversation_id/quick-replies/manage`, { id: 'conversation-quick-replies-manage', index: true, frame: true }],
-    [`${root}/:conversation_id/quick-replies/manage/:template_id`, { id: 'conversation-quick-reply', index: false }],
+    [`${root}/:conversation_id/quick-replies/manage/:template_id`, { id: 'conversation-quick-reply', index: true, frame: true }],
     [`${root}/:conversation_id/scheduled`, { id: 'conversation-outbox', index: false, aside: true, query: ['offset'] }],
     [`${root}/:conversation_id`, { id: CONVERSATION_LEVEL_ID, index: true, tab: 'messages', autoOpenOnce: true }],
   ] satisfies Array<[string, SpecialFlags]>)),
@@ -194,6 +195,7 @@ const SPECIAL = ([
   ['', (context, slug) => ({ screen: 'today', org: slug, documentPath: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today', org: slug }) })],
   ['messages', (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
   ['messages/settings', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
+  ['messages/settings/suggested-replies', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>)), 'suggested-replies').document.endpoint, slug)],
   ['messages/settings/quick-replies', (context, slug) => layout(quickRepliesLink(slug, { offset: Number(context.query.offset ?? 0), inbox: inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>)) }).document.endpoint, slug)],
   ['messages/settings/quick-replies/:template_id', (context, slug) => catalog(quickReplyFormReference(slug, context.params.template_id!, { fromSettings: inboxFilterQuery(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))) }).endpoint, slug)],
   ...(['past', 'blocked'] as const).map(mailbox =>

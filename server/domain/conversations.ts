@@ -29,7 +29,8 @@ export type ConversationKind = 'contact' | 'booking' | 'team' | 'session'
 export type MessageAuthorKind = 'guest' | 'member' | typeof PLATFORM_MESSAGE_AUTHOR_KINDS[number]
 export type MessageChannel = 'web' | 'email' | 'whatsapp' | 'airbnb' | 'instagram' | 'facebook'
 
-export type ConversationParticipantRow = Omit<ConversationParticipant, 'can_remove' | 'invitation_id'> & { invitation_id: string | null }
+/** `name` is null for a guest with no account, who is named as the conversation names its guest. */
+export type ConversationParticipantRow = Omit<ConversationParticipant, 'can_remove' | 'invitation_id' | 'name'> & { name: string | null; invitation_id: string | null }
 
 /**
  * A session's guests: everyone seated as a guest on the conversation of a
@@ -97,25 +98,29 @@ export function conversationParticipantsSql(conversation: string, viewerRole: st
              WHEN ${conversation}.kind = 'team' OR ${vertical} = 'service' AND seat.role = 'member' THEN '${t('cms.team')}'
              WHEN ${vertical} = 'agency' AND seat.role = 'guest' THEN '${t('vertical.agency.person')}'
              WHEN ${vertical} = 'agency' THEN '${t('cms.team')}'
-             WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id = seat.user_id THEN '${t('cms_metadata.messages.booker')}'
+             WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id IS seat.user_id THEN '${t('cms_metadata.messages.booker')}'
              WHEN seat.role = 'guest' THEN '${t('cms.guest')}' WHEN m.role = 'owner' THEN '${t('cms_metadata.messages.host')}' WHEN m.role = 'admin' THEN '${t('cms.co_host')}' ELSE '${t('cms.team')}' END AS title
       FROM (SELECT own.conversation_id, own.organization_id, own.user_id, own.role, own.created_at, NULL AS booker_name
           FROM conversation_participants own WHERE own.organization_id = ${conversation}.organization_id AND own.conversation_id = ${conversation}.id
             AND (own.role = 'member' OR (own.role = 'guest' AND ${conversation}.kind <> 'session'))
+        UNION
+        -- A guest with no account of their own, as one writing through a channel: the conversation's own guest all the same.
+        SELECT ${conversation}.id, ${conversation}.organization_id, NULL, 'guest', ${conversation}.created_at, NULL
+          WHERE ${conversation}.user_id IS NULL AND ${conversation}.kind IN ('booking', 'contact') AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL(conversation)}
         UNION
         -- A session's guests, each booker named as they booked.
         SELECT ${conversation}.id, ${conversation}.organization_id, booked_seat.user_id, 'guest', min(booked_seat.created_at),
           max(CASE WHEN booked_seat.user_id = booked.user_id THEN NULLIF(TRIM(json_extract(booked.payload_json, '$.guest.name')), '') END)
           FROM ${sessionGuestSeatsFrom(conversation)} AND ${conversation}.kind = 'session'
           GROUP BY booked_seat.user_id) seat
-      JOIN user u ON u.id = seat.user_id
+      LEFT JOIN user u ON u.id = seat.user_id
       LEFT JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id
       LEFT JOIN member_scheduling ms ON ms.organization_id = seat.organization_id AND ms.member_id = m.id
       WHERE (seat.role = 'guest' OR (seat.role = 'member' AND m.id IS NOT NULL
           AND (${conversation}.kind = 'team' OR ${guestConversationMemberSql(conversation, 'm')})))
       ORDER BY CASE WHEN seat.role = 'member' AND m.role = 'owner' THEN 0
         WHEN seat.role = 'member' AND m.role = 'admin' THEN 1
-        WHEN seat.role = 'guest' AND seat.user_id = ${conversation}.user_id THEN 2
+        WHEN seat.role = 'guest' AND seat.user_id IS ${conversation}.user_id THEN 2
         WHEN seat.role = 'guest' THEN 3 ELSE 4 END, seat.created_at, seat.user_id`
 }
 

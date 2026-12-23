@@ -60,11 +60,11 @@ export function inboxScreenLink(slug: string | null, values: InboxScreenQuery = 
   return { to: mailboxPath(slug) + mailbox + (query.size ? '?' + query : ''), document: { kind: 'layout', endpoint: '/api/messages?' + endpoint } }
 }
 
-/** A workspace's Messaging settings, a panel over Messages: its address keeps the inbox's filters, so the list behind it and its Close do too. */
-export function messagingSettingsLink(slug: string, inbox: InboxScreenQuery = {}): DashboardDocumentLink {
+/** A workspace's Messaging settings, or one of them, a panel over Messages: its address keeps the inbox's filters, so the list behind it and its Close do too. */
+export function messagingSettingsLink(slug: string, inbox: InboxScreenQuery = {}, setting?: 'suggested-replies'): DashboardDocumentLink {
   const filters = inboxFilterQuery(slug, inbox)
-  return { to: mailboxPath(slug) + '/settings' + (filters && '?' + filters),
-    document: { kind: 'layout', endpoint: '/api/messages?' + new URLSearchParams([...new URLSearchParams(filters), ['view', 'screen'], ['settings', '1'], ['org', slug]]) } }
+  return { to: mailboxPath(slug) + '/settings' + (setting ? '/' + setting : '') + (filters && '?' + filters),
+    document: { kind: 'layout', endpoint: '/api/messages?' + new URLSearchParams([...new URLSearchParams(filters), ['view', 'screen'], ['settings', setting ?? '1'], ['org', slug]]) } }
 }
 
 /**

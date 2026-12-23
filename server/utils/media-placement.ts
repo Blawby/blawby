@@ -108,7 +108,7 @@ async function postMediaQueries(db: DbClient, input: PlacementAuthInput): Promis
   return await postMediaMutationQueries(db, { organizationId: input.organizationId, ownerType: input.placement.owner_type, ownerId: input.placement.owner_id, slot: input.placement.slot })
 }
 
-async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput): Promise<string | null> {
+async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput, adding = false): Promise<string | null> {
   const locationId = await requirePlacementOwner(db, input)
   if (input.placement.owner_type === 'content_document' || input.placement.owner_type === 'content_block') {
     const document = await queryFirst<{ kind: string; product_id: string | null }>(db,
@@ -117,6 +117,10 @@ async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput):
         : 'SELECT d.kind, NULL AS product_id FROM content_blocks b JOIN content_documents d ON d.id = b.document_id WHERE b.id = ?',
       [input.placement.owner_id])
     if (document?.kind === 'qa') throw new HTTPError({ statusCode: 403, statusMessage: 'Q&A is read-only' })
+    // An article's cover is its leading image block (content/cover.ts); nothing reads an article's own cover or gallery slot.
+    if (adding && input.placement.owner_type === 'content_document' && document?.kind === 'article' && (input.placement.slot === 'cover' || input.placement.slot === 'gallery')) {
+      throw new HTTPError({ statusCode: 409, message: 'An article’s cover is its first block. Put the picture in an image block at the top: update_blog_post with that image block first and the other blocks after it. Steps: https://blawby.com/docs/add-photos-and-video', data: { code: 'ARTICLE_COVER_IS_FIRST_BLOCK', field: 'slot' } })
+    }
     // An offering's page shows the offering's own photos: one owner, the product's image and gallery.
     if (document?.product_id && (input.placement.slot === 'cover' || input.placement.slot === 'gallery')) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'This page shows its offering’s photos. Set them on the offering as its image and gallery.', data: { code: 'OFFERING_PAGE_PHOTOS', field: 'slot', product_id: document.product_id } })
@@ -175,7 +179,7 @@ export async function setSingleMediaPlacement(db: DbClient, input: {
   /** A logo placement's shape and focal point. */
   presentation?: LogoPresentation | null
 }) {
-  const locationId = await authorizePlacementWrite(db, input)
+  const locationId = await authorizePlacementWrite(db, input, input.assetId !== null)
   const postQueries = await postMediaQueries(db, input)
   const refs: MediaAssetRefInput[] = input.assetId ? [{ asset_id: input.assetId }] : []
   const media = await hydrateMediaAssetRefs(db, {
@@ -240,7 +244,7 @@ export async function attachMediaPlacement(db: DbClient, input: {
   if (isSingleMediaPlacement(input.placement)) {
     throw new HTTPError({ statusCode: 400, statusMessage: 'This placement is single-valued; use setSingleMediaPlacement instead' })
   }
-  const locationId = await authorizePlacementWrite(db, input)
+  const locationId = await authorizePlacementWrite(db, input, true)
   const postQueries = await postMediaQueries(db, input)
   const [asset] = await hydrateMediaAssetRefs(db, {
     organizationId: input.organizationId,

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:26890782bcd17d3ac95570abb7286c496300b3ff4c3103a3b25be0629c9b49c0",
-  "documentationFingerprint": "sha256:f85e289e366001bea02b4876a4429fca5c5bb43c35d972732abbed1e0e2566f0",
+  "fingerprint": "sha256:628a629a62bdf772f330111b267505ebae093eae671f6a408d177d4adb4851ad",
+  "documentationFingerprint": "sha256:e0297e485245482b8587c6d7e6d202b966c3f154a01a90df532aaecf2f4aa1f2",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -112470,7 +112470,7 @@
     {
       "name": "set_media",
       "title": "Set media",
-      "description": "Set or clear (null) one cover, hero, logo or section photo. For galleries use attach_media. Not sent to Airbnb.",
+      "description": "Set or clear (null) one cover, hero, logo or section photo; an article’s cover is its first image block. For galleries use attach_media. Not sent to Airbnb.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -145948,7 +145948,7 @@
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
         "remove_media": "sha256:3907de0d03968e339308f26060ffbdb5bca114bfad894e188b0d26a5a56f0a67",
         "reorder_media": "sha256:79e2dc0f5493247eacf443412cc189ac985f59b860492f66141e10965ce1dc1e",
-        "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74",
+        "set_media": "sha256:a796ac65ddd940ffda71c14da36a8edc2398eb10842caef6d05b85755a228edc",
         "update_site_page": "sha256:93ae703d3d956501f401d179a49757372b2c37886c80f82b1c7783a6650d427b"
       }
     },
@@ -145968,7 +145968,7 @@
         "get_site_page": "sha256:153759d8986626fa9eadcd8310b33883a06fb2743885cb75d0086c23f3697637",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:51359bae26325740133c4248390d3a2716ef98f3f8f2cce69508d11234b8e8a7",
-        "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74"
+        "set_media": "sha256:a796ac65ddd940ffda71c14da36a8edc2398eb10842caef6d05b85755a228edc"
       }
     },
     {
@@ -146031,7 +146031,7 @@
         "list_media_assets": "sha256:848bb4fa642eb4896a4c3eec65360008f082b0dda2a67cae790af32608ad4ba8",
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
-        "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74",
+        "set_media": "sha256:a796ac65ddd940ffda71c14da36a8edc2398eb10842caef6d05b85755a228edc",
         "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c",
         "update_site_page": "sha256:93ae703d3d956501f401d179a49757372b2c37886c80f82b1c7783a6650d427b"
       }

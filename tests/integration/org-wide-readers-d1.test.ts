@@ -273,7 +273,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
         VALUES (?, 'org-a', 'home', 'home-night', 'home-place', ?, ?, 'Asia/Bangkok', 1, 1, 0, 0, 'confirmed', '{}', ?, 'USD', 'airbnb', 'channel', 'channex', ?)`, id, arrives, leaves, amount, id)
     }
     type Report = { months: Array<{ month: string; paid: number; refunded: number; channels: number; upcoming: number; total: number }> }
-    type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string; total?: boolean }>; details?: { rows: Array<{ label: string; value: string }> }; switch_link?: { value: boolean; to: string }
+    type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string; total?: boolean }>; details?: Array<{ rows: Array<{ label: string; value: string }> }>; switch_link?: { value: boolean; to: string }
       chart?: { bars: Array<{ label: string; table?: { amount: string } }>; lines?: Array<{ label: string; points: Array<number | null> }> } }> }
     const performance = async (month: string, future: boolean) => {
       const [api, screen] = [await read(`/api/dashboard/payments?org=org-a&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`, owner),
@@ -288,7 +288,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     assert.equal(march.month.columns!.find(column => column.total)!.value, '$700.00')
     assert.equal(march.year.chart!.bars[2]!.table!.amount, '$700.00')
     assert.deepEqual(march.month.columns, [{ label: 'Paid', value: '$200.00', ...pick(march.month.columns![0]!) }, { label: 'Airbnb reservations', value: '$500.00', ...pick(march.month.columns![1]!) }, { label: 'Total', value: '$700.00', total: true }])
-    assert.deepEqual(march.month.details!.rows.map(row => [row.label, row.value]), [['Gross earnings', '$200.00'], ['Adjustments', '$0.00'], ['Total paid', '$200.00'], ['Tax included in gross', '$10.00']])
+    assert.deepEqual(march.month.details![0]!.rows.map(row => [row.label, row.value]), [['Gross earnings', '$200.00'], ['Adjustments', '$0.00'], ['Total paid', '$200.00'], ['Tax included in gross', '$10.00']])
     assert.equal(march.comparison.columns![0]!.value, '$700.00')
     // A stay arriving in a month still to come is upcoming: with future earnings off no figure on the page carries it, and on, every one does.
     const later = await performance('2099-06', false)

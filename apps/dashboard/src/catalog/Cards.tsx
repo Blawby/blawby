@@ -340,9 +340,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{card.label}</Text>
         {card.value ? <Text style={{ marginTop: 12, textAlign: 'center', color: ink.text, fontSize: 36, lineHeight: 40, letterSpacing: -0.9, fontWeight: '600' as const }}>{card.value}</Text> : null}
         {card.summary ? <Text style={{ marginTop: 8, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{card.summary}</Text> : null}
-        {card.chart ? <View style={{ marginTop: 20, alignSelf: 'center', alignItems: 'center', width: 176, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: ink.border }}>
-          <View style={{ width: 64 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} /></View>
-        </View> : null}
+        {card.chart ? <View style={{ marginTop: 20 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} /></View> : null}
         {legend(20)}
         {card.open_label && card.to ? <Pressable testID={`dashboard-menu-${card.id}-open`} {...link(card.to, () => go(card.to!))}
           style={{ alignItems: 'center', paddingVertical: 8, borderRadius: 8, backgroundColor: ink.muted }}>
@@ -380,7 +378,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         {!card.chart ? legend(12) : null}
         {/* A figure card ends in its value in large type, as Airbnb's Menu Earnings. */}
         {card.value && card.value_style === 'figure' ? <Figure testID={`dashboard-menu-${card.id}-figure`} style={{ marginTop: 'auto', color: ink.text, fontSize: 32, lineHeight: 40, fontWeight: '700' as const }}>{card.value}</Figure> : null}
-        {card.details ? <CardDetails details={card.details} ink={ink} dark={dark} /> : null}
+        {card.details?.map(details => <CardDetails key={details.label} details={details} ink={ink} dark={dark} go={go} />)}
         {card.switch_link ? <ToggleRow label={card.switch_link.label} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
       </>
       // A card that opens nothing is not a button, so a chart's own bars inside it stay pressable.
@@ -483,11 +481,13 @@ export function PrimaryAction({ doc, ink, go }: { doc: CatalogScreenDocument; in
     {action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}<Text style={{ color: ink.text }}>{action.label}</Text></Pressable>
 }
 
-function CardDetails({ details, ink, dark }: { details: NonNullable<CatalogRow['details']>; ink: CatalogInk; dark: boolean }) {
+function CardDetails({ details, ink, dark, go }: { details: NonNullable<CatalogRow['details']>[number]; ink: CatalogInk; dark: boolean; go: Go }) {
+  const link = useLink()
   const [expanded, setExpanded] = useState(false)
   return <View style={{ borderTopWidth: 1, borderColor: ink.border, paddingTop: 16, gap: 20 }}>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.text, fontWeight: '600' }}>{details.label}</Text><Text style={{ color: ink.text }}>{expanded ? '⌃' : '⌄'}</Text></Pressable>
     {expanded ? <ValueRows rows={details.rows} ink={ink} dark={dark} /> : null}
+    {expanded && details.link ? <Pressable {...link(details.link.to, () => go(details.link!.to))}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{details.link.label}</Text></Pressable> : null}
   </View>
 }
 

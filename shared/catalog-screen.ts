@@ -200,9 +200,10 @@ const catalogRowSchema = z.object({
   optional_detail: z.optional(z.boolean()), image: z.optional(z.nullable(z.string())), image_fit: z.optional(z.enum(['contain', 'cover'])),
   external_url: z.optional(z.nullable(z.string())), copy_value: z.optional(z.string()), to: z.optional(z.string()),
   /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
-  /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
+  /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the months' chart, its columns as a legend, then its `open_label` button. */
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile'])), image_size: z.optional(z.number().check(z.positive())),
-  details: z.optional(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })) })),
+  /** Parts of a card opened by their label, each its rows and then the screen behind them. */
+  details: z.optional(z.array(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })), link: z.optional(z.object({ label: z.string(), to: z.string() })) }))),
   switch_link: z.optional(z.object({ label: z.string(), value: z.boolean(), to: z.string() })),
   leading_icon: z.optional(z.literal(true)),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),

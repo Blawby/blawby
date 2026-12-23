@@ -8,14 +8,14 @@ import { preparePurchaseDetails } from '~/server/utils/dashboard-booking-details
 import { orderActionCapabilities, orderReceiptAccess, orderRecordFromRow, orderRecordQuery } from '~/server/domain/goods'
 import { membershipPaymentsQuery, recordedMembership } from '~/server/domain/memberships'
 import { refundScreen } from '~/server/utils/booking-leaf-screen'
-import { bookedDays, DISPUTE_STATUS, paidDays } from '~/server/utils/earnings-screen'
+import { bookedDays, DISPUTE_STATUS } from '~/server/utils/earnings-screen'
 import { stripeDashboardRow } from '~/server/utils/payments-screen'
 import { paymentDestinationFrom, paymentDestinationQuery, type PaymentDestinationRow } from '~/server/domain/payments/earnings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
 import { formatCalendarDate, formatTimestamp, isValidCalendarDate, localDateAt } from '~/utils/timezone'
@@ -79,7 +79,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   if (leaf === 'refund') {
     const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
     if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
-    return refundScreen(locale, slug, base, paid.payment, paid.payer_name, [booked.guest_name, booked.booked_name ?? purchase.name, paidDays(booked, locale)])
+    return refundScreen(locale, slug, base, paid.payment, paid.payer_name)
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })
@@ -98,7 +98,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) =>
     formatCalendarDate(isValidCalendarDate(at) ? at : localDateAt(new Date(at), purchase.timezone), locale, options)
   const paid = purchase.payments?.[0]
-  add({ id: 'summary', group: 'summary', label: purchase.name, summary: [paid ? paymentStateLabel(paid.payment, locale) : null, formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })].filter(Boolean).join(' · ') })
+  add({ id: 'summary', group: 'summary', label: [paid ? paymentStateLabel(paid.payment, locale) : null, formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })].filter(Boolean).join(' · ') })
   // A booking's payment is one part of the booking: its record is the booking.
   if (destination.to !== `/dashboard/${org}/bookings/payment/${encodeURIComponent(paymentId)}`) add({ id: 'booking', group: 'summary', label: tx('cms_metadata.today.open_booking'), icon: 'i-lucide-calendar', summary: [booked.guest_name, bookedDays(booked, locale)].filter(Boolean).join(' · '), to: destination.to })
   if (purchase.guest_name) {
@@ -167,9 +167,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     ...(dispute.status.endsWith('needs_response') ? { status: 'error' as const } : {}) })
 
   const labels: Record<string, string> = { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info'), disputes: t('disputes') }
-  // The record is named by what the purchase costs and who paid it; whether it was paid, refunded or never captured is its summary's.
-  if (!paid) throw new Error(`Purchase ${paymentId} has no payment`)
-  const amount = paymentMoney(paid.payment.amount, paid.payment.currency, locale)
-  return { title: paid.payer_name ? t('value_1_from_value_2', { value_1: amount, value_2: paid.payer_name }) : amount, presentation: dashboardPresentation, fields: [], rows,
+  // Named by what was bought, as Vue's; who paid, and how much, are its Buyer and Payment info.
+  return { title: purchase.name, presentation: dashboardPresentation, fields: [], rows,
     groups: Object.entries(labels).map(([id, label]) => ({ id, label })), back_to: `/dashboard/${org}` }
 }

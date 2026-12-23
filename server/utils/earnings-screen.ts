@@ -3,14 +3,14 @@ import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
-import { comparisonChart, earningsChart, earningsSourceColor, monthsChart } from '~/server/utils/earnings-chart'
+import { comparisonChart, earningsSourceColor, monthsChart } from '~/server/utils/earnings-chart'
 import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
 import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
 import { channelReservationLabelKey, earningsParts, shownEarnings, transactionStateLabel, type BookingValueReport, type EarningsOverview, type EarningsMonth, type EarningsPerformance, type PaidFor, type TransactionsScreen } from '~/shared/earnings-display'
-import { paymentMoney, paymentStateLabel, paymentTransactionPath } from '~/shared/payment-display'
+import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, isValidCalendarDate } from '~/utils/timezone'
 import { bookingDay } from '~/server/domain/requests'
@@ -128,37 +128,29 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   const monthTitle = (month: string, options: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' }) => formatCalendarDate(`${month}-01`, locale, options)
   const sourceKey = (key: string) => key === 'captured_amount' ? 'paid' : key.replace(/^channel_/, '')
   const shortDate = (day: string) => formatCalendarDate(day, locale, { month: 'short', day: 'numeric' })
-  /** As Stripe's Payments list: a payment's figure is what the buyer paid, and its state says Refunded, or Partially refunded and by how much. */
-  const paymentState = (row: { captured_amount: number; refunded_amount: number; currency: string }, otherwise: string) => row.captured_amount > 0 && row.refunded_amount >= row.captured_amount ? t('cms.refunded')
-    : row.refunded_amount > 0 ? t('cms.partially_refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : otherwise
   /** What was paid for: the home the guest is at now, or what was bought, and the days the payment is for. */
   const subject = (title: string, paid: PaidFor, days = paidDays) => [paid.booked_name ?? title, days(paid, locale)].filter(Boolean).join(' · ')
 
   if (leaf === 'index') {
     const { performance, month } = await view<EarningsOverview>()
-    const selected = performance.months.find(row => row.month === month)!
-    // The landing has no future earnings choice: it shows the month as Performance does without it, the money that has arrived, and a month still to come as not reported.
-    const shown = shownEarnings(selected, current)
+    // The landing has no future earnings choice: it shows a month as Performance does without it, the money that has arrived, and a month still to come as not reported.
+    const shown = shownEarnings(performance.months.find(row => row.month === month)!, current)
     return withHelp({ title: t('cms.earnings'),
       cards: [{ id: 'performance', label: t('cms.performance'), value: shown === null ? t('cms.not_yet_reported') : money(shown, performance.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: performance.currency }),
-        // Vue's month surface: the chosen month's one bar, each source it holds named beside its amount, and a button to the year.
-        card_style: 'summary', ...(earningsParts(selected).length ? { chart: earningsChart([selected], 144) } : {}), open_label: t('cms.view_all_details'), ...route('performance'),
+        // Vue's month surface over the year's bars: a bar opens its month here, each source the month holds is named beside its amount, and the button opens the month's details.
+        card_style: 'summary', open_label: t('cms.view_all_details'), ...route('performance', { month }),
+        chart: monthsChart(performance.months.map(row => ({ month: row.month, parts: row.month > current ? null : earningsParts(row) })), { locale, current, currency: performance.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'),
+          previous_label: t('cms.previous_month'), next_label: t('cms.next_month'), open: next => route('index', { month: next }) }),
         columns: performance.breakdown.filter(row => row.key !== 'net').map(row => ({ label: row.label, value: shown === null ? t('cms.not_yet_reported') : row.display, ...earningsSourceColor(sourceKey(row.key)) })) }],
-      // Under the month: the payments still to collect, a few and Show all, then what came in, payouts (Stripe's) and the reports. With nothing owed, or for someone who may not see who owes, the group is absent.
-      groups: [...toCollect.length ? [{ id: 'to-collect', label: t('cms.payments_to_collect') }] : [], { id: 'activity', label: t('cms.payments_and_refunds'), empty_label: t('cms.no_payments_recorded') },
-        { id: 'payouts', label: '' }, { id: 'reports', label: t('cms.reports') }],
+      // Under the month: the payments still to collect, a few and Show all, then payouts (Stripe's) and the reports. With nothing owed, or for someone who may not see who owes, the group is absent.
+      groups: [...toCollect.length ? [{ id: 'to-collect', label: t('cms.payments_to_collect') }] : [], { id: 'payouts', label: '' }, { id: 'reports', label: t('cms.reports') }],
       rows: [
         ...toCollect.slice(0, 3).map(row => ({ id: `to-collect-${row.booking_id}`, group: 'to-collect', label: row.guest_name ?? t('cms.no_name_recorded'), icon: 'i-lucide-calendar-clock', image_size: 48,
           summary: `${row.product_name} · ${t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: formatCalendarDate(row.owed_since, locale, { month: 'short', day: 'numeric' }) })}`,
           value_align: 'end' as const, value: money(row.owed_minor, row.currency), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
         ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.show_all'), to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
-        // Who paid first, then what for and when; the figure is what they paid, with its state under it.
-        ...performance.recent_payments.map(row => ({ id: row.id, group: 'activity', label: row.buyer_name ?? subject(row.title, row.paid_for),
-          ...(row.buyer_name ? { summary: subject(row.title, row.paid_for) } : {}), lines: [shortDate(row.day)],
-          image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
-          value: money(row.captured_amount, row.currency), value_detail: paymentState(row, paymentStateLabel(row, locale)), to: paymentTransactionPath(slug, row.id, row.booking_id) })),
-        ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts' }]
-          : performance.payouts_connected === false ? [{ id: 'payments', group: 'payouts', label: t('cms.payouts'), summary: t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'), icon: 'i-lucide-credit-card', to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),
+        ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts', label: t('cms.payouts') }]
+          : performance.payouts_connected === false ? [{ id: 'payments', group: 'payouts', label: t('cms.payouts'), icon: 'i-lucide-credit-card', to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),
         ...agency ? [] : [{ id: 'booking-value', group: 'reports', label: performance.booking_value_title, ...route('booking-value') }],
         { id: 'transactions', group: 'reports', label: t('cms.transactions'), ...route('transactions') },
         { id: 'refunds', group: 'reports', label: t('cms.refunds_and_disputes'), ...route('refunds') },
@@ -182,17 +174,23 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     // An offering that gave back more than it took is no part of what the month earned.
     const earned = data.items.reduce((sum, item) => sum + Math.max(item.paid, 0), 0)
     const share = (paid: number) => Math.round((paid / earned) * 1000) / 10
+    const inYear = (year: number) => visit({ month: `${year}-${month.slice(5)}`, year: String(year) })
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
+      // The year before and after, as Vue's chevrons over the months.
+      toolbar: [{ id: 'year-back', label: t('cms.previous_year'), icon: 'i-lucide-chevron-left', replace: true, ...(year > 2000 ? inYear(year - 1) : {}) },
+        { id: 'year-next', label: t('cms.next_year'), icon: 'i-lucide-chevron-right', replace: true, ...(year < Number(current.slice(0, 4)) ? inYear(year + 1) : {}) }],
       cards: [{ id: 'year', label: t('cms.earnings_by_month'), card_style: 'report',
         chart: monthsChart(data.months.map(row => ({ month: row.month, parts: later(row) ? null : earningsParts(row, future), ...(later(row) ? {} : { total: shown(row)! }) })), { locale, current, currency: data.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
           table: chartTable(t('cms.total')), open: next => visit({ month: next, year: String(year) }) }) },
-        // The month by source, each led by its colour in the bars, then what is still to come and the total; the paid part opens into its breakdown.
+        // The month by source, each led by its colour in the bars, then what is still to come and the total; under them, Vue's paid breakdown, which opens the month's transactions, and performance stats.
         { id: 'selected-month', label: monthTitle(month), card_style: 'report', columns: [
           ...sources(selected).map(source => ({ label: source.label, value: value(later(selected) ? null : source.amount, data.currency), ...earningsSourceColor(source.key) })),
           ...(future ? [{ label: t('cms.upcoming'), value: money(selected.upcoming, data.currency) }] : []),
           { label: t('cms.total'), value: value(shown(selected), data.currency), total: true as const }],
-          details: { label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) },
-            { label: t('cms.total_paid'), value: money(selected.paid - selected.refunded, data.currency), total: true as const }, { label: t('cms.tax_included_in_gross'), value: money(data.tax, data.currency) }] } },
+          details: [{ label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) },
+            { label: t('cms.total_paid'), value: money(selected.paid - selected.refunded, data.currency), total: true as const }, { label: t('cms.tax_included_in_gross'), value: money(data.tax, data.currency) }],
+            link: { label: t('cms.view_transactions'), to: route('transactions', monthDays(month)).to } },
+          { label: t('cms.performance_stats'), rows: data.statistics.map(row => ({ label: row.label, value: row.display })) }] },
         // Vue's earnings comparison: the two years as lines over the months, and the chosen month's amount for each, or "Not yet reported" for one still to come.
         ...(data.comparison ? [(() => {
           const comparison = data.comparison!
@@ -209,17 +207,12 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
                 { label: `${monthTitle(month, { month: 'short' })} ${comparison.year}`, value: value(those[index]?.total ?? null, comparison.currency), light: light.comparison_accent, dark: dark.comparison_accent },
               ] }) }
         })()] : [])],
-      groups: [{ id: 'months', label: '' }, { id: 'month', label: monthTitle(month) }, { id: 'stats', label: t('cms.performance_stats') },
-        { id: 'items', label: t('cms.direct_payments_by_offering'), empty_label: t('cms.nothing_was_earned_in_value_1', { value_1: monthTitle(month) }) },
+      groups: [{ id: 'items', label: t('cms.direct_payments_by_offering'), empty_label: t('cms.nothing_was_earned_in_value_1', { value_1: monthTitle(month) }) },
         ...data.channel_reservations.some(row => future || row.count > row.upcoming_count) ? [{ id: 'channels', label: t('cms.channel_reservations') }] : [],
       ],
       rows: [
-        ...(year > 2000 ? [{ id: 'year-back', group: 'months', label: String(year - 1), ...visit({ month: `${year - 1}-${month.slice(5)}`, year: String(year - 1) }) }] : []),
-        ...(year < Number(current.slice(0, 4)) ? [{ id: 'year-next', group: 'months', label: String(year + 1), ...visit({ month: `${year + 1}-${month.slice(5)}`, year: String(year + 1) }) }] : []),
-        { id: 'month-transactions', group: 'month', label: t('cms.transactions'), ...route('transactions', monthDays(month)) },
-        ...data.statistics.map(row => ({ id: `stat-${row.key}`, group: 'stats', label: row.label, value: row.display })),
         // Each offering's part of the month, in words at the row's end and as a bar under its amount, as Vue's.
-        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), ...(item.paid > 0 ? { value_detail: `${share(item.paid)}%`, share: share(item.paid) } : {}) })),
+        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, image_size: 56, icon: 'i-lucide-package', value: money(item.paid, data.currency), ...(item.paid > 0 ? { value_detail: `${share(item.paid)}%`, share: share(item.paid) } : {}) })),
         ...data.channel_reservations.map(row => future ? row : { ...row, amount: row.amount - row.upcoming, count: row.count - row.upcoming_count }).filter(row => row.count > 0).map(row => ({ id: `channel-${row.channel}-${row.currency}`, group: 'channels',
           label: t(channelReservationLabelKey(row.channel)), swatch: earningsSourceColor(row.channel),
           value: money(row.amount, row.currency), summary: `${new Intl.NumberFormat(locale).format(row.count)} ${t(row.count === 1 ? 'cms.reservation' : 'cms.reservations')}` })),
@@ -324,13 +317,12 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     ],
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
     // The list, its Show more, the whole period's total per currency, then the export of every line.
-    groups: [{ id: 'transactions', label: t('cms.transactions') }, { id: 'more', label: '' }, { id: 'total', label: t('cms.total') }, { id: 'export', label: '' }],
+    groups: ['transactions', 'more', 'total', 'export'].map(id => ({ id, label: '' })),
     rows: [
-      // The buyer first, then what was paid for with its dates, then the state and the day it was paid; the figure is what the buyer paid.
+      // As Airbnb's Paid: what happened and its day, then who paid and what for; the figure is what the payment brought, with what went back under it.
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
-        label: row.buyer_name ?? subject(row.title, row.paid_for), ...(row.buyer_name ? { summary: subject(row.title, row.paid_for) } : {}),
-        // A recorded entry is what the host recorded, signed; a card payment is what the buyer paid, with what went back as its state.
-        lines: [`${row.kind === 'offline' ? transactionStateLabel(row, locale) : paymentState(row, transactionStateLabel(row, locale))} · ${shortDate(row.day)}`,
+        label: `${transactionStateLabel(row, locale)} ${shortDate(row.day)}`, summary: row.buyer_name ?? subject(row.title, row.paid_for),
+        lines: [...(row.buyer_name ? [subject(row.title, row.paid_for)] : []),
           ...(row.capture_balance ? [
             `${t('cms.payment_fees_deducted')} · ${money(row.capture_balance.deducted_fee_amount, row.capture_balance.currency)}`,
             `${t('cms.payment_net_credited')} · ${money(row.capture_balance.net, row.capture_balance.currency)}`,
@@ -338,14 +330,10 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           ...(row.separately_billed_costs?.map(cost => `${t('cms.processing_fees_billed_separately')} · ${money(cost.amount, cost.currency)}`) ?? []),
           ...(row.fee_credits?.map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`) ?? []),
         ],
-        value: money(row.kind === 'offline' ? row.captured_amount - row.refunded_amount : row.captured_amount, row.currency), value_detail: row.currency, to: row.to })),
+        value: money(row.captured_amount - row.refunded_amount, row.currency), value_detail: [...(row.kind === 'payment' && row.refunded_amount ? [t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) })] : []), row.currency].join('\n'), to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
-      // How the rows become the total, per currency: what was paid, what went back, and the net between them.
-      ...data.totals.flatMap(total => [
-        { id: `paid-${total.currency}`, group: 'total', label: t('cms.paid'), value_align: 'end' as const, value: money(total.paid, total.currency), value_detail: total.currency },
-        { id: `refunded-${total.currency}`, group: 'total', label: t('cms.refunded'), value_align: 'end' as const, value: money(-total.refunded, total.currency), value_detail: total.currency },
-        { id: `total-${total.currency}`, group: 'total', label: t('cms.net_before_payment_fees'), value_align: 'end' as const, value: money(total.net, total.currency), value_detail: total.currency }]),
+      ...data.totals.map(total => ({ id: `total-${total.currency}`, group: 'total', label: t('cms.total_paid'), value_align: 'end' as const, value: money(total.net, total.currency), value_detail: total.currency })),
       ...(data.payments.length ? [{ id: 'export', group: 'export', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
         path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } }] : []),
     ] })

@@ -36,7 +36,7 @@ export function paymentsHelp(locale: string): { group: { id: string; label: stri
 /** Stripe's Express Dashboard, where payouts, the balance, the bank account and the payout schedule are: its one-time login link is made when the row is tapped. */
 export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
   const label = platformText(locale, 'cms.open_stripe_dashboard')
-  return { id: 'stripe-dashboard', label, summary: platformText(locale, 'cms.manage_your_stripe_account_and_payouts'), icon: 'i-lucide-credit-card',
+  return { id: 'stripe-dashboard', label, icon: 'i-lucide-credit-card',
     action: { kind: 'request', label, requests: [{ path: `/api/dashboard/connect/dashboard?${new URLSearchParams({ org: slug })}`, method: 'POST' }], open_response_url: 'url' } }
 }
 
@@ -100,7 +100,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const rows: CatalogRow[] = []
     if (account?.requirements.length) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
     else if (account && !ready) rows.push({ id: 'status', label: status.label, summary: status.description })
-    if (canManage && ready) rows.push(stripeDashboardRow(locale, slug))
+    if (canManage && ready) rows.push({ ...stripeDashboardRow(locale, slug), summary: t('cms.manage_your_stripe_account_and_payouts') })
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
     const disclosures = canManage && !account
       ? {

@@ -278,7 +278,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     const arrival = isBookingDay(stay.starts_at) ? null : dateTimeFormat('en-GB', { timeZone: stay.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(stay.starts_at))
     if (arrival && arrival !== home?.check_in_time) add({ id: 'arrival', group: 'when', label: t('arriving_value_1', { value_1: formatTime(arrival, locale) }) })
     // What the guest reads to arrive and leave, as they see it: one row, not the guest's itinerary repeated on the host's record.
-    if (managed) add({ id: 'arrival-guide', group: 'when', label: t('arrival_guide'), summary: t('arrival_guide_as_your_guest_sees_it'), icon: 'i-lucide-book-open',
+    if (managed) add({ id: 'arrival-guide', group: 'when', label: t('arrival_guide'), icon: 'i-lucide-book-open',
       to: `/dashboard/${org}/products/${encodeURIComponent(managed.product_id)}?${new URLSearchParams({ guide: 'arrival', editMode: 'preview', previewViewport: 'desktop' })}` })
   }
 

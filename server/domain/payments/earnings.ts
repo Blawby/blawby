@@ -38,8 +38,9 @@ const paymentBookingJoin = "LEFT JOIN bookings b ON p.subject_type = 'booking' A
  * left, with no last day while its rent has none, and for a month of a stay paid monthly, the month that payment covers.
  */
 const paidPeriodSql = (key: string) => `COALESCE(json_extract(p.price_snapshot_json, '$.installment.${key}'), json_extract(p.price_snapshot_json, '$.installments[0].${key}')) AS ${key}`
-const BOOKED_FOR_SQL = `(SELECT CASE booked.kind WHEN 'table' THEN (SELECT l.title FROM business_locations l WHERE l.organization_id = b.organization_id AND l.id = b.location_id) ELSE booked.name END
-  FROM products booked WHERE booked.organization_id = b.organization_id AND booked.id = b.product_id) AS booked_name,
+const BOOKED_NAME_SQL = `(SELECT CASE booked.kind WHEN 'table' THEN (SELECT l.title FROM business_locations l WHERE l.organization_id = b.organization_id AND l.id = b.location_id) ELSE booked.name END
+  FROM products booked WHERE booked.organization_id = b.organization_id AND booked.id = b.product_id) AS booked_name`
+const BOOKED_FOR_SQL = `${BOOKED_NAME_SQL},
   b.starts_at AS booked_from, CASE WHEN NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone`
 // The booked product's own name, which a booking always has: what a recorded payment is called when its booking names no place.
 const BOOKED_PRODUCT_SQL = '(SELECT product.name FROM products product WHERE product.organization_id = b.organization_id AND product.id = b.product_id) AS title'
@@ -124,7 +125,7 @@ export function preparePaymentPerformance(
   const queries = [...earningsYearQueries(organization, year),
   {
     query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount, p.tax_amount, p.created_at, p.currency,
-        b.id AS booking_id, ${paymentProductSql} AS product_id, ${PAYER_NAME_SQL} AS buyer_name, ${PAID_FOR_SQL} ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
+        b.id AS booking_id, ${paymentProductSql} AS product_id, ${BOOKED_NAME_SQL} ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
     query: `SELECT o.default_currency, o.vertical, o.timezone, CASE WHEN ${payoutGuard} THEN EXISTS (
@@ -134,7 +135,7 @@ export function preparePaymentPerformance(
   imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL UNION SELECT b.product_id ${recorded}`, [...periodParams, ...recordedParams]),
   imagesFor('business_location', `SELECT p.location_id ${period} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`),
   {
-    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_FOR_SQL}, op.period_start, SUM(op.amount_minor) AS paid, SUM(op.amount_minor > 0) AS count ${recorded} GROUP BY b.id, op.period_start`, params: recordedParams
+    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, SUM(op.amount_minor) AS paid, SUM(op.amount_minor > 0) AS count ${recorded} GROUP BY b.id, op.period_start`, params: recordedParams
   },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]
@@ -145,7 +146,7 @@ export function preparePaymentPerformance(
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
-      & { tax_amount: number; booking_id: string | null; product_id: string | null; buyer_name: string | null } & PaidFor>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
+      & { tax_amount: number; booking_id: string | null; product_id: string | null } & Pick<PaidFor, 'booked_name'>>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
     const recordedMonths = recordedResult!.results as Array<{ booking_id: string; product_id: string; title: string; booked_name: string | null; period_start: string | null; paid: number; count: number }>
     const productIds = [...payments, ...recordedMonths].flatMap(({ product_id }) => product_id ? [product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
@@ -207,12 +208,6 @@ export function preparePaymentPerformance(
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
     return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null ? null : account.payouts_connected === 1, months,
       tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items, channel_reservations: selected.channel_reservations,
-      recent_payments: payments.slice(0, 3).map(payment => ({
-        id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
-          : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
-        created_at: payment.created_at, day: localDateAt(new Date(payment.created_at), account.timezone), currency: payment.currency, captured_amount: payment.captured_amount, refunded_amount: payment.refunded_amount,
-        booking_id: payment.booking_id, buyer_name: payment.buyer_name, paid_for: paidForFrom(payment),
-      })),
       breakdown: [
         { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
         { key: 'refunded_amount', label: platformText(locale, 'cms.refunds'), display: paymentMoney(-selected.refunded, currency, locale) },

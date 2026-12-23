@@ -1,5 +1,5 @@
 import { dashboardPresentation, type DashboardDocumentReference } from '~/shared/dashboard-presentation'
-import { earningsParts, earningsSourceTint, type EarningsMonth } from '~/shared/earnings-display'
+import { earningsSourceTint } from '~/shared/earnings-display'
 import { minorAmountToMajor } from '~/shared/prices'
 import { paymentMoney } from '~/shared/payment-display'
 import { formatCalendarDate } from '~/utils/timezone'
@@ -46,10 +46,6 @@ function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Cha
 export function earningsSourceColor(key: string): { light: string; dark: string } | undefined {
   const percent = earningsSourceTint(key)
   return percent === null ? undefined : { light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }
-}
-
-export function earningsChart(months: EarningsMonth[], height = 40): Chart {
-  return { height, gap: 4, ...bars(months.map(row => ({ month: row.month, parts: earningsParts(row) }))).drawn }
 }
 
 /**

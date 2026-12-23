@@ -178,7 +178,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </View>}
     {endValue !== undefined || row.value_detail && !valueCard ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
       {endValue !== undefined ? <Text style={valueCard ? { ...valueCardFigure, color: ink.text } : { color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], fontWeight: '600' as const }}>{endValue}</Text> : null}
-      {row.value_detail ? <Text style={bodyText}>{row.value_detail}</Text> : null}
+      {row.value_detail ? <Text style={{ ...bodyText, textAlign: 'right' }}>{row.value_detail}</Text> : null}
     </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}

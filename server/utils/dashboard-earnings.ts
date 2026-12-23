@@ -35,8 +35,7 @@ export async function readDashboardEarnings(event: H3Event, query: { year?: unkn
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const plan = prepareDashboardEarnings(query, applicationLocale(event))
-  const { recent_payments, ...performance } = await plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
-  return { ...performance, recent_payments: recent_payments.map(({ paid_for: _paidFor, ...payment }) => payment) }
+  return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
 }
 
 /**

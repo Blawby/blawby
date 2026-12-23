@@ -2953,14 +2953,13 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const hostPurchase = async () => {
     const response = await request(purchaseScreenEndpoint('payments', pickupCheckout.payment_id, 'detail'), hostCookie)
     assert.equal(response.status, 200, await response.clone().text())
-    const record = await response.json() as { title: string; rows: Array<{ id: string; summary?: string }> }
-    return { title: record.title, summary: record.rows.find(row => row.id === 'summary')?.summary }
+    const record = await response.json() as { title: string; rows: Array<{ id: string; label: string }> }
+    return [record.title, ...['summary', 'buyer'].map(id => record.rows.find(row => row.id === id)?.label)]
   }
-  const title = `$30.00 from ${purchaseFacts.payer}`
-  assert.deepEqual(await hostPurchase(), { title, summary: `Paid · ${purchasedOn}` })
+  assert.deepEqual(await hostPurchase(), ['Chess set', `Paid · ${purchasedOn}`, purchaseFacts.payer])
   for (const [captured, refunded, state] of [[0, 0, 'Not paid'], [3000, 3000, 'Refunded']] as const) {
     await db.prepare('UPDATE payments SET captured_amount = ?, refunded_amount = ? WHERE id = ?').bind(captured, refunded, pickupCheckout.payment_id).run()
-    assert.deepEqual(await hostPurchase(), { title, summary: `${state} · ${purchasedOn}` }, state)
+    assert.deepEqual(await hostPurchase(), ['Chess set', `${state} · ${purchasedOn}`, purchaseFacts.payer], state)
   }
   await db.prepare('UPDATE payments SET captured_amount = 3000, refunded_amount = 0 WHERE id = ?').bind(pickupCheckout.payment_id).run()
   await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()

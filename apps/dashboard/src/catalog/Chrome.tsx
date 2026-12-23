@@ -63,7 +63,7 @@ export function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk
     {items.map(item => {
       return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
         style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 40, ...item.icon ? { width: 36 } : { minWidth: 40, paddingHorizontal: 12 }, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
-        {item.icon ? <Picture name={item.icon} size={20} color={ink.text} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text>}</Pressable>
+        {item.icon ? <Picture name={item.icon} size={20} color={item.to ? ink.text : ink.secondary} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text>}</Pressable>
     })}
   </View>
 }

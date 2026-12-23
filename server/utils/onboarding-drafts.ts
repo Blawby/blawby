@@ -294,6 +294,8 @@ export interface DraftDetailsInput {
    */
   street_address: string | null
   address_line_2: string | null
+  /** The neighbourhood or sub-district, where addresses are written with one. */
+  sublocality?: string | null
   city: string | null
   region: string | null
   postal_code: string | null
@@ -603,6 +605,7 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
     name, source_locale, country, currency: currency as CurrencyCode | null, timezone, phone: phoneE164,
     ...(vertical === 'lodging' ? { confirmation_mode: confirmationMode } : {}),
     street_address: answer(raw, 'street_address', previous?.street_address), address_line_2: answer(raw, 'address_line_2', previous?.address_line_2),
+    sublocality: answer(raw, 'sublocality', previous?.sublocality),
     city: answer(raw, 'city', previous?.city), region: answer(raw, 'region', previous?.region), postal_code: answer(raw, 'postal_code', previous?.postal_code),
     website_url: answer(raw, 'website_url', savedPlaceDetails ? savedPlaceDetails.website_url : place?.websiteUrl ?? null),
     opening_hours: parseOpeningHours(raw?.opening_hours === undefined ? openingHours : raw.opening_hours),

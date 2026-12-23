@@ -265,6 +265,22 @@ export async function autocompletePlaces(
   })
 }
 
+/**
+ * The street address nearest a point, as Google's reverse geocoding (Geocoding API v4) ranks them, by its place id; without one, the road or area the
+ * point is in, past the plus code Google leads with there.
+ * https://developers.google.com/maps/documentation/geocoding/reverse-geocoding
+ */
+export async function findPlaceAt(apiKey: string, point: { latitude: number; longitude: number }): Promise<string> {
+  const response = await fetch(`https://geocode.googleapis.com/v4/geocode/location/${point.latitude},${point.longitude}?languageCode=en`, {
+    headers: { 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': 'results.placeId,results.types,results.postalAddress' },
+  })
+  if (!response.ok) throw new Error(`Reverse geocoding failed: ${response.status} ${(await response.text()).slice(0, 200)}`)
+  const { results = [] } = await response.json() as { results?: { placeId: string; types?: string[]; postalAddress?: { addressLines?: string[] } }[] }
+  const place = results.find(result => result.postalAddress?.addressLines?.length) ?? results.find(result => !result.types?.includes('plus_code'))
+  if (!place) throw new Error('Google Maps has no place at this position')
+  return place.placeId
+}
+
 export async function getPlaceDetails(
   apiKey: string,
   placeId: string,

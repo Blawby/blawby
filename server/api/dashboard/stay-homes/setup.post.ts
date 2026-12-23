@@ -18,7 +18,7 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
 import { catalogExitIsEmpty } from '~/shared/catalog-form-request'
 import { readStayHomeSetupScreen, readStayHomeSetupFlow } from '~/server/utils/stay-setup-screen'
-import { stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps, highlightChoices, disclosures, suggestedDiscounts, SETUP_DISCOUNTS, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
+import { stayHomeSetupAddressDefaults, stayHomeStreet, type StayHomeSetupLocation, stayHomeSetupSteps, highlightChoices, disclosures, suggestedDiscounts, SETUP_DISCOUNTS, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { creationDedupeKey, readCreationRecord } from '~/server/utils/organization-events'
@@ -184,7 +184,9 @@ export default defineHandler(async (event) => {
   if (!completedHome && typeof answers.location_id === 'string' && answers.location_id) {
     const { main, address: original } = await defaults(answers.location_id)
     if (!main) throw new HTTPError({ statusCode: 409, message: 'The starting location changed. Open home setup again.' })
-    if (Object.entries(address).every(([key, value]) => (value ?? '') === original[key as keyof typeof original])) locationId = main.id
+    // The released apps send the street and unit as one text and no neighbourhood.
+    if (stayHomeStreet(address) === stayHomeStreet(original) && (!('sublocality' in answers) || (address.sublocality ?? '') === (original.sublocality ?? ''))
+      && (['city', 'state', 'country', 'zip_code', 'timezone'] as const).every(key => (address[key] ?? '') === original[key])) locationId = main.id
   }
   const existing = completedHome ? await readStayHome(db, access, completedHome.entityId) : null
   const demoMode = existing?.confirmation_mode ?? defaultMode

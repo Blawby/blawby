@@ -115,7 +115,7 @@ function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindo
   return payload
 }
 
-function extendCache(key: string, previous: CalendarCache | undefined, payload: HomeCalendarWindow, limit: CalendarWindow): CalendarCache {
+export function extendCache(key: string, previous: CalendarCache | undefined, payload: HomeCalendarWindow, limit: CalendarWindow): CalendarCache {
   // The latest response owns row order and access. Permission changes retire older dates.
   const trusted = previous?.manage === payload.manage ? previous : undefined
   const previousRows = new Map(trusted?.rows.map(row => [row.home.product_id, row.nights]))
@@ -137,13 +137,17 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     }
   }
 
-  // A moved stay's parts read now replace the ones kept from before; parts of other stays outside this response are kept as its stays are.
+  // A moved stay's parts in the dates read now replace the ones kept from before; its parts outside them are kept, as stays are.
   const incomingParts = payload.segments ?? []
-  const restated = new Set([...incoming.keys(), ...incomingParts.map(part => part.booking_id)])
   const segments = new Map<string, CalendarStaySegment>()
   for (const before of trusted?.segments.values() ?? []) {
-    if (restated.has(before.booking_id) || (productIds.has(before.product_id) && reportedInWindow(before))) continue
-    if (before.check_in_date < limit.to && before.check_out_date >= limit.from) segments.set(before.segment_key, before)
+    if (productIds.has(before.product_id) && reportedInWindow(before)) continue
+    // A part lies inside its stay's dates and shares no night with the stay's other parts, so one that no longer does is from before the stay changed.
+    const stay = incoming.get(before.booking_id)
+    const parts = incomingParts.filter(part => part.booking_id === before.booking_id)
+    if (stay && (before.check_in_date < stay.check_in_date || before.check_out_date > stay.check_out_date) || parts.some(part => part.check_in_date < before.check_out_date && before.check_in_date < part.check_out_date)) continue
+    const { product_id, check_in_date, check_out_date, segment_key, continues_from, continues_to } = before
+    if (check_in_date < limit.to && check_out_date >= limit.from) segments.set(segment_key, { ...(stay ?? parts[0] ?? before), product_id, check_in_date, check_out_date, segment_key, continues_from, continues_to })
   }
   for (const part of incomingParts) segments.set(part.segment_key, part)
 

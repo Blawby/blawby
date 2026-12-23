@@ -8,6 +8,7 @@ import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
+import { ADDRESS_LABELS, addressFields } from '~/server/utils/address-fields'
 import { TIMEZONE_OPTIONS, isValidTimezone, timezoneLabel } from '~/utils/timezone'
 import { getPhoneCountry, listPhoneCountries } from '~/utils/phone'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
@@ -87,14 +88,14 @@ const ADDRESS_PATH = '/api/dashboard/onboarding/address'
 const key = (name: string) => `answers.${name}`
 
 const STEP_FIELDS: Record<OnboardingStepId, string[]> = {
-  type: ['vertical'], business: ['name'], location: ['country', 'street_address', 'address_line_2', 'city', 'region', 'postal_code'],
+  type: ['vertical'], business: ['name'], location: ['address_search', 'country', 'street_address', 'address_line_2', 'sublocality', 'city', 'region', 'postal_code'],
   timezone: ['timezone'], language: ['source_locale'], currency: ['currency'], booking: ['confirmation_mode'],
 }
 
 type StepField = 'name' | 'subdomain' | 'country' | 'streetAddress' | 'addressLine2' | 'city' | 'region' | 'postalCode' | 'timezone' | 'sourceLocale' | 'currency'
 const FIELD_LABELS: Record<StepField, string> = {
-  name: 'business_name', subdomain: 'website_address', country: 'country', streetAddress: 'street_address', addressLine2: 'unit_floor_or_neighborhood',
-  city: 'city_or_town', region: 'province_or_region', postalCode: 'postal_code', timezone: 'time_zone', sourceLocale: 'website_language', currency: 'pricing_currency',
+  name: 'business_name', subdomain: 'website_address', country: ADDRESS_LABELS.country, streetAddress: ADDRESS_LABELS.street_address, addressLine2: ADDRESS_LABELS.address_line_2,
+  city: ADDRESS_LABELS.city, region: ADDRESS_LABELS.region, postalCode: ADDRESS_LABELS.postal_code, timezone: 'time_zone', sourceLocale: 'website_language', currency: 'pricing_currency',
 }
 
 /** The same flow in the native apps' own setup screens, which draw each step from its field names and choices. */
@@ -202,13 +203,15 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
       })) } },
     text('name', t('business_name'), answers.name, { optional: false, hide_label: true,
       website_address: locked ? { address: websiteHost(env, answers.savedSubdomain!) } : { path: ADDRESS_PATH, suffix: websiteHost(env, 'a').slice(1) } }),
-    { key: key('country'), label: t('country'), kind: 'select', joined: true, value: answers.country, clears: [key('timezone'), key('currency')],
-      choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },
-    text('street_address', t('street_address'), details?.street_address, { joined: true }),
-    text('address_line_2', t('unit_floor_or_neighborhood'), details?.address_line_2, { joined: true }),
-    text('city', t('city_or_town'), details?.city, { joined: true }),
-    text('region', t('province_or_region'), details?.region, { joined: true }),
-    text('postal_code', t('postal_code'), details?.postal_code, { joined: true }),
+    text('place_id', t('google_maps'), answers.placeId),
+    ...addressFields(locale, {
+      keys: { country: key('country'), line: at => key(at ? 'address_line_2' : 'street_address'), sublocality: key('sublocality'), city: key('city'), region: key('region'), postal_code: key('postal_code') },
+      value: { country: answers.country, lines: [details?.street_address ?? '', details?.address_line_2 ?? ''], sublocality: details?.sublocality || null, city: details?.city, region: details?.region, postal_code: details?.postal_code },
+      required: [], confirm: true, search: { key: key('address_search') },
+      // The search finds businesses too, and a business chosen there brings what Google Maps says about it when the draft is saved.
+      targets: { place_id: key('place_id'), timezone: key('timezone') }, place: { purpose: undefined },
+      clears: part => part === 'country' ? [key('timezone'), key('currency')] : [],
+    }),
     { key: key('timezone'), label: t('time_zone'), hide_label: true, kind: 'select', value: zone,
       choices: [...new Set([zone, ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) },
     { key: key('source_locale'), label: t('website_language'), hide_label: true, kind: 'radio', value: answers.sourceLocale ?? '', disabled: locked,
@@ -228,8 +231,8 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
 }
 
 const sentAnswers = z.object({
-  vertical: z.string(), name: z.string(),
-  country: z.string(), street_address: z.string(), address_line_2: z.string(), city: z.string(), region: z.string(), postal_code: z.string(),
+  vertical: z.string(), name: z.string(), place_id: z.string(),
+  country: z.string(), street_address: z.string(), address_line_2: z.string(), sublocality: z.string().optional(), city: z.string(), region: z.string(), postal_code: z.string(),
   timezone: z.string(), source_locale: z.string().optional(), currency: z.string(), confirmation_mode: z.string(),
 })
 const stepRequest = z.object({
@@ -256,9 +259,10 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   // A website that already exists keeps its address and language, which the form does not send.
   const saved = await readSavedAnswers(db, userId)
   const base = saved.answers
+  const placeId = sent.place_id.trim() || null
   const subdomain = base.savedSubdomain ? undefined : await nameAddress(env, db, saved, sent.name)
   const flowAnswers = onboardingAnswers.safeParse({
-    ...base, vertical: sent.vertical || null, source: base.source ?? 'manual', name: sent.name, subdomain,
+    ...base, vertical: sent.vertical || null, source: placeId ? 'google_places' : 'manual', placeId, name: sent.name, subdomain,
     sourceLocale: sent.source_locale === undefined ? base.sourceLocale : sent.source_locale || null,
     country: sent.country, timezone: sent.timezone, currency: sent.currency || null, confirmationMode: sent.confirmation_mode || null, pausedStep: undefined,
   })
@@ -288,7 +292,7 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
     partial: !complete || undefined, paused_step: complete ? undefined : step,
     details: {
       name: answers.name.trim(), country: sent.country.trim().toUpperCase(),
-      city: sent.city.trim() || null, street_address: sent.street_address.trim() || null, address_line_2: sent.address_line_2.trim() || null,
+      city: sent.city.trim() || null, street_address: sent.street_address.trim() || null, address_line_2: sent.address_line_2.trim() || null, sublocality: sent.sublocality?.trim() || null,
       region: sent.region.trim() || null, postal_code: sent.postal_code.trim() || null,
       timezone: sent.timezone.trim() || (complete ? flow.proposedTimezone : null),
       currency: sent.currency.trim() || (complete ? flow.proposedCurrency : null),

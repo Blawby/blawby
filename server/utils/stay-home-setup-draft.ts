@@ -5,6 +5,7 @@ import { creationDedupeKey, creationRequestHash } from '~/server/utils/organizat
 import type { ViewerTerms } from '~/server/utils/member-access'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { parsePostalAddress } from '~/utils/postal-address'
+import { ADDRESS_LABELS } from '~/server/utils/address-fields'
 import { isCurrencyCode } from '~/shared/currencies'
 import { stayHomeDraftInput, STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_MIN_PHOTOS, STAY_SETUP_TITLE_LIMIT, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, type StayHomeDraftInput, type StayHomeSetupResponse } from '~/shared/stay-home-setup'
 import { stayAmenities, stayAmenityGroups, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
@@ -48,13 +49,13 @@ export function stayHomeSetupSteps(locale = 'en') {
   ]
   const weekendCount = { key: 'weekend_adjustment', label: t('stay_setup_weekend_adjustment'), min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, step: 1 }
   return [
-    { id: 'address-search', title: t('stay_setup_address_search'), action: t('next'), search_placeholder: t('stay_setup_address_placeholder'), manual_label: t('stay_setup_address_manual') },
+    { id: 'address-search', title: t('stay_setup_address_search'), action: t('next'), search_placeholder: t('stay_setup_address_search'), manual_label: t('stay_setup_address_manual') },
     { id: 'address', title: t('stay_setup_address'), action: t('next'), fields: [
-      { key: 'country', label: t('country'), required: true },
-      { key: 'address', label: t('street_address'), required: true },
-      { key: 'city', label: t('city_or_town'), required: true },
-      { key: 'state', label: t('province_or_region'), required: false },
-      { key: 'zip_code', label: t('postal_code'), required: false },
+      { key: 'country', label: t(ADDRESS_LABELS.country), required: true },
+      { key: 'address', label: t(ADDRESS_LABELS.street_address), required: true },
+      { key: 'city', label: t(ADDRESS_LABELS.city), required: true },
+      { key: 'state', label: t(ADDRESS_LABELS.region), required: false },
+      { key: 'zip_code', label: t(ADDRESS_LABELS.postal_code), required: false },
       { key: 'timezone', label: t('time_zone'), required: true },
     ] },
     { id: 'property', title: t('stay_setup_property'), action: t('next'),
@@ -121,8 +122,10 @@ export type StayHomeSetupLocation = { id: string; address: string | null; timezo
 // The onboarding location is the address the owner has already supplied for their first home.
 export function stayHomeSetupAddressDefaults(main: StayHomeSetupLocation | null | undefined) {
   const postal = parsePostalAddress(main?.address)
+  const unit = postal?.addressLines.slice(1).join(', ')
   return {
-    address: postal?.addressLines.join(', ') ?? '',
+    address: postal?.addressLines[0] ?? '',
+    ...(unit ? { address_line_2: unit } : {}), ...(postal?.sublocality ? { sublocality: postal.sublocality } : {}),
     city: postal?.locality ?? '',
     state: postal?.administrativeArea ?? '',
     country: postal?.regionCode ?? '',
@@ -130,6 +133,9 @@ export function stayHomeSetupAddressDefaults(main: StayHomeSetupLocation | null 
     timezone: main?.timezone ?? '',
   }
 }
+
+/** A home's street and unit as one text, which is how the released apps ask for them. */
+export const stayHomeStreet = (address: { address: string; address_line_2?: string | null }) => [address.address, address.address_line_2].filter(Boolean).join(', ')
 
 export function stayHomeSetupWorkspaceQuery(organization: string, params: unknown[] = []) {
   return { query: `SELECT o.timezone, o.default_currency,
@@ -154,7 +160,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
           AND NOT EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = ${viewer.organization})`, params: [] },
       { query: draft, params: [] }, photos,
     ],
-    read([features, workspaceRows, mainRows, draftRows, photoRows]: D1Result[]): Extract<StayHomeSetupResponse, { steps: unknown }> {
+    read([features, workspaceRows, mainRows, draftRows, photoRows]: D1Result[]): { flow: Extract<StayHomeSetupResponse, { steps: unknown }>; address: ReturnType<typeof stayHomeSetupAddressDefaults> } {
       if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) throw new HTTPError({ statusCode: 422, message: 'This business has no places to stay', data: { code: 'STAYS_REQUIRED' } })
       const workspace = workspaceRows!.results[0] as { timezone: string | null; default_currency: string; confirmation_mode: unknown } | undefined
       if (!isCurrencyCode(workspace?.default_currency)) throw new Error('Workspace is missing its pricing currency')
@@ -166,13 +172,15 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
         const { photo_ids, finishHash, ...saved } = current
         draft = { ...saved, photos: resolveMediaAssetRefs(photoRows!.results as MediaAsset[], { refs: photo_ids.map(asset_id => ({ asset_id })), allowedKinds: ['image'], fieldName: 'photos' }).map(({ asset_id, public_url }) => ({ asset_id, public_url })), ...(finishHash ? { finishing: true } : {}) }
       }
-      return {
+      const address = stayHomeSetupAddressDefaults(main)
+      const { address_line_2: _unit, sublocality: _neighbourhood, ...parts } = address
+      return { address, flow: {
         steps: stayHomeSetupSteps(locale).map(step => step.id === 'pricing' ? { ...step, currency, currency_symbol: currencySymbol(currency) } : step),
-        defaults: { ...stayHomeSetupAddressDefaults(main),
+        defaults: { ...parts, address: stayHomeStreet(address),
           ...(main ? { location_id: main.id } : {}), ...(main?.latitude != null && main.longitude != null ? { latitude: main.latitude, longitude: main.longitude } : {}), stay_map_sharing: main?.stay_map_sharing ?? 'general', timezone: main?.timezone || workspace.timezone || '', min_nights: 1,
           confirmation_mode: stayConfirmationMode(workspace.confirmation_mode ?? 'instant'), max_guests: 1, bedrooms: 0, beds: 0, bathrooms: 0 },
         exit_label: platformText(locale, 'cms.save_and_exit'), back_label: platformText(locale, 'cms.back'), draft,
-      }
+      } }
     },
   }
 }

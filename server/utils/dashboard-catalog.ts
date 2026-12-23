@@ -312,7 +312,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     }
   }
   const layout = !isMenu && organization.vertical === 'lodging' && (kind === 'stay' || kind === 'all' && scopedProducts.every(product => product.kind === 'stay')) ? 'listings' : 'catalog'
-  const screen: CatalogScreen = { title: layout === 'listings' ? getVerticalCopy(organization.vertical, locale).listingCatalogTitle : location ? t('value_1_catalog', { value_1: location.title }) : t('catalog'), fields: [], rows: [], empty_title: t('no_offerings') }
+  // A lodging business's Catalog is Your listings whatever kind it is narrowed to.
+  const screen: CatalogScreen = { title: layout === 'listings' || !isMenu && !location && organization.vertical === 'lodging' ? getVerticalCopy('lodging', locale).listingCatalogTitle : location ? t('value_1_catalog', { value_1: location.title }) : t('catalog'), fields: [], rows: [], empty_title: t('no_offerings') }
   const wide = isOrganizationWideRole(organization.role)
   const sectionId = typeof query.section_id === 'string' ? query.section_id : undefined
   const collectionNoun = query.section_kind === 'collection' ? 'collection' : 'section'
@@ -480,11 +481,16 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const specific = kind === 'experience' || kind === 'item' ? kind : undefined
   const add = { ...newOffering, id: 'add', label: t(specific === 'experience' ? 'add_experience' : specific === 'item' ? 'add_product' : 'add'), icon: 'i-lucide-plus', symbol: 'plus', to: base + '/new' + (newQuery.size ? '?' + newQuery : '') }
   const addHome: CatalogRow = { id: 'add-home', label: t('add_home'), native: 'add-home', icon: 'i-lucide-house-plus', symbol: 'house', to: base + '/new?kind=stay&setup=guided' }
-  if (can_create && !isMenu) {
-    if ((kind === 'all' || kind === 'stay') && listing_context?.manage) document.toolbar!.push(addHome)
-    if ((kind !== 'stay' || !listing_context?.manage) && (kind !== 'all' || offered.length)) document.toolbar!.push(add)
+  if (!isMenu) {
+    // One Add in the header: a business that adds homes and other offerings chooses between them there.
+    const homes = can_create && (kind === 'all' || kind === 'stay') && listing_context?.manage
+    const others = can_create && (kind !== 'stay' || !listing_context?.manage) && (kind !== 'all' || offered.length)
+    document.header_actions = [
+      ...(homes && others ? [{ id: 'add', label: t('add'), icon: 'i-lucide-plus', menu: [
+        { id: 'home', label: t('add_home'), icon: 'i-lucide-house-plus', to: addHome.to }, { id: 'offering', label: t('add_offering'), icon: 'i-lucide-plus', to: add.to }] }] : homes ? [{ ...addHome, icon: 'i-lucide-plus' }] : others ? [add] : []),
+      ...(settings ? [{ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' }] : []),
+    ]
   }
-  if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
   // A draft that cannot be published yet names its first missing step, as Airbnb's listings say Action required: the nightly price, the photos, then a host profile guests can see.
   const requirement = (home: NonNullable<typeof listing_context>['homes'][number]) => {
     // A home still arriving from Airbnb has its price and host on the way; nothing is asked of the host until the import ends.
@@ -531,11 +537,12 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const label = home.internal_name
       const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
       const status = stayHomeStatus(home)
-      const listing = `${base}/${encodeURIComponent(home.product_id)}`
+      // The address keeps the list's own filter, so the list behind an open home, and the one Back returns to, is the list it was opened from.
+      const listing = `${base}/${encodeURIComponent(home.product_id)}`, filter = kind === 'stay' ? '?kind=stay' : ''
       return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
-        image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${listing}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
+        image: home.photos[0]?.url ?? null, image_fit: 'cover', to: listing + filter, native: 'stay', query: { product_id: home.product_id },
         // The pill of a draft that needs action opens its steps to publish, each a link to the step; the tile opens the listing as every tile does.
-        badge: requirement(home) ? { label: t('action_required'), tone: 'error', to: `${listing}/publication?kind=stay` } : { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
+        badge: requirement(home) ? { label: t('action_required'), tone: 'error', to: `${listing}/publication${filter}` } : { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
     }
     const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {
@@ -562,12 +569,15 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
           targets: drafts } })
       }
     }
+    const close_label = t('close_search')
     if (layout === 'listings') {
-      document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
+      document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search'), close_label }
     }
     if (page) {
-      document.search ??= { label: t(specific === 'experience' ? 'search_experiences' : specific === 'item' ? 'search_products' : 'search_offerings'),
-          empty_label: t('no_value_1_match_your_search', { value_1: t(specific === 'experience' ? 'experiences' : specific === 'item' ? 'products' : 'offerings') }) }
+      document.search ??= { close_label, ...organization.vertical === 'service'
+        ? { label: t('search_practice_areas'), empty_label: t('no_practice_areas_or_consultations_match_your_search') }
+        : { label: t(specific === 'experience' ? 'search_experiences' : specific === 'item' ? 'search_products' : 'search_offerings'),
+          empty_label: t('no_value_1_match_your_search', { value_1: t(specific === 'experience' ? 'experiences' : specific === 'item' ? 'products' : 'offerings') }) } }
       const more = document.cards.length > page.size
       document.cards = document.cards.slice(0, page.size)
       const last = document.cards.at(-1)
@@ -580,6 +590,11 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       if (more && next) params.set('cursor', JSON.stringify(next))
       document.card_page = { first, next: more && next ? endpoint + params : null, counts: data.counts,
         failed_label: t('value_1_could_not_be_loaded', { value_1: screen.title }), retry_label: t('try_again'), loading_label: t('loading') }
+    }
+    // Search opens its box from the header under every pill, as Airbnb's listings do.
+    if (document.search) {
+      const { to } = catalogFilterLink(slug, kind, location?.id)
+      document.header_actions!.splice(settings ? -1 : 1, 0, { id: 'search', label: document.search.label, icon: 'i-lucide-search', to: `${to}${to!.includes('?') ? '&' : '?'}search=1` })
     }
   } else {
     const collectionMembers = new Map(collections.map(section => [section.id, products.flatMap(product => {

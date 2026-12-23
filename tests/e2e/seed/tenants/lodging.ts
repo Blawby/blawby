@@ -14,7 +14,7 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
     const tool = toolFor(owner, tenant)
     const location = await seedLocation(tool, tenant, 'cove', {
       title: 'Cove Cabins', email: 'host@cove-cabins.example', phone: '+61491570006', hours: alwaysOpen(),
-      address: { regionCode: 'TH', addressLines: ['16 Cove Road'], locality: 'Krabi', administrativeArea: 'Krabi', postalCode: '81000' },
+      address: { regionCode: 'TH', addressLines: ['16 Cove Road'], languageCode: 'en', locality: 'Krabi', administrativeArea: 'Krabi', postalCode: '81000' },
     }, location_id)
     const memberId = tenant.memberIds[E2E_ADMIN_ID]
     if (!memberId) throw new Error('The Cove Cabins owner is not a member')

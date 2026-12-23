@@ -272,8 +272,8 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     const login = await createAuth(env).api.signInEmail({ body: { email: 'owner@proof.example', password }, asResponse: true })
     assert.equal(login.status, 200)
     const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
-    const request = (path: string, body?: unknown) => app.request(Object.assign(new Request('https://proof.example' + path, {
-      method: body ? 'POST' : 'GET', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
+    const request = (path: string, body?: unknown, language = 'en') => app.request(Object.assign(new Request('https://proof.example' + path, {
+      method: body ? 'POST' : 'GET', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json', 'accept-language': language }, ...(body ? { body: JSON.stringify(body) } : {}),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const readPublication = async (org: string, productId: string, screen: string) => {
       const response = await request(listingScreenEndpoint(org, productId, screen))
@@ -294,6 +294,17 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     const reviewed = await request('/api/organizations/grower/billing/homes?adding=3&view=activation')
     assert.equal(reviewed.status, 200)
     const { review } = await reviewed.json() as { review: { terms: Record<string, unknown> } }
+    // One home and several are each named by their number, and the charge by the period the invoice is for.
+    const reviewFor = async (adding: number, language = 'en') => {
+      const response = await request(`/api/organizations/grower/billing/homes?adding=${adding}&view=activation`, undefined, language)
+      assert.equal(response.status, 200)
+      const { title, submit_label, detail } = (await response.json() as { review: Record<string, string> }).review
+      return { title, submit_label, detail }
+    }
+    assert.deepEqual(await reviewFor(1), { title: 'Turn on 1 home?', submit_label: 'Turn on 1 home', detail: `1 × $7.00 per month, $7.00 in total. Billed on your next invoice for the period ending ${invoiceDate}.` })
+    assert.deepEqual(await reviewFor(2), { title: 'Turn on 2 homes?', submit_label: 'Turn on 2 homes', detail: `2 × $7.00 per month, $14.00 in total. Billed on your next invoice for the period ending ${invoiceDate}.` })
+    const german = await Promise.all([1, 2].map(adding => reviewFor(adding, 'de')))
+    assert.deepEqual(german.map(row => [row.title, row.submit_label]), [['1 Unterkunft aktivieren?', '1 Unterkunft aktivieren'], ['2 Unterkünfte aktivieren?', '2 Unterkünfte aktivieren']])
     const activate = (terms: Record<string, unknown>) => request('/api/dashboard/stay-homes/activate?org=grower', { product_ids: drafts, terms })
     assert.equal((await activate({ ...review.terms, amount_minor: 0 })).status, 409)
     // A failure on the final home must leave all three commercially inactive.
@@ -386,7 +397,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.equal((await updateLocation(db, 'starter', starterVilla, { status: 'active' }, OWNER, env)).status, 200)
     await assert.rejects(updateProduct(db, { env, organizationId: 'starter', productId: starterHomes[2]!.product_id, actor, patch: { active: true } }), homeLimit)
     assert.deepEqual(await counts('starter'), 1)
-    // Deleting a draft home leaves its location a plain location, which Basic never refuses.
+    // Deleting a draft home takes its own location with it and changes no bill.
     await deleteProduct(db, { organizationId: 'starter', productId: starterHomes[3]!.product_id, env, actorId: OWNER })
     assert.deepEqual(await counts('starter'), 1)
     assert.equal(reportsFor('cus_starter'), 0)

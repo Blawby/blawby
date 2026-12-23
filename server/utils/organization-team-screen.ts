@@ -45,22 +45,22 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   }
   const team = prepareOrganizationMembersData({ query: BATCH_VIEWER.organization, params: [] })
   const settings = leaf === 'member' ? prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId) : undefined
-  const homes = { query: `SELECT p.id, COALESCE(NULLIF(s.internal_name, ''), p.name) AS name, b.assigned_member_id, g.member_id, m.role, g.access
+  const homes = leaf === 'role' ? undefined : { query: `SELECT p.id, COALESCE(NULLIF(s.internal_name, ''), p.name) AS name, b.assigned_member_id, g.member_id, m.role, g.access
     FROM products p JOIN product_stay_configs s ON s.product_id = p.id AND s.organization_id = p.organization_id
     JOIN product_booking_configs b ON b.product_id = p.id AND b.organization_id = p.organization_id
     LEFT JOIN listing_message_members g ON g.listing_id = p.id AND g.organization_id = p.organization_id
     LEFT JOIN member m ON m.id = g.member_id AND m.organizationId = p.organization_id
     WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' AND ${presentProductSql('p')} ORDER BY lower(name), p.id`, params: [] }
-  // The list names each member as their approved public profile does, as guests and clients read them.
-  const identities = leaf === 'index' ? { query: `SELECT member_id, public_name, public_photo_url FROM member_scheduling
+  // A member is named as their approved public profile does, as guests and clients read them; the member's own screen reads it from their settings.
+  const identities = leaf !== 'member' ? { query: `SELECT member_id, public_name, public_photo_url FROM member_scheduling
     WHERE organization_id = ${BATCH_VIEWER.organization} AND public_approved = 1 AND length(trim(public_name)) > 0`, params: [] } : undefined
-  return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], ...identities ? [identities] : [], homes], read: async ({ env, organization, userId, rows }) => {
+  return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], ...identities ? [identities] : [], ...homes ? [homes] : []], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows, locale)
     const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
-    const assignments = (rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }>).filter(home => canManage || home.member_id === organization.memberId || home.assigned_member_id === organization.memberId)
+    const assignments = (homes ? rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }> : []).filter(home => canManage || home.member_id === organization.memberId || home.assigned_member_id === organization.memberId)
     const published = new Map((identities ? rows[team.queries.length]!.results as Array<{ member_id: string; public_name: string; public_photo_url: string | null }> : []).map(row => [row.member_id, row]))
     const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization, data, published)
-      : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
+      : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined, published)
     const homeRows = (memberId: string, available = false): CatalogRow[] => [...new Map(assignments.filter(home => available || home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, assignments.find(candidate => candidate.id === home.id && candidate.member_id === memberId) ?? home])).values()].map(home => ({
       id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'vertical.host') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale, organization.vertical) : platformText(locale, 'cms.unassigned'),
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(home.id)}/team`,
@@ -77,10 +77,15 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   } }
 }
 
+type PublishedMembers = Map<string, { public_name: string; public_photo_url: string | null }>
+
+/** How a member is named on every Team screen: their approved public name, then their account's. */
+const memberName = (member: TeamData['members'][number], publicName?: string | null) => publicName?.trim() || member.user.name || member.user.email
+
 type TeamData = Awaited<ReturnType<ReturnType<typeof prepareOrganizationMembersData>['read']>>
 
 async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query: Record<string, unknown>, organization: DashboardOrganizationRow, userId: string, data: TeamData,
-  schedule: ReturnType<ReturnType<typeof prepareMemberSchedulingSettings>['read']> | undefined): Promise<CatalogScreenDocument> {
+  schedule: ReturnType<ReturnType<typeof prepareMemberSchedulingSettings>['read']> | undefined, published: PublishedMembers): Promise<CatalogScreenDocument> {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
@@ -91,13 +96,13 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
     if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
     await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
     const path = `${base}/${encodeURIComponent(memberId)}`
-    const name = member.user.name || member.user.email
+    const name = memberName(member, schedule?.public_approved ? schedule.public_name : null)
     const index = accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: member.roleChoices.length > 0, calendar_sync: false, scheduling: schedule! },
       { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, undefined, undefined, undefined,
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
     const access: CatalogRow[] = [
       ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role'), summary: member.roleLabel, ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],
-      ...member.canRemove ? [{ id: 'remove', group: 'access', label: t('remove_member'), action: removeMember(t, base, organization.id, member) }] : [],
+      ...member.canRemove ? [{ id: 'remove', group: 'access', label: t('remove_member'), action: removeMember(t, base, organization.id, member, name) }] : [],
     ]
     // Your own Google Calendar sync lives in your account's availability; another member's is theirs to connect.
     const own = member.userId === userId
@@ -109,12 +114,12 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
   if (leaf === 'role') {
     const member = data.members.find(row => row.id === query.member_id)
     if (!member || !member.roleChoices.length) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
-    const name = member.user.name || member.user.email
+    const name = memberName(member, published.get(member.id)?.public_name)
     const held = member.role.split(',').map(role => role.trim())
     return { title: t('role_for_value_1', { value_1: name }), presentation: dashboardPresentation,
       fields: [{ key: 'role', label: t('role_for_value_1', { value_1: name }), kind: 'tags', value: '', values: member.roleChoices.map(choice => choice.value).filter(value => held.includes(value)),
         choices: member.roleChoices }],
-      rows: [], save_label: t('save'), allow_unchanged: false,
+      rows: [], save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false,
       commit: { kind: 'submit_request', path: `/api/dashboard/members/role?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { member_id: member.id }, return_key: 'to' } }
   }
 
@@ -122,27 +127,28 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
 }
 
 /** Removing a member, asked first: they lose the workspace and its team conversations. */
-function removeMember(t: (key: string, values?: Record<string, string | number>) => string, base: string, organizationId: string, member: TeamData['members'][number]) {
-  const name = member.user.name || member.user.email
+function removeMember(t: (key: string, values?: Record<string, string | number>) => string, base: string, organizationId: string, member: TeamData['members'][number], name: string) {
   return { kind: 'request' as const, label: t('remove_member'), return_to: base,
     confirm: { title: t('remove_value_1_bfc45b', { value_1: name }), detail: t('they_lose_access_to_this_workspace_and_its_team_conversations'), confirm_label: t('remove_member'), cancel_label: t('cancel') },
     requests: [{ path: `${AUTH}/remove-member`, method: 'POST' as const, body: { memberIdOrEmail: member.id, organizationId } }] }
 }
 
 /** The list: members, then the invitations still open. */
-function teamIndexDocument(locale: string, slug: string, organization: DashboardOrganizationRow, data: TeamData, published: Map<string, { public_name: string; public_photo_url: string | null }>): CatalogScreenDocument {
+function teamIndexDocument(locale: string, slug: string, organization: DashboardOrganizationRow, data: TeamData, published: PublishedMembers): CatalogScreenDocument {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const organizationId = organization.id
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
-  const members = data.members.map((member): CatalogRow => ({
-    id: member.id, group: 'members', label: (published.get(member.id)?.public_name.trim() || member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
+  const members = data.members.map((member): CatalogRow => {
+    const name = memberName(member, published.get(member.id)?.public_name)
+    return {
+    id: member.id, group: 'members', label: name + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
     // Name and photo are one identity: an approved profile without a photo shows its own initial, not the account's photo.
     image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, badge: { label: member.roleLabel, tone: 'neutral' },
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
-    ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: member.user.name || member.user.email }),
-      menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member) }] } : {},
-  }))
+    ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: name }),
+      menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member, name) }] } : {},
+  } })
   const invitations = data.invitations.map((invitation): CatalogRow => ({
     id: invitation.id, group: 'invitations', label: invitation.email, label_lines: 1, status: invitation.delivery.failed ? 'error' : 'neutral',
     summary: `${invitation.roleLabel} · ${t('value_1_expires_value_2', { value_1: invitation.statusLabel, value_2: formatTimestamp(invitation.expiresAt, locale, organization.timezone, { dateStyle: 'medium' }) })} · ${invitation.delivery.sent_at ? t('invitation_sent_value_1', { value_1: formatTimestamp(invitation.delivery.sent_at, locale, organization.timezone, { dateStyle: 'medium' }) }) : t('invitation_not_sent')}`,

@@ -24,6 +24,7 @@ import templateOfferingsRoute from '../../server/api/dashboard/message-templates
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
 import onboardingAddressRoute from '../../server/api/dashboard/onboarding/address.get.ts'
 import onboardingFlowRoute from '../../server/api/dashboard/onboarding/flow.post.ts'
+import onboardingStepRoute from '../../server/api/dashboard/onboarding/step.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
 import settingsRoute from '../../server/api/dashboard/settings.get.ts'
 import homePatchRoute from '../../server/api/dashboard/stay-homes/[product_id].patch.ts'
@@ -68,6 +69,7 @@ const providers: Record<string, unknown> = {
   'graph.facebook.com/v25.0/debug_token': { data: { is_valid: true, scopes: ['ads_read'], granular_scopes: [{ scope: 'ads_read', target_ids: ['55'] }] } },
   'graph.facebook.com/v25.0/': { act_55: { id: 'act_55', account_id: '55', name: 'Inn social ads', currency: 'USD', timezone_name: 'America/Denver', account_status: 1 } },
   'graph.facebook.com/v25.0/me/assigned_pages': { data: [{ id: 'page-1', name: 'Inn page', access_token: 'page-token', picture: { data: { url: 'https://fb.example/inn.jpg' } } }] },
+  'places.googleapis.com/v1/places/corner-cafe': { id: 'corner-cafe', displayName: { text: 'The Corner Café' }, internationalPhoneNumber: '+1 303-555-0142', websiteUri: 'https://corner.example/', rating: 4.6, userRatingCount: 31, timeZone: { id: 'America/Denver' } },
   'discord.com/api/v10/users/@me/guilds': [{ id: '900', name: 'Inn server', icon: null, owner: true }],
   'discord.com/api/v10/guilds/900/channels': [{ id: '901', guild_id: '900', name: 'news', type: 0 }],
   'api.stripe.com/v1/subscriptions/sub_member': { id: 'sub_member', object: 'subscription', status: 'active', cancel_at_period_end: false, cancel_at: null, start_date: 1_793_000_000, ended_at: null, metadata: { blawby_guest_name: 'Sam Guest', blawby_guest_email: 'sam@proof.example' },
@@ -85,7 +87,7 @@ async function boot(t: TestContext) {
   const db = await runtime.getD1Database('DB')
   const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_released_apps', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help',
-    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
+    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', GOOGLE_PLACES_API_KEY: 'places-proof-key', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
   await applySchema(db)
   const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
   await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)", OWNER)
@@ -129,6 +131,7 @@ async function boot(t: TestContext) {
   app.put('/api/dashboard/message-templates/:template_id', templateSaveRoute)
   app.get('/api/dashboard/onboarding/drafts/active', activeDraftRoute)
   app.post('/api/dashboard/onboarding/flow', onboardingFlowRoute)
+  app.post('/api/dashboard/onboarding/step', onboardingStepRoute)
   app.get('/api/dashboard/onboarding/address', onboardingAddressRoute)
   app.get('/api/dashboard/payments', paymentsRoute)
   app.get('/api/dashboard/settings', settingsRoute)
@@ -230,6 +233,15 @@ test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next q
   assert.equal(typed.subdomain_validation, 'taken')
   assert.equal(typed.subdomainError, 'That website address is taken. Choose another.')
   assert.equal(typed.steps.find((step: { id: string }) => step.id === 'business').canAdvance, false)
+  // A business chosen in the web's address search brings its phone and website from Google Maps under the name the owner typed; a plain address chosen after it leaves none of them.
+  const leave = async (place_id: string) => {
+    const saved = (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft
+    await call('POST', '/api/dashboard/onboarding/step', { step: 'location', action: 'exit', ...(saved ? { draft_id: saved.draft_id, revision: saved.updated_at } : {}),
+      answers: { vertical: 'restaurant', name: 'Corner cafe', place_id, country: 'US', street_address: '1 Main St', address_line_2: '', city: 'Denver', region: 'CO', postal_code: '80202', timezone: 'America/Denver', source_locale: '', currency: '', confirmation_mode: '' } }, 200, 'dashboard')
+    return (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft
+  }
+  assert.partialDeepStrictEqual(await leave('corner-cafe'), { name: 'Corner cafe', source_type: 'google_places', google_place_id: 'corner-cafe', details: { phone: '+13035550142', website_url: 'https://corner.example/', street_address: '1 Main St' } })
+  assert.partialDeepStrictEqual(await leave(''), { name: 'Corner cafe', source_type: 'manual', google_place_id: null, details: { phone: null, website_url: null, street_address: '1 Main St' } })
 })
 
 test('Swift HostawayMigrationContext, Preview, Receipt and Verification: a reviewed export moves once', { timeout: 120_000 }, async (t) => {
@@ -426,6 +438,10 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   const kept = (rows: Array<{ id: string }>) => rows.map(row => row.id)
   assert.deepEqual(kept(board.offering.rows).filter(id => !kept(product.offering.rows).includes(id)), ['team'])
   await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'found', guest_name: 'Dylan', check_in_date: addLocalDays(NOW.slice(0, 10), 400), check_out_date: addLocalDays(NOW.slice(0, 10), 402), adults: 1, total_minor: 30_000 })
+  // The morning a stay checks out belongs to it, and the next day does not.
+  const leaving = async (days: number) => (await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=homes_page&unit=nights&from=${addLocalDays(NOW.slice(0, 10), days)}&to=${addLocalDays(NOW.slice(0, 10), days + 1)}`, undefined, 200, 'dashboard'))
+    .bookings.map((stay: { guest_name: string }) => stay.guest_name)
+  assert.deepEqual([await leaving(402), await leaving(403)], [['Dylan'], []])
   const opens = async (from: 'app' | 'dashboard') => {
     const found = (await call('GET', `/api/dashboard/bookings/search?org=${ORG}&q=Dylan`, undefined, 200, from)).bookings[0]
     const all = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=all_homes&unit=nights&from=2026-12-01&to=2026-12-31`, undefined, 200, from)

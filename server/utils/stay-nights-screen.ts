@@ -282,8 +282,10 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   // The summary holds only what acts on the selected nights: whether they are open, their price, their custom settings and a stay on them.
   // The home's default price and name are the listing's (Calendar settings · Pricing, the listing editor), and its calendar is the one beside this sheet.
   const closed = same(night => night.closed)
+  const outsideWindow = free.some(({ night }) => !night.closed && !night.available)
   const availability = !free.length ? [{ id: 'availability', label: chosen.some(entry => siblingBooked(entry.night) || entry.night.connected_calendar) ? t('unavailable') : chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
     : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }]
+    : outsideWindow ? [{ id: 'availability', label: t('availability'), value: t(same(night => night.available) === false ? 'unavailable' : 'mixed_availability') }]
     : closed === undefined ? [
       { id: 'availability', label: t('availability'), value: t('mixed_availability') },
       ...(access.manage ? [

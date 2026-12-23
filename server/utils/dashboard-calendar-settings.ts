@@ -288,22 +288,22 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const restrictionsTitle = text('restricted_checkin_and_checkout')
     const restrictionsId = 'restricted-check-in-checkout'
     const restrictedGroups = [
-      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', summary: 'no_checkin_on' },
-      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', summary: 'no_checkout_on' },
+      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', help: 'restricted_checkin_help', summary: 'no_checkin_on' },
+      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', help: 'restricted_checkout_help', summary: 'no_checkout_on' },
     ] as const
     const sunday = new CalendarDate(2024, 1, 7)
     const weekdays = Array.from({ length: 7 }, (_, index) => (index + 7 - getDayOfWeek(sunday, locale)) % 7)
     const weekday = (day: number, width: 'long' | 'short') => formatCalendarDate(addLocalDays(sunday.toString(), day), locale, { weekday: width })
     if (field === restrictionsId && category === 'availability') {
-      const fields = restrictedGroups.map(({ key, label }): CatalogField => ({
-        key, label: text(label), section_heading: text(label), hide_label: true,
+      const fields = restrictedGroups.map(({ key, label, help }): CatalogField => ({
+        key, label: text(label), section_heading: text(label), hide_label: true, hint: text(help),
         kind: 'tags', choice_style: 'chips', optional: true, value: '',
         values: weekdays.filter(day => home[key].includes(day)).map(String),
         choices: weekdays.map(day => ({ value: String(day), label: weekday(day, 'long') })),
         submit: { key, format: 'integer_list' },
       }))
       const document = stayHomeForm(slug, product, access, text)(restrictionsTitle, index.to, fields, {
-        lead: text('restricted_days_help'), back_to: index.to, allow_unchanged: false, cancel_label: undefined, save_full_width: true,
+        back_to: index.to, allow_unchanged: false, cancel_label: undefined, save_full_width: true,
         commit: { kind: 'submit_request', method: 'PUT', return_to: index.to,
           path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(product)}/booking` },
       })

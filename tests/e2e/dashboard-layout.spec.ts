@@ -2,7 +2,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -1601,7 +1601,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(text).toBeVisible()
     await text.scrollIntoViewIfNeeded()
     await expect(text).toBeInViewport()
-    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png')
     await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     // A business that books stays and experiences: each headline number names its kind.
     const tour = quote(`tour-${providerId}`)
@@ -1613,9 +1613,11 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     for (const label of ['Nights booked', 'Experience bookings', 'Stay booking value', 'Experience booking income']) {
       await expect(page.getByText(label, { exact: true })).toBeVisible()
     }
+    await expect(page.getByText('฿31,300', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('insights-rating-counts')).toHaveText(/^Ratings3\s*5 stars★★★★★2\s*Below 5 stars★★★★★$/)
     const ranges = (await page.getByRole('tablist', { name: 'Performance date range' }).boundingBox())!
     expect(ranges.x + ranges.width).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 16)
-    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-overview-375.png' })
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overview-375.png')
     // A review opened from Recent issues, and the same address opened directly, shows that review marked and on screen.
     await page.setViewportSize(EVIDENCE_PHONE)
     await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
@@ -1629,8 +1631,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await named()
     await page.reload()
     await named()
-    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
-    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-named-review-375.png' })
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-named-review-375.png')
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
     await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
@@ -1664,7 +1665,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     expect(savedVisibility.fields.find(field => field.key === 'show_airbnb_reviews')?.value).toBe('true')
     await expect(visibility).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByText('Page could not be loaded')).toHaveCount(0)
-    await page.screenshot({ path: `${evidence}/airbnb-review-switch-375.png`, fullPage: true })
+    await captureWholePage(page, `${evidence}/airbnb-review-switch-375.png`)
     await visit()
     await expect(guestReview).toBeVisible()
     await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
@@ -1684,7 +1685,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     expect(((await hiddenReview.json()) as { reviews: Array<{ id: string; status: string }> }).reviews.find(review => review.id === id)?.status).toBe('rejected')
     await open(page, `${reviewList}/${encodeURIComponent(id)}`)
     await reviewDialog.getByRole('radio', { name: /Published/ }).click()
-    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png')
     const moderationPath = reviewsPath
     const saved = page.waitForResponse(response => response.request().method() === 'PATCH'
       && new URL(response.url()).pathname === `${moderationPath}/${encodeURIComponent(id)}`)
@@ -1723,7 +1724,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(averages.getByRole('link').nth(0).getByText('3.5', { exact: true })).toBeVisible()
   await expect(averages.getByRole('link').nth(1)).toContainText('Accuracy')
   await expect(averages.getByRole('link').nth(1).getByText('5.0', { exact: true })).toBeVisible()
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png', fullPage: true })
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png')
 
   // The glyph beside the way back to Performance opens the page list; its name is not drawn.
   await expect(page.getByText('Insights pages', { exact: true })).toHaveCount(0)
@@ -1751,14 +1752,13 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-metric-five_star')).toContainText('50%')
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
-  // Two days are rated in each period; the one no guest gave five stars has no bar.
-  await expect.poll(() => page.getByTestId('insights-chart').locator('svg rect').evaluateAll(bars => bars.map(bar => getComputedStyle(bar).fill)))
-    .toEqual(['rgb(142, 142, 151)', 'rgb(142, 142, 151)', 'rgb(31, 37, 71)'])
+  await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
+  await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
   const reviews = page.getByTestId('insights-reviews')
   await expect(reviews.getByRole('button')).toHaveText([/^★ 2/, /^★ 5/])
   await reviews.getByRole('button').first().click()
   await expect(reviews.getByText('The floors needed another pass.')).toBeVisible()
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-cleanliness-375.png', fullPage: true })
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-cleanliness-375.png')
 
   const today = localDateAt(new Date(), tenant.timezone)
   const range = new URLSearchParams({ start_date: addLocalDays(today, -20), end_date: addLocalDays(today, -18) })
@@ -1768,20 +1768,28 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-reviews').getByText('No Cleanliness ratings in this period.', { exact: true })).toBeVisible()
   await expect(page.getByTestId('insights-chart').getByText('Ratings for this period will show here once a review comes in.', { exact: true })).toBeVisible()
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-empty-375.png', fullPage: true })
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-empty-375.png')
 
   const lastYear = new URLSearchParams({ start_date: addLocalDays(today, -400), end_date: addLocalDays(today, -398) })
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${lastYear}`)
   const unbooked = page.getByTestId('insights-chart').getByText('Occupancy rate for this period will show here once a night is booked.', { exact: true })
   await expect(unbooked).toBeVisible()
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-empty-375.png', fullPage: true })
+  await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(0)
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-empty-375.png')
 
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate`)
   await expect(unbooked).toHaveCount(0)
   await expect(page.getByTestId('insights-metric-nights_unbooked')).toContainText('Unbooked nights')
   await expect(page.getByTestId('insights-chart-days').getByRole('button')).toHaveCount(30)
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-375.png', fullPage: true })
+  // Every range is the same chart: one line through each day of the period, dotted for the earlier one.
+  for (const days of [7, 30, 365]) {
+    await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${new URLSearchParams({ start_date: addLocalDays(today, 1 - days), end_date: today })}`)
+    const line = page.getByTestId('insights-chart').locator('polyline:not([stroke-dasharray])')
+    await expect(line).toHaveCount(1)
+    expect(await line.evaluate(element => (element as SVGPolylineElement).points.numberOfItems)).toBe(days)
+    await captureWholePage(page, `.github/pr-evidence/insights-airbnb-parity/insights-occupancy-${days}-days-375.png`)
+  }
 })
 
 test('Insights restores a comparison and listing scope from the URL', async ({ page, baseURL }) => {
@@ -1815,12 +1823,12 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   await expect(legend.first()).toHaveText(`${year(today)} – ${year(addLocalDays(today, 2))}`)
   await expect(legend.last()).toHaveText(new RegExp(`^${year(lastYear)} – `))
 
-  const plot = page.getByTestId('insights-chart').locator('svg:has(rect)')
+  const plot = page.getByTestId('insights-chart').locator('svg:has(polyline)')
   await plot.waitFor({ state: 'visible' })
   await page.evaluate(() => document.fonts.ready.then(() => true))
   await expectDashboardFont(compare.getByText('Same period last year', { exact: true }), '400')
   await expectDashboardFont(page.getByText('Rooms and beds (1)', { exact: true }), '600')
-  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-375.png' })
+  await captureWholePage(page, '.github/pr-evidence/insights-filters-compare/occupancy-375.png')
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.reload()
   await plot.waitFor({ state: 'visible' })
@@ -1835,7 +1843,7 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   for (const [label, target] of Object.entries(fontSamples)) {
     await expectDashboardFont(target, label === 'compare' ? '400' : '600')
   }
-  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
+  await captureWholePage(page, '.github/pr-evidence/insights-filters-compare/occupancy-1280.png')
 })
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {

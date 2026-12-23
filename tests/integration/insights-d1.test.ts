@@ -133,11 +133,11 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     for (const length of ['7', '30', '365']) {
       const overview = await insightsOverview(db, reader, length, true)
       assert.equal((Date.parse(overview.range.end_date) - Date.parse(overview.range.start_date)) / 86_400_000 + 1, Number(length))
-      assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/bookings', 'confirmed'], ['rates/average-value', 'income']])
+      assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/bookings', 'confirmed'], ['rates/average-value', 'income'], ['quality/overall-rating', 'five_star']])
       assert.deepEqual(overview.sections.map(section => section.title), ['Quality', 'Reservations & rates', 'Conversion'])
       assert.equal(overview.sections[1]!.metrics[0]!.label, 'Reservations')
       assert.equal(overview.sections[2]!.metrics.at(-1)!.label, 'Returning diners')
-      for (const metric of [...overview.summary, ...overview.sections.flatMap(section => section.metrics)]) {
+      for (const metric of [...overview.summary.filter(metric => metric.key !== 'income'), ...overview.sections.flatMap(section => section.metrics)]) {
         const detail = await readInsightsPage(db as never, reader, metric.page, overview.range, env)
         assert.equal(metric.display, detail.metrics.find(value => value.key === metric.key)!.display)
       }
@@ -361,10 +361,10 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     const read = (page: string) => readInsightsPage(db as never, reader, page, { start_date: today, end_date: addLocalDays(today, 19) }, env)
     const overview = await insightsOverview(db, reader, '30', true)
     assert.equal((Date.parse(overview.range.end_date) - Date.parse(overview.range.start_date)) / 86_400_000 + 1, 30)
-    assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/occupancy-rate', 'nights_booked'], ['rates/nightly-rate', 'income']])
+    assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/occupancy-rate', 'nights_booked'], ['rates/nightly-rate', 'income'], ['quality/overall-rating', 'five_star']])
     assert.equal(overview.sections[1]!.title, 'Occupancy & rates')
     assert.deepEqual(overview.sections[1]!.metrics.map(metric => metric.page), ['rates/occupancy-rate', 'rates/cancellation-rate', 'rates/length-of-stay', 'rates/nightly-rate'])
-    for (const metric of overview.summary) {
+    for (const metric of overview.summary.filter(metric => metric.key !== 'income')) {
       const detail = await readInsightsPage(db as never, reader, metric.page, overview.range, env)
       assert.equal(metric.display, detail.metrics.find(value => value.key === metric.key)!.display)
     }
@@ -381,9 +381,11 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual(metrics(await read('rates/length-of-stay')), { average_nights: '2.5 nights', longest: '3 nights' })
     assert.deepEqual(metrics(await read('rates/nightly-rate')), { nightly_rate: '$120.00', income: '$600.00' })
     assert.equal(occupancy.series.empty, undefined)
-    const quiet = async (page: string) => (await readInsightsPage(db as never, reader, page, { start_date: addLocalDays(today, 30), end_date: addLocalDays(today, 32) }, env)).series.empty
-    assert.equal(await quiet('rates/occupancy-rate'), 'Occupancy rate for this period will show here once a night is booked.')
-    assert.equal(await quiet('rates/length-of-stay'), 'Length of stay for this period will show here once a booking is made.')
+    const quiet = async (page: string) => (await readInsightsPage(db as never, reader, page, { start_date: addLocalDays(today, 30), end_date: addLocalDays(today, 32) }, env)).series
+    const unbooked = await quiet('rates/occupancy-rate')
+    assert.equal(unbooked.empty, 'Occupancy rate for this period will show here once a night is booked.')
+    assert.deepEqual(unbooked.charts.occupancy!.axis.map(tick => tick.label), ['0%', '25%', '50%', '75%', '100%'])
+    assert.equal((await quiet('rates/length-of-stay')).empty, 'Length of stay for this period will show here once a booking is made.')
     const sources = await read('conversion/sources')
     assert.equal(sources.series.empty, 'Sources for this period will show here once someone visits your website.')
     // Sources are where website visitors came from: neither booking was made on a recorded visit, and the host's is not a source.

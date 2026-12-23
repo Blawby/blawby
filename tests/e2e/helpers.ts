@@ -135,6 +135,31 @@ export async function dismissPreviewToolbar(page: Page) {
   })
 }
 
+/** A picture of the whole page. The dashboard scrolls inside its panes, so the window grows until none has more to show. Not for a list that reads more as it grows. */
+export async function captureWholePage(page: Page, path: string) {
+  const viewport = page.viewportSize()!
+  const panes = await page.evaluateHandle(() => [document.documentElement, ...document.querySelectorAll('div, main, section')]
+    .filter(pane => pane === document.documentElement || (/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.checkVisibility())))
+  const hidden = () => panes.evaluate(async elements => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return elements.map(pane => pane.scrollHeight - pane.clientHeight)
+  })
+  // A pane of a fixed height scrolls however tall the window is: only the ones a taller window opens are waited for.
+  const before = await hidden()
+  await page.setViewportSize({ width: viewport.width, height: viewport.height + 100 })
+  const opens = (await hidden()).map((rest, index) => rest < before[index]!)
+  await page.setViewportSize(viewport)
+  let { height } = viewport
+  for (let turn = 0; turn < 10; turn += 1) {
+    const rest = Math.max(0, ...(await hidden()).filter((_, index) => opens[index]))
+    if (!rest) break
+    height += rest
+    await page.setViewportSize({ width: viewport.width, height })
+  }
+  await page.screenshot({ path })
+  await page.setViewportSize(viewport)
+}
+
 export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo, name: string) {
   const artifact = testInfo.outputPath(name)
   await page.screenshot({ path: artifact })

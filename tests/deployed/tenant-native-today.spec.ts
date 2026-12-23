@@ -157,7 +157,7 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
   const index = insightsIndexSchema.parse(await read('/api/dashboard/insights'))
   const overview = insightsOverviewSchema.parse(await read('/api/dashboard/insights/overview', { days: '30' }))
   expect(overview.sections.map(section => section.id)).toEqual(expect.arrayContaining(['quality', 'rates', 'conversion']))
-  expect(overview.summary.map(metric => `${metric.page}/${metric.key}`)).toEqual(['rates/occupancy-rate/nights_booked', 'rates/nightly-rate/income'])
+  expect(overview.summary.map(metric => `${metric.page}/${metric.key}`)).toEqual(['rates/occupancy-rate/nights_booked', 'rates/nightly-rate/income', 'quality/overall-rating/five_star'])
   expect(overview.sections.flatMap(section => section.metrics.map(metric => metric.page))).toEqual(expect.arrayContaining(['quality/overall-rating', 'rates/occupancy-rate', 'rates/nightly-rate', 'conversion/booking-conversion', 'conversion/lead-time', 'conversion/returning']))
   const available = new Set<string>(index.sections.flatMap(section => section.pages.map(page => page.id)))
   for (const pageId of new Set(overview.sections.flatMap(section => section.metrics.map(metric => metric.page)))) {

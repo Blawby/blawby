@@ -110,7 +110,6 @@ export const insightsOverviewSchema = z.object({
   presentation: dashboardPresentationSchema,
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),
-  category_averages: z.optional(z.array(overviewMetric)),
   sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.optional(z.array(z.object({ label: text, count: z.int().check(z.nonnegative()) }))) })),
   recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), rating_label: text, content: z.nullable(text), page: z.string() })),
   opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.optional(z.object({ completed: z.int().check(z.nonnegative()), total: z.int().check(z.positive()), label: text })) })),

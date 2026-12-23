@@ -21,6 +21,8 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { conversionSnapshotAttribution, type ConversionOriginSnapshot } from '~/server/utils/organization-conversions'
 import { attributionChannel, ATTRIBUTION_CHANNELS } from '~/utils/analytics-attribution'
 import { addLocalDays, formatCalendarDate, localDateAt } from '~/utils/timezone'
+import { formatMinorAmount } from '~/shared/prices'
+import type { CurrencyCode } from '~/shared/currencies'
 import { paymentMoney } from '~/shared/payment-display'
 import { reviewCategoryLabel, type ReviewCategory } from '~/shared/review-questions'
 import {
@@ -205,18 +207,27 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         const value = key ? result?.read.metrics.find(metric => metric.key === key) : result?.read.metrics[0]
         return value && result ? { page, key: value.key, label: label ?? value.label, display: value.value === null ? '—' : formatter(value.format, result.read.currency ?? null, reader.locale)(value.value) } : null
       }
+      // A headline amount is written short, as "฿31,300", so three numbers share a phone's width.
+      const income = (page: string, label?: string) => {
+        const amount = metric(page, 'income', label)
+        if (!amount) return null
+        const { metrics, currency } = reads.find(result => result.definition.id === page)!.read
+        const { value } = metrics.find(metric => metric.key === 'income')!
+        return { ...amount, display: formatMinorAmount(value!, currency as CurrencyCode, reader.locale, 'compact') }
+      }
       const agency = current.vertical === 'agency'
       const mixed = current.booked.includes('stay') && current.booked.some(kind => kind !== 'stay') ? mixedHeadlineLabels(current.booked, reader.locale) : undefined
       const quality = reads.find(result => result.definition.id === 'quality/overall-rating')!.read
       return insightsOverviewSchema.parse({
         presentation: dashboardPresentation, labels: insightsLabels(reader.locale), close_label: platformText(reader.locale, 'cms.close'),
         index: insightsIndex(reader, current, rows[1 + setup.length]!),
-        category_averages: agency ? undefined : quality.categoryAverages,
         range: { start_date: range.startDate, end_date: range.endDate, label: `${formatCalendarDate(range.startDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })} – ${formatCalendarDate(range.endDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })}` },
         summary: (agency ? [metric('conversion/page-views', 'page_views'), metric('conversion/page-views', 'contact_submissions')]
           // A business that books stays and something else leads with both, each number naming its kind.
           : [...(current.booked.length ? [metric('rates/occupancy-rate', 'nights_booked'), metric('rates/bookings', 'confirmed', mixed?.bookings)] : [metric('conversion/page-views', 'page_views')]),
-            metric('rates/nightly-rate', 'income', mixed?.stay_value), metric('rates/average-value', 'income', mixed?.income)]).filter(Boolean),
+            income('rates/nightly-rate', mixed?.stay_value), income('rates/average-value', mixed?.income),
+            // Four headline numbers fill their rows; the Quality card has this one too.
+            mixed ? null : metric('quality/overall-rating', 'five_star')]).filter(Boolean),
         sections: (agency ? ['conversion'] : ['quality', 'rates', 'conversion']).map(section => ({
           id: section, title: sectionTitle(section as InsightsPageDefinition['section'], current.booked, 'all', reader.locale),
           ...(section === 'quality' && quality.ratingCounts ? { rating_counts: [
@@ -597,7 +608,7 @@ function chart(metric: Metric, previous: Pick<Metric, 'daily'> | undefined, show
   const values = [...metric.daily!, ...prior ?? []].filter((value): value is number => value !== null)
   const top = Math.max(0, ...values)
   const minimum = Math.floor(Math.min(0, ...values) / 4) * 4
-  const maximum = metric.key === 'five_star' ? 100
+  const maximum = metric.key === 'five_star' || (metric.format === 'percent' && !top) ? 100
     : metric.format === 'rating' || metric.format === 'category_rating' ? 5
       : top <= 4 ? 4 : Math.ceil(top / 4) * 4
   const bare = metric.format === 'nights' || metric.format === 'days' ? (value: number) => count(value, locale) : show

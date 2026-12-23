@@ -9,14 +9,14 @@ import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
 import { dialogSurface, Modal } from '../Dialog'
 import { IconButton, OutlineButton, SelectField } from '../FormControls'
-import { Menu } from '../Glyphs'
+import { ChevronRight, Menu } from '../Glyphs'
 import { Chip, ChipRow } from '../Chips'
 import { DocumentSheet } from '../DocumentSheet'
 import { EmptyPanel } from '../catalog/Chrome'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPage, supportsInsightsListingFilters, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 import { inkOf } from '../ink'
-import Svg, { Line, Rect } from 'react-native-svg'
+import Svg, { Circle, Line, Polyline } from 'react-native-svg'
 
 type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown; unreadable?: DashboardProps['unreadable'] }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
@@ -139,10 +139,10 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
 type Colors = (typeof dashboardPresentation)['light']
 type Navigation = { open(to: string, replace?: boolean): Promise<void>; pageLink(id: string, metric?: string): string }
 
-function Link({ label, onPress, colors, selected, testID, pill, compact }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string; pill?: boolean; compact?: boolean }) {
+function Link({ label, onPress, colors, selected, testID, pill }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string; pill?: boolean }) {
   if (pill) return <Chip label={label} selected={Boolean(selected)} ink={colors} onPress={onPress}
     accessibilityRole="link" accessibilityState={{ selected }} testID={testID} />
-  return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, compact && { paddingHorizontal: 10 }, selected && { backgroundColor: colors.text }]}>
+  return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, selected && { backgroundColor: colors.text }]}>
     <Text style={{ color: selected ? colors.background : colors.text, ...selected && strongText }}>{label}</Text>
   </Pressable>
 }
@@ -192,13 +192,13 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     <Text style={{ color: ink.text, fontSize: 14, ...strongText, textDecorationLine: 'underline' }}>{text}</Text>
   </Pressable>
   const opportunity = (item: InsightsOverview['opportunities'][number], wide?: boolean) => <Pressable key={item.id} accessibilityRole="link" onPress={() => void follow(item.path)}
-    style={[card, wide ? null : { width: 256 }]}>
+    style={[card, wide ? null : { width: Math.min(316, width - 60) }]}>
     <Text style={{ color: ink.text, ...strongText, fontSize: 16 }}>{item.title}</Text>
     <Text style={{ color: ink.secondary, fontSize: 14 }}>{item.detail}</Text>
     {item.progress ? <View style={{ marginTop: 'auto', gap: 6, paddingTop: 12 }}>
       <View accessibilityRole="progressbar" accessibilityLabel={item.progress.label} accessibilityValue={{ min: 0, max: item.progress.total, now: item.progress.completed }}
-        style={{ height: 3, backgroundColor: ink.border, borderRadius: 2 }}>
-        <View style={{ height: 3, width: `${Math.round(item.progress.completed / item.progress.total * 100)}%`, backgroundColor: ink.rating_accent, borderRadius: 2 }} />
+        style={{ height: 5, backgroundColor: ink.border, borderRadius: 3 }}>
+        <View style={{ height: 5, width: `${Math.round(item.progress.completed / item.progress.total * 100)}%`, backgroundColor: ink.rating_accent, borderRadius: 3 }} />
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: ink.secondary, fontSize: 12 }}>{item.progress.label}</Text>
@@ -218,24 +218,47 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   return <View style={{ gap: 24 }}>
     {!wide ? opportunities : null}
     <View style={{ gap: 20 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, maxWidth: '100%' }}>
-          {RANGES.map(range => <Link compact key={range} label={label(range)} colors={ink} selected={days === range} onPress={() => setDays(range)} />)}
+      <View style={{ gap: 8 }}>
+        <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, maxWidth: '100%' }}>
+          {RANGES.map(range => <Pressable key={range} accessibilityRole="tab" aria-selected={days === range} onPress={() => setDays(range)}
+            style={{ paddingVertical: 12, borderBottomWidth: 2, borderColor: days === range ? ink.text : 'transparent' }}>
+            <Text style={{ color: days === range ? ink.text : ink.secondary, fontSize: 13, ...strongText }}>{label(range)}</Text>
+          </Pressable>)}
         </View>
         <Text style={{ color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
       </View>
-      <MetricRows key={`${width}:${data.range.label}`} metrics={data.summary} across={wide ? data.summary.length : 2} size={narrow ? 18 : 24} gap={16} colors={ink} open={openMetric} />
+      <MetricRows key={`${width}:${data.range.label}`} metrics={data.summary} across={wide ? data.summary.length : data.summary.length === 4 ? 2 : 3} size={narrow ? 18 : 24} gap={16} colors={ink} open={openMetric} />
     </View>
     <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'stretch' : undefined, gap: 16 }}>
       {data.sections.map(section => <View key={section.id} style={[card, wide ? { flex: 1, minWidth: 0 } : undefined]}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text }]}>{section.title}</Text>
-        <MetricRows key={`${width}:${data.range.label}`} metrics={section.metrics} across={2} size={18} gap={12} colors={ink} open={openMetric} />
         {section.id === 'quality' ? <>
-          <View style={{ alignItems: 'flex-start' }}>
+          <View style={[styles.part, { borderColor: ink.border }]}>
+            <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 15, ...strongText }}>{data.labels.overview}</Text>
+            <QualityLink section={section} colors={ink} open={openMetric} />
+          </View>
+          <View testID="insights-rating-counts" style={[styles.part, { borderColor: ink.border }]}>
+            <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 15 }}>{data.labels.ratings}</Text>
+            {section.rating_counts?.map((rating, index) => <View key={rating.label} style={[styles.count, { borderColor: ink.border, borderTopWidth: index ? 1 : 0 }]}>
+              <Text style={{ color: ink.text, fontSize: 24, ...strongText }}>{rating.count}</Text>
+              <View>
+                <Text style={{ color: ink.secondary, fontSize: 12 }}>{rating.label}</Text>
+                <Text aria-hidden style={{ color: ink.star, fontSize: 12 }}>★★★★★</Text>
+              </View>
+            </View>)}
+          </View>
+          <View style={[styles.part, { borderColor: ink.border, alignItems: 'flex-start' }]}>
+            <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 15 }}>{data.labels.recent_issues}</Text>
             {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}
           </View>
-          <CategoryAverages categories={data.category_averages} colors={ink} open={open} pageLink={pageLink} />
-        </> : null}
+        </> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 16 }}>
+            <MetricRows key={`${width}:${data.range.label}`} metrics={section.metrics} across={2} size={18} gap={12} colors={ink} open={openMetric} />
+          </View>
+          <Pressable accessibilityRole="link" accessibilityLabel={section.title} hitSlop={12} onPress={() => openMetric(section.metrics[0]!)}>
+            <ChevronRight size={18} color={ink.secondary} />
+          </Pressable>
+        </View>}
       </View>)}
     </View>
     {wide ? opportunities : null}
@@ -260,6 +283,29 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
       </View> : null}
     </DocumentSheet>
   </View>
+}
+
+/** The share of ratings that are five stars, as a ring and a number over the overall rating; it opens the Overall rating page. */
+function QualityLink({ section, colors, open }: { section: InsightsOverview['sections'][number]; colors: Colors; open(metric: InsightsOverview['summary'][number]): void }) {
+  const [fiveStar, overall] = section.metrics
+  const [five, below] = section.rating_counts ?? []
+  const total = (five?.count ?? 0) + (below?.count ?? 0)
+  const around = 2 * Math.PI * 33
+  return <Pressable accessibilityRole="link" onPress={() => open(fiveStar!)} style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+    <View aria-hidden style={{ width: 72, height: 72, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={72} height={72} style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}>
+        <Circle cx={36} cy={36} r={33} fill="none" stroke={colors.border} strokeWidth={5} />
+        {total && five!.count ? <Circle cx={36} cy={36} r={33} fill="none" stroke={colors.star} strokeWidth={5} strokeDasharray={[around * five!.count / total, around]} /> : null}
+      </Svg>
+      <Text style={{ color: colors.star, fontSize: 9 }}>★★★★★</Text>
+    </View>
+    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+      <Text style={{ color: colors.text, fontSize: 24, ...strongText }}>{fiveStar!.display}</Text>
+      <Text style={{ color: colors.secondary, fontSize: 12 }}>{fiveStar!.label}</Text>
+      <Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{overall!.display} {overall!.label}</Text>
+    </View>
+    <ChevronRight size={18} color={colors.secondary} />
+  </Pressable>
 }
 
 /** Numbers in even columns, all one size: when one is wider than its column, the rows take fewer. */
@@ -484,6 +530,7 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
   const bottom = chart.axis[0]!.value
   const top = chart.axis.at(-1)!.value
   const y = (value: number) => height - 4 - (value - bottom) / (top - bottom) * (height - 8)
+  const x = (index: number) => (index + 0.5) / chart.points.length * width
   const at = selected === undefined ? undefined : {
     date: page.series.dates[selected]!.label,
     current: chart.points[selected]!.display,
@@ -492,19 +539,33 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
   }
   const periods = chart.previous_points && page.series.period_labels ? page.series.period_labels
     : page.series.current_period_label ? [page.series.current_period_label] : []
-  // A bar for each day that has a value, from zero, the earlier period's beside the current one's; a day with nothing, or nothing to measure, has none.
-  const slot = width / chart.points.length
-  const space = Math.min(1, slot / 8)
-  const bar = Math.min(24, (slot - space * 2) / (chart.previous_points ? 2 : 1))
-  const bars = (points: typeof chart.points, left: number, fill: string) => points.map(({ value }, index) => value
-    ? <Rect key={index} x={(index + 0.5) * slot + left} y={value > 0 ? Math.min(y(value), y(0) - 2) : y(0)} width={bar} height={Math.max(Math.abs(y(value) - y(0)), 2)} fill={fill} /> : null)
+  const nothing = (points: typeof chart.points) => !points.some(point => point.value)
+  // With nothing in the period the chart is its grid and the sentence, not a line along zero.
+  const empty = nothing(chart.points) ? page.series.empty : undefined
+  const draw = (points: typeof chart.points, dotted: boolean) => {
+    if (empty && nothing(points)) return null
+    const segments: Array<Array<{ x: number; y: number }>> = []
+    points.forEach(({ value }, index) => {
+      if (value === null) return
+      if (index === 0 || points[index - 1]?.value === null) segments.push([])
+      segments.at(-1)!.push({ x: x(index), y: y(value) })
+    })
+    const color = dotted ? colors.secondary : colors.text
+    return segments.map(positions => positions.length === 1
+      ? <Circle key={positions[0]!.x} cx={positions[0]!.x} cy={positions[0]!.y} r={3} fill={color} />
+      : <Polyline key={positions[0]!.x} points={positions.map(point => `${point.x},${point.y}`).join(' ')} fill="none" stroke={color}
+          strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dotted ? [1, 5] : undefined} />)
+  }
   return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.muted, borderWidth: 0 }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
     {comparison}
-    {page.series.empty && !chart.points.some(point => point.value) ? <Text style={{ color: colors.secondary }}>{page.series.empty}</Text> : null}
+    {empty ? <Text style={{ color: colors.secondary }}>{empty}</Text> : null}
     {periods.length ? <View style={[styles.row, { rowGap: 4 }]} testID="insights-period-legend">
       {periods.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-        <View style={{ width: 10, height: 10, backgroundColor: index ? colors.field_border : colors.text }} />
+        <Svg width={18} height={8} accessible={false}>
+          <Line x1={1} y1={4} x2={17} y2={4} stroke={index ? colors.secondary : colors.text} strokeWidth={2}
+            strokeLinecap="round" strokeDasharray={index ? [1, 4] : undefined} />
+        </Svg>
         <Text style={{ color: colors.secondary, fontSize: 12 }}>{period}</Text>
       </View>)}
     </View> : null}
@@ -524,14 +585,15 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
               const prior = chart.previous_points?.[index]
               return point.value === null && prior?.value == null ? <View key={date.date} style={{ flex: 1 }} /> :
                 <Pressable key={date.date} accessibilityRole="button" onPress={() => setSelected(index)} onFocus={() => setSelected(index)}
-                  onHoverIn={() => setSelected(index)} onHoverOut={() => setSelected(undefined)} style={{ flex: 1, backgroundColor: selected === index ? colors.closed_fill : undefined }}
+                  onHoverIn={() => setSelected(index)} onHoverOut={() => setSelected(undefined)} style={{ flex: 1 }}
                   accessibilityLabel={[date.label, point.display, prior && page.series.previous_date_labels?.[index], prior?.display].filter(Boolean).join(' · ')} />
             })}
           </View>
           {width > 0 ? <Svg width={width} height={height} accessible={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
             {chart.axis.map(tick => <Line key={tick.value} x1={0} y1={y(tick.value)} x2={width} y2={y(tick.value)} stroke={colors.border} strokeWidth={1} />)}
-            {chart.previous_points ? bars(chart.previous_points, -bar, colors.field_border) : null}
-            {bars(chart.points, chart.previous_points ? 0 : -bar / 2, colors.text)}
+            {selected !== undefined ? <Line x1={x(selected)} y1={4} x2={x(selected)} y2={height - 4} stroke={colors.secondary} strokeWidth={1} /> : null}
+            {chart.previous_points ? draw(chart.previous_points, true) : null}
+            {draw(chart.points, false)}
           </Svg> : null}
         </View>
         <View style={[styles.row, { justifyContent: page.series.dates.length === 1 ? 'center' : 'space-between' }]}>
@@ -556,6 +618,8 @@ const styles = StyleSheet.create({
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 12 },
   aside: { width: 240, paddingEnd: 16 },
   dateField: { flexGrow: 1, minWidth: 146, gap: 4 },
+  part: { borderTopWidth: 1, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 14, gap: 12 },
+  count: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 8 },
   review: { borderBottomWidth: 1, paddingVertical: 12, gap: 4 },
   reviewHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
   box: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, gap: 12 },

@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { dismissPreviewToolbar, captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
-import { readLocalTenant } from './test-env'
+import { localSql, readLocalTenant } from './test-env'
 import { formatMinorAmount } from '../../shared/prices'
 import { PLATFORM_THEME_STORAGE_KEY } from '../../shared/platform-theme'
 import { starterPalette } from '../../shared/site-palette'
@@ -621,7 +621,7 @@ test('lodging setup starts on Instant Book and Finish opens the first home', asy
   const slug = new URL(page.url()).pathname.split('/')[2]!
   await expect(page.getByText('How would you like to add a home?', { exact: true })).toBeVisible()
   await captureWholePage(page, info.outputPath('account-setup-website-finished-lodging-375.png'))
-  const settings = async () => (await (await page.request.get('/api/dashboard/settings', { params: { org: slug } })).json() as { settings: { name: string; confirmation_mode?: string } }).settings
+  const settings = async () => (await (await page.request.get('/api/dashboard/settings', { params: { org: slug } })).json() as { settings: { id: string; name: string; confirmation_mode?: string; social_card_refresh: { status: string } } }).settings
   expect((await settings()).name).toBe('Lodging setup')
 
   // A social card that could not be drawn after a rename keeps its retry in view; the name is saved either way.
@@ -632,10 +632,24 @@ test('lodging setup starts on Instant Book and Finish opens the first home', asy
   await page.getByTestId('catalog-save').click()
   const unfinished = page.getByText('The name was saved. Social cards still need updating.', { exact: true })
   await expect(unfinished).toBeVisible()
-  await captureWholePage(page, info.outputPath('brand-name-social-cards-375.png'))
+  await captureWholePage(page, info.outputPath('website-social-cards-after-rename-375.png'))
   expect((await settings()).name).toBe('Lodging by the sea')
   await page.getByRole('button', { name: 'Retry social cards', exact: true }).click()
   await expect(unfinished).toHaveCount(0)
+
+  // A card that failed in the background, as a new business's first one can, is said where its image is set, with the same retry.
+  const { id } = await settings()
+  localSql(baseURL!, `UPDATE public_resource_cache_invalidations SET status = 'failed', last_error = 'organization/${id}: Images refused the card' WHERE organization_id = '${id}' AND reason LIKE 'social-card-refresh:%'`)
+  await page.goto(`/dashboard/${slug}/website/brand`)
+  await expect(page.getByTestId('catalog-sharing-image')).toContainText('Social cards still need updating.')
+  await page.getByTestId('catalog-sharing-image').click()
+  const failed = page.getByTestId('catalog-social-cards')
+  await expect(failed).toContainText('Social cards still need updating.')
+  await expect(page.getByText('Images refused the card')).toHaveCount(0)
+  await captureWholePage(page, info.outputPath('website-social-cards-failed-375.png'))
+  await failed.click()
+  await expect(failed).toHaveCount(0)
+  await expect.poll(async () => (await settings()).social_card_refresh.status).toBe('complete')
 })
 
 test('a guided consultation duration stays visible when empty and filled at 375 px', async ({ page, baseURL }, info) => {

@@ -3134,6 +3134,7 @@
   "cms.smooth_stay_details": "ตรวจสอบข้อมูลเหล่านี้เพื่อให้การเข้าพักราบรื่น",
   "cms.social_cards_are_up_to_date": "ภาพแชร์บนโซเชียลเป็นปัจจุบันแล้ว",
   "cms.social_cards_are_updating": "กำลังอัปเดตภาพแชร์บนโซเชียล",
+  "cms.social_cards_still_need_updating": "ภาพแชร์บนโซเชียลยังต้องอัปเดต",
   "cms.social_sharing_image": "รูปภาพสำหรับแชร์บนโซเชียล",
   "cms.someone_else_by_email": "บุคคลอื่น โดยใช้อีเมล",
   "cms.something_went_wrong_please_try_again": "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง",

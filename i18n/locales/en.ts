@@ -3787,6 +3787,7 @@ export default {
     "the_name_was_saved_social_cards_still_need_updating": "The name was saved. Social cards still need updating.",
     "social_cards_are_up_to_date": "Social cards are up to date.",
     "social_cards_are_updating": "Social cards are updating.",
+    "social_cards_still_need_updating": "Social cards still need updating.",
     "retry_social_cards": "Retry social cards",
     "navigation": "Navigation",
     "header_links": "Header links",

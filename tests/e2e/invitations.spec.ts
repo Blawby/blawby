@@ -228,7 +228,7 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
   await expect(rows.getByTestId(`stay-${arriving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 42, .+, Arun$/)
   await expect(rows).not.toContainText(/[$฿]|No price|Min \d|Complete steps to publish/)
   await expect(page.getByRole('button', { name: 'Add stay', exact: true })).toHaveCount(0)
-  await page.screenshot({ path: testInfo.outputPath('cleaner-calendar.png') })
+  await page.screenshot({ path: testInfo.outputPath('calendar-cleaner.png') })
   await rows.getByTestId(`stay-${arriving[0]!.booking_id}`).click()
   const threadPath = arriving[0]!.to!
   await expect(page).toHaveURL(threadPath)

@@ -1986,7 +1986,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.deepEqual(await written(), before)
     // With the exception back on the same quote is claimed.
     await saveRules(instant.id, { ...rules, allow_rtb_below_booking_lead_time: true })
-    assert.equal((await sendQuoted()).status, 'pending')
+    assert.partialDeepStrictEqual(await getStay(db, manager, (await sendQuoted()).id), { status: 'pending', check_in_date: date(3), check_out_date: date(5) })
     await saveRules(instant.id, { turnover_days: 2 })
 
     const decision = await executeGuestThreadOperation(db, { threadId: activity, organizationId: ORG, action: 'confirm', actorUserId: OWNER,

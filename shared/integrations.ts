@@ -53,8 +53,8 @@ export interface IntegrationDefinition {
    * one Facebook Page, many Airbnb listings.
    */
   items?: IntegrationItems
-  /** What connecting gets the business: three lines the leaf shows before it is connected. */
-  gains: readonly [IntegrationGain, IntegrationGain, IntegrationGain]
+  /** What connecting gets the business: two or three lines the leaf shows before it is connected. */
+  gains: readonly [IntegrationGain, IntegrationGain, ...IntegrationGain[]]
   /** What the provider asks the host to approve, said under the Connect button. */
   asks: string
 }
@@ -175,7 +175,6 @@ export const INTEGRATIONS = memoize((locale: string = 'en'): readonly Integratio
     purpose: platformText(locale, 'cms_metadata.integrations.turn_your_youtube_videos_into_articles_and_see_how_they_perform'),
     gains: [
       { icon: 'i-lucide-file-text', title: platformText(locale, 'cms_metadata.integrations.videos_into_articles'), text: platformText(locale, 'cms_metadata.integrations.ask_your_assistant_to_write_an_article_from_a_video_with_its_chapters_and_transcript') },
-      { icon: 'i-lucide-video', title: platformText(locale, 'cms_metadata.integrations.video_details_filled_in'), text: platformText(locale, 'cms_metadata.integrations.fill_a_video_block_s_title_and_upload_date_from_youtube') },
       { icon: 'i-lucide-chart-column', title: platformText(locale, 'cms_metadata.integrations.how_your_videos_do'), text: platformText(locale, 'cms_metadata.integrations.see_views_watch_time_and_subscribers_in_insights') },
     ],
     asks: platformText(locale, 'cms_metadata.integrations.google_will_ask_to_let_blawby_see_your_youtube_channel_and_its_analytics_and_to_see_edit_and_delete_your_video'),

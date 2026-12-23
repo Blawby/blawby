@@ -486,8 +486,7 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
     screen.rows.push(...results.bookings.map(booking => ({
       id: `search:${booking.booking_id}`, group: 'booking-search', label: booking.guest_name ?? booking.product_name, image: booking.image_url, image_fit: 'cover' as const,
       summary: [booking.guest_name ? booking.product_name : undefined,
-        booking.end_day ? formatCalendarRange(booking.day, booking.end_day, locale) : formatCalendarDate(booking.day, locale)].filter(Boolean).join('\n'),
-      ...(booking.status_label ? { badge: { label: booking.status_label, tone: booking.status === 'pending' ? 'warning' as const : 'neutral' as const } } : {}),
+        booking.end_day ? formatCalendarRange(booking.day, booking.end_day, locale) : formatCalendarDate(booking.day, locale), booking.status_label].filter(Boolean).join('\n'),
       to: reservation(booking.booking_id, { q: undefined, offset: undefined, date: booking.day, month: booking.day.slice(0, 7) }),
     })))
     if (results.pagination.next_offset !== null) toolbar.push({ id: 'search-more', label: text('more_bookings'), append: true, append_group: 'booking-search', ...root({ offset: String(results.pagination.next_offset) }) })

@@ -11,13 +11,15 @@ import { executeBatch, type BatchQuery } from '~/server/db'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { recordRequestPhase } from '~/server/utils/request-metrics'
+import { prepareTodayWork } from '~/server/domain/tasks'
 import { oncePerRequest, requestNow } from '~/server/utils/request-scope'
 import { hasUnreadQuery, presentHasUnread } from '~/server/domain/guest-threads/repository'
 import { applicationLocale } from '~/server/utils/localization'
 import { describeWorkspace, personalWorkspace, type WorkspaceDescription } from '~/server/utils/workspace-description'
 
 /** A workspace the account belongs to, with its mark (`logo` placement) for the switcher (null when it has none) and what it is, for the shell's tabs. */
-export interface DashboardWorkspaceLink { id: string; name: string; slug: string; image_url: string | null; workspace: WorkspaceDescription }
+/** `has_today_work`: this person has work there overdue or due today, the dot on its Today tab. */
+export interface DashboardWorkspaceLink { id: string; name: string; slug: string; image_url: string | null; has_today_work: boolean; workspace: WorkspaceDescription }
 
 /** Calendar presentation tokens with localized title and settings label. */
 export function localizedCalendarPresentation(locale: string) {
@@ -86,7 +88,7 @@ const ORGANIZATION_LOGO_URL_SQL = `(SELECT NULLIF(CASE ma.kind WHEN 'image' THEN
   ORDER BY mp.sort_order LIMIT 1)`
 
 /**
- * What the shell draws for a workspace: the Messages dot, the workspace switcher and the Calendar tab's view. `full` adds what only
+ * What the shell draws for a workspace: the Messages and Today dots, the workspace switcher and the Calendar tab's view. `full` adds what only
  * `/api/dashboard/context` answers with: the plan, the features and the locations with their pictures.
  */
 export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, full: boolean, locale: string, now: Date) {
@@ -96,6 +98,7 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
   const locations = full ? prepareDashboardLocations(organizationId, undefined, false, true) : null
   // Each workspace's Calendar tab opens the view its calendar defaults to, so the tab reads that view alone.
   const listed = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' }, locale)
+  const work = prepareTodayWork({ query: `worker.userId = ${user}`, params: typeof userId === 'string' ? [userId] : [] }, now)
   return {
     queries: [
       hasUnreadQuery(organizationId, userId, now),
@@ -103,15 +106,16 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
       { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url,
           (${listed.query.query}) AS calendar_json FROM member m JOIN organization o ON o.id = m.organizationId
         WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },
-      calendar.query,
+      calendar.query, work.query,
       ...(plan && locations ? [plan.query, organizationFeaturesQuery(organizationId), ...locations.queries] : []),
     ],
-    read([unread, workspaces, calendarRow, subscription, featureRows, ...locationRows]: D1Result[], resolvedId: string) {
+    read([unread, workspaces, calendarRow, workRows, subscription, featureRows, ...locationRows]: D1Result[], resolvedId: string) {
+      const working = work.read(workRows!)
       return {
         calendar: calendar.read(calendarRow!),
         has_unread: presentHasUnread(unread!),
-        workspaces: (workspaces!.results as Array<Omit<DashboardWorkspaceLink, 'workspace'> & { vertical: string; role: string; calendar_json: string }>)
-          .map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({ ...link,
+        workspaces: (workspaces!.results as Array<Omit<DashboardWorkspaceLink, 'workspace' | 'has_today_work'> & { vertical: string; role: string; calendar_json: string }>)
+          .map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({ ...link, has_today_work: working.has(link.id),
             workspace: describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, locale, listed.decode(calendar_json).default_mode) })),
         full: plan && locations ? {
           effective_plan: plan.read(subscription!, resolvedId),

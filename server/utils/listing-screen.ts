@@ -39,7 +39,7 @@ export function stayCancellationRows(slug: string, productId: string, locale: st
       document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `cancellation/${id}`) },
     },
   })
-  const policy = (value: string | undefined) => value === undefined ? { badge: { tone: 'neutral' as const, label: t('add') } } : { value }
+  const policy = (value: string | undefined) => value === undefined ? { lines: [t('add')] } : { value }
   return [
     { ...row('standard', t('short_term_stays'), t('for_less_than_28_nights')), ...policy(stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : undefined) },
     { ...row('long-term', t('long_term_stays'), t('for_28_nights_or_more')), ...policy(stay.long_term_cancellation_policy ? stayLongTermCancellationPolicies(locale)[stay.long_term_cancellation_policy].label : undefined) },
@@ -161,8 +161,7 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     const index = `${base}/availability`
     const { entries, days, window, lastMinimum, weekdays } = stayAvailabilitySettings(stay, locale, mapped)
     const open = (id: string, label: string, summary: string, path: string): CatalogRow => calendar ? { id, label, summary, ...calendar.link(path) } : link(id, label, summary, `${index}/${path}`)
-    const card = ({ id, field, summary }: typeof entries[number]) => ({ ...open(id, field.label, summary, id), summary_style: 'title' as const,
-      ...(field.value === '' && { badge: { label: t('add'), tone: 'neutral' as const } }) })
+    const card = ({ id, field, summary }: typeof entries[number]) => ({ ...open(id, field.label, summary, id), summary_style: 'title' as const })
     // Airbnb's three settings lead, with the calendar that customizes them by date; the home's further rules follow.
     const leading = ['minimum-nights', 'maximum-nights', 'advance-notice']
     if (screen === 'availability') return {

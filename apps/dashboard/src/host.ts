@@ -44,7 +44,7 @@ export interface DashboardHost {
   /** Prints or saves an itinerary as a PDF, where the device can. */
   printItinerary?(itinerary: CatalogItinerary): void
   /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
-  loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
+  loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread' | 'has_today_work'>): void
   /** A write invalidates the named documents. The shell supplies a pane's scope. */
   changed?(scope?: DocumentChange): void
   /** A panel beside this screen saved: the screen redraws what the panel changed. Only a screen with a panel beside it is told. */
@@ -149,8 +149,8 @@ export function apiPath(path: string, origin: string) {
 export interface WorkspaceTabsDescription {
   presentation: DashboardPresentation
   navigation: { height: number; icon_size: number; gap: number; font_family: 'Poppins' | 'Jost'; font_size: number; font_weight: number; selected_font_weight: number
-    badge_size: number; badge_error_size: number; badge_offset_x: number; badge_offset_y: number; border_width: number; label: string; unread_label: string; unread_unavailable_label: string }
-  sections: Array<{ id: string; label: string; icon: string; to: string; indicator?: 'unread_conversations' }>
+    badge_size: number; badge_error_size: number; badge_offset_x: number; badge_offset_y: number; border_width: number; label: string; today_work_label: string; unread_label: string; unread_unavailable_label: string }
+  sections: Array<{ id: string; label: string; icon: string; to: string; indicator?: 'unread_conversations' | 'today_work' }>
 }
 
 /** The part of the server's workspace description the shell draws (`server/utils/workspace-description.ts`). */
@@ -178,6 +178,8 @@ export interface ShellProps {
   account?: { name: string; image: string | null }
   /** A conversation has something unread; `unavailable` when that could not be read. */
   unread?: boolean | 'unavailable'
+  /** Work of the reader's in this business is overdue or due today. */
+  todayWork?: boolean
   /** The person an administrator is signed in as. */
   impersonating?: string
   /** A background read of the shell failed while what it had is still on screen. */

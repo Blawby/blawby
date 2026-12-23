@@ -23,7 +23,7 @@ const navigationSchema = z.object({
   label: z.string().min(1), height: length, icon_size: length, gap: z.number().nonnegative(),
   font_family: z.enum(['Poppins', 'Jost']), font_size: length, font_weight: weight, selected_font_weight: weight,
   badge_size: length, badge_error_size: length, badge_offset_x: z.number().finite(), badge_offset_y: z.number().finite(),
-  border_width: z.number().finite().nonnegative(), unread_label: z.string().min(1), unread_unavailable_label: z.string().min(1),
+  border_width: z.number().finite().nonnegative(), today_work_label: z.string().min(1), unread_label: z.string().min(1), unread_unavailable_label: z.string().min(1),
 })
 
 /**
@@ -44,7 +44,7 @@ export const workspaceDescriptionSchema = z.object({
   presentation: dashboardPresentationSchema,
   navigation: navigationSchema,
   chrome: chromeSchema,
-  sections: z.array(z.object({ indicator: z.literal('unread_conversations').optional(), id: z.string().min(1), label: z.string().min(1), icon: z.string().min(1), symbol: z.string().min(1), to: z.string().startsWith('/dashboard/'), document: dashboardDocumentReferenceSchema })).min(1),
+  sections: z.array(z.object({ indicator: z.enum(['unread_conversations', 'today_work']).optional(), id: z.string().min(1), label: z.string().min(1), icon: z.string().min(1), symbol: z.string().min(1), to: z.string().startsWith('/dashboard/'), document: dashboardDocumentReferenceSchema })).min(1),
 })
 export type WorkspaceDescription = z.infer<typeof workspaceDescriptionSchema>
 
@@ -66,7 +66,7 @@ export function organizationLocationIndex<T>(organization: { vertical: string | 
  * appears in both without either keeping a list of its own.
  */
 export const SECTIONS = {
-  today: { icon: 'i-lucide-bookmark', symbol: 'bookmark' },
+  today: { icon: 'i-lucide-bookmark', symbol: 'bookmark', indicator: 'today_work' },
   calendar: { icon: 'i-lucide-calendar-days', symbol: 'calendar' },
   // Everything the organization offers, whatever its kind; Airbnb's Listings tab.
   catalog: { icon: 'i-lucide-layout-grid', symbol: 'square.grid.2x2' },
@@ -92,7 +92,7 @@ function navigation(locale: string): WorkspaceDescription['navigation'] {
   return { label: platformText(locale, 'cms.dashboard'), height: 60, icon_size: 22, gap: 4,
   font_family: 'Poppins', font_size: 11, font_weight: 400, selected_font_weight: 600,
   badge_size: 8, badge_error_size: 12, badge_offset_x: 4, badge_offset_y: -2, border_width: 1,
-    unread_label: platformText(locale, 'cms.unread'), unread_unavailable_label: platformText(locale, 'cms.unread_messages_could_not_be_loaded'),
+    today_work_label: platformText(locale, 'cms_metadata.today.due_today'), unread_label: platformText(locale, 'cms.unread'), unread_unavailable_label: platformText(locale, 'cms.unread_messages_could_not_be_loaded'),
   }
 }
 

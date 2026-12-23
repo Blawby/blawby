@@ -132,7 +132,7 @@ test('every way a member leaves clears their homes, tables and cleaning orders a
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 6)
 
     // The last owner is offered their own roles; Better Auth saves another role beside owner and refuses one without it.
-    const ownRow = async () => (await getOrganizationMembersData(env, { id: ORG, role: 'owner', vertical: 'lodging' }, 'owner', 'en')).members.find(member => member.isCurrentUser)!
+    const ownRow = async () => (await getOrganizationMembersData(env, { id: ORG, role: 'owner', vertical: 'lodging', timezone: 'UTC' }, 'owner', 'en')).members.find(member => member.isCurrentUser)!
     assert.ok((await ownRow()).roleChoices.some(choice => choice.value === 'owner'))
     const kept = await post('/organization/update-member-role', tokens.owner!, { organizationId: ORG, memberId: 'm-owner', role: ['owner', 'maintenance'] })
     assert.equal(kept.status, 200, await kept.clone().text())

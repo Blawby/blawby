@@ -84,11 +84,6 @@ function suggestedEnd(field: CatalogField, values: Record<string, string>): stri
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
-/** The last moment of a `YYYY-MM-DD` day where the reader's device is, as an instant. */
-function endOfLocalDay(day: string) {
-  const [year, month, date] = day.split('-').map(Number) as [number, number, number]
-  return new Date(year, month - 1, date, 23, 59, 59, 999).toISOString()
-}
 
 /**
  * Free words, Vue's `UInputTags` at `lg`: the chosen words sit inside the field as small chips, each with its own remove mark, and the text box
@@ -642,7 +637,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.slug_preview ? slugifyTitle(text) : field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' && !(field.allow_internal_path && isInternalRoute(cleaned)) ? new URL(cleaned).toString() : cleaned
-        if (field.submit?.format === 'local_end_of_day') return { key: field.key, section: field.section, value: value ? endOfLocalDay(value) : null }
         if (field.figure?.money) {
           const amount = enteredFigureAmount(field, value)
           const currency = field.figure.money.currency

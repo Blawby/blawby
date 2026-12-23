@@ -145,7 +145,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   const unavailable = () => new HTTPError({ statusCode: 404, message: 'This task cannot be changed that way' })
   const form = (title: string, saveLabel: string, fields: CatalogField[], method: 'POST' | 'PATCH', path: string, base?: Record<string, unknown>): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields, save_label: saveLabel, cancel_label: t('cancel'), back_to: here, desktop_cancel: true,
-    intro: { title: task.title, rows: [] }, commit: { kind: 'submit_request', path, method, return_to: here, ...base ? { base } : {} },
+    ...title === task.title ? {} : { intro: { title: task.title, rows: [] } }, commit: { kind: 'submit_request', path, method, return_to: here, ...base ? { base } : {} },
   })
   const note = (label: string): CatalogField => ({ key: 'note', label, kind: 'textarea', value: '', trim: true, optional: true, omit_empty: true, max_length: JOB_NOTES_MAX })
   const dismissLabel = task.dismiss?.label === 'Dismiss' ? t('dismiss') : t('skip')

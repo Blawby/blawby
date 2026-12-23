@@ -19,8 +19,8 @@ import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { initial } from '~/server/domain/guest-threads/presentation'
 import { bookingDues, ledgerStay, PAYMENT_TASK_KIND, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { formatMinorAmount } from '~/shared/prices'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
-import { viewerTimeZone } from '~/server/utils/request-scope'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isEndOfLocalDay, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
+import { viewerClock } from '~/server/utils/request-scope'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom } from '~/server/domain/stays'
@@ -151,22 +151,17 @@ async function presentToday(
     .map(welcome => [welcome.conversation_id!, welcome] as const))
 
   const event = input.presentation?.event ?? native?.event
-  const viewerZone = event ? viewerTimeZone(event) : null
   const today = (timezone: string) => localDateAt(now, timezone)
   const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
-  // An API read that does not say the viewer's zone (the released iOS app sends none) names the home's zone. The HTML page, which
-  // cannot carry it, does not, and a direct read with no request has no viewer.
-  const unknownViewerNamesZone = Boolean(event?.url.pathname.startsWith('/api/'))
-  // A time reads on the home's clock. Its zone is named, as people say it, to a viewer whose own clock reads differently.
-  const time = (instant: string, timezone: string) => {
-    const home = formatTimestamp(instant, locale, timezone, { hour: 'numeric', minute: '2-digit' })
-    const at = new Date(instant)
-    const sameClock = viewerZone ? formatTimestamp(instant, locale, viewerZone, { hour: 'numeric', minute: '2-digit' }) === home && localDateAt(at, viewerZone) === localDateAt(at, timezone) : !unknownViewerNamesZone
-    return sameClock ? home : formatTimestampWithZone(instant, locale, timezone, { hour: 'numeric', minute: '2-digit' })
-  }
+  const time = viewerClock(event, locale)
   const dayTime = (instant: string, timezone: string) => `${formatTimestamp(instant, locale, timezone, { weekday: 'short', month: 'short', day: 'numeric' })} · ${time(instant, timezone)}`
   const nights = (record: Pick<BookedRecordInRange, 'starts_at' | 'ends_at' | 'timezone'>) => formatCalendarRange(bookingDay(record.starts_at, record.timezone), bookingDay(record.ends_at, record.timezone), locale)
   const visitWhen = (instant: string, timezone: string) => range === 'today' ? time(instant, timezone) : dayTime(instant, timezone)
+  // A day with no time of its own: "Due today", "Overdue since Wed, Dec 9", "Due Wed, Dec 30".
+  const dueOn = (day: string, timezone: string) => {
+    if (day === today(timezone)) return platformText(locale, 'cms_metadata.today.due_today')
+    return platformText(locale, `cms_metadata.today.${day < today(timezone) ? 'overdue_since_date' : 'due_date'}`, { date: formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
+  }
   const recordPath = (bookingId: string, conversationId: string | null, seated: number) => bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null)
   const first = (name: string | null) => name?.trim().split(/\s+/)[0] || null
   // Who booked, in the business's word: a home's guests, a law firm's client or clients.
@@ -331,8 +326,9 @@ async function presentToday(
       if (!work.viewer_does || !listed) continue
       if (!work.title) throw new Error(`Task ${work.id} has no title`)
       const late = range === 'today' && day !== null && day < today(work.timezone)
+      const allDay = work.starts_at === null && work.due_at !== null && isEndOfLocalDay(work.due_at, work.timezone)
       add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late,
-        when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }) : at ? visitWhen(at, work.timezone) : null,
+        when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }) : allDay ? dueOn(day!, work.timezone) : at ? visitWhen(at, work.timezone) : null,
         image_url: picture('product', work.product_id), icon: 'i-lucide-list-checks', headline: work.title,
         line: available ? work.product_name : work.created_by_viewer ? platformText(locale, 'cms_metadata.today.added_by_you') : work.creator_name ? platformText(locale, 'cms_metadata.today.added_by_name', { name: first(work.creator_name)! }) : null,
         action: taskNextStep({ ...facts, kind: work.kind, claimable: available, closable: true, notes: work.notes }, locale), to: null, draft: null,
@@ -360,10 +356,9 @@ async function presentToday(
       // A repair: its person's card, which they close in one tap, and every repair for the people who manage the business.
       if (!work.viewer_does || !listed) continue
       if (!work.title) throw new Error(`Maintenance job ${work.id} has no title`)
-      const formatCalendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
       // The deadline is its due day, whichever day it starts.
       const dueDay = work.due_at ? localDateAt(new Date(work.due_at), work.timezone) : null
-      const due = dueDay === null ? null : dueDay === today(work.timezone) ? platformText(locale, 'cms_metadata.today.due_today') : dueDay < today(work.timezone) ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDay(dueDay) }) : platformText(locale, 'cms_metadata.today.due_date', { date: formatCalendarDay(dueDay) })
+      const due = dueDay === null ? null : dueOn(dueDay, work.timezone)
       const team = work.team_conversation_id
       add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late: dueDay !== null && dueDay < today(work.timezone),
         when: [platformText(locale, 'cms_metadata.registry.maintenance_17ccfa'), due].filter(Boolean).join(' · '),
@@ -585,16 +580,15 @@ const OVERDUE = 'overdue'
 
 /**
  * Sorts the cards into sections. "You have 2 reservations and 1 request" heads
- * today's arrivals, departures and jobs in time order, then requests; overdue
+ * today's arrivals, departures, stays and jobs in time order, then requests; overdue
  * cleans, tasks and payments follow together under "Overdue", oldest first;
  * then "You have 3 messages that didn’t send" and so on, each over its own
- * cards. A guest merely staying is listed but not counted, and setup is not
- * counted: a business with only setup left reads "Finish setting up to take
- * bookings".
+ * cards. Setup is not counted: a business with only setup left reads "Finish
+ * setting up to take bookings".
  */
 function todaySections(cards: Card[], range: Range, locale: string) {
   const section = (card: Card): string => card.late ? OVERDUE : card.noun
-  const count = (noun: Noun) => NOUNS[noun][range] ? cards.filter(card => !card.late && card.noun === noun && !card.id.startsWith('staying:')).length : 0
+  const count = (noun: Noun) => NOUNS[noun][range] ? cards.filter(card => !card.late && card.noun === noun).length : 0
   const present = SECTIONS.filter(noun => cards.some(card => section(card) === noun))
   const lead: string[] = present.filter(noun => HEADLINE.has(noun) && count(noun)).slice(0, 2)
   const groups: string[][] = [...(lead.length ? [lead] : []), ...(cards.some(card => card.late) ? [[OVERDUE]] : []),

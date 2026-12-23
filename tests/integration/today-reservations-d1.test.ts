@@ -37,6 +37,7 @@ import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
 import bookingRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import createTaskRoute from '../../server/api/organizations/[organization_id]/tasks/index.post.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
 import { execFileSync } from 'node:child_process'
@@ -108,6 +109,7 @@ async function boot(calendarInstant?: Date) {
   app.get('/api/dashboard/bookings/:booking_id', bookingRoute)
   app.get('/api/dashboard/bookings/calendar', calendarRoute)
   app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
+  app.post('/api/organizations/:organization_id/tasks', createTaskRoute)
   app.post('/api/organizations/:organization_id/tasks/:task_id/complete', completeTaskRoute)
   const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
     const headers = new Headers({ origin: 'https://proof.example' })
@@ -701,6 +703,10 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     const clean = `task:${await db.prepare("SELECT id FROM tasks WHERE kind = 'turnover' AND subject_id = ?").bind(stay.id).first('id')}`
     assert.deepEqual(await today('mia', noon(5)), [])
     assert.deepEqual(await today('mia', noon(6)), [clean])
+    // The guest staying the night before is a reservation the day lists, and its heading counts it.
+    const midstay = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: noon(5), document: true })
+    const { title, cards: staying } = await midstay.read(await db.batch(midstay.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+    assert.deepEqual([title, staying.map(card => card.id)], ['You have 1 reservation', [`staying:${stay.id}`]])
     // The host sees the guest leave, which is information; the clean is Mia's task, so the host has no dot.
     assert.deepEqual(await today(OWNER, noon(6), false), [`departure:${stay.id}`])
 
@@ -727,5 +733,38 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     // 5:30 PM in Los Angeles the evening before checkout is already the checkout's date in UTC.
     assert.deepEqual(await today(OWNER, localDateTimeToInstant(addLocalDays(day, 11), '17:30', ZONE)), [`booking:${request.id}`])
     assert.deepEqual([await today(OWNER, noon(13)), await today('hana', noon(13))], [[], []])
+  } finally { await runtime.dispose() }
+})
+
+test('a task due on a date is due at the end of that date where the task is, whatever clock the person adding it is on', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, app, token } = await boot()
+  try {
+    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
+      SELECT 'inn-east', organization_id, 'east', 'East site', status, 'Asia/Bangkok', opening_hours, created_at, updated_at FROM business_locations WHERE id = 'inn-site'`).run()
+    const request = async (path: string, device: string, body?: Record<string, unknown>) => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+        headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json', 'x-blawby-timezone': device } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.ok(response.ok, await response.clone().text())
+      return response.json()
+    }
+    const dotAt = async (now: number) => {
+      const plan = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: new Date(now), document: true })
+      return (await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).document?.has_today_work
+    }
+    for (const [device, zone, place] of [['Asia/Taipei', ZONE, {}], ['America/New_York', 'Asia/Bangkok', { location_id: 'inn-east' }]] as const) {
+      const day = localDateAt(new Date(), zone)
+      const starts = localDateTimeToInstant(day, '00:00', zone, 'compatible').getTime(), ends = localDateTimeToInstant(addLocalDays(day, 1), '00:00', zone, 'compatible').getTime()
+      const { task } = await request('/api/organizations/inn/tasks', device, { title: 'Order more candles', due_at: day, ...place, idempotency_key: `candles-${zone}` }) as { task: { id: string } }
+      assert.equal(await db.prepare('SELECT due_at FROM tasks WHERE id = ?').bind(task.id).first('due_at'), new Date(ends - 1).toISOString())
+      assert.deepEqual([await dotAt(starts - 1), await dotAt(starts), await dotAt(ends - 1)], [false, true, true])
+      const { cards } = await request('/api/dashboard/today?org=inn&range=today', device) as Today
+      assert.equal(cards.find(card => card.id === `task:${task.id}`)?.when, 'Due today')
+
+      // The time it was done is the task's own clock, named to a reader on another.
+      await request(`/api/organizations/inn/tasks/${task.id}/complete`, device, {})
+      const page = async (reader: string) => catalogScreenDocumentSchema.parse(await request(`/api/dashboard/catalog?${new URLSearchParams({ org: 'inn', document: 'true', view: 'tasks', leaf: 'task', task_id: task.id })}`, reader)).rows.find(row => row.id === 'summary')?.summary
+      assert.match(String(await page(device)), zone === ZONE ? /Done at \d+:\d\d\s[AP]M PT$/ : /Done at \d+:\d\d\s[AP]M Thailand Time$/)
+      assert.match(String(await page(zone)), /Done at \d+:\d\d\s[AP]M$/)
+    }
   } finally { await runtime.dispose() }
 })

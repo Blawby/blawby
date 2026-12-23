@@ -19,7 +19,8 @@ import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePh
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
 import { ownerPicture } from '~/server/notifications/hero'
 import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { viewerClock } from '~/server/utils/request-scope'
+import { addLocalDays, endOfLocalDay, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { BOOKING_RECORDS_SQL, bookingDay, type BookedRecord } from '~/server/domain/requests'
 import { guestGroup, type TodayItem } from '~/shared/dashboard-today'
@@ -1151,7 +1152,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     when = null
     error = null
     const status = ct(taskStatusLabelKey(row))
-    status_line = sameDay(row.closed_at!, now.toISOString()) ? ct('task_status_at_time', { status, time: time(row.closed_at!) }) : ct('task_status_on_date', { status, date: day(row.closed_at!) })
+    status_line = sameDay(row.closed_at!, now.toISOString()) ? ct('task_status_at_time', { status, time: viewerClock(viewer.principal.event, locale)(row.closed_at!, zone) }) : ct('task_status_on_date', { status, date: day(row.closed_at!) })
     detail = null
   }
   // A clean offered to the home's cleaners is held by its host until one of them accepts it.
@@ -1619,6 +1620,14 @@ function instant(value: unknown, field: string): string | null {
   return new Date(value as string).toISOString()
 }
 
+/** When a task is due, as sent: a calendar date, due by the end of it where the task is, or an instant, which is what the released iOS apps send. */
+const dueInput = (value: unknown) => typeof value === 'string' && isValidCalendarDate(value) ? value : instant(value, 'due_at')
+function dueInstant(due: string | null, startsAt: string | null, timezone: string): string | null {
+  const dueAt = due !== null && isValidCalendarDate(due) ? endOfLocalDay(due, timezone) : due
+  if (startsAt && dueAt && startsAt > dueAt) fail(422, 'INVALID_TASK_FIELD', 'starts_at must not be after due_at', 'starts_at')
+  return dueAt
+}
+
 /** Repair work goes to a maintenance member, or to an owner or admin. */
 const doesMaintenance = (role: string) => role.split(',').some(value => value.trim() === 'maintenance') || isOrganizationWideRole(role)
 
@@ -1689,8 +1698,7 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
   const key = text(body.idempotency_key, 'idempotency_key', 200, true)!
   const title = text(body.title, 'title', 200, true)!
   const notes = text(body.notes, 'notes', maintenance ? JOB_NOTES_MAX : TASK_NOTES_MAX)
-  const startsAt = instant(body.starts_at, 'starts_at'), dueAt = instant(body.due_at, 'due_at')
-  if (startsAt && dueAt && startsAt > dueAt) fail(422, 'INVALID_TASK_FIELD', 'starts_at must not be after due_at', 'starts_at')
+  const startsAt = instant(body.starts_at, 'starts_at'), due = dueInput(body.due_at)
   const actorId = viewer.principal.userId
   const productId = body.product_id ?? null, locationId = body.location_id ?? null
   const assignedMemberId = body.assigned_member_id ?? null
@@ -1712,7 +1720,7 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
   // One namespace per key, whatever the kind: a key reused for another kind replays or conflicts, never makes a second task.
   const dedupeKey = `custom:${organizationId}:${key}`
   const eventKey = creationDedupeKey('task', organizationId, key)
-  const requestHash = await creationRequestHash({ actorId, title, notes, startsAt, dueAt, productId, locationId, assignedMemberId, ...(claimRole ? { claim_role: claimRole } : {}),
+  const requestHash = await creationRequestHash({ actorId, title, notes, startsAt, dueAt: due, productId, locationId, assignedMemberId, ...(claimRole ? { claim_role: claimRole } : {}),
     ...(maintenance ? { kind, source_message_id: sourceMessageId } : {}) })
   const checkReplay = (record: ReturnType<typeof creationRecordOf>): string | null => {
     if (!record) return null
@@ -1754,10 +1762,11 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
   if (!organization) throw new Error(`Organization ${organizationId} is missing`)
   const id = crypto.randomUUID(), now = new Date().toISOString()
   const resolvedLocationId = place?.location_id ?? null
+  const timezone = place?.timezone ?? organization.timezone, dueAt = dueInstant(due, startsAt, timezone)
   const results = await executeBatch(db, [{
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, title, notes, assigned_member_id, claim_role, starts_at, due_at, timezone, status, dedupe_key, version, created_by_user_id, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 1, ?, ?, ?) ON CONFLICT (dedupe_key) DO NOTHING`,
-    params: [id, organizationId, kind, sourceMessageId === null ? null : 'message', sourceMessageId, productId, resolvedLocationId, title, notes, assigned, claimRole, startsAt, dueAt, place?.timezone ?? organization.timezone, dedupeKey, actorId, now, now],
+    params: [id, organizationId, kind, sourceMessageId === null ? null : 'message', sourceMessageId, productId, resolvedLocationId, title, notes, assigned, claimRole, startsAt, dueAt, timezone, dedupeKey, actorId, now, now],
   }, organizationEventQuery({ organizationId, locationId: resolvedLocationId, actorId, eventType: 'task.created', entityType: 'task', entityId: id,
     dedupeKey: eventKey, metadata: { kind, request_hash: requestHash }, onlyIfPreviousChangedOneRow: true,
     afterState: { title, assigned_member_id: assigned, starts_at: startsAt, due_at: dueAt },
@@ -1816,8 +1825,7 @@ export async function updateTask(db: DbClient, viewer: TaskViewer, taskId: strin
   const assigned = touchesAssignee ? await readTaskAssignee(db, viewer.principal.organizationId, body, current.kind === 'maintenance') : current.assigned_member_id
   if (assigned === null && isJobTask(current)) fail(422, 'JOB_ASSIGNEE_REQUIRED', 'A job always has someone doing it: choose a member', 'assigned_member_id')
   const startsAt = body.starts_at === undefined ? current.starts_at : instant(body.starts_at, 'starts_at')
-  const dueAt = body.due_at === undefined ? current.due_at : instant(body.due_at, 'due_at')
-  if (startsAt && dueAt && startsAt > dueAt) fail(422, 'INVALID_TASK_FIELD', 'starts_at must not be after due_at', 'starts_at')
+  const dueAt = dueInstant(body.due_at === undefined ? current.due_at : dueInput(body.due_at), startsAt, current.timezone)
   const notes = body.notes === undefined ? current.notes : text(body.notes, 'notes', isJobTask(current) ? JOB_NOTES_MAX : 5000)
   const title = body.title === undefined ? current.title : current.kind === 'custom' || current.kind === 'maintenance' ? text(body.title, 'title', 200, true) : fail(422, 'INVALID_TASK_FIELD', 'This task takes its title from what it is about', 'title')
   const after = { assigned_member_id: assigned, starts_at: startsAt, due_at: dueAt, notes, title }

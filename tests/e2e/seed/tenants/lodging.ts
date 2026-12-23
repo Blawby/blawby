@@ -75,7 +75,8 @@ function coveCabinNightlyPrice(cabin: string) {
 /** Direct stays spread across the opening Calendar range, including homes below the first screen. */
 async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
   const today = localDateAt(new Date(), tenant.timezone)
-  const reservations = [
+  // `paid` is what the host recorded against the stay, by how many days ago it came in: a deposit last month and its balance today.
+  const reservations: Array<{ cabin: string; arrival: number; nights: number; guest: string; email?: string; paid?: Array<{ days_ago: number; amount_minor: number }> }> = [
     { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },
     { cabin: '01', arrival: 8, nights: 2, guest: 'Iris Tan' },
     { cabin: '05', arrival: -1, nights: 3, guest: 'Demo Guest', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
@@ -84,11 +85,11 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
     { cabin: '04', arrival: 18, nights: 5, guest: 'Mina Lee' },
     { cabin: '06', arrival: 12, nights: 3, guest: 'Luca Reed' },
     { cabin: '08', arrival: 1, nights: 2, guest: 'Theo Lim' },
-    { cabin: '11', arrival: 6, nights: 4, guest: 'Bea Wong' },
-    { cabin: '13', arrival: 5, nights: 5, guest: 'Sara Iqbal' },
+    { cabin: '11', arrival: 6, nights: 4, guest: 'Bea Wong', paid: [{ days_ago: 0, amount_minor: 920_000 }] },
+    { cabin: '13', arrival: 5, nights: 5, guest: 'Sara Iqbal', paid: [{ days_ago: 35, amount_minor: 510_000 }, { days_ago: 0, amount_minor: 765_000 }] },
     { cabin: '16', arrival: 17, nights: 3, guest: 'Hana Mori' },
     { cabin: '19', arrival: 10, nights: 3, guest: 'Lin Chen' },
-    { cabin: '22', arrival: 7, nights: 3, guest: 'Owen Price' },
+    { cabin: '22', arrival: 7, nights: 3, guest: 'Owen Price', paid: [{ days_ago: 65, amount_minor: 690_000 }] },
     { cabin: '25', arrival: 20, nights: 4, guest: 'Leah Chen' },
     { cabin: '28', arrival: 0, nights: 5, guest: 'Maya Das' },
     { cabin: '30', arrival: 14, nights: 4, guest: 'Nina Cruz' },
@@ -102,14 +103,17 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
     { cabin: '60', arrival: 8, nights: 3, guest: 'Nadia Aziz' },
     { cabin: '64', arrival: 2, nights: 3, guest: 'June Park' },
   ]
-  for (const { cabin, arrival, nights, guest, email } of reservations) {
+  for (const { cabin, arrival, nights, guest, email, paid = [] } of reservations) {
     const product = tenant.products[`cabin-${cabin}`]
     if (!product) throw new Error(`The Cove Cabins fixture is missing Cabin ${cabin}`)
     const check_in_date = addLocalDays(today, arrival)
-    await tool('create_product_booking', {
+    const { booking_id } = await tool<{ booking_id: string }>('create_product_booking', {
       product_id: product.id, check_in_date, check_out_date: addLocalDays(check_in_date, nights),
       guest_name: guest, ...(email ? { guest_email: email } : {}), adults: 2, children: 0, infants: 0, total_minor: coveCabinNightlyPrice(cabin) * nights,
       idempotency_key: `seed-cabin-${cabin}-${check_in_date}`,
     })
+    for (const { days_ago, amount_minor } of paid) {
+      await tool('record_stay_payment', { booking_id, amount_minor, method: 'bank_transfer', paid_on: addLocalDays(today, -days_ago), idempotency_key: `seed-payment-${cabin}-${days_ago}` })
+    }
   }
 }

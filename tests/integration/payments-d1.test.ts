@@ -3138,7 +3138,7 @@ test('a month whose refunds exceed what it took falls below the earnings chart\'
   const report = performance.read(await executeBatch(db, performance.queries), ORG)
   assert.deepEqual(report.months.filter(month => month.total).map(month => [month.month, month.paid, month.refunded, month.total]), [['2026-02', 30000, 0, 30000], ['2026-03', 10000, 25000, -15000]])
   assert.deepEqual(report.items.map(item => [item.title, item.paid]), [['Garden flat', -15000]])
-  const chart = monthsChart(report.months.map(row => ({ month: row.month, parts: earningsParts(row) })), { locale: 'en-US', currency: 'USD', selected: '2026-03', label: 'Earnings by month', hidden: 'hidden',
+  const chart = monthsChart(report.months.map(row => ({ month: row.month, parts: earningsParts(row) })), { locale: 'en-US', currency: 'USD', current: '2026-03', selected: '2026-03', label: 'Earnings by month', hidden: 'hidden',
    previous_label: 'Previous', next_label: 'Next', open: month => ({ to: month, document: { kind: 'catalog_screen' as const, endpoint: `/api/${month}` } }) })
     assert.equal(chart.zero, 66.66666666666666)
   assert.deepEqual(chart.ticks, ['$300', '$150', '$0', '-$150'])

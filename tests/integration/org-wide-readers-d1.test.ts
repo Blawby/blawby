@@ -274,7 +274,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     }
     type Report = { months: Array<{ month: string; paid: number; refunded: number; channels: number; upcoming: number; total: number }> }
     type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string; total?: boolean }>; details?: Array<{ rows: Array<{ label: string; value: string }> }>; switch_link?: { value: boolean; to: string }
-      chart?: { bars: Array<{ label: string; spoken: string; segments: Array<{ height: number; light: string; dark: string }> }>; lines?: Array<{ label: string; points: Array<number | null> }> } }> }
+      chart?: { previous_to?: string; next_to?: string; bars: Array<{ label: string; spoken: string; segments: Array<{ height: number; light: string; dark: string }> }>; lines?: Array<{ label: string; points: Array<number | null> }> } }> }
     const performance = async (month: string, future: boolean) => {
       const [api, screen] = [await read(`/api/dashboard/payments?org=org-a&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`, owner),
         await read(catalog(`view=earnings&leaf=performance&month=${month}${future ? '&future=true' : ''}`), owner)]
@@ -287,7 +287,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     // The month's total, its bar and its line in the comparison are the report's total, Airbnb included.
     assert.equal(march.month.columns!.find(column => column.total)!.value, '$700.00')
     assert.equal(march.year.chart!.bars[2]!.spoken, 'Mar $700.00')
-    assert.deepEqual(march.month.columns, [{ label: 'Paid', value: '$200.00', ...pick(march.month.columns![0]!) }, { label: 'Airbnb reservations', value: '$500.00', ...pick(march.month.columns![1]!) }, { label: 'Total', value: '$700.00', total: true }])
+    assert.deepEqual(march.month.columns, [{ label: 'Paid', value: '$200.00', ...pick(march.month.columns![0]!) }, { label: 'Airbnb reservations', value: '$500.00', ...pick(march.month.columns![1]!) }, { label: 'Total (USD)', value: '$700.00', total: true }])
     // The month's bar stacks those two sources in their rows' colours.
     assert.deepEqual(march.year.chart!.bars[2]!.segments.map(({ light, dark }) => ({ light, dark })), march.month.columns!.slice(0, 2).map(pick))
     assert.notDeepEqual(pick(march.month.columns![0]!), pick(march.month.columns![1]!))
@@ -304,11 +304,14 @@ test('a member whose role reaches only their own work is refused the workspace-w
     assert.equal(later.month.columns!.find(column => column.total)!.value, 'Not yet reported')
     assert.equal(later.year.chart!.bars[5]!.spoken, 'Jun Future value hidden')
     assert.equal(later.comparison.chart!.lines!.find(line => line.label === '2099')!.points[5], null)
-    assert.deepEqual(later.comparison.switch_link, { label: 'Display future earnings', value: false, to: '/dashboard/org-a/earnings/performance?month=2099-06&year=2099&future=true' })
+    assert.deepEqual(later.comparison.switch_link, { label: 'Display future earnings', hint: 'Includes confirmed bookings only.', value: false, to: '/dashboard/org-a/earnings/performance?month=2099-06&future=true' })
+    // The month's own arrows step over the year's end.
+    const january = (await performance('2026-01', false)).year.chart!
+    assert.deepEqual([january.previous_to, january.next_to], ['/dashboard/org-a/earnings/performance?month=2025-12', '/dashboard/org-a/earnings/performance?month=2026-02'])
     const shownLater = await performance('2099-06', true)
     assert.equal(shownLater.month.columns!.find(column => column.total)!.value, '$800.00')
     assert.equal(shownLater.year.chart!.bars[5]!.spoken, 'Jun $800.00')
-    assert.deepEqual(shownLater.month.columns!.map(({ label, value, total }) => ({ label, value, ...(total ? { total } : {}) })), [{ label: 'Paid', value: '$0.00' }, { label: 'Upcoming', value: '$800.00' }, { label: 'Total', value: '$800.00', total: true }])
+    assert.deepEqual(shownLater.month.columns!.map(({ label, value, total }) => ({ label, value, ...(total ? { total } : {}) })), [{ label: 'Paid', value: '$0.00' }, { label: 'Upcoming', value: '$800.00' }, { label: 'Total (USD)', value: '$800.00', total: true }])
     assert.equal(shownLater.comparison.columns![0]!.value, '$800.00')
     assert.equal(shownLater.comparison.switch_link!.value, true)
     // The Earnings landing has no switch: it shows the month as Performance does with it off.
@@ -317,7 +320,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
       assert.equal(response.status, 200)
       return { screen: response.body, card: (response.body as unknown as Screen).cards.find(card => card.id === 'performance')! }
     }
-    assert.deepEqual((await landing('2026-03')).card.columns!.map(({ label, value, total }) => [label, value, total]), [['Payments received', '$200.00', undefined], ['Refunds', '$0.00', undefined], ['Airbnb reservations', '$500.00', undefined], ['Total (USD)', '$700.00', true]])
+    assert.deepEqual((await landing('2026-03')).card.columns!.map(({ label, value }) => [label, value]), [['Paid', '$200.00'], ['Airbnb reservations', '$500.00']])
     const laterLanding = await landing('2099-06')
     assert.equal(JSON.stringify(laterLanding.screen).includes('$800.00'), false)
     assert.equal(laterLanding.card.value, 'Not yet reported')

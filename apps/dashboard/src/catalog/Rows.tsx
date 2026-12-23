@@ -173,8 +173,6 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       {row.photos?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
           style={{ width: 96, height: 96, borderRadius: 8, backgroundColor: ink.muted }} />)}</View> : null}
-      {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
-        <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}
     {endValue !== undefined || row.value_detail && !valueCard ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
       {endValue !== undefined ? <Text style={valueCard ? { ...valueCardFigure, color: ink.text } : { color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], fontWeight: '600' as const }}>{endValue}</Text> : null}

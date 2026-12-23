@@ -222,6 +222,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(detail.getByRole('heading', { name: 'Attorney', exact: true })).toBeVisible()
     await expect(detail.getByText('Assigned attorney', { exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveCount(0)
+    await memberPage.setViewportSize({ width: 375, height: 812 })
+    await memberPage.screenshot({ animations: 'disabled', path: testInfo.outputPath('menu-parity-consultation-record-375.png') })
+    await memberPage.setViewportSize({ width: 390, height: 844 })
     await dismissPreviewToolbar(page)
     await page.setViewportSize({ width: 390, height: 844 })
     const initialReservationReads: string[] = []

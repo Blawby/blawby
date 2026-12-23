@@ -124,8 +124,8 @@ const chartPercent = z.number().check(z.gte(0)).check(z.lte(100))
  */
 const catalogChartSchema = z.object({
   height: z.number().check(z.positive()), gap: z.number().check(z.nonnegative()), label: z.optional(z.string()), ticks: z.optional(z.array(z.string())),
-  /** On a narrow screen a full chart shows five bars around the selected one, with buttons opening the bar before and after. */
-  previous_label: z.optional(z.string()), next_label: z.optional(z.string()),
+  /** The buttons under a full chart opening the period before and after the selected one; on a narrow screen it shows five bars around that one. */
+  previous_label: z.optional(z.string()), next_label: z.optional(z.string()), previous_to: z.optional(z.string()), next_to: z.optional(z.string()),
   /** Where zero sits, as a percent of the height from the top, when a bar goes below it; each bar's `height` rises from there and its `below` falls from it. */
   zero: z.optional(chartPercent),
   bars: z.array(z.object({
@@ -201,7 +201,7 @@ const catalogRowSchema = z.object({
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile'])), image_size: z.optional(z.number().check(z.positive())),
   /** Parts of a card opened by their label, each its rows and then the screen behind them. */
   details: z.optional(z.array(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })), link: z.optional(z.object({ label: z.string(), to: z.string() })) }))),
-  switch_link: z.optional(z.object({ label: z.string(), value: z.boolean(), to: z.string() })),
+  switch_link: z.optional(z.object({ label: z.string(), hint: z.optional(z.string()), value: z.boolean(), to: z.string() })),
   leading_icon: z.optional(z.literal(true)),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
   avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())), photo_summary: z.optional(z.string()),
@@ -209,8 +209,6 @@ const catalogRowSchema = z.object({
   avatar_mark: z.optional(z.object({ url: z.string(), label: z.string() })), avatar_more: z.optional(z.object({ text: z.string(), label: z.string() })),
   /** A legend dot before the label, the colour of the row's part of the screen's chart in each scheme. */
   swatch: z.optional(z.object({ light: z.string(), dark: z.string() })),
-  /** The row's part of its group's whole, 0 to 100, drawn as a bar under its words. */
-  share: z.optional(z.number().check(z.gte(0)).check(z.lte(100))),
   remove: z.optional(z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema })), badge: z.optional(catalogBadgeSchema), authorization: z.optional(z.string()), group: z.optional(z.string()), plan: z.optional(z.nullable(z.string())),
   native: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
   kind_options: z.optional(z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() }))),

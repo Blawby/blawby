@@ -21,6 +21,13 @@ const above = (period: Period) => positive(period).reduce((sum, part) => sum + p
 const below = (period: Period) => -(period.parts ?? []).filter(part => part.amount < 0).reduce((sum, part) => sum + part.amount, 0)
 const net = (period: Period) => (period.parts ?? []).reduce((sum, part) => sum + part.amount, 0)
 
+export const shiftMonth = (month: string, by: number) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1)).toISOString().slice(0, 7)
+/** The months before and after the chosen one, through the end of the business's year now: stepping past either end of a chart opens the next year's. */
+const steps = (selected: string, current: string, open: (month: string) => { to: string }) => {
+  const next = shiftMonth(selected, 1)
+  return { previous_to: open(shiftMonth(selected, -1)).to, ...(next.slice(0, 4) <= current.slice(0, 4) ? { next_to: open(next).to } : {}) }
+}
+
 /**
  * Each period against the chart's range, as Vue's: what came in rises from zero split into its sources, each a step of the business's accent, and what went out
  * (refunds beyond the period's payments) falls below zero in the full accent. Zero sits at the bottom until a period goes below it.
@@ -58,7 +65,7 @@ export function monthsChart(periods: Period[], { locale, currency, current, sele
   const range = top - bottom
   const compact = (amount: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 0 })
     .format(Math.sign(amount) * Number(minorAmountToMajor(Math.abs(Math.round(amount)), currency as CurrencyCode)))
-  return { height: 224, gap: 8, label, previous_label, next_label, ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact), ...(drawn.zero === undefined ? {} : { zero: drawn.zero }),
+  return { height: 224, gap: 8, label, previous_label, next_label, ...steps(selected, current, open), ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact), ...(drawn.zero === undefined ? {} : { zero: drawn.zero }),
     bars: drawn.bars.map((bar, index) => {
       const period = periods[index]!
       const date = `${period.month}-01`
@@ -82,7 +89,7 @@ export function comparisonChart(current: { label: string; months: Array<{ month:
   const percent = (value: number | null) => value === null ? null : (value - bottom) / range * 100
   const compact = (amount: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 0 })
     .format(Math.sign(amount) * Number(minorAmountToMajor(Math.abs(Math.round(amount)), currency as CurrencyCode)))
-  return { height: 224, gap: 8, label, previous_label, next_label, ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact),
+  return { height: 224, gap: 8, label, previous_label, next_label, ...steps(selected, now, open), ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact),
     bars: current.months.map(row => {
       const name = formatCalendarDate(`${row.month}-01`, locale, { month: 'short' })
       return { height: 0, segments: [], label: name, spoken: name, ...(row.month === selected ? { selected: true as const } : {}), ...(row.month > now ? { muted: true as const } : {}), ...open(row.month) }

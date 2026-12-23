@@ -189,14 +189,14 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
     {chart.bars.map((bar, index) => <View key={index} style={{ flex: 1, height: '100%' }}>{column(bar)}</View>)}
   </View>
   const LABEL = 32
-  // Too narrow for every bar's label, the chart shows five around the selected bar, as Vue's did below 640 px, and steps to the bar before or after it.
+  // Too narrow for every bar's label, the chart shows five around the selected bar, as Vue's did below 640 px.
   const chosen = Math.max(0, chart.bars.findIndex(bar => bar.selected))
   const narrow = width > 0 && width < chart.bars.length * 40 && chart.bars.length > 5
   const first = narrow ? Math.max(0, Math.min(chart.bars.length - 5, chosen - 3)) : 0
   const shown = narrow ? chart.bars.slice(first, first + 5) : chart.bars
-  const step = (bar: NonNullable<CatalogRow['chart']>['bars'][number] | undefined, label: string | undefined, Glyph: typeof ChevronLeft) =>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={!bar?.to} {...(bar?.to ? link(bar.to, () => go(bar.to!)) : {})} style={{ padding: 8 }}>
-      <Glyph size={20} color={!bar?.to ? ink.disabled : ink.text} /></Pressable>
+  const step = (to: string | undefined, label: string | undefined, Glyph: typeof ChevronLeft) =>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={!to} {...(to ? link(to, () => go(to)) : {})} style={{ padding: 8 }}>
+      <Glyph size={20} color={!to ? ink.disabled : ink.text} /></Pressable>
   return <View onLayout={event => setWidth(event.nativeEvent.layout.width)}><View style={{ flexDirection: 'row', gap: 12 }}>
     <View role="group" aria-label={chart.label} style={{ flex: 1, flexDirection: 'row', height: chart.height, gap: chart.gap }}>
       {/* A comparison's lines run over the shown periods' columns, from each period's middle; a period still to come breaks its line. */}
@@ -220,9 +220,9 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
       {chart.ticks.map((tick, index) => <Text key={index} style={{ color: ink.secondary, fontSize: 12 }}>{tick}</Text>)}
     </View> : null}
   </View>
-    {narrow ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-      {step(chart.bars[chosen - 1], chart.previous_label, ChevronLeft)}{step(chart.bars[chosen + 1], chart.next_label, ChevronRight)}
-    </View> : null}
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      {step(chart.previous_to, chart.previous_label, ChevronLeft)}{step(chart.next_to, chart.next_label, ChevronRight)}
+    </View>
   </View>
 }
 
@@ -346,7 +346,7 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
         {/* A figure card ends in its value in large type, as Airbnb's Menu Earnings. */}
         {card.value && card.value_style === 'figure' ? <Figure testID={`dashboard-menu-${card.id}-figure`} style={{ marginTop: 'auto', color: ink.text, fontSize: 32, lineHeight: 40, fontWeight: '700' as const }}>{card.value}</Figure> : null}
         {card.details?.map(details => <CardDetails key={details.label} details={details} ink={ink} dark={dark} go={go} />)}
-        {card.switch_link ? <ToggleRow label={card.switch_link.label} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
+        {card.switch_link ? <ToggleRow label={card.switch_link.label} hint={card.switch_link.hint} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
       </>
       // A card that opens nothing is not a button, so a chart's own bars inside it stay pressable.
       return card.to || card.dialog ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav} style={box}>{content}</Pressable>

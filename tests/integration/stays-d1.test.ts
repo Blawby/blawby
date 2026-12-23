@@ -2500,7 +2500,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     // The landing draws the year's months, each opening itself, and the chosen one's money in and out; it lists no payments.
     const landing = await screen(earningsScreenEndpoint(ORG, 'index', paidOn))
     const [card] = landing.cards!
-    assert.deepEqual([card!.value, card!.columns!.map(column => [column.label, column.value]), card!.to], ['$5,750.00', [['Payments received', '$5,850.00'], ['Refunds', '-$100.00'], ['Total (USD)', '$5,750.00']], `/dashboard/${ORG}/earnings/performance?month=${paidOn.month}`])
+    assert.deepEqual([card!.value, card!.columns!.map(column => [column.label, column.value]), card!.to], ['$5,750.00', [['Paid', '$5,750.00']], `/dashboard/${ORG}/earnings/performance?month=${paidOn.month}`])
     assert.deepEqual(card!.chart!.bars.map(bar => bar.to), Array.from({ length: 12 }, (_, index) => `/dashboard/${ORG}/earnings?month=${paidOn.year}-${String(index + 1).padStart(2, '0')}`))
     assert.deepEqual(card!.chart!.bars.filter(bar => bar.selected).map(bar => bar.spoken), ['Oct $5,750.00'])
     assert.deepEqual(landing.rows.filter(row => row.group !== 'help').map(row => [row.id, row.summary]), [['payments', undefined], ['booking-value', undefined], ['transactions', undefined], ['refunds', undefined]])
@@ -2511,8 +2511,8 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       VALUES (?, ?, ?, ?, 'USD', 'cash', ?, 'payment', ?, ?)`).bind(id, ORG, saved.booking_id, amount, NOW.slice(0, 10), id, OWNER).run()
     const performance = await screen(earningsScreenEndpoint(ORG, 'performance', paidOn))
     assert.deepEqual(performance.cards!.find(card => card.id === 'selected-month')!.details![1]!.rows.map(row => [row.label, row.value]), [['Payments', '4'], ['Average payment', '$1,437.50']])
-    assert.deepEqual(performance.rows.filter(row => row.group === 'items').map(row => [row.label, row.value, row.value_detail]), [['Villa', '$5,300.00', '92.2%'], ['Lodge', '$450.00', '7.8%']])
-    assert.deepEqual(performance.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$5,750.00'], ['Total', '$5,750.00']])
+    assert.deepEqual(performance.rows.filter(row => row.group === 'items' && !row.footnote).map(row => [row.label, row.value, row.summary]), [['Villa', '$5,300.00', '92.2%'], ['Lodge', '$450.00', '7.8%']])
+    assert.deepEqual(performance.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$5,750.00'], ['Total (USD)', '$5,750.00']])
     // Only money that is counted is averaged: a refund of an earlier month's rent and a month given back are not. A refund naming no month cannot say which of its booking's receipts it returned, so both of the cabin's stay counted.
     await db.batch([
       ...([['month-in', saved.booking_id, 5000, first], ['month-back', saved.booking_id, -5000, first], ['rest', saved.booking_id, 20000, null],
@@ -2522,9 +2522,9 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     ])
     const netted = await screen(earningsScreenEndpoint(ORG, 'performance', paidOn))
     assert.deepEqual(netted.cards!.find(card => card.id === 'selected-month')!.details![1]!.rows.map(row => [row.label, row.value]), [['Payments', '6'], ['Average payment', '$991.67']])
-    assert.deepEqual(netted.rows.filter(row => row.group === 'items').map(row => [row.label, row.value, row.value_detail]),
+    assert.deepEqual(netted.rows.filter(row => row.group === 'items' && !row.footnote).map(row => [row.label, row.value, row.summary]),
       [['Villa', '$5,300.00', '96.4%'], ['Cabin', '$200.00', '3.6%'], ['Lodge', '-$1,350.00', undefined]])
-    assert.deepEqual(netted.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$4,150.00'], ['Total', '$4,150.00']])
+    assert.deepEqual(netted.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$4,150.00'], ['Total (USD)', '$4,150.00']])
     const approvalFor = async (action: string) => (await screen(earningsScreenEndpoint(ORG, 'refund-approval', { id: `approve-${action}` }))).rows.find(row => row.id === 'subject')?.value
     assert.equal(await approvalFor('refund'), month(second, third))
     // Cancelling gives back every month, so it names the lease: the day it began and no checkout.

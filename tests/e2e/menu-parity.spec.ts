@@ -704,7 +704,7 @@ test('earnings performance expands the selected month and preserves the future e
     expect(response!.headers()['x-d1-batch-count']).toBe('1')
     const card = page.getByTestId('dashboard-menu-selected-month')
     // With future earnings off, nothing still to come is shown.
-    for (const label of ['Paid', 'Total']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    for (const label of ['Paid', `Total (${tenant.currency})`]) await expect(card.getByText(label, { exact: true })).toBeVisible()
     await expect(card.getByText('Upcoming', { exact: true })).toHaveCount(0)
     const breakdown = card.getByRole('button', { name: 'Paid breakdown' })
     await expect(breakdown).toHaveAttribute('aria-expanded', 'false')
@@ -725,6 +725,9 @@ test('earnings performance expands the selected month and preserves the future e
     await expect(card.getByText('Upcoming', { exact: true })).toBeVisible()
     await page.getByTestId('dashboard-menu-comparison').scrollIntoViewIfNeeded()
     await picture(page, info, `earnings-${vertical}-comparison`)
+    await page.goto(`/dashboard/${tenant.slug}/earnings/transactions`)
+    await expect(page.getByText('Last 12 months', { exact: true }).filter({ visible: true })).toBeVisible()
+    await picture(page, info, `transactions-${vertical}`)
     // contract/1.9.6-74: MenuInsights.swift uses this exact performance query.
     const native = await page.request.get(`/api/dashboard/payments?org=${tenant.slug}&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`)
     expect(native.status()).toBe(200)
@@ -789,6 +792,10 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
       VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 123400, 0, '${paidAt}', '${paidAt}'),
         ('${fixture}-abandoned', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 0, 0, '${paidAt}', '${paidAt}')`)
+    // A card payment for a seeded stay, so its payment and refund form name the guest, the home and the days.
+    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
+      SELECT '${fixture}-stay', organization_id, 'acct_menu_parity', 0, 'booking', id, currency, total_minor, '{"title":"Cove Cabin 25"}', total_minor, 0, '${paidAt}', '${paidAt}'
+        FROM bookings WHERE organization_id = '${tenant.organizationId}' AND product_id = '${tenant.products['cabin-25']!.id}'`)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.goto(`/dashboard/${tenant.slug}/earnings/performance?month=${month}`)
     await page.getByRole('button', { name: 'Paid breakdown' }).click()
@@ -801,8 +808,15 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     // A checkout that charged nothing and never became a booking (no subject) is not a transaction.
     await expect(page.getByTestId(`catalog-${fixture}-abandoned`)).toHaveCount(0)
     await picture(page, info, 'row-07-transactions-local-day')
+    await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
+    const refund = visibleRow(page, `${fixture}-stay-refund`)
+    await expect(refund).toBeVisible()
+    await picture(page, info, 'payment')
+    await refund.click()
+    await expect(page.getByText(/can be refunded/)).toBeVisible()
+    await picture(page, info, 'refund-form')
   } finally {
-    try { sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned')`) } finally { await release() }
+    try { sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`) } finally { await release() }
   }
 })
 

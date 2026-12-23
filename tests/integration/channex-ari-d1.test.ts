@@ -4,7 +4,7 @@ import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, setStayUnit, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, setStayUnit, syncStayCalendar, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
@@ -89,7 +89,9 @@ class FakeChannex {
       this.calendarReads.push(url.searchParams.get('listing_id')!)
       if (this.calendarFailure) return Response.json({ errors: { detail: 'Calendar unavailable' } }, { status: 502 })
       const from = url.searchParams.get('date_from')!
-      return Response.json({ data: { calendar: { listing_id: url.searchParams.get('listing_id'), start_date: from, end_date: url.searchParams.get('date_to'), days: Array.from({ length: 500 }, (_, offset) => {
+      const to = url.searchParams.get('date_to')!
+      const count = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1
+      return Response.json({ data: { calendar: { listing_id: url.searchParams.get('listing_id'), start_date: from, end_date: to, days: Array.from({ length: count }, (_, offset) => {
         const date = new Date(Date.parse(`${from}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10)
         return { date, availability: this.airbnbUnavailable.has(date) ? 'unavailable' : 'available', daily_price: 150, min_nights: 2, max_nights: 700, closed_to_arrival: false, closed_to_departure: false, ...this.airbnbCalendar.get(date) }
       }) } } })
@@ -344,6 +346,33 @@ test('explicit reopening repairs a remote stop-sell and later nights wait for ro
     assert.equal(inventory[day(500)], undefined)
   } finally {
     mock.timers.setTime(NOW)
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test('an Airbnb block reads unavailable and an explicit full sync resends nights with unchanged receipts', async () => {
+  const { runtime, db, env, connected } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const from = day(2), to = day(4)
+    channex.airbnbUnavailable.add(from)
+    const home = await readHomeCalendar(db, manager, { productId: connected, from, to }, env)
+    assert.deepEqual(home.nights.map(night => night.available), [false, true])
+
+    const mapping = { property_id: 'prop-1', room_type_id: 'room-1', rate_plan_id: 'rate-1' }
+    const night = (calls: ReturnType<FakeChannex['take']>, kind: '/restrictions' | '/availability') =>
+      byNight(calls.filter(call => call.path === kind).flatMap(call => call.values)).get(from)
+    assert.equal((await syncStayCalendar(db, env, manager, connected, mapping)).state, 'pushed')
+    assert.equal(night(channex.take(), '/restrictions')?.stop_sell, false)
+    assert.equal((await syncStayCalendar(db, env, manager, connected, mapping, true)).state, 'pushed')
+    const resent = channex.take()
+    assert.equal(night(resent, '/restrictions')?.stop_sell, false)
+    assert.equal(night(resent, '/availability')?.availability, 1)
+    assert.equal(byNight(resent.filter(call => call.path === '/availability').flatMap(call => call.values)).size, 500)
+  } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()
   }

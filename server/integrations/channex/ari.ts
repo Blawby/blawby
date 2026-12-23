@@ -1,5 +1,5 @@
 import { AIRBNB_MAPPINGS } from './listing-mappings'
-import { execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { StayHome, StayNight } from '~/server/domain/stays'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { channexAccount, channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
@@ -99,7 +99,7 @@ export async function readChannexInventory(env: ChannexEnv, mapping: ChannexMapp
   const query = new URLSearchParams({ 'filter[property_id]': mapping.property_id, 'filter[date][gte]': from, 'filter[date][lte]': to })
   const inventoryId = kind === 'availability' ? mapping.room_type_id : mapping.rate_plan_id
   // Channex's computed stop_sell is true when no rooms remain. Read the manual restriction to verify the value we sent.
-  if (kind === 'restrictions') query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell_manual')
+  if (kind === 'restrictions') query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell_manual,stop_sell')
   const result = await channexRequest(channexAccount(env, mapping.property_id), `/${kind}?${query}`)
   const inventory = object(result.data, kind)[inventoryId]
   return inventory === undefined ? {} : object(inventory, `${kind} for ${inventoryId}`)
@@ -318,12 +318,12 @@ export async function pushStayNights(db: DbClient, env: ChannexEnv & GuestInboxP
 /**
  * Every night of the calendar ahead to the property the home is mapped to,
  * whether or not the mapping is enabled yet: an import's full sync, before the
- * listing syncs, and the full sync of a home that syncs again. What Channex
- * last confirmed stays in the outbox so only changed fields are sent.
+ * listing syncs, and the full sync of a home that syncs again. An explicit
+ * resend clears the previous receipts and publishes all 500 nights.
  */
-export async function pushStayCalendar(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: ChannexMapping, read: StayNightReader): Promise<ChannelPush> {
+export async function pushStayCalendar(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: ChannexMapping, read: StayNightReader, republish = false): Promise<ChannelPush> {
   const from = today(home.timezone)
-  const outcome = await queueAndDeliver(db, env, organizationId, home, mapping, calendarDates(from), read, 'calendar')
+  const outcome = await queueAndDeliver(db, env, organizationId, home, mapping, calendarDates(from), read, 'calendar', republish)
   if (!outcome) throw new Error(`The calendar of ${home.product_id} has no night from ${from} to send`)
   return outcome
 }
@@ -380,7 +380,7 @@ export function pendingConnectedChannelCalendarQuery(organizationId: string, pro
   return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, DEFAULTS_PENDING)
 }
 
-async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar' = 'dates'): Promise<ChannelPush | null> {
+async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar' = 'dates', republish = false): Promise<ChannelPush | null> {
   const from = today(home.timezone)
   const to = addLocalDays(from, STAY_CALENDAR_DAYS)
   const queued = [...new Set(dates.filter(date => date >= from && date < to))].sort()
@@ -392,7 +392,13 @@ async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublica
       params: [home.product_id],
     } : undefined
     const pending = pendingChannelNightsQuery(organizationId, home.product_id, queued, new Date().toISOString(), guard, queue === 'defaults' ? DEFAULTS_PENDING : null)
-    await execute(db, pending.query, pending.params)
+    if (republish) {
+      await executeBatch(db, [pending, {
+        query: `UPDATE channel_night_pushes SET sent_json = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds')
+          WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date >= ? AND date < ?`,
+        params: [organizationId, home.product_id, from, to],
+      }], { operation: 'Queue a full calendar resend' })
+    } else await execute(db, pending.query, pending.params)
   }
   const { next, failure } = await deliver(db, env, organizationId, home, mapping, read)
   if (next !== null) await scheduleBusinessWake(env, organizationId, 'channex_ari', next)

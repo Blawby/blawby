@@ -264,7 +264,7 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
     tool: toolName, oauth_client_id: organization.oauthClientId ?? null,
   }
   switch (toolName) {
-    case 'get_stay_calendar': return readHomeCalendar(db, access, { productId: requiredString(args, 'product_id'), from: args.from, to: args.to })
+    case 'get_stay_calendar': return readHomeCalendar(db, access, { productId: requiredString(args, 'product_id'), from: args.from, to: args.to }, env)
     case 'create_home_room': {
       const { home, room } = await createStayPhotoRoom(db, env, access, requiredString(args, 'product_id'), { type: args.type })
       return { product_id: home.product_id, room: roomIdentityResult(room) }

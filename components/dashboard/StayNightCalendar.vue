@@ -352,7 +352,7 @@ const channelState = (day: DateValue) => {
 function nightTitle(day: DateValue) {
   const value = night(day)
   const note = value ? channelNote(value, registryLocale.value) : null
-  return value ? `${day.toString()} · ${value.booking_id ? stayLabel(day) : value.closed ? t('cms.blocked') : t('cms.available')} · ${value.price_minor === null ? t('cms.no_price') : money(value.price_minor)} · ${nightMinimumLabel(value.min_stay_arrival, registryLocale.value)}${note ? ` · ${note}` : ''}` : day.toString()
+  return value ? `${day.toString()} · ${value.booking_id ? stayLabel(day) : value.available ? t('cms.available') : t('cms.unavailable')} · ${value.price_minor === null ? t('cms.no_price') : money(value.price_minor)} · ${nightMinimumLabel(value.min_stay_arrival, registryLocale.value)}${note ? ` · ${note}` : ''}` : day.toString()
 }
 const dateLabel = computed(() => {
   const range = selectedRange.value

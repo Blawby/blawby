@@ -129,7 +129,7 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
   const price = night?.priceLabel
   const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== home.min_nights
     ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined
-  const blockedLabel = blocked ? (night?.closed ? labels.blocked : labels.held) : undefined
+  const blockedLabel = blocked ? (night?.booking_id ? labels.held : labels.blocked) : undefined
   const value = night?.booking_id ? labels.held
     : !night ? '…' : price?.visible ?? blockedLabel ?? labels.no_price
   return <Pressable nativeID={nightId(home.product_id, date)} testID={nightId(home.product_id, date)}
@@ -487,7 +487,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
     if (dragged.current) { dragged.current = false; return }
     const night = row.nights.get(day)
     if (!night) return
-    if (!row.night_editor || night.booking_id || !night.available && !night.closed) { void open(row.to, { date: day }); return }
+    if (!row.night_editor || night.booking_id) { void open(row.to, { date: day }); return }
     if (selected?.ids.includes(id)) {
       select({ ...selected, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
     } else select({ ids: [id], start: day, end: day })

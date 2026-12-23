@@ -226,7 +226,10 @@ function common<K extends keyof StayNight>(field: K): StayNight[K] | 'mixed' {
   return stayNights.value.length === props.nights.length && stayNights.value.length && stayNights.value.every(night => night[field] === first) ? first as StayNight[K] : 'mixed'
 }
 const money = (value: number) => props.currency ? formatMinorAmount(value, props.currency) : String(value)
-const closed = computed(() => { const first = props.nights[0]?.closed; return props.nights.length && props.nights.every(night => night.closed === first) ? first : 'mixed' })
+const closed = computed(() => {
+  const states = new Set(props.nights.map(night => isStayNight(night) ? !night.available : night.closed))
+  return states.size === 1 ? [...states][0] : 'mixed'
+})
 /** A confirmed choice of one state for a selection that is partly open and partly blocked. */
 const pendingClosed = ref<boolean | null>(null)
 function confirmClosed() {

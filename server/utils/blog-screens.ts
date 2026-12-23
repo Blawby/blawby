@@ -150,7 +150,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
           upload_date_notice: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), duration: t('duration'), incomplete_video: t('finish_the_video_block_it_needs_a_youtube_link_and_a_title'),
           faq_title: t('authoring_questions_come_from_q_amp_a'), faq_detail: t('authoring_this_block_lists_the_published_q_amp_a_records_for_this_article_add_or_edit_questions_in_the_site_s_q_amp_a_manager'),
           step_name: t('step_name'), step_text: t('authoring_instructions_optional'), step_text_label: t('authoring_step_instructions'), remove_step: t('authoring_remove_step'), add_step: t('authoring_add_step'),
-          cta_title: t('authoring_what_do_you_want_the_reader_to_do'), cta_detail: t('authoring_supporting_line_optional'), button_text: t('button_text'), button_link: t('button_link'),
+          cta_title: t('authoring_what_do_you_want_the_reader_to_do'), cta_detail: t('authoring_supporting_line_optional'), button_text: t('button_text'), button_link: t('button_url'),
           transcript_name: t('authoring_transcript_label'), transcript_text: t('authoring_paste_the_video_s_transcript') },
       } },
   ]

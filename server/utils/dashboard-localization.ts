@@ -3,6 +3,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { getTenantPageById, listTenantPages, createTenantPage, updateTenantPage } from '~/server/utils/content/pages'
 import { getLocalizationForAuthoring, putLocalizationForAuthoring } from '~/server/utils/localization'
 import { getContentDocumentById, getContentEditorSnapshotForDocument } from '~/server/utils/content/documents'
+import type { ArticleBlock } from '~/shared/article-blocks'
 import { platformText } from '~/shared/platform-locales'
 import type { DbClient } from '~/server/db'
 import { isRecord } from '~/server/utils/type-guards'
@@ -32,10 +33,9 @@ async function readPageTranslation(db: DbClient, target: TranslationTarget) {
   return { source, variant, blocks }
 }
 
-type ArticleBlock = Pick<TenantPageBlock, 'type' | 'data'> & { id?: string; level?: number | null; media?: Array<{ asset_id: string; slot: string; sort_order?: number }> }
 /** A field of an article's section: its place in the article and its path inside the block. */
 export const articleBlockKey = (index: number, path: readonly (string | number)[]) => `content:${index}:${path.join('.')}`
-export const articleTextFields = (block: ArticleBlock, locale?: string) => tenantPageLocalizedTextFields(block as TenantPageBlock, locale)
+export const articleTextFields = (block: ArticleBlock, locale?: string) => tenantPageLocalizedTextFields(block as unknown as TenantPageBlock, locale)
 const translatesBlocks = (target: TranslationTarget) => target.resourceType === 'content_document' && target.fields.some(field => field.key.startsWith('content:'))
 
 /** An article's sections in another language: the source's own, in order, each text the one its stored translation holds or blank. */
@@ -49,7 +49,7 @@ async function readArticleBlocks(db: DbClient, target: TranslationTarget, stored
     const copy: ArticleBlock = { type: block.type, level: block.level ?? null, data: structuredClone(block.data), id: translated?.id ?? crypto.randomUUID(),
       media: (block.media ?? []).map(({ asset_id, slot, sort_order }) => ({ asset_id, slot, sort_order })) }
     const texts = new Map(translated ? articleTextFields(translated).map(field => [field.path.join('.'), field.value]) : [])
-    for (const field of articleTextFields(copy)) writeTenantPageLocalizedText(copy as TenantPageBlock, field.path, texts.get(field.path.join('.')) ?? '')
+    for (const field of articleTextFields(copy)) writeTenantPageLocalizedText(copy as unknown as TenantPageBlock, field.path, texts.get(field.path.join('.')) ?? '')
     return copy
   })
   return { source, blocks }

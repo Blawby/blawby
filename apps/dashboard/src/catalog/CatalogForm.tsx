@@ -951,7 +951,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const canvasTitle = formFields.find(field => formFields.some(other => other.article_blocks?.title_field === field.key))
   const drawField = (field: CatalogField) => {
     const filter = field.choices_by_field
-    const choices = [...(field.choices ?? []), ...(addedChoices[field.key] ?? [])].filter(choice => !filter || !choice.value || filter.values[draft[filter.field] ?? '']?.includes(choice.value))
+    // A choice added here is the document's own once it has been read again.
+    const choices = [...(field.choices ?? []), ...(addedChoices[field.key] ?? []).filter(added => !field.choices?.some(choice => choice.value === added.value))].filter(choice => !filter || !choice.value || filter.values[draft[filter.field] ?? '']?.includes(choice.value))
     const { length, limit } = countField(field)
     const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
       const plainSelect = field.kind === 'select' && !field.choice_layout

@@ -133,7 +133,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : valueCard
-      ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 24, marginBottom: 16, borderRadius: 16, borderWidth: 1, borderColor: active ? ink.text : ink.border, backgroundColor: ink.background }
+      ? { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 24, paddingVertical: 20, marginBottom: 16, borderRadius: 16, borderWidth: 1, borderColor: active ? ink.text : ink.border, backgroundColor: ink.background }
       : card
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
@@ -174,7 +174,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
-    {row.avatar && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
+    {(row.avatar || valueCard && row.image === undefined) && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
     {leaves && (!card || row.status) ? <Picture name="i-lucide-arrow-up-right" size={20} color={ink.secondary} />
       : opens && (!card || row.status) && !valueCard && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>

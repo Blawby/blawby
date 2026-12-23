@@ -293,16 +293,6 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
           <Text style={{ color: ink.text, fontSize: 25, fontWeight: '700' }}>{figure.value}</Text><Text style={{ color: ink.secondary, fontSize: 12 }}>{figure.label}</Text>
         </View>)}</View> : null}
       </View>
-      if (card.card_style === 'tile') {
-        const tile = <>
-          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{card.label}</Text>
-          {card.value ? <Text style={{ color: ink.text, fontSize: doc.compact_sheet ? 18 : 22, lineHeight: doc.compact_sheet ? 24 : 30, fontWeight: '600' as const }}>{card.value}</Text> : null}
-          {card.summary ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{card.summary}</Text> : null}
-        </>
-        const style = { flexGrow: 1, flexBasis: 140, gap: doc.compact_sheet ? 2 : 4, padding: doc.compact_sheet ? 10 : 16, borderRadius: 12, backgroundColor: ink.muted }
-        return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} disabled={unavailable} {...nav} style={style}>{tile}</Pressable>
-          : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={style}>{tile}</View>
-      }
       // The card's edge is the document's shadow and border, as Vue's summary cards drew it.
       const p = doc.presentation
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,

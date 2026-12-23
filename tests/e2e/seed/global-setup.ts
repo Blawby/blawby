@@ -23,13 +23,13 @@ export default async function globalSetup(config: FullConfig) {
         ('seed-restaurant-connect', ${quote(restaurant.organizationId)}, 'acct_seed_restaurant', 'US', 0, 'pending_review', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
       INSERT INTO reviews (id, organization_id, product_id, rating, content, status, original_review_date) VALUES
         ('quality-cabin-low', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-01']!.id)}, 4,
-          'The floors needed another pass.', 'approved', date('now', '-1 day')),
+          'The floors needed another pass.', 'approved', date(${quote(lodging.seedDay)}, '-1 day')),
         ('quality-cabin-high', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-02']!.id)}, 5,
-          'The cabin was spotless.', 'approved', date('now', '-2 days')),
+          'The cabin was spotless.', 'approved', date(${quote(lodging.seedDay)}, '-2 days')),
         ('quality-cabin-previous', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-01']!.id)}, 5,
-          'Everything was clean.', 'approved', date('now', '-35 days')),
+          'Everything was clean.', 'approved', date(${quote(lodging.seedDay)}, '-35 days')),
         ('quality-cabin-previous-earlier', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-02']!.id)}, 5,
-          'The cabin was clean.', 'approved', date('now', '-36 days'));
+          'The cabin was clean.', 'approved', date(${quote(lodging.seedDay)}, '-36 days'));
       INSERT INTO review_category_ratings (review_id, category, rating) VALUES
         ('quality-cabin-low', 'cleanliness', 2),
         ('quality-cabin-high', 'cleanliness', 5),

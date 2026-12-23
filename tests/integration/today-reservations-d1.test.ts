@@ -384,12 +384,12 @@ test('Today shows every booking type as one card for its own business, with the 
     // The sent message is the conversation's, read back from the ledger.
     assert.equal(await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND author_kind = 'member'").bind(evaConsultation).first('body'), consultationMessage)
 
-    // A year marks each night a stay holds and the day of each timed booking and post, read in one batch, its days aggregated in SQL
+    // A year marks the day of each timed booking and post, read in one batch, its days aggregated in SQL
     // rather than read as records, with access, `q` and cancellation applied as the agenda applies them.
-    const yearOf = async (org: Org, year: string, bearer: string, q?: string) => {
+    const yearOf = async (org: Org, year: string, q?: string) => {
       const path = `/dashboard/${org}/calendar?${new URLSearchParams({ view: 'year', month: `${year}-01`, ...q ? { q } : {} })}`
       const response = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + new URLSearchParams({ view: 'screen', path }), {
-        headers: { authorization: `Bearer ${bearer}`, 'x-blawby-timezone': ZONE },
+        headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': ZONE },
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
       assert.equal(response.status, 200, await response.clone().text())
       assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
@@ -402,43 +402,7 @@ test('Today shows every booking type as one card for its own business, with the 
       return { booked: dates('booked'), scheduled: dates('scheduled') }
     }
     const inYear = (year: string, days: string[]) => days.filter(day => day.startsWith(year))
-    const dianaNights = [inTwoDays, addLocalDays(inTwoDays, 1), addLocalDays(inTwoDays, 2)]
     const stayYear = inTwoDays.slice(0, 4)
-
-    // A stay across New Year marks its nights in each year, and its checkout day in neither: Airbnb's night held.
-    const boundary = `${Number(inThreeDays.slice(0, 4)) + 1}-01-01`
-    const loft = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
-      kind: 'stay', name: 'Harbor Loft', variants: [{ name: 'Night', prices: [{ unit_amount: 12_000, currency: 'USD' }] }],
-      stay: { location_id: 'inn-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 2, min_nights: 1, assigned_member_id: 'inn-owner' },
-    } })
-    await createStay(db, env, manager, { product_id: loft.id, idempotency_key: 'omar-stay', check_in_date: addLocalDays(boundary, -1), check_out_date: addLocalDays(boundary, 1),
-      adults: 1, children: 0, guest_name: 'Omar Hale', guest_email: 'omar@proof.example', guest_phone: '+12025550102', total_minor: 24_000 })
-    // A cancelled stay marks nothing.
-    const cancelled = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'cleo-stay', check_in_date: addLocalDays(inTwoDays, 10), check_out_date: addLocalDays(inTwoDays, 12),
-      adults: 1, children: 0, guest_name: 'Cleo Grant', guest_email: 'cleo@proof.example', guest_phone: '+12025550103', total_minor: 30_000 })
-    await cancelStay(db, env, manager, cancelled.id, { version: cancelled.version, actorRole: 'owner' })
-    const omarNights = [addLocalDays(boundary, -1), boundary]
-    for (const year of new Set([stayYear, boundary.slice(0, 4), addLocalDays(boundary, -1).slice(0, 4)])) {
-      assert.deepEqual(await yearOf('inn', year, token), { booked: inYear(year, [...dianaNights, ...omarNights].sort()), scheduled: [] })
-      // `q` keeps the guest or home it names.
-      assert.deepEqual((await yearOf('inn', year, token, 'diana')).booked, inYear(year, dianaNights))
-      assert.deepEqual((await yearOf('inn', year, token, 'harbor')).booked, inYear(year, omarNights))
-    }
-
-    // A member who may read only Harbor Loft's calendar sees its nights and none of Seaview Cottage's, and no posts.
-    await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('today-member', 'Mia', 'member@proof.example', 1, 0, 0)").run()
-    await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('member-account', 'today-member', 'credential', 'today-member', ?, 0, 0)").bind(await hashPassword(PASSWORD)).run()
-    await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('inn-member', 'inn', 'today-member', 'member', 0)").run()
-    const innOwner = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
-    assert.ok(innOwner)
-    await setListingAccess(db, env, { ...innOwner, env }, { listingId: loft.id, memberId: 'inn-member', access: 'calendar' })
-    const memberSigned = await createAuth(env).api.signInEmail({ body: { email: 'member@proof.example', password: PASSWORD }, asResponse: true })
-    assert.equal(memberSigned.status, 200)
-    const memberToken = memberSigned.headers.get('set-auth-token')
-    assert.ok(memberToken)
-    for (const year of new Set([stayYear, boundary.slice(0, 4), addLocalDays(boundary, -1).slice(0, 4)])) {
-      assert.deepEqual(await yearOf('inn', year, memberToken), { booked: inYear(year, omarNights), scheduled: [] })
-    }
 
     // The table's evening and a published post are days with something scheduled, not nights held; `q` keeps the post by its title.
     const post = await createPost(db, env, 'bistro', { post: { title: 'Harvest dinner', body: 'Five courses from the farm.' }, idempotencyKey: 'harvest-post' }, OWNER)
@@ -446,10 +410,60 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(published.outcomes.map(outcome => outcome.status), ['published'])
     const postDay = localDateAt(new Date(String(await db.prepare('SELECT published_at FROM content_documents WHERE id = ?').bind(post.post.id).first('published_at'))), ZONE)
     for (const year of new Set([stayYear, postDay.slice(0, 4)])) {
-      assert.deepEqual(await yearOf('bistro', year, token), { booked: [], scheduled: inYear(year, [...new Set([inTwoDays, postDay])].sort()) })
-      assert.deepEqual((await yearOf('bistro', year, token, 'harvest')).scheduled, inYear(year, [postDay]))
-      assert.deepEqual((await yearOf('bistro', year, token, 'nora')).scheduled, inYear(year, [inTwoDays]))
+      assert.deepEqual(await yearOf('bistro', year), { booked: [], scheduled: inYear(year, [...new Set([inTwoDays, postDay])].sort()) })
+      assert.deepEqual((await yearOf('bistro', year, 'harvest')).scheduled, inYear(year, [postDay]))
+      assert.deepEqual((await yearOf('bistro', year, 'nora')).scheduled, inYear(year, [inTwoDays]))
     }
+
+    const calendarOf = async (query: Record<string, string>, status = 200, day = '') => {
+      const path = `/dashboard/inn/calendar${day && `/${day}`}?${new URLSearchParams(query)}`
+      const response = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + new URLSearchParams({ view: 'screen', path }), {
+        headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': ZONE },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, status, await response.clone().text())
+      assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
+      return status === 200 ? catalogScreenDocumentSchema.parse(await response.json()) : null
+    }
+    const shows = (document: Awaited<ReturnType<typeof calendarOf>>) => {
+      const operation = document!.business_calendar!.operation
+      return [document!.business_calendar!.view, operation?.kind === 'inventory' ? operation.scope?.all_homes_window.homes.map(row => row.home.product_id) : undefined]
+    }
+    // A workspace that only lets homes has one calendar. The address the released apps open a home at names no view, and is All Homes too.
+    const homesOnly = await calendarOf({})
+    assert.deepEqual([shows(homesOnly), homesOnly!.filters, homesOnly!.toolbar], [['homes', [home.id]], undefined, []])
+    assert.deepEqual(shows(await calendarOf({ product_id: home.id, month: inTwoDays.slice(0, 7) })), ['homes', [home.id]])
+    // A stay holds its nights on All Homes until it is cancelled, and then marks nothing.
+    const held = async () => {
+      const operation = (await calendarOf({ from: inTwoDays }))!.business_calendar!.operation
+      assert.ok(operation?.kind === 'inventory' && operation.scope)
+      const { homes, bookings } = operation.scope.all_homes_window
+      return { bars: bookings.map(booking => booking.booking_id), nights: homes.flatMap(row => row.nights.filter(night => night.booking_id !== null || !night.available).map(night => [night.date, night.booking_id])) }
+    }
+    const nightsOf = (id: string, ...days: number[]) => days.map(offset => [addLocalDays(inTwoDays, offset), id])
+    const cleo = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'cleo-stay', check_in_date: addLocalDays(inTwoDays, 4), check_out_date: addLocalDays(inTwoDays, 6),
+      adults: 1, children: 0, guest_name: 'Cleo Grant', guest_email: 'cleo@proof.example', guest_phone: '+12025550103', total_minor: 30_000 })
+    assert.deepEqual(await held(), { bars: [stay.id, cleo.id], nights: [...nightsOf(stay.id, 0, 1, 2), ...nightsOf(cleo.id, 4, 5)] })
+    await cancelStay(db, env, manager, cleo.id, { version: cleo.version, actorRole: 'owner' })
+    assert.deepEqual(await held(), { bars: [stay.id], nights: nightsOf(stay.id, 0, 1, 2) })
+    await calendarOf({ view: 'month' }, 404)
+    await calendarOf({}, 404, inTwoDays)
+
+    // One that takes other bookings as well keeps their agenda, with All Homes one of its views and the calendar it opens on.
+    const paddle = await offering(db, env, 'inn', { kind: 'experience', name: 'Sunset paddle', day: inTwoDays })
+    await book('inn', paddle.product.slug, paddle.session.id, 'Pia Holm', 2, 'pia-paddle')
+    const mixed = await calendarOf({})
+    assert.deepEqual([shows(mixed), mixed!.active_filter, mixed!.filters!.map(view => view.value)], [['homes', [home.id]], 'homes', ['list', 'month', 'year', 'homes', 'places', 'availability']])
+    assert.deepEqual(mixed!.toolbar!.map(item => [item.id, item.to]), [['add-booking', '/dashboard/inn/bookings/new']])
+    const month = await calendarOf({ view: 'month', month: inTwoDays.slice(0, 7) })
+    // Its guest is on the paddle's day; Diana, who arrives at the home that day, is on All Homes.
+    assert.deepEqual(month!.date_grid!.months[0]!.days.find(day => day.date === inTwoDays)!.entries, ['Pia Holm'])
+    assert.ok(month!.toolbar!.some(item => item.id === 'add-booking'))
+    assert.deepEqual((await calendarOf({}, 200, inTwoDays))!.rows.map(row => row.label), ['Pia Holm'])
+    assert.deepEqual(await yearOf('inn', stayYear), { booked: [], scheduled: [inTwoDays] })
+    assert.deepEqual(shows(await calendarOf({ view: 'places' })), ['places', undefined])
+    assert.deepEqual(shows(await calendarOf({ product_id: home.id, month: inTwoDays.slice(0, 7) })), ['homes', [home.id]])
+    const schedule = await calendarOf({ product_id: paddle.product.id, month: inTwoDays.slice(0, 7) })
+    assert.deepEqual([shows(schedule), schedule!.title], [['month', undefined], 'Sunset paddle'])
   } finally {
     await runtime.dispose()
   }
@@ -479,8 +493,9 @@ test('Today retains the preceding clean on a same-day arrival before and after i
   } finally { await runtime.dispose() }
 })
 
-test('All Homes marks the reader’s today in its header and each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, app, token, metrics } = await boot(new Date('2026-12-15T19:35:00Z'))
+test('The calendar opens on the business’s today in every view, and All Homes marks each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
+  const clock = new Date('2026-12-15T19:35:00Z')
+  const { runtime, db, env, app, token, metrics } = await boot(clock)
   try {
     await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
       SELECT 'inn-east', organization_id, 'east', 'East site', status, 'Asia/Bangkok', opening_hours, created_at, updated_at
@@ -490,14 +505,15 @@ test('All Homes marks the reader’s today in its header and each home’s civil
       stay: { location_id: location, check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1, assigned_member_id: 'inn-owner' },
     } })
     await create('inn-east', 'Eastern home')
-    const request = () => {
-      const query = new URLSearchParams({ view: 'screen', path: '/dashboard/inn/calendar?view=homes', pagination: 'grid' })
+    // The reader is in Tokyo, a day ahead of the business in Los Angeles; `zone` is null for a reader whose zone the request does not name.
+    const request = (month = '', zone: string | null = 'Asia/Tokyo', path = '/dashboard/inn/calendar?view=homes' + (month && '&month=' + month)) => {
+      const query = new URLSearchParams({ view: 'screen', path, pagination: 'grid' })
       return app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + query, {
-        headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': 'America/New_York' },
+        headers: { authorization: `Bearer ${token}`, ...(zone ? { 'x-blawby-timezone': zone } : {}) },
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     }
-    const read = async () => {
-      const response = await request()
+    const read = async (month?: string, zone?: string | null) => {
+      const response = await request(month, zone)
       assert.equal(response.status, 200, await response.clone().text())
       const operation = catalogScreenDocumentSchema.parse(await response.json()).business_calendar?.operation
       if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar did not send its opening inventory')
@@ -506,17 +522,37 @@ test('All Homes marks the reader’s today in its header and each home’s civil
       return operation.scope
     }
     const east = await read()
-    // The reader is in New York, where it is still the 15th; the Bangkok home's row is on the 16th.
+    // It is the 15th for the business; the Bangkok home's row is on the 16th.
     assert.equal(east.all_homes.today, '2026-12-15')
     assert.equal(east.all_homes.viewport.anchor, '2026-12-15')
     // The header's own zone is in the map too, as the released iOS 1.9.6 (74) dashboard reads it.
-    assert.deepEqual(east.all_homes.today_by_timezone, { 'Asia/Bangkok': '2026-12-16', 'America/New_York': '2026-12-15' })
+    assert.deepEqual(east.all_homes.today_by_timezone, { 'Asia/Bangkok': '2026-12-16', 'America/Los_Angeles': '2026-12-15' })
     assert.equal(east.all_homes_window.homes[0]?.home.timezone, 'Asia/Bangkok')
     await create('inn-site', 'Western home')
     const mixed = await read()
     assert.equal(mixed.all_homes.viewport.anchor, '2026-12-15')
-    assert.deepEqual(mixed.all_homes.today_by_timezone, { 'America/Los_Angeles': '2026-12-15', 'Asia/Bangkok': '2026-12-16', 'America/New_York': '2026-12-15' })
+    assert.deepEqual(mixed.all_homes.today_by_timezone, { 'America/Los_Angeles': '2026-12-15', 'Asia/Bangkok': '2026-12-16' })
     assert.deepEqual(mixed.all_homes_window.homes.map(row => row.home.timezone), ['Asia/Bangkok', 'America/Los_Angeles'])
+    // Around the month change the business's day decides which month opens at today, whatever UTC or the reader reads.
+    for (const [instant, today, month, anchor] of [
+      ['2027-01-01T03:00:00Z', '2026-12-31', '2026-12', '2026-12-31'],
+      ['2027-01-01T03:00:00Z', '2026-12-31', '2027-01', '2027-01-01'],
+      ['2027-01-01T09:00:00Z', '2027-01-01', '2027-01', '2027-01-01'],
+      ['2027-01-01T09:00:00Z', '2027-01-01', '2026-12', '2026-12-01'],
+    ] as const) for (const zone of [null, 'Asia/Tokyo']) {
+      clock.setTime(Date.parse(instant))
+      const { all_homes, all_homes_window: opening } = await read(month, zone)
+      assert.deepEqual([all_homes.today, all_homes.viewport.anchor], [today, anchor])
+      assert.equal(opening.from, anchor === today ? addLocalDays(today, -1) : anchor)
+      assert.deepEqual(opening.homes.map(row => [row.home.timezone, row.nights[0]?.date, addLocalDays(row.nights.at(-1)!.date, 1)]),
+        ['Asia/Bangkok', 'America/Los_Angeles'].map(site => [site, opening.from, opening.to]))
+      // The firm's agenda, opened on no month, opens on the business's and marks the same day.
+      const agenda = await request('', zone, '/dashboard/law/calendar?view=month')
+      assert.equal(agenda.status, 200, await agenda.clone().text())
+      const { date_grid, business_calendar } = catalogScreenDocumentSchema.parse(await agenda.json())
+      assert.deepEqual([date_grid?.today, business_calendar?.month, business_calendar?.date], [today, today.slice(0, 7), today])
+    }
+    clock.setTime(Date.parse('2026-12-15T19:35:00Z'))
     await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()
     const invalid = await request()
     assert.equal(invalid.status, 409, await invalid.clone().text())

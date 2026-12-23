@@ -220,6 +220,8 @@ export async function advanceOrganizationSocialCardRefresh(input: {
     next_cursor = batch.next_cursor
     const result = results[0]
     if (result?.kind === 'failed') error = `${result.owner.owner_type}/${result.owner.owner_id}: ${result.error}`
+    // The card still needs drawing, so the refresh stays unfinished and its retry stays on the owner's screen.
+    if (result?.kind === 'skipped' && result.reason === 'images_unavailable') error = `${result.owner.owner_type}/${result.owner.owner_id}: image storage is unavailable`
   } catch (cause) {
     error = errorMessage(cause)
   }
@@ -241,9 +243,10 @@ export async function advanceOrganizationSocialCardRefresh(input: {
 export async function drainOrganizationSocialCardRefresh(db: DbClient, env: SocialCardEnv & EventsEnv, organizationId: string, invalidationId: string | null) {
   const pending = await loadOrganizationSocialCardRefresh(db, organizationId)
   if (pending?.status !== 'pending' || (invalidationId && pending.id !== invalidationId)) return
-  const { refresh, next_cursor } = await advanceOrganizationSocialCardRefresh({ db, env, organizationId, id: pending.id })
+  const { refresh, results, next_cursor } = await advanceOrganizationSocialCardRefresh({ db, env, organizationId, id: pending.id })
   if (refresh?.id !== pending.id) return
-  if (refresh.status === 'failed' && refresh.error) throw new Error(refresh.error)
+  // Where images cannot be stored, delivering this again changes nothing; the row says why.
+  if (refresh.status === 'failed' && refresh.error && results[0]?.kind !== 'skipped') throw new Error(refresh.error)
   if (refresh.status === 'pending' && next_cursor === null) {
     // A redelivery can find a render still claimed. Recheck after its lease can expire.
     await publishEvent(env, { type: 'site.cache_changed', organization_id: organizationId, invalidation_id: pending.id }, { delaySeconds: SOCIAL_CARD_REFRESH_LEASE_SECONDS + 1 })

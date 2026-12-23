@@ -54,6 +54,7 @@ export interface OnboardingDraftRow {
   name: string
   vertical: OrganizationVertical
   subdomain_candidate: string
+  address_derived: boolean
   source_locale: string | null
   default_currency: CurrencyCode | null
   timezone: string | null
@@ -108,7 +109,7 @@ export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, us
   const target = await ensureOnboardingTarget(env, db, userId, {
     id: row.id, updated_at: row.updated_at, organization_id: row.organization_id,
     name: row.name, vertical: row.vertical,
-    subdomain_candidate: row.subdomain_candidate, source_locale: payload.source.details.source_locale,
+    subdomain_candidate: row.subdomain_candidate, address_derived: payload.address_derived === true, source_locale: payload.source.details.source_locale,
     default_currency: payload.source.details.currency, timezone: payload.source.details.timezone,
   })
   if ('error' in target) throw new HTTPError({ statusCode: target.status, statusMessage: target.error, data: { ...target.data, draft_id: draft.id } })
@@ -159,7 +160,7 @@ export async function activateOnboardingDraft(env: CloudflareEnv, db: D1Database
   try {
     let target: OnboardingTarget | null = null
     if (!activated) {
-      const provisioned = await ensureOnboardingTarget(env, db, input.userId, { ...draft, subdomain_candidate: draft.subdomain_candidate, source_locale: sourceLocale, default_currency: currency, timezone })
+      const provisioned = await ensureOnboardingTarget(env, db, input.userId, { ...draft, subdomain_candidate: draft.subdomain_candidate, address_derived: payload.address_derived === true, source_locale: sourceLocale, default_currency: currency, timezone })
       if ('error' in provisioned) throw new HTTPError({ statusCode: provisioned.status, statusMessage: provisioned.error, data: provisioned.data })
       target = provisioned.target
       organizationId = target.organizationId
@@ -233,11 +234,11 @@ export async function ensureOnboardingTarget(
   await executeBatch(db, [writeGuard])
   let organizationId = draft.organization_id
   let address = draft.subdomain_candidate
-  // Another website may have taken an address made from the name since the draft was saved; the next free one replaces it. An address the owner typed is refused instead.
+  // Another website may have taken an address made from the name since the draft was saved; the next free one replaces it. An address somebody supplied is refused instead.
   const moveAddress = async () => {
-    const named = onboardingSubdomainCandidate(draft.name)
-    if (address.replace(/-\d+$/, '') !== named && address !== named || await freeSystemSubdomain(env, db, address, draft.id) === address) return false
-    address = await freeSystemSubdomain(env, db, named, draft.id)
+    if (await freeSystemSubdomain(env, db, address, draft.id) === address) return false
+    if (!draft.address_derived) throw new HTTPError({ statusCode: 409, statusMessage: 'This website address is already taken. Choose another address.', data: { code: 'SUBDOMAIN_TAKEN', missing_fields: ['subdomain'], draft_id: draft.id } })
+    address = await freeSystemSubdomain(env, db, onboardingSubdomainCandidate(draft.name), draft.id)
     await executeBatch(db, [writeGuard, { query: "UPDATE onboarding_drafts SET subdomain_candidate = ?, payload_json = json_set(payload_json, '$.preview.subdomainCandidate', ?) WHERE id = ?", params: [address, address, draft.id] }])
     return true
   }

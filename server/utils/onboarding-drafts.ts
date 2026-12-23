@@ -203,6 +203,8 @@ export interface OnboardingDraftPayload {
     }>>
   }
   request?: { key: string; fingerprint: string }
+  /** The address was made from the name, so Finish may number it when another website has it. One somebody supplied is refused instead. */
+  address_derived?: true
   source: {
     type: DraftSourceType
     /** The Google place the owner picked; null on a manual draft. */
@@ -618,12 +620,15 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
     : existingRow?.subdomain_candidate ?? null
   const typedSubdomain = input.subdomain === undefined ? savedSubdomain : input.subdomain
   if (typedSubdomain !== null && typeof typedSubdomain !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'subdomain must be text', data: { code: 'INVALID_SUBDOMAIN' } })
+  const chosen = (input.partial ? typedSubdomain : typedSubdomain ?? savedSubdomain)?.trim().toLowerCase()
+  const addressDerived = !chosen || (input.subdomain === undefined || input.subdomain === null) && existing?.address_derived === true
   if (input.partial) {
     if (input.brand_draft !== undefined || input.products !== undefined || input.idempotency_key !== undefined) throw new HTTPError({ statusCode: 400, statusMessage: 'Save website content after completing setup', data: { code: 'ONBOARDING_INCOMPLETE' } })
     const payload: StoredOnboardingDraftPayload = {
       version: 3,
       partial: true,
       paused_step: input.paused_step,
+      ...(addressDerived ? { address_derived: true } : {}),
       source: {
         type: sourceType, placeId, details,
         place: place ? asPlaceSnapshot(place) : null,
@@ -658,7 +663,7 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
     hero_image: draftImage(brand?.hero_image, existing ? getDraftMedia(existing, 'hero') : null),
   }
   const payload = buildOnboardingDraftPayload({ name, vertical, place, details, brandDraft, products })
-  const chosen = (typedSubdomain ?? savedSubdomain)?.trim().toLowerCase()
+  if (addressDerived) payload.address_derived = true
   const subdomain = chosen || payload.preview.subdomainCandidate
   if (!isOnboardingSubdomain(subdomain)) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a website address using Latin letters, digits or hyphens', data: { missing_fields: ['subdomain'] } })
   payload.preview.subdomainCandidate = subdomain
@@ -704,7 +709,7 @@ export async function upsertActiveOnboardingDraft(db: D1Database, input: {
   const id = input.draftId ?? (key ? `mcp-website-${await creationRequestHash({ userId: input.userId, key })}` : input.newDraftId ?? crypto.randomUUID())
   const keyed = key ? await queryFirst<SavedOnboardingDraft>(db, 'SELECT * FROM onboarding_drafts WHERE id = ? AND user_id = ?', [id, input.userId]) : null
   const preview = input.payload.preview
-  const fingerprint = await creationRequestHash({ ...input.payload, request: undefined, preview: preview ? { ...preview, content: preview.content.map(content => ({ ...content, updated_at: undefined })) } : null })
+  const fingerprint = await creationRequestHash({ ...input.payload, request: undefined, preview: preview ? { ...preview, subdomainCandidate: input.payload.address_derived ? undefined : preview.subdomainCandidate, content: preview.content.map(content => ({ ...content, updated_at: undefined })) } : null })
   if (keyed && input.updated_at === null) {
     const saved = parseStoredOnboardingDraftPayload(keyed.payload_json)
     if (!saved.request || saved.request.key !== key || saved.request.fingerprint !== fingerprint) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency key was already used for different website answers', data: { code: 'IDEMPOTENCY_KEY_CONFLICT', draft_id: keyed.id } })

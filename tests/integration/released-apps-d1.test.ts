@@ -267,7 +267,13 @@ test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next q
   assert.deepEqual(created.results, [{ id: finished.organization_id, slug: 'corner-cafe-2', subdomain: 'corner-cafe-2', onboarding_status: 'active' }])
   await assert.rejects(queue.runNext(env, 'business.created'), /No active organization runs the platform site/)
   assert.partialDeepStrictEqual(await loadOrganizationSocialCardRefresh(db, finished.organization_id), { status: 'pending' })
-  assert.ok(queue.take('site.cache_changed'))
+  // The website has a picture to draw, and nothing here can store a card: the delivery is over, and the refresh stays failed, which keeps the owner's retry.
+  await run("INSERT INTO media_assets (id, organization_id, kind, provider, source, public_url) VALUES ('share', ?, 'image', 'cloudflare_images', 'uploaded', 'https://media.proof.example/share.png')", finished.organization_id)
+  await run("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id) VALUES ('share', ?1, 'organization', ?1, 'social_share', 'share')", finished.organization_id)
+  await queue.drain(env, 'site.cache_changed')
+  const refresh = await loadOrganizationSocialCardRefresh(db, finished.organization_id)
+  assert.equal(refresh?.status, 'failed')
+  assert.match(refresh.error!, /^business_location\/.+: image storage is unavailable$/)
   // Its answer never arrived: Finish again, or the setup page reopened, opens the same business.
   assert.deepEqual(await finish(), finished)
   const screen = (draft: string) => call('GET', `/api/account/screen?${new URLSearchParams({ path: '/dashboard/account/onboarding', draft })}`, undefined, 200, 'dashboard')
@@ -279,6 +285,23 @@ test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next q
   const answered = { vertical: 'agency', name: '', place_id: '', country: '', street_address: '', address_line_2: '', city: '', region: '', postal_code: '', timezone: '', source_locale: '', currency: '', confirmation_mode: '' }
   for (let count = 0; count < 2; count++) await call('POST', '/api/dashboard/onboarding/step', { step: 'type', action: 'exit', draft_id: address, answers: answered }, 200, 'dashboard')
   assert.equal((await call('GET', '/api/dashboard/onboarding/drafts/active')).draft.draft_id, address)
+})
+
+test('a supplied website address is refused when taken, and one made from the name takes the next free one', { timeout: 120_000 }, async (t) => {
+  const { call, db } = await boot(t)
+  const path = '/api/dashboard/onboarding/drafts/active'
+  const answers = { name: 'Inn', vertical: 'restaurant', details: { source_locale: 'en', currency: 'USD', timezone: 'America/Denver', country: 'US' } }
+  const businesses = () => db.prepare("SELECT subdomain FROM organization WHERE id <> ? ORDER BY subdomain").bind(ORG).all()
+  // `inn` is what the name makes too: it was supplied, so it is not renumbered.
+  assert.equal((await call('POST', path, { ...answers, subdomain: 'inn' }, 409)).data.code, 'SUBDOMAIN_TAKEN')
+  assert.deepEqual((await businesses()).results, [])
+  const { draft } = await call('GET', path)
+  assert.equal(draft.subdomain_candidate, 'inn')
+  const saved = await call('POST', path, { ...answers, draft_id: draft.draft_id, updated_at: draft.updated_at, subdomain: '' })
+  assert.equal(saved.subdomain_candidate, 'inn-2')
+  assert.deepEqual((await businesses()).results, [{ subdomain: 'inn-2' }])
+  // The unfinished website holds `inn-2` for this draft, so the name still offers it.
+  assert.deepEqual(await call('GET', '/api/dashboard/onboarding/address?name=Inn', undefined, 200, 'dashboard'), { address: 'inn-2.proof.example' })
 })
 
 test('Swift HostawayMigrationContext, Preview, Receipt and Verification: a reviewed export moves once', { timeout: 120_000 }, async (t) => {

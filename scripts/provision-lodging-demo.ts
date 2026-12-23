@@ -609,7 +609,7 @@ async function saveFirstMenuWorkspace() {
     console.log(`${FIRST_MENU.name} exists with ${locations.length} location(s) and ${products.length} product(s); left as it is`)
     return
   }
-  const answers = { vertical: 'restaurant', name: FIRST_MENU.name, country: 'US', street_address: '214 NW Juniper Street', address_line_2: '',
+  const answers = { vertical: 'restaurant', name: FIRST_MENU.name, place_id: '', country: 'US', street_address: '214 NW Juniper Street', address_line_2: '',
     city: 'Portland', region: 'OR', postal_code: '97209', timezone: 'America/Los_Angeles', source_locale: 'en', currency: 'USD', confirmation_mode: '' }
   // Setup's screen makes the address from the name; this workspace's own address is chosen on its draft.
   const draft = (await call<{ draft_id: string; updated_at: string }>('POST', '/api/dashboard/onboarding/drafts/active', { partial: true, paused_step: 'business', ...FIRST_MENU, vertical: answers.vertical })).data

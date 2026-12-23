@@ -136,6 +136,11 @@ After the deploy, the `adopt-pending-work` step re-queues every pending
 `airbnb_sync_jobs` row there. Check the `blawby-airbnb-sync` dead-letter queue
 when qualifying a release that changes Airbnb synchronization.
 
+The release that adds `business.created` to `EVENTS` puts the new owner's
+request headers in that message. To go back to a Worker from before it, first
+let the `EVENTS` queue empty: the older consumer rejects the message and writes
+its body to the logs.
+
 Zaraz pageview triggers in both platform and SaaS zones accept
 `blawby_native_pageview`, which is excluded from general tracks. The collector
 dispatches it after recording the pageview. Verify a consented pageview reaches

@@ -226,8 +226,9 @@ export async function freeSystemSubdomain(env: DomainEnv, db: D1Database, wanted
   const root = wanted.slice(0, 57).replace(/-+$/, '')
   const rows = await queryAll<{ name: string }>(db, `
     SELECT slug AS name FROM organization WHERE (slug = ?1 OR slug GLOB ?2) AND (?4 IS NULL OR metadata ->> ?5 IS NOT ?4)
-    UNION SELECT subdomain FROM organization WHERE subdomain = ?1 OR subdomain GLOB ?2
-    UNION SELECT substr(domain, 1, length(domain) - length(?3)) FROM organization_domains WHERE domain = ?1 || ?3 OR domain GLOB ?2 || ?3
+    UNION SELECT subdomain FROM organization WHERE (subdomain = ?1 OR subdomain GLOB ?2) AND (?4 IS NULL OR metadata ->> ?5 IS NOT ?4)
+    UNION SELECT substr(domain, 1, length(domain) - length(?3)) FROM organization_domains WHERE (domain = ?1 || ?3 OR domain GLOB ?2 || ?3)
+      AND NOT (status = 'active' AND EXISTS (SELECT 1 FROM organization o WHERE o.id = organization_domains.organization_id AND o.metadata ->> ?5 = ?4))
   `, [wanted, `${root}-[0-9]*`, `.${host}`, draftId, `$.${ONBOARDING_ORGANIZATION_MARKER}`])
   const held = new Set(rows.map(row => row.name))
   let free = wanted

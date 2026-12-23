@@ -36,6 +36,9 @@ test.afterEach(async () => {
   await owner.dispose()
 })
 
+// These set up websites on one account, whose single draft each of them replaces, so they take turns.
+test.describe.configure({ mode: 'default' })
+
 test('Android lists the agency workspace from its first release', async ({ request, baseURL }) => {
   await loginAs(request, baseURL!)
   const response = await request.get('/api/account/organizations?onboarding_status=active', {

@@ -97,13 +97,15 @@ function assertGuestEmail(env: { EMAIL_DELIVERY_MODE?: string }, email: string |
 }
 
 /** Resolve a member's stay access from their Better Auth role: operations update manages, operations assigned reads assigned homes. */
-export async function stayAccessFor(principal: MemberAccessPrincipal): Promise<StayAccess> {
+export async function stayAccessFor(principal: MemberAccessPrincipal, allowCleaningCalendar = false): Promise<StayAccess> {
   const scope = await bookingOperationsScope(principal)
   if (scope === 'manage') return {
     organizationId: principal.organizationId, actorId: principal.userId, manage: true, role: principal.role,
     operationalOnly: !await roleAllows({ ...principal, permissions: { products: ['update'] } }),
   }
-  if (scope === null) await assertRoleAllows({ ...principal, permissions: { operations: ['assigned'] } })
+  if (scope === null && !(allowCleaningCalendar && await roleAllows({ ...principal, permissions: { operations: ['cleaning_calendar'] } }))) {
+    await assertRoleAllows({ ...principal, permissions: { operations: ['assigned'] } })
+  }
   return { organizationId: principal.organizationId, actorId: principal.userId, manage: false, userId: principal.userId, memberId: principal.memberId, role: principal.role }
 }
 
@@ -1998,7 +2000,7 @@ const stayNightPriceSql = (variant: string) => `(SELECT pr.unit_amount FROM pric
  * `stays` is one entry per stay, at the home it is at now; `segments` is each
  * moved stay's part at each home it was at.
  */
-export async function readStayCalendar(db: DbClient, access: StayAccess, input: { productId?: string; from: unknown; to: unknown }): Promise<{
+export async function readStayCalendar(db: DbClient, access: StayAccess, input: { productId?: string; from: unknown; to: unknown; showBookingWindow?: boolean }): Promise<{
   from: string; to: string; homes: Array<{ home: StayCalendarHome; nights: StayNight[] }>; stays: StayCalendarStay[]; segments: StayCalendarSegment[]
 }> {
   const { from, to } = range(input)
@@ -2006,7 +2008,7 @@ export async function readStayCalendar(db: DbClient, access: StayAccess, input: 
   const viewer = access.manage
     ? { query: "SELECT ? AS organization_id, ? AS user_id, NULL AS member_id, ? AS role, 1 AS organization_wide", params: [access.organizationId, access.actorId, access.role ?? ''] }
     : membershipByIdQuery(access.organizationId, access.userId)
-  const plan = prepareStayCalendar({ from, to, productId: input.productId ?? null })
+  const plan = prepareStayCalendar({ from, to, productId: input.productId ?? null, showBookingWindow: input.showBookingWindow })
   const rows = await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read homes calendar' })
   const { homes, stays, segments } = plan.read(rows, access.manage)
   if (input.productId && !homes.length) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
@@ -2014,7 +2016,7 @@ export async function readStayCalendar(db: DbClient, access: StayAccess, input: 
 }
 
 /** One home's calendar from the homes calendar read: what get_stay_calendar and a nights write answer with. */
-export async function readHomeCalendar(db: DbClient, access: StayAccess, input: { productId: string; from: unknown; to: unknown }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; segments: StayCalendarSegment[] }> {
+export async function readHomeCalendar(db: DbClient, access: StayAccess, input: { productId: string; from: unknown; to: unknown; showBookingWindow?: boolean }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; segments: StayCalendarSegment[] }> {
   const { homes: [entry], stays, segments } = await readStayCalendar(db, access, input)
   return { home: entry!.home, nights: entry!.nights, stays, segments }
 }
@@ -2075,7 +2077,7 @@ function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery, driv
 
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar<Stays extends false | undefined = undefined>(
-  input: Omit<Parameters<typeof stayCalendarHomeIds>[0], 'page'> & { page?: { after?: [string, string]; size: number }; from: string; to: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean
+  input: Omit<Parameters<typeof stayCalendarHomeIds>[0], 'page'> & { page?: { after?: [string, string]; size: number }; from: string; to: string; cancelled?: boolean; includeTimed?: boolean; showBookingWindow?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean
     /** False for a screen that draws the homes' nights and neither their stays nor their photos: neither is read. */
     stays?: Stays },
 ) {
@@ -2126,6 +2128,12 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
         ? stayHomesFrom(rows[0]!, rows[1]!, calendarHome) : homesWithPhotosFrom(rows, calendarHome)
       const fields = STAY_CALENDAR_HOME_FIELDS.filter(field => input.stays !== false || field !== 'photos')
       const nights = homeNightsFrom(listed, nightData, input.from, input.to, input.explainMinimumGaps) as StayNight[][]
+      if (input.showBookingWindow !== false) listed.forEach((home, index) => {
+        const window = home.calendar_rules?.max_days_notice ?? -1
+        if (window === -1) return
+        const withinWindow = stayAvailabilityWindow(window, homeToday(home.timezone))
+        for (const night of nights[index]!) if (!withinWindow(night.date)) night.available = false
+      })
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
       const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
@@ -2849,6 +2857,8 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
   return sections.booking || sections.cancellation || sections.non_refundable || sections.availability || sections.discounts || sections.listing ? sections : null
 }
 
+export const AIRBNB_CLOSED_WINDOW_MESSAGE = 'Choose an availability window before syncing with Airbnb. To close specific dates, block them in the calendar.'
+
 type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option' | 'calendar_rules'>
 
 /**
@@ -2860,6 +2870,9 @@ type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' |
  * Airbnb with the nightly calendar.
  */
 function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['details'], sections: AirbnbSettingSections, locale: string): { booking: Record<string, unknown> } | { refusal: string; field: string } {
+  if (sections.listing && home.calendar_rules?.max_days_notice === 0) {
+    return { refusal: AIRBNB_CLOSED_WINDOW_MESSAGE, field: 'calendar_rules.max_days_notice' }
+  }
   if (sections.discounts) {
     for (const rule of home.calendar_rules?.pricing_rules ?? []) {
       if (rule.rule_type === 'STAYED_AT_LEAST_X_DAYS') continue
@@ -4700,8 +4713,8 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     const channelPush = touchesChannel ? await pushNights(db, env, access, home.product_id, ranges, 'saved', reset || patch.closed !== undefined) : null
     const calendar = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
-      // The home's calendar as the host Calendar reads it, after the write.
-      return readHomeCalendar(db, inputAccess, { productId: home.product_id, from, to })
+      // The write receipt preserves the stored closure and occupancy contract.
+      return readHomeCalendar(db, inputAccess, { productId: home.product_id, from, to, showBookingWindow: false })
     })
     return { ...calendar, airbnb_unsynced }
   }
@@ -5263,14 +5276,18 @@ export interface PublicStayCalendar {
   nights: PublicStayNight[]
 }
 
+function stayAvailabilityWindow(window: number, today: string) {
+  const last = window > 0 ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
+  return (day: string) => window !== 0 && (last === null || day <= last)
+}
+
 /** The listing's effective direct limits, shared by the calendar and quote. */
 function directStayLimits(home: StayHomeCore, now: Date, today: string, results: D1Result[]) {
   const rules = home.calendar_rules
   const review = home.confirmation_mode === 'review'
   const hours = rules?.booking_lead_time ?? 0
   const window = rules?.max_days_notice ?? -1
-  const lastAvailableNight = window > 0 && !(review && rules?.allow_rtb_beyond_max_days_notice) ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
-  const withinWindow = (day: string) => window !== 0 && (lastAvailableNight === null || day <= lastAvailableNight)
+  const withinWindow = stayAvailabilityWindow(window > 0 && review && rules?.allow_rtb_beyond_max_days_notice ? -1 : window, today)
   const maximum = rules?.default_max_nights ?? null
   const longerRequests = maximum !== null && maximum >= LONG_TERM_STAY_NIGHTS && rules?.allow_rtb_above_max_nights === true
   const buffer = rules?.turnover_days ?? 0

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:7456773564c9015862d46089fb281a6188bf7b28617847ded740eefb32d91f6a",
-  "documentationFingerprint": "sha256:fdf4e71f60f84565199dda67987e3b4b720c024fa8ba122218f9d45e98c9834d",
+  "fingerprint": "sha256:5c68e32464aae0c1fd321866c2efb7e40f3dee85acc479bcbe89aeec10cab663",
+  "documentationFingerprint": "sha256:6b062211fbf13f9d790a41886d4f14068c4be52d7a2176eb1d40f758b1d2a924",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -10256,7 +10256,7 @@
                           ]
                         },
                         "allow_rtb_below_booking_lead_time": {
-                          "description": "Allow requests inside the advance notice.",
+                          "description": "Allow requests inside a booking_lead_time above 0.",
                           "type": [
                             "boolean",
                             "null"
@@ -12555,7 +12555,7 @@
                           ]
                         },
                         "allow_rtb_below_booking_lead_time": {
-                          "description": "Allow requests inside the advance notice.",
+                          "description": "Allow requests inside a booking_lead_time above 0.",
                           "type": [
                             "boolean",
                             "null"
@@ -30029,7 +30029,7 @@
                     ]
                   },
                   "allow_rtb_below_booking_lead_time": {
-                    "description": "Allow requests inside the advance notice.",
+                    "description": "Allow requests inside a booking_lead_time above 0.",
                     "type": [
                       "boolean",
                       "null"
@@ -32317,7 +32317,7 @@
                         ]
                       },
                       "allow_rtb_below_booking_lead_time": {
-                        "description": "Allow requests inside the advance notice.",
+                        "description": "Allow requests inside a booking_lead_time above 0.",
                         "type": [
                           "boolean",
                           "null"
@@ -62483,7 +62483,7 @@
                         ]
                       },
                       "allow_rtb_below_booking_lead_time": {
-                        "description": "Allow requests inside the advance notice.",
+                        "description": "Allow requests inside a booking_lead_time above 0.",
                         "type": [
                           "boolean",
                           "null"
@@ -65313,7 +65313,7 @@
                           ]
                         },
                         "allow_rtb_below_booking_lead_time": {
-                          "description": "Allow requests inside the advance notice.",
+                          "description": "Allow requests inside a booking_lead_time above 0.",
                           "type": [
                             "boolean",
                             "null"
@@ -78302,7 +78302,7 @@
                     ]
                   },
                   "allow_rtb_below_booking_lead_time": {
-                    "description": "Allow requests inside the advance notice.",
+                    "description": "Allow requests inside a booking_lead_time above 0.",
                     "type": [
                       "boolean",
                       "null"
@@ -118326,7 +118326,7 @@
                     ]
                   },
                   "allow_rtb_below_booking_lead_time": {
-                    "description": "Allow requests inside the advance notice.",
+                    "description": "Allow requests inside a booking_lead_time above 0.",
                     "type": [
                       "boolean",
                       "null"
@@ -135489,7 +135489,7 @@
                     ]
                   },
                   "allow_rtb_below_booking_lead_time": {
-                    "description": "Allow requests inside the advance notice.",
+                    "description": "Allow requests inside a booking_lead_time above 0.",
                     "type": [
                       "boolean",
                       "null"
@@ -137981,7 +137981,7 @@
                         ]
                       },
                       "allow_rtb_below_booking_lead_time": {
-                        "description": "Allow requests inside the advance notice.",
+                        "description": "Allow requests inside a booking_lead_time above 0.",
                         "type": [
                           "boolean",
                           "null"
@@ -149440,8 +149440,8 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:ae087b439f951d90e22396fec51640bb670a079c855f9e0bcb48165f06283c81",
-        "get_product": "sha256:e38f15371df68850efd2803080ca41a8795d51430b16089119f9c0c7ad75accc",
+        "create_product": "sha256:285185f991eed7b0c0408c99054a6a125e5a1399157cbbfcb8895a22fa0c5d6c",
+        "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
@@ -149450,7 +149450,7 @@
         "reorder_collections": "sha256:baca48ffb3451b425fffbbf5aa57183d5c4c94b2bca2d4327c402ce1642cf7ee",
         "set_collection_products": "sha256:82212aa8f41ffe80af08867d881ee24e04997fab87dca680edd82eb20f27dd24",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c"
+        "update_product": "sha256:d74f463c47824336fb72aa2ee8b21b63f3880b170a216aae5365613691d12cc1"
       }
     },
     {
@@ -149494,8 +149494,8 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
-        "create_product": "sha256:ae087b439f951d90e22396fec51640bb670a079c855f9e0bcb48165f06283c81",
-        "get_product": "sha256:e38f15371df68850efd2803080ca41a8795d51430b16089119f9c0c7ad75accc",
+        "create_product": "sha256:285185f991eed7b0c0408c99054a6a125e5a1399157cbbfcb8895a22fa0c5d6c",
+        "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
@@ -149561,7 +149561,7 @@
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
         "get_location": "sha256:47ef57455c59cfa43ce73573dbb5bab8a7a3813b3ace26deaa60e61cece7d78e",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
-        "get_product": "sha256:e38f15371df68850efd2803080ca41a8795d51430b16089119f9c0c7ad75accc",
+        "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:51359bae26325740133c4248390d3a2716ef98f3f8f2cce69508d11234b8e8a7",
@@ -149577,7 +149577,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:ae087b439f951d90e22396fec51640bb670a079c855f9e0bcb48165f06283c81",
+        "create_product": "sha256:285185f991eed7b0c0408c99054a6a125e5a1399157cbbfcb8895a22fa0c5d6c",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
         "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
@@ -149603,14 +149603,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:47ef57455c59cfa43ce73573dbb5bab8a7a3813b3ace26deaa60e61cece7d78e",
-        "get_product": "sha256:e38f15371df68850efd2803080ca41a8795d51430b16089119f9c0c7ad75accc",
+        "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "replace_product_weekly_schedule": "sha256:cf18280909c4b4237236c8dc06b721974dafcce3b742f199fad0469499d06de7",
         "set_product_booking_config": "sha256:5de08d133701c8675fe342ff6b982c2877f9ffefefea6377f18b899c5eba50d3",
-        "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c"
+        "update_product": "sha256:d74f463c47824336fb72aa2ee8b21b63f3880b170a216aae5365613691d12cc1"
       }
     },
     {
@@ -149629,7 +149629,7 @@
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
         "set_media": "sha256:7e350f76842a1dc9222e568ff46acc0fa52c345e7c61a9731facbf03fd28d0ed",
-        "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c",
+        "update_product": "sha256:d74f463c47824336fb72aa2ee8b21b63f3880b170a216aae5365613691d12cc1",
         "update_site_page": "sha256:d68196ff3b0b81de3c5bc5fc7a6601275cc9df2e690798c6ab50982e72e021d6"
       }
     },
@@ -149645,14 +149645,14 @@
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:d52733e17ebae4f59339397db2167aa1d13b0036b593656bcc45c9f3a8c8b8ec",
-        "get_product": "sha256:e38f15371df68850efd2803080ca41a8795d51430b16089119f9c0c7ad75accc",
+        "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:138f13fe379c9005527b2d7e336c746cb72f2b941392e83078147bba1edd657a",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c"
+        "update_product": "sha256:d74f463c47824336fb72aa2ee8b21b63f3880b170a216aae5365613691d12cc1"
       }
     }
   ]

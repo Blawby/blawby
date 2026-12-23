@@ -325,7 +325,6 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       case 'STAY_ADVANCE_NOTICE_REQUIRED':
       case 'STAY_PREPARATION_TIME': return stayRuleReason(failure.code)
       case 'STAY_REQUEST_CHECK_IN_PASSED': return t('stay.error_request_check_in_passed')
-      case 'STAY_BOOKING_MODE_CHANGED': return t('stay.error_booking_mode_changed')
       case 'STAY_NIGHTS_UNAVAILABLE': return t('stay.error_unavailable')
       case 'STAY_MIN_NIGHTS': return count === null ? failure.message : t('stay.error_min_nights', { count })
       case 'STAY_MAX_NIGHTS': return count === null ? failure.message : t('stay.error_max_nights', { count })
@@ -449,6 +448,14 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
         bookingStep.value = 1
         return
       }
+      // Dates can become a request, or stop being one, after their quote, as when check-in comes inside the home's advance notice: the new quote says which.
+      if (failure.code === 'STAY_BOOKING_MODE_CHANGED') {
+        void loadCalendar(checkIn.value, checkOut.value, true)
+        await refreshQuote()
+        if (quote.value) bookingError.value = t(needsApproval.value ? 'stay.error_now_request' : 'stay.error_now_instant')
+        else bookingStep.value = 1
+        return
+      }
       if (failure.code === 'checkout_expired' || failure.code === 'checkout_failed') requestFingerprint = null
       // Changed questions are a review of what was entered, not a failure to retype.
       bookingError.value = formQuestions.handleRefusal(failure) && formQuestions.notice.value ? '' : refusal(error)
@@ -463,7 +470,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   }
 
   const checkout = computed(() => context.value.checkout)
-  // The quote says whether these dates are a request: every stay at a home that reviews reservations, and a stay longer than the home's maximum where it takes requests for one.
+  // The quote says whether these dates are a request: every stay at a home that reviews reservations, and a stay longer than the home's maximum or inside its advance notice where it takes requests for one.
   const needsApproval = computed(() => checkout.value && (quote.value?.confirmation_mode ?? context.value.confirmationMode) === 'review')
   const actionLabel = computed(() => t(!checkout.value ? 'stay.send_enquiry' : needsApproval.value ? 'stay.request_to_book' : 'stay.reserve'))
   /** The contact form, told which home, which nights and how many guests the enquiry is about. */

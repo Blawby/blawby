@@ -66,7 +66,8 @@ export function HeroValueEditor({ field, value, draft, change, disabled, problem
   const currencyPart = money && currency ? new Intl.NumberFormat(money.locale, { style: 'currency', currency }).formatToParts(0) : undefined
   const symbol = currencyPart?.find(part => part.type === 'currency')?.value
   const symbolFirst = currencyPart ? currencyPart.findIndex(part => part.type === 'currency') < currencyPart.findIndex(part => part.type === 'integer') : false
-  const unitText = symbol ?? field.suffix
+  // An empty figure whose placeholder is words, as "Not set", counts no units.
+  const unitText = symbol ?? (!value && field.placeholder ? undefined : field.suffix)
   const unitShown = unitText && !display?.value ? <Text aria-hidden style={{ color: ink.secondary, fontSize: 18, lineHeight: 26 }}>{unitText}</Text> : null
   const unit = symbolFirst ? null : unitShown
   const leading = symbolFirst ? unitShown : null

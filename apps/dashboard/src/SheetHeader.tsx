@@ -7,11 +7,11 @@ import type { DashboardPresentation } from '../../../shared/dashboard-presentati
 
 type Ink = DashboardPresentation['light']
 
-export function Round({ ref, ink, label, testID, to, disabled, expanded, onPress, children }: { ref?: Ref<React.ComponentRef<typeof Pressable>>; ink: Ink; label: string; testID?: string; to?: string; disabled?: boolean; expanded?: boolean; onPress(): void; children: ReactNode }) {
+export function Round({ ref, ink, label, testID, to, disabled, expanded, fill = ink.card, onPress, children }: { ref?: Ref<React.ComponentRef<typeof Pressable>>; ink: Ink; fill?: string; label: string; testID?: string; to?: string; disabled?: boolean; expanded?: boolean; onPress(): void; children: ReactNode }) {
   const link = useLink()
   return <Pressable ref={ref} accessibilityLabel={label} testID={testID} disabled={disabled} aria-disabled={disabled} {...(to && !disabled ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
     {...(expanded === undefined ? {} : { 'aria-expanded': expanded, 'aria-haspopup': 'menu' as const })}
-    style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>{children}</Pressable>
+    style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: fill }}>{children}</Pressable>
 }
 
 /** The bar a sheet is drawn down by, at its top. */

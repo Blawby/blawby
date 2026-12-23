@@ -4,7 +4,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { homeCalendarToday, parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
-import { releasedApp } from '~/server/utils/app-version'
+import { calendarShowsBookingWindow, releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
@@ -29,7 +29,7 @@ import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareS
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
-import { isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
+import { dashboardStayHome, isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
 import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
@@ -100,17 +100,17 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
 
 /** The viewer's access to a booking from its access row (bookingAccessQuery): a booking the viewer may not read, or not change, is not found. */
 async function bookingAccessFrom(event: H3Event, env: MemberResources['env'], organization: DashboardOrganizationRow, row: D1Result | undefined,
-  action: 'read' | 'update', alsoRead?: boolean) {
+  action: 'read' | 'update', alsoRead?: boolean, allowCleaningCalendar = false) {
   const principal = memberAccessPrincipal(organization, { env, event })
-  const workspace = await stayAccessFor(principal)
+  const workspace = await stayAccessFor(principal, allowCleaningCalendar)
   const booking = row?.results[0] as Pick<BookedRecord, 'unit' | 'status' | 'respond_by' | 'product_id' | 'location_id' | 'product_kind'>
-    & { conversation_id: string; conversation_location_id: string | null; can_open_conversation: number; can_read_payments: number; assigned: number; granted: number; operates: number } | undefined
-  const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage
+    & { conversation_id: string; conversation_location_id: string | null; can_open_conversation: number; can_read_payments: number; assigned: number; granted: number; cleaning: number; operates: number } | undefined
+  const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage || (allowCleaningCalendar && booking?.cleaning)
   const hasUpdateAccess = booking?.operates || booking?.assigned || workspace.manage
   if (!booking || (action === 'read' ? !hasReadAccess : !hasUpdateAccess || (alsoRead && !hasReadAccess))) {
     throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
   }
-  const access = !workspace.manage && booking.operates
+  const access = !workspace.manage && booking.operates && (action === 'update' || booking.granted || booking.assigned)
     ? { ...workspace, manage: true as const, listingId: booking.product_id, operationalOnly: true }
     : workspace
   return { principal, access, booking }
@@ -133,6 +133,7 @@ function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
         ${conversationMemberSql('c', BATCH_VIEWER.user)} AS can_open_conversation,
         (${roleMatchesSql(BATCH_VIEWER.role!, assignedOperationsRoles)} AND ${assignedMemberSql('b', BATCH_VIEWER.user)}) AS assigned,
         ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'details', BATCH_VIEWER.role)} AS granted,
+        (b.unit = 'nights' AND ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'cleaning_calendar', BATCH_VIEWER.role)}) AS cleaning,
         ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role)} AS operates
       FROM ${BOOKING_RECORDS_SQL} b
       JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
@@ -142,20 +143,21 @@ function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
 }
 
 const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manages', 'can_read_payments', 'conversation_id', 'conversation_location_id', 'status',
-  'respond_by', 'product_id', 'location_id', 'product_kind', 'can_open_conversation', 'assigned', 'granted', 'operates']
+  'respond_by', 'product_id', 'location_id', 'product_kind', 'can_open_conversation', 'assigned', 'granted', 'cleaning', 'operates']
 
-function bookingDetailReadParts(booking: string | BatchQuery) {
+function bookingDetailReadParts(booking: string | BatchQuery, allowCleaningCalendar = false) {
   const access = bookingAccessQuery(booking)
   // The access row is read once, a row beside merged_set, and each part reads its columns. It remains one row even without a matching booking.
   const accessRow = `access_row AS MATERIALIZED (SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(json_extract(ids, '$[0]'), '$.${column}') AS ${column}`).join(', ')} FROM merged_set)`
   const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')} WHERE access_row.booking_id IS NOT NULL)`
   const readable = `SELECT * FROM ${target} target WHERE (manages = 1 OR assigned = 1 OR granted = 1)`
-  const photos = withCte('booked', { query: readable }, bookedResourcePhotosQuery('booked'))
+  const turnover = allowCleaningCalendar ? `${readable} OR cleaning = 1` : readable
+  const photos = withCte('booked', { query: turnover }, bookedResourcePhotosQuery('booked'))
   const merge = (parts: BatchQuery[]) => mergeStatements({
     query: `SELECT json_object(${BOOKING_ACCESS_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${access.query})`,
     params: access.params,
   }, [{ query: `SELECT ${BOOKING_ACCESS_COLUMNS.join(', ')} FROM ${target} target` }, ...parts], [{ query: accessRow }], ['access_row'])
-  return { target, readable, photos, merge }
+  return { target, readable, turnover, photos, merge }
 }
 
 /** The standalone Change form reads the same access row and timed display data as a reservation. */
@@ -203,11 +205,11 @@ export function prepareDashboardBookingDatesRead(bookingId: string) {
 }
 
 /** The staff reservation in one round trip: membership, the access row and every reservation fact. */
-export function prepareDashboardBookingRead(booking: string | BatchQuery, now: string, timedOnly = false) {
-  const { target, readable, photos, merge } = bookingDetailReadParts(booking)
+export function prepareDashboardBookingRead(booking: string | BatchQuery, now: string, timedOnly = false, allowCleaningCalendar = false) {
+  const { target, readable, turnover, photos, merge } = bookingDetailReadParts(booking, allowCleaningCalendar)
   const timed = prepareStaffBookingDetails({ query: `${readable} AND unit = 'slot'` }, photos, now)
   // A readable stay supplies its record and home to the member who looks after it; only a managed stay supplies its conversation.
-  const readableStay = `${readable} AND unit = 'nights'`
+  const readableStay = `SELECT * FROM (${turnover}) WHERE unit = 'nights'`
   const managed = `SELECT * FROM ${target} target WHERE unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
   const organizationId = { sql: '(SELECT organization_id FROM reservation)' }
   const conversationId = { sql: '(SELECT conversation_id FROM reservation)' }
@@ -241,7 +243,7 @@ export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug
   const { env, db, session, membership, organizationFrom } = await dashboardMemberQuery(event, record?.orgSlug)
   const bookingId = record?.bookingId ?? getRouterParam(event, 'booking_id')
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
-  const plan = prepareDashboardBookingRead(bookingId, requestNow(event).toISOString())
+  const plan = prepareDashboardBookingRead(bookingId, requestNow(event).toISOString(), false, true)
   const [member, ...rows] = await executeBatch(db, [membership, ...plan.queries.map(query => withViewer(membership, query))], { operation: 'Read the staff reservation' })
   return dashboardBookingDetailsFrom(event, { env, db, session, organization: organizationFrom(member?.results[0]) }, bookingId, plan, plan.read(rows), 'api')
 }
@@ -251,7 +253,7 @@ export async function dashboardBookingDetailsFrom(
   event: H3Event, { env, db, session, organization }: Pick<MemberResources, 'env' | 'db' | 'session' | 'organization'>,
   bookingId: string, plan: ReturnType<typeof prepareDashboardBookingRead>, rows: D1Result[], surface: 'api' | 'document',
 ) {
-  const { access, booking } = await bookingAccessFrom(event, env, organization, rows[0], 'read')
+  const { access, booking } = await bookingAccessFrom(event, env, organization, rows[0], 'read', undefined, surface === 'api')
   const viewer = { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null, canManage: Boolean(access.manage || booking.operates || booking.assigned), guest: false }
   const agreementOf = () => bookingAgreementFromRows(env, rows.slice(plan.agreementOffset), viewer, { userId: session.user.id, name: session.user.name }, applicationLocale(event))
   if (booking.unit === 'slot') {
@@ -267,7 +269,9 @@ export async function dashboardBookingDetailsFrom(
     if (!house) throw new Error('The booking has no home')
     const { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions } = house
     const photos = productPhotosFromPlacements(groupMediaPlacements(rows[plan.photosAt]!.results, [booking.product_id]))
-    const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions,
+    const cleaning = booking.cleaning && !booking.granted && !booking.assigned && !access.manage
+    const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time,
+      check_in_method: cleaning ? null : check_in_method, check_in_instructions: cleaning ? null : check_in_instructions,
       image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
     // stayDetailFrom keeps a turnover's fields when the viewer does not manage the stay.
     return { booking: nightBooking(stayDetailFrom({ ...access, manage: false, userId: session.user.id }, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
@@ -373,10 +377,10 @@ export async function dashboardBookingList(event: H3Event, query: BookingListQue
     ? { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(window.productIds)] }
     : undefined
   const { env, organization, rows: [booked, ...placeRows] } = await readDashboardMemberResources(event, { slug }, [
-    bookedRecordsInRange(BATCH_VIEWER, { ...window, calendarHomes, cancelled: window.includeCancelled, includeAssignedStays: true, includePayments: true, includeOverbooking: window.unit !== 'slot' }),
+    bookedRecordsInRange(BATCH_VIEWER, { ...window, calendarHomes, cancelled: window.includeCancelled, includeAssignedStays: true, includeCleaningCalendar: true, includePayments: true, includeOverbooking: window.unit !== 'slot' }),
     ...locations.queries, capabilities.query,
   ])
-  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }), true)
   const records = (booked!.results as BookedRecordInRange[]).filter(record => !window.locationId || record.location_id === window.locationId)
   const stays = window.unit === 'slot' ? [] : calendarStays(records, access.manage, window, record => !window.productId || record.product_id === window.productId)
   return { bookings: [...(window.unit === 'nights' ? [] : timedBookings(records, window)), ...stays], manage: access.manage,
@@ -389,14 +393,14 @@ export async function dashboardBookingList(event: H3Event, query: BookingListQue
  * newest first (#2103): the web calendar's and the app's booking search. The
  * reader sees what the booked records already let them read in full.
  */
-export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unknown; offset?: unknown }) {
+export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unknown; offset?: unknown }, includeCleaningCalendar = false) {
   const q = typeof query.q === 'string' ? query.q.trim() : ''
   if (!q || q.length > 200) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters', data: { code: 'INVALID_SEARCH', field: 'q' } })
   const limit = query.limit === undefined ? 20 : Number(query.limit)
   const offset = query.offset === undefined ? 0 : Number(query.offset)
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HTTPError({ statusCode: 422, message: 'limit must be 1 to 50', data: { code: 'INVALID_LIMIT', field: 'limit' } })
   if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 422, message: 'offset must be 0 or more', data: { code: 'INVALID_OFFSET', field: 'offset' } })
-  const found = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true })
+  const found = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true, includeCleaningCalendar })
   // Each result carries the cover photo of what was booked, so its card shows the home; never the business's logo in its place.
   const pictures = mediaPlacementsJsonSql({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product',
     owners: { placementIds: `SELECT ${productCoverPlacementIdSql(BATCH_VIEWER.organization, 'searched.product_id')}` } })
@@ -413,7 +417,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
         location_title: record.location_title,
         // A member who looks after a home reads its guest by first name, as its turnover does.
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
-        channel: record.channel, starts_at: record.starts_at, ends_at: record.ends_at, timezone: record.timezone,
+        channel: record.viewer_can_read_details ? record.channel : null, starts_at: record.starts_at, ends_at: record.ends_at, timezone: record.timezone,
         day: bookingDay(record.starts_at, record.timezone),
         ...(record.unit === 'nights' ? { end_day: bookingDay(record.ends_at, record.timezone) } : {}),
         conversation_id: record.viewer_seated ? record.conversation_id : null,
@@ -424,11 +428,11 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
 }
 
 export async function dashboardBookingSearch(event: H3Event, query: { q?: unknown; limit?: unknown; offset?: unknown }) {
-  const plan = prepareDashboardBookingSearch(query)
+  const plan = prepareDashboardBookingSearch(query, true)
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw dashboardOrganizationRequired()
   const { env, organization, rows: [records] } = await readDashboardMemberResources(event, { slug }, [plan.query])
-  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }), true)
   return plan.read(records!, { manage: access.manage, slug: organization.slug, locale: applicationLocale(event), organizationId: organization.id, native: releasedApp(event) })
 }
 
@@ -466,7 +470,7 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
 
 /** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
 function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string, includeHomes = false) {
-  const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null,
+  const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null, showBookingWindow: calendarShowsBookingWindow(event),
     cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights', explainMinimumGaps: window.unit === 'nights' })
   const context = includeHomes ? prepareStayHomesDocument(plan.homes) : null
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
@@ -536,7 +540,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     const segments = calendar.segments.filter(inWindow).map(labelled)
     const inventory = { calendar: capabilities.read(rows.at(-1)!), from: shown.from, to: shown.to, homes, places: [],
       manage: access.manage, presentation: localizedCalendarPresentation(locale),
-      ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
+      ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)).map(home => dashboardStayHome(home)), manage: access.manage, airbnb } } : {}),
     }
     if (window.unit === 'nights') {
       const last = homes.at(-1)?.home
@@ -691,7 +695,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       labels: {
         night_sheet: nightSheetWords(text),
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
-        available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'),
+        available: text('available'), unavailable: text('unavailable'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'),
         payment_states: { unknown: text('payment_status_unavailable'), paid: text('paid_in_full'), paid_through: text('paid_through'), upcoming: text('payment_upcoming'), overdue: text('payment_overdue') }, edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
         empty: text('no_homes_yet'), no_price: text('no_price'), select_nights: text('select_nights'),

@@ -40,7 +40,7 @@ export const homeCalendarViewportSchema = z.object({
   back_to: z.optional(path),
   labels: z.object({
     night_sheet: z.optional(nightSheetWordsSchema),
-    previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
+    previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(), unavailable: z.optional(z.string()),
     blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()),
     /** What a bar's colour says of its payment; `paid_through` names a lease's last billed night in "{value_1}". */
     payment_states: z.object({ unknown: z.string(), paid: z.string(), paid_through: z.string(), upcoming: z.string(), overdue: z.string() }),

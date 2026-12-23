@@ -1295,7 +1295,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(trip.getByRole('heading', { name: 'Getting there', exact: true })).toBeVisible()
     await expect(trip.getByText('Directions from your host', { exact: true })).toBeVisible()
     await expect(trip.getByText('House manual', { exact: true })).toBeVisible()
-    // The address and directions are the guest's: the address copies, and Get directions opens the home's Google Maps search.
+    // The address and directions are the guest's: the address copies, and Get directions opens Google Maps at that address.
     await guest.grantPermissions(['clipboard-read', 'clipboard-write'])
     const address = trip.getByTestId('catalog-address')
     const addressText = await address.innerText()
@@ -1304,14 +1304,14 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(copied.length).toBeGreaterThan(0)
     expect(addressText).toContain(copied)
     const directions = trip.getByTestId('catalog-directions_link')
-    const directionsHref = new URL((await directions.getAttribute('href'))!, trip.url())
+    const directionsHref = (await directions.getAttribute('href'))!
+    expect(directionsHref).toBe(`https://maps.google.com/maps?${new URLSearchParams({ q: copied })}`)
+    // What the tap opens is the app's; where Google then sends it, or whether it answers a CI runner, is Google's.
     const maps = guest.waitForEvent('page')
+    const asked = guest.waitForEvent('request', request => request.isNavigationRequest() && request.url() === directionsHref)
     await directions.click()
+    await asked
     const destination = await maps
-    await destination.waitForURL(/^https:\/\/www\.google\.com\/maps\?/, { waitUntil: 'domcontentloaded' })
-    const opened = new URL(destination.url())
-    expect(opened.origin + opened.pathname).toBe('https://www.google.com/maps')
-    expect([...opened.searchParams]).toEqual([...directionsHref.searchParams])
     await destination.close()
     await trip.bringToFront()
     // The guest's own trip keeps its travel itinerary.

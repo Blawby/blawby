@@ -735,8 +735,8 @@ export function unusedLocationSql(l: string, leaving = 'NULL') {
     OR EXISTS (SELECT 1 FROM products live WHERE live.id = used.product_id AND live.removed_at IS NULL AND live.id IS NOT ${leaving})))`
   return `(${l}.slug <> 'main' AND ${l}.google_place_id IS NULL AND ${l}.pickup_enabled = 0
     AND NOT ${['product_locations', 'product_sessions', 'content_documents', 'reviews'].map(usedBy).join(' AND NOT ')}
-    AND NOT EXISTS (SELECT 1 FROM collections used WHERE used.location_id = ${l}.id)
-    AND NOT EXISTS (SELECT 1 FROM shipping_zones used WHERE used.location_id = ${l}.id))`
+    AND NOT EXISTS (SELECT 1 FROM collections used WHERE used.organization_id = ${l}.organization_id AND used.location_id = ${l}.id)
+    AND NOT EXISTS (SELECT 1 FROM shipping_zones used WHERE used.organization_id = ${l}.organization_id AND used.location_id = ${l}.id))`
 }
 
 const locationHistorySql = (l: string) => `(EXISTS (SELECT 1 FROM conversations past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id)

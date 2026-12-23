@@ -10,7 +10,7 @@ import type { H3Event } from 'nitro'
 
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
-import { executeBatch, mergeStatements, selectedColumnNames, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, selectedColumnNames, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { assertOrganizationWideAccess, assertRoleAllows, roleAllows, assignedOfferingCondition, BATCH_VIEWER, withViewer, locationAccessSql, type ViewerTerms, joinedMembership, memberAccessPrincipal, membershipByIdQuery, membershipBySlugQuery, resolveUserOrganization, type OfferingReadScope, type ResolvedMembership } from '~/server/utils/member-access'
 
 import { parsePostalAddress } from '~/utils/postal-address'
@@ -357,8 +357,9 @@ export function prepareDashboardLocations(
   const queries = [
     { query: `SELECT l.id, l.slug, l.title, l.status, l.timezone, l.address, l.stay_map_sharing, l.latitude, l.longitude,
       ${publicLocationProtectedSql('l')} AS is_stay_location ${visible} ORDER BY l.title ASC`, params },
-    mediaPlacementsQuery({ organizationId, ownerType: 'business_location',
-      owners: { sql: `SELECT l.id ${visible}`, params }, includeOrganizationFallback: true }),
+    // The set is a CTE: written inside this statement's own conditions, its depth adds to theirs and passes the 100 D1 allows.
+    withCte('visible_locations', { query: `SELECT l.id ${visible}`, params }, mediaPlacementsQuery({ organizationId, ownerType: 'business_location',
+      owners: { sql: 'SELECT id FROM visible_locations' }, includeOrganizationFallback: true }), true),
     ...(includeLogo ? [mediaPlacementsQuery({ organizationId, ownerType: 'organization',
       owners: typeof organizationId === 'string' ? [organizationId] : { sql: `SELECT ${organizationId.sql}` }, slot: 'logo' })] : []),
   ]

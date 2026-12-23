@@ -848,7 +848,13 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
   // A search reads only the bookings whose details the viewer may read, since it matches their guests.
-  const calendar = range.includeCalendarGrants && viewer.role && !range.search ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
+  const cleaning = range.includeCalendarGrants && viewer.role && !range.search
+    ? `(b.product_session_id IS NULL AND ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'cleaning_calendar', viewer.role)})`
+    : '0'
+  const calendar = range.includeCalendarGrants && viewer.role && !range.search
+    ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
+  const guestName = "json_extract(r.payload_json, '$.guest.name')"
+  const calendarGuestName = range.guest ? guestName : `CASE WHEN k.viewer_known OR ${cleaning} THEN ${guestName} END`
   // What was paid toward the booking's total, and what it owes, only for the people who manage the business.
   // A deposit, held or kept for damage, is not payment for the booking.
   const management = range.includePayments && viewer.role ? roleMatchesSql(viewer.role, rolesAllowing({ payments: ['read'] })) : null
@@ -950,7 +956,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const days = range.days
   if (days) {
     if (!range.from || !range.to || range.guest) throw new Error('Booked days are read for a host over a date range')
-    const match = days.search ? searchFieldsMatchSql(days.search, [`CASE WHEN k.viewer_known THEN json_extract(r.payload_json, '$.guest.name') END`, 'p.name']) : null
+    const match = days.search ? searchFieldsMatchSql(days.search, [calendarGuestName, 'p.name']) : null
     return {
       query: `SELECT DISTINCT 'slot' AS kind, substr(b.starts_at, 1, 16) AS at, b.timezone AS timezone
         ${records}
@@ -965,9 +971,9 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   return {
     query: `SELECT b.id, b.organization_id, org.name AS organization_name, org.vertical, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
-        b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${readable("json_extract(r.payload_json, '$.guest.name')")} AS guest_name,
+        b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${calendarGuestName} AS guest_name,
         ${readable('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
-        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}CASE WHEN b.product_session_id IS NULL THEN ${staySegmentsSql('b')} END AS segments_json, b.total_minor, b.monthly_rate_minor,
+        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}CASE WHEN b.product_session_id IS NULL AND (k.viewer_known OR ${calendar} OR NOT ${cleaning}) THEN ${staySegmentsSql('b')} END AS segments_json, b.total_minor, b.monthly_rate_minor,
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
         ${paid} AS paid_minor${owed},
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
@@ -982,7 +988,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-     ${range.guest ? '' : `WHERE k.viewer_known OR ${calendar}`}
+     ${range.guest ? '' : `WHERE k.viewer_known OR ${calendar} OR ${cleaning}`}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
     params: [...recordParams, ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }

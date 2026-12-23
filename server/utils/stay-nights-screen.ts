@@ -283,6 +283,9 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const availability: CatalogScreenDocument['rows'][number] = free.length ? { id: 'availability', label: t(closed === undefined ? 'mixed_availability' : closed ? 'unavailable' : 'available'), status: closed === false ? 'success' : 'neutral',
     ...(access.manage ? { segments: [{ id: 'off', label: t('unavailable'), ...(closed === true && { selected: true as const }), action: setClosed(true) }, { id: 'on', label: t('available'), ...(closed === false && { selected: true as const }), action: setClosed(false) }] } : {}) }
     : { id: 'availability', status: 'neutral', label: chosen.length ? t('unavailable') : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }
+  // A home that shares availability and holds these nights is named under their state.
+  const heldBy = new Set(chosen.flatMap(({ night }) => !night.connected_calendar && night.sibling_closure?.reason || []))
+  if (heldBy.size) availability.summary = [...heldBy].join(' · ')
   // What a guest booking today gets off these nights whatever the length of their stay: the home's early-bird or last-minute discount.
   const discounts = new Set(free.map(({ home, night }) => stayPricingDiscount(home.calendar_rules?.pricing_rules, 1, (Date.parse(night.date) - Date.parse(today)) / 86_400_000)))
   const discount = discounts.size === 1 && price ? [...discounts][0]! : 0
@@ -300,12 +303,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
         id: `connected-calendar:${index}`, label: name ? t('blocked_by_connected_calendar', { value_1: name }) : t('blocked_by_a_connected_calendar'),
         summary: t('change_nights_on_connected_calendar'),
       })),
-      ...chosen.filter(entry => entry.night.sibling_closure && !entry.night.connected_calendar).map(({ home, night }) => ({
-        id: `sibling-${home.product_id}-${night.date}`, label: t(night.sibling_closure!.internal_name ? (night.sibling_closure!.code === 'booked' ? 'booked_on_home' : 'blocked_on_home') : (night.sibling_closure!.code === 'booked' ? 'booked_on_unit' : 'blocked_on_unit'), { home: night.sibling_closure!.internal_name ?? '' }),
-        summary: t(night.sibling_closure!.code === 'booked' ? 'same_unit_change_at_source' : 'same_unit_open_opens_unit'),
-        ...night.sibling_closure!.product_id ? { to: night.sibling_closure!.booking_id ? calendarReservationPath(slug, night.sibling_closure!.booking_id) : `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(night.sibling_closure!.product_id)}` } : {},
-      })),
-      ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
+      ...[...new Set(chosen.flatMap(({ night }) => night.booking_id ?? night.sibling_closure?.booking_id ?? []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(access.manage ? [] : [{ id: 'managers', label: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) }]),
     ],
   } satisfies CatalogScreenDocument)

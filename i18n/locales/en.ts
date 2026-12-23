@@ -2549,8 +2549,6 @@ export default {
     "same_unit_no_homes_in_timezone": "Only homes in the same time zone can share availability. None of your other homes is in this home’s time zone.",
     "same_unit_explanation": "Choose the homes that share availability with this one. A night taken on any of them is closed on the others. Prices, minimum stays and content stay separate for each home.",
     "both_homes_have_reservations_on_value_1": "Both homes have reservations on {value_1}. Move or cancel one before sharing availability.",
-    "same_unit_change_at_source": "Change this reservation on the home shown here. This night cannot be opened here.",
-    "same_unit_open_opens_unit": "Opening this night here opens it on every home that shares availability with this one.",
 
     "featured_description": "Highlighted on your homepage.",
     "not_featured": "Not featured",

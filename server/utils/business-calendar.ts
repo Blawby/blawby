@@ -27,7 +27,7 @@ import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
-import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
+import { assignedOfferingCondition, BATCH_VIEWER, bookingOperationsScope, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
 import { scheduleSessions, sessionBlocked, slotCalendars, slotReadQueries } from './availability'
 import { prepareEditorCatalog } from './product-management'
 
@@ -240,8 +240,11 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
   const occupancy = yearDays ? yearDays.read(rows[cursor++]!, Boolean(staff)) : null
   const offeredKinds = payload?.available_kinds ?? occupancy?.available_kinds
   const sessions = product ? offeringSessions(product.id) : null
-  const team = people ? people.read(take(people.queries.length)).members : []
-  const found = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale, organizationId: organization.id }) : null
+  const bookingScope = await bookingOperationsScope(principal)
+  const peopleRows = people ? take(people.queries.length) : []
+  const team = people && bookingScope ? people.read(peopleRows).members : []
+  const searchRows = search ? rows[cursor++] : undefined
+  const found = search && bookingScope ? search.read(searchRows!, { manage: bookingScope === 'manage', slug, locale, organizationId: organization.id }) : null
   const results = view === 'homes' ? null : found
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
   const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
@@ -413,7 +416,7 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
   if ((!product || allHomes) && !day && capabilities.modes.some(mode => mode.id === 'availability')) toolbar.push({ id: 'add-booking', icon: 'i-lucide-calendar-plus', symbol: 'calendar.badge.plus',
     label: text('add_value_1', { value_1: resolveBookingPresentation(organization.vertical === 'service' ? 'service' : 'experience', organization.vertical, locale).noun }),
     to: `/dashboard/${encodeURIComponent(slug)}/bookings/new${product ? '?' + new URLSearchParams({ product_id: product.id }) : ''}`, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking_new', ...(product ? { product_id: product.id } : {}) }) } })
-  if (!product && !day && view !== 'homes') toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
+  if (bookingScope && !product && !day && view !== 'homes') toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
     ...calendarSettingsLink(slug, { ...params, view, month, settings_location_id: location?.id }) })
   if (location && !product) {
     if (!location.updated_at) throw new Error('The calendar location revision could not be read')

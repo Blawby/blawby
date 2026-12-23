@@ -23,7 +23,7 @@ function Tile({ row, fills, ink, busy, press }: { row: CatalogRow; fills?: boole
       <Text style={{ color: ink.text, fontSize: 28, lineHeight: 36, fontWeight: '600' as const }}>{row.value}</Text>
       {row.struck_value ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, textDecorationLine: 'line-through' }}>{row.struck_value}</Text> : null}
     </View> : null}
-    {row.summary ? <Text style={{ ...body, marginTop: 4 }}>{row.summary}</Text> : null}
+    {row.summary ? <Text style={{ ...body, marginTop: 4, marginBottom: row.segments ? 12 : 0 }}>{row.summary}</Text> : null}
     {row.segments ? <View role="radiogroup" accessibilityLabel={row.label} style={{ flexDirection: 'row', marginTop: 'auto', borderRadius: 22, backgroundColor: ink.muted }}>
       {row.segments.map(segment => {
         const Glyph = segment.id === 'on' ? Check : X

@@ -578,6 +578,11 @@ export function stayHomeMemberScope(alias: string, member: string, role: string,
     OR ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, member, 'calendar', role)})`
 }
 
+/** The homes whose calendar a member reads: the homes they look after or operate, and the homes a cleaner is assigned to. */
+export function homeCalendarMemberScope(alias: string, member: string, role: string) {
+  return `(${stayHomeMemberScope(alias, member, role)} OR ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, member, 'cleaning_calendar', role)})`
+}
+
 /** Checkouts from two days before the request clock's UTC date: wider than any time zone, so the decoder's local check decides. */
 const unitStayCutoff = () => new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)
 
@@ -2059,7 +2064,7 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
   return { query: `SELECT c.product_id AS id${page && !page.size ? `, ${homeDisplayNameSql} AS display_name` : ''} FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     ${search ? 'JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id' : ''}
     WHERE c.organization_id = ${viewer.organization} AND ${presentProductSql('p')} AND ${products.sql}
-    AND (${viewer.organizationWide} = 1 OR ${stayHomeMemberScope('c', viewer.member, viewer.role!)})
+    AND (${viewer.organizationWide} = 1 OR ${homeCalendarMemberScope('c', viewer.member, viewer.role!)})
     ${locationId ? 'AND c.location_id = ?' : ''}
     ${match ? `AND ${match.sql}` : ''}
     ${page?.after ? `AND (${homeDisplayNameSql}, c.product_id) > (?, ?)` : ''}

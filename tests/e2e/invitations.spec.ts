@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test'
 import { E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { waitForNuxtHydration } from './helpers'
-import { loginAs } from './helpers/auth'
+import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { testBaseUrl } from './test-env'
+import { homeCalendarScopeSchema } from '../../shared/home-calendar-viewport'
+import { addLocalDays, localDateAt } from '../../utils/timezone'
 
 const writableEnvironment = ['localhost', '127.0.0.1'].includes(new URL(testBaseUrl()).hostname)
 test.skip(!writableEnvironment, 'Invitations write only local disposable data')
@@ -171,4 +173,90 @@ test('the email link returns through normal sign-in and only the invited account
   const reopened = await page.request.get('/api/auth/organization/get-invitation', { params: { id: invitationId } })
   expect(reopened.status()).toBe(400)
   await expect(reopened.json()).resolves.toMatchObject({ message: 'Invitation not found!' })
+})
+
+test('a cleaner sees assigned homes in Calendar and can reply to their guests', async ({ page, request, baseURL }, testInfo) => {
+  const workspace = seededTenant('lodging')
+  const cleaner = findE2eAuthFixture('user-e2e-lodging-invitee')
+  const today = localDateAt(new Date(), workspace.timezone)
+  const calendarHome = `/dashboard/${workspace.slug}/calendar`
+  const turnover = addLocalDays(today, 3)
+  await loginAs(request, baseURL!)
+  const invite = await request.post('/api/auth/organization/invite-member', {
+    headers: authRequestHeaders(baseURL!),
+    data: { organizationId: workspace.organizationId, email: cleaner.email, role: 'cleaner',
+      listing_access: JSON.stringify([
+        { listing_id: workspace.products['cabin-01']!.id, access: 'tasks' },
+        { listing_id: workspace.products['cabin-42']!.id, access: 'tasks' },
+      ]) },
+  })
+  expect(invite.status(), await invite.text()).toBe(200)
+  const invitation = await invite.json() as { id: string }
+  await loginAs(page.request, baseURL!, cleaner.id)
+  const member = await acceptOrganizationInvitation(page.request, baseURL!, invitation.id)
+  const signedOut = await page.request.post('/api/auth/sign-out', { headers: authRequestHeaders(baseURL!), data: {} })
+  expect(signedOut.status(), await signedOut.text()).toBe(200)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(calendarHome)
+  await expect(page).toHaveURL(url => url.pathname === '/login' && url.searchParams.get('redirect') === calendarHome)
+  await waitForNuxtHydration(page)
+  await page.getByLabel('Email', { exact: true }).fill(cleaner.email)
+  await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD)
+  const landing = page.waitForResponse(response => response.request().isNavigationRequest() && new URL(response.url()).pathname === calendarHome)
+  await page.getByRole('button', { name: /^Sign in with email/ }).click()
+  expect((await landing).status()).toBe(200)
+  await expect(page).toHaveURL(calendarHome)
+  expect((await page.goto(`${calendarHome}?date=${addLocalDays(today, 1)}`))?.status()).toBe(200)
+
+  const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'scope', org: workspace.slug } })
+  expect(response.status(), await response.text()).toBe(200)
+  const { all_homes: grid, all_homes_window: calendar } = homeCalendarScopeSchema.parse(await response.json())
+  expect(calendar.homes.map(({ home }) => home.internal_name)).toEqual(['Cabin 01', 'Cabin 42'])
+  expect(calendar.homes.map(({ home, night_editor }) => [home.base_price_minor, night_editor])).toEqual([[null, undefined], [null, undefined]])
+  expect([...new Set(calendar.homes.flatMap(({ nights }) => nights.map(night => night.price_minor)))]).toEqual([null])
+  expect([grid.add_stay_to, grid.settings_to]).toEqual([undefined, undefined])
+  const thread = expect.stringMatching(new RegExp(`^/dashboard/${workspace.slug}/messages/[^/]+$`))
+  const leaving = calendar.bookings.filter(stay => stay.check_out_date === turnover), arriving = calendar.bookings.filter(stay => stay.check_in_date === turnover)
+  expect(leaving).toEqual([expect.objectContaining({ product_id: workspace.products['cabin-01']!.id, label: 'Mali', guest_name: 'Mali', to: thread })])
+  expect(arriving).toEqual([expect.objectContaining({ product_id: workspace.products['cabin-42']!.id, label: 'Arun', guest_name: 'Arun', to: thread })])
+  for (const stay of [...leaving, ...arriving]) expect(stay).not.toHaveProperty('total_minor')
+
+  const rows = page.getByTestId('all-homes-grid')
+  await expect(rows.getByTestId(/^calendar-home-/)).toHaveText([/Cabin 01/, /Cabin 42/])
+  await expect(rows.getByTestId(`stay-${leaving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 01, .+, Mali$/)
+  await expect(rows.getByTestId(`stay-${arriving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 42, .+, Arun$/)
+  await expect(rows).not.toContainText(/[$฿]|No price/)
+  await expect(page.getByRole('button', { name: 'Add stay', exact: true })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('cleaner-calendar.png') })
+  await rows.getByTestId(`stay-${arriving[0]!.booking_id}`).click()
+  const threadPath = arriving[0]!.to!
+  await expect(page).toHaveURL(threadPath)
+  const threadId = threadPath.split('/').at(-1)!
+  const messages = await page.request.get(`/api/messages/${threadId}`)
+  expect(messages.status(), await messages.text()).toBe(200)
+  const transcript = await messages.json()
+  expect(transcript.conversation).toMatchObject({ id: threadId, booking_id: null })
+  expect(transcript.conversation.reservation).toBeUndefined()
+
+  const reply = 'Cabin 42 is ready for your arrival.'
+  const sent = await page.request.post(`/api/messages/${threadId}`, {
+    headers: authRequestHeaders(baseURL!),
+    data: { body: reply, idempotency_key: crypto.randomUUID() },
+  })
+  expect(sent.status(), await sent.text()).toBe(200)
+  const readBack = await request.get(`/api/messages/${threadId}`)
+  expect(readBack.status(), await readBack.text()).toBe(200)
+  expect((await readBack.json()).entries).toContainEqual(expect.objectContaining({ body: reply }))
+
+  const revoked = await request.put(`/api/messages/listings/${workspace.products['cabin-42']!.id}/participants`, {
+    headers: authRequestHeaders(baseURL!),
+    params: { organization_id: workspace.organizationId }, data: { member_id: member.id, access: null },
+  })
+  expect(revoked.status(), await revoked.text()).toBe(200)
+  const noLongerAssigned = await page.request.get(`/api/messages/${threadId}`)
+  expect(noLongerAssigned.status()).toBe(404)
+  const remaining = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'scope', org: workspace.slug } })
+  expect(remaining.status(), await remaining.text()).toBe(200)
+  expect(homeCalendarScopeSchema.parse(await remaining.json()).all_homes_window.homes.map(({ home }) => home.internal_name)).toEqual(['Cabin 01'])
 })

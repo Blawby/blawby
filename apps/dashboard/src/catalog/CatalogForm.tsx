@@ -609,6 +609,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     const editedDraft = draft, editedLists = lists
     const savedForm: typeof saved = change => {
       touched.current.clear()
+      setChecked(new Set())
       return saved(change)
     }
     try {

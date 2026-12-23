@@ -21,3 +21,6 @@ The Cancellations "before" is this branch as first shown, with the paragraph the
 | gap-nights-from-calendar, last-minute-window-from-calendar, last-minute-minimum-from-calendar | After only: the listing's editors opened from Calendar settings. |
 | cancellations, listing-cancellation | The policies with no paragraph under them. |
 | setup-map-sharing | Home setup's location switch: the card is shorter. |
+| all-homes-cleaner | After only: the same screen as a cleaner sees it, with the homes they are assigned to and each guest's first name. No prices, Add stay or Settings. |
+| selected-nights-shared, -desktop | After only: a night blocked on another home says which one. |
+| calendar-import-saved | After an external calendar is added, the emptied fields show no error. |

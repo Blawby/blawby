@@ -159,7 +159,8 @@ type PictureOwnerType = 'business_location' | 'product' | 'content_document' | '
 export async function agendaStaff(principal?: AgendaPrincipal) {
   const staff = principal && !await roleAllows({ ...principal.membership, permissions: { operations: ['read'] } })
     ? principal.membership : null
-  if (staff && !await roleAllows({ ...staff, permissions: { operations: ['listing_calendar'] } })) {
+  if (staff && !await roleAllows({ ...staff, permissions: { operations: ['listing_calendar'] } })
+    && !await roleAllows({ ...staff, permissions: { operations: ['cleaning_calendar'] } })) {
     await assertRoleAllows({ ...staff, permissions: { operations: ['assigned'] } })
   }
   return staff
@@ -457,12 +458,12 @@ export function prepareAgenda(
         const home = part ? { product_id: part.product_id, product_name: part.name } : stay
         items.push({
           assigned_member_id: null, assigned_member_name: null, id: scope.buyerUserId ? `stay:${stay.id}` : `stay:${stay.id}:${moment}`, conversation_id: isStaff ? null : stay.conversation_id, booking_id: stay.id, product_id: home.product_id, stay_channel: stay.channel, stay_moment: moment === 'departure' && turnover ? 'turnover' : moment, kind: 'stay', starts_at: instant, ends_at: scope.buyerUserId || moment === 'current' ? stay.ends_at : null, day_key: day, timezone: stay.timezone, show_time_zone: false,
-          title: scope.buyerUserId || !stay.viewer_can_read_details ? home.product_name : title, subtitle: scope.buyerUserId ? stay.organization_name : [moment === 'arrival' ? 'Checking in' : moment === 'departure' ? 'Checking out' : 'Currently hosting', partyLabel(stay.vertical, stay.party_size, false), moment === 'departure' && turnover ? 'Next guests arrive the same day' : null].filter(Boolean).join(' · '),
+          title: scope.buyerUserId || !stay.viewer_can_read_details ? home.product_name : title, subtitle: scope.buyerUserId ? stay.organization_name : [moment === 'arrival' ? 'Checking in' : moment === 'departure' ? 'Checking out' : 'Currently hosting', !stay.viewer_can_read_details ? named : null, partyLabel(stay.vertical, stay.party_size, false), moment === 'departure' && turnover ? 'Next guests arrive the same day' : null].filter(Boolean).join(' · '),
           status: stay.status, organization_id: stay.organization_id, location_id: stay.location_id, location_title: stay.location_title,
           guest_image_url: stay.guest_image_url, guest_first_name: scope.buyerUserId ? null : stayGuestFirstName(stay.guest_name), overbooked: !isStaff && Number(stay.overbooked) === 1, check_out_date: stay.check_out_date,
           resource_image_url: pictures.get(`${stay.organization_id}\nproduct\n${home.product_id}`) ?? null, name: home.product_name, party_size: stay.party_size,
           to: scope.buyerUserId ? guestConversationPath('account', stay.conversation_id)
-            : stay.viewer_can_read_details ? bookingConversationOrRecordPath(organizationPath!, stay.id, stay.viewer_seated ? stay.conversation_id : null) : null,
+            : stay.viewer_can_read_details || stay.viewer_seated ? bookingConversationOrRecordPath(organizationPath!, stay.id, stay.viewer_seated ? stay.conversation_id : null) : null,
         })
       }
     }

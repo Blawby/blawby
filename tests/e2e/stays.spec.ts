@@ -1588,6 +1588,17 @@ test('calendar settings show the home link and the reason an external calendar c
   await expect(page.getByText('Use the calendar link from the other website.')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Calendar name' })).toHaveValue('Other website')
 
+  // A real feed, read by the Worker: one stay of three nights. The server's own sentence and the new row are on screen without scrolling, over the emptied form.
+  await input.fill('https://raw.githubusercontent.com/Blawby/blawby/ab4534aec6877bdaf474e58a26dfe622881f95e5/tests/e2e/fixtures/connected-calendar.ics')
+  await page.getByRole('textbox', { name: 'Calendar name' }).fill('Other site')
+  await add.click()
+  await expect(page.getByTestId('catalog-succeeded')).toHaveText('Busy nights found: 3')
+  await expect(page.getByTestId('catalog-succeeded')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText('Other site', { exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(input).toHaveValue('')
+  await expect(page.getByText('This field is required')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('calendar-import-saved-375.png'), animations: 'disabled' })
+
   // The parser and scheduler are exercised on D1. This fixture supplies their saved
   // failure to the actual settings document and shared renderer.
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"

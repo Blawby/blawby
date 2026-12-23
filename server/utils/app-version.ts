@@ -15,3 +15,9 @@ export function compareAppVersions(a: number[], b: number[]): number {
   for (let index = 0; index < 6; index++) if (a[index] !== b[index]) return a[index]! - b[index]!
   return 0
 }
+
+/** Older iOS decoders require availability to equal the inverse of occupancy and manual closure. */
+export function calendarShowsBookingWindow(event: import('nitro').H3Event): boolean {
+  const version = event.context.iosAppVersion
+  return version === undefined || compareAppVersions(version, [1, 9, 8, 76, 0, 0]) >= 0
+}

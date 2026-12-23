@@ -1,4 +1,5 @@
 import { HTTPError } from 'nitro'
+import { hostHoldsCleanSql } from './tasks'
 import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { formatCalendarDate } from '~/utils/timezone'
 import { isRecord } from '~/utils/api-clients'
@@ -212,6 +213,7 @@ export function submissionView(stored: unknown, photos: ReadonlyArray<{ id: stri
 export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): string {
   const task = `json_object('task_id', t.id, 'status', t.status,
       'confirmed', t.accepted_member_id IS NOT NULL AND t.accepted_member_id = t.assigned_member_id,
+      'host_held', ${hostHoldsCleanSql('t')},
       'cleaner', CASE WHEN t.status = 'open' AND t.accepted_member_id = t.assigned_member_id THEN
         (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id) END,
       'short', CASE WHEN t.status = 'done' THEN EXISTS (SELECT 1 FROM messages m, json_each(m.payload_json, '$.checklist.items') item

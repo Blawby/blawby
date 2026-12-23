@@ -1044,24 +1044,15 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await open(page, root + '?range=upcoming')
   await expect(page.getByText(/upcoming reservations/)).toBeVisible()
   const upcoming = bookings.filter(entry => entry.product_id === home.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))
-  const first = upcoming[0]!
   const next = upcoming[1]!
   const other = bookings.filter(entry => entry.product_id === otherHome.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))[1]!
   const line = page.getByTestId(`line:booking:${next.booking_id}`)
-  const cleaningLine = async (card = line) => (await card.textContent())?.split(' · ').slice(1, 3).join(' · ')
-  await expect.poll(cleaningLine).toBe('Not cleaned yet · no cleaner confirmed')
-  const endpoint = `/api/organizations/${tenant.organizationId}/tasks`
-  const jobs = await page.request.get(endpoint, { params: { range: 'upcoming', kind: 'turnover' } })
-  expect(jobs.status(), await jobs.text()).toBe(200)
-  const { sections } = await jobs.json() as { sections: Array<{ tasks: Array<{ id: string; booking_id: string; version: number }> }> }
-  const turnover = sections.flatMap(section => section.tasks).find(task => task.booking_id === first.booking_id)
-  if (!turnover) throw new Error('The first seeded stay must have an open turnover')
-  const accepted = await page.request.post(`${endpoint}/${turnover.id}/accept`, { headers: authRequestHeaders(baseURL!), data: { version: turnover.version } })
-  expect(accepted.status(), await accepted.text()).toBe(200)
-  await page.reload()
+  const cleaningLine = async (card = line) => (await card.textContent())?.split(' · ')[1]
+  // These homes have no cleaner: their cleans are the host's own, with nobody to confirm.
+  await expect.poll(cleaningLine).toBe('Not cleaned yet')
   const unaccepted = page.getByTestId(`line:booking:${other.booking_id}`)
-  await expect.poll(cleaningLine).toBe('Not cleaned yet · E2E confirmed')
-  await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet · no cleaner confirmed')
+  await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet')
+  for (const card of [line, unaccepted]) await expect(card).not.toContainText('no cleaner confirmed')
   await line.scrollIntoViewIfNeeded()
   await shot('upcoming-375')
   await unaccepted.scrollIntoViewIfNeeded()

@@ -126,6 +126,10 @@ function jobConversationSql(task: string, booking: string, user: string): string
  * stored with nobody; the one place the fallback is written.
  */
 export const jobAssigneeSql = (organizationSql: string, memberSql: string) => `COALESCE(${memberSql}, ${organizationOwnerSql(organizationSql)})`
+/** A clean its home's own host holds, not one on offer to the cleaners: theirs to do, with nothing to accept or hand back. */
+export const hostHoldsCleanSql = (task: string) => `(${task}.kind = 'turnover' AND ${task}.claim_role IS NULL AND ${task}.assigned_member_id = (
+  SELECT ${jobAssigneeSql('host_home.organization_id', 'host_home.assigned_member_id')} FROM product_booking_configs host_home
+  WHERE host_home.organization_id = ${task}.organization_id AND host_home.product_id = ${task}.product_id))`
 
 // ---------------------------------------------------------------------------
 // Subject writes. Each returns statements for the batch that changes the
@@ -581,7 +585,7 @@ interface TaskPhoto { id: string; url: string; thumbnail_url: string; preview_ur
 /** What a card about a task says to do next, on Today and in Tasks alike. */
 export interface TaskNextStep { title: string; detail: string }
 type TaskNextStepFacts = { manage: boolean; assignee: { name: string | null; you: boolean } | null; service: boolean } & (
-  | { kind: 'turnover'; claimable: boolean; offered: boolean; confirmed: boolean; /** The card opens the job's conversation, not its record. */ conversation: boolean }
+  | { kind: 'turnover'; claimable: boolean; offered: boolean; confirmed: boolean; /** Its home's host has it: nobody accepts it. */ host_held: boolean; /** The card opens the job's conversation, not its record. */ conversation: boolean }
   | { kind: 'custom'; claimable: boolean; closable: boolean; notes: string | null }
   | { kind: 'maintenance'; notes: string | null }
   | { kind: 'booking_review' }
@@ -600,10 +604,11 @@ export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextS
       if (task.claimable) return step(tx('available_to_accept'))
       // Nobody holds it yet, so there is nothing for a reader who cannot take it to finish.
       if (task.offered) return step(ct('task_offered_to_the_home_s_cleaners'))
+      if (other && task.host_held) return step(tx('name_has_it', { name: other }))
       if (other) return step(ct(task.confirmed ? 'task_name_accepted' : 'task_waiting_for_name_to_accept', { name: other }))
-      if (!task.manage && !task.confirmed) return step(tx('accept_or_hand_it_back'))
+      if (!task.manage && !task.confirmed && !task.host_held) return step(tx('accept_or_hand_it_back'))
       // The host's own job has nobody to message: it opens the job, where its Done is.
-      return step(tx(task.manage || !task.conversation ? 'open_the_job' : 'message_the_host'))
+      return step(tx(task.manage || task.host_held || !task.conversation ? 'open_the_job' : 'message_the_host'))
     case 'custom':
       if (task.claimable) return step(tx('available_to_claim'))
       if (other) return step(tx('name_has_it', { name: other }))
@@ -730,6 +735,7 @@ interface Context {
   /** Who could not do each listed clean and why, in the order they said so. */
   declines: Map<string, Array<{ name: string; reason: string | null }>>
   claimable: Set<string>
+  hostHeld: Set<string>
   /** An order to send, by order id: its number, buyer, items and conversation. */
   orders: Map<string, { number: number; conversation_id: string | null; guest_name: string | null; delivery_method: string; items: string; first_product_id: string | null; country: string | null }>
 }
@@ -849,12 +855,13 @@ function taskContextParts(org: string): BatchQuery[] {
         ON ${declineMessagesSql('t', 'm')}
       WHERE t.kind = 'turnover' ORDER BY m.occurred_at`),
     query(`SELECT t.id FROM listed t WHERE t.status = 'open' AND ${viewerCanClaimSql('t', '(SELECT user_id FROM scope)')}`),
+    query(`SELECT t.id FROM listed t WHERE t.status = 'open' AND ${hostHoldsCleanSql('t')}`),
   ]
 }
 
 async function taskContext(env: MediaLinkEnv, organizationId: string, rows: TaskRow[], results: Array<{ results: unknown[] }>): Promise<Context> {
   const [organizations, locations, messages, booked, stayRows, requests, products, pictures, orderRows,
-    members, reportRows, closureRows, declineRows, claimableRows]
+    members, reportRows, closureRows, declineRows, claimableRows, hostHeldRows]
     = results.map(result => result.results) as [
       Array<{ slug: string; vertical: string }>, Array<{ id: string; title: string }>,
       DeliveryTaskMessage[], BookedRow[], StayRow[], Array<{ id: string; guest_name: string | null; participant: string | null }>,
@@ -864,7 +871,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
       Array<{ id: string; conversation_id: string; guest_name: string | null; participant: string | null; body: string | null }>,
       Array<{ task_id: string; message_id: string; body: string | null } & (MessagePhotoRow | { owner_id: null })>,
       Array<{ task_id: string; name: string; reason: string | null }>,
-      Array<{ id: string }>,
+      Array<{ id: string }>, Array<{ id: string }>,
     ]
   const organization = organizations[0]
   if (!organization) throw new Error(`Organization ${organizationId} is missing`)
@@ -912,6 +919,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
     orders: new Map(orderRows.map(({ id, ...order }) => [id, order])),
     declines: declineRows.reduce((byTask, { task_id, ...decline }) => byTask.set(task_id, [...byTask.get(task_id) ?? [], decline]), new Map<string, Array<{ name: string; reason: string | null }>>()),
     claimable: new Set(claimableRows.map(row => row.id)),
+    hostHeld: new Set(hostHeldRows.map(row => row.id)),
   }
 }
 
@@ -1152,14 +1160,15 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const reachable = viewer.manage || mine || PERSON_WORK.has(row.kind) || row.kind === 'booking_change'
   const personClosed = (row.status === 'done' || row.status === 'skipped') && row.closed_by_user_id !== null
   const confirmed = row.kind === 'turnover' && Boolean(row.accepted_member_id) && row.accepted_member_id === row.assigned_member_id
+  const host_held = context.hostHeld.has(row.id)
   const confirmation: TaskView['confirmation'] = row.kind !== 'turnover' || row.status !== 'open' ? null : {
-    state: confirmed ? 'confirmed' : offered ? 'offered' : 'not_confirmed',
-    label: confirmed ? assignee?.you ? ct('task_confirmed_by_you') : ct('task_confirmed_by_name', { name: member ? firstName(member.name) : ct('task_a_former_member') }) : offered ? ct('task_offered_to_the_home_s_cleaners') : ct('not_confirmed_yet'),
+    state: confirmed || host_held ? 'confirmed' : offered ? 'offered' : 'not_confirmed',
+    label: host_held ? ct('assigned_to_value_1', { value_1: member ? firstName(member.name) : ct('task_a_former_member') }) : confirmed ? assignee?.you ? ct('task_confirmed_by_you') : ct('task_confirmed_by_name', { name: member ? firstName(member.name) : ct('task_a_former_member') }) : offered ? ct('task_offered_to_the_home_s_cleaners') : ct('not_confirmed_yet'),
     declined: context.declines.get(row.id) ?? [],
   }
   const can = {
-    accept: row.kind === 'turnover' && row.status === 'open' && !confirmed && (offered ? available : mine),
-    decline: row.kind === 'turnover' && row.status === 'open' && mine && !offered,
+    accept: row.kind === 'turnover' && row.status === 'open' && !confirmed && !host_held && (offered ? available : mine),
+    decline: row.kind === 'turnover' && row.status === 'open' && mine && !offered && !host_held,
     complete: row.status === 'open' && action?.type === 'complete' && reachable,
     skip: row.status === 'open' && reachable && !available,
     reopen: personClosed && (viewer.manage || row.closed_by_user_id === viewer.principal.userId),
@@ -1170,7 +1179,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const facts = { manage: viewer.manage, assignee: person, service }
   const step = (): TaskNextStep => {
     switch (row.kind) {
-      case 'turnover': return taskNextStep({ ...facts, kind: row.kind, claimable: available, offered, confirmed, conversation: false }, locale)
+      case 'turnover': return taskNextStep({ ...facts, kind: row.kind, claimable: available, offered, confirmed, host_held, conversation: false }, locale)
       case 'custom': return taskNextStep({ ...facts, kind: row.kind, claimable: available, closable: can.complete, notes: row.notes }, locale)
       case 'maintenance': return taskNextStep({ ...facts, kind: row.kind, notes: row.notes }, locale)
       case 'booking_review': return taskNextStep({ ...facts, kind: row.kind }, locale)
@@ -1180,7 +1189,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     }
   }
   // What the action does not say: a clean the reader accepted, a repair's kind, how an order goes, and whose the rest is.
-  const standing = row.kind === 'turnover' ? confirmed && mine && confirmation ? confirmation.label : null
+  const standing = row.kind === 'turnover' ? confirmed && !host_held && mine && confirmation ? confirmation.label : null
     : row.kind === 'maintenance' ? status_line
       : row.kind === 'custom' ? null
         : [row.kind === 'order_fulfillment' ? status_line : null, person && !mine ? ct('assigned_to_value_1', { value_1: firstName(person.name) }) : null].filter(Boolean).join(' · ') || null
@@ -1377,6 +1386,7 @@ export interface OpenWorkRow {
   product_id: string | null; location_id: string | null; title: string | null; timezone: string; starts_at: string | null; due_at: string | null
   claim_role: string | null; notes: string | null; assigned_member_id: string | null; accepted_member_id: string | null; assignee_name: string | null; assigned_to_viewer: number
   can_claim: number
+  host_held: number
   show_cleaning_assignment: number | null
   /** Who added a task by hand; 1 when it was the viewer. */
   creator_name: string | null; created_by_viewer: number
@@ -1417,7 +1427,7 @@ export function openWorkQuery(viewer: ViewerTerms, to: string, now: string): Bat
             AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
           ORDER BY c.created_at DESC, c.id LIMIT 1) AS team_conversation_id
       FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.subject_id, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, t.claim_role, t.assigned_member_id, t.accepted_member_id, t.dedupe_key,
-          ${viewerCanClaimSql('t', viewer.user)} AS can_claim,
+          ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
           CASE WHEN t.kind IN ('custom', 'maintenance') AND t.assigned_member_id = ${viewer.member} THEN t.notes END AS notes,
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
           t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer,
@@ -1934,26 +1944,26 @@ export async function declineTask(db: DbClient, viewer: TaskViewer, taskId: stri
   const reason = text(body.reason, 'reason', DECLINE_REASON_MAX)
   const organizationId = viewer.principal.organizationId
   const [cleanerRows, hostRows] = (await executeBatch(db, [
-    // The home's cleaners in their order, each with their name.
-    { query: `SELECT ordered.member_id, u.name, ${turnoverDeclinedSql('t', 'ordered.member_id')} AS declined
-      FROM tasks t, (${homeCleanersSql('?', '?')}) ordered JOIN member m ON m.id = ordered.member_id JOIN user u ON u.id = m.userId
+    // The home's cleaners in their order.
+    { query: `SELECT ordered.member_id, ${turnoverDeclinedSql('t', 'ordered.member_id')} AS declined
+      FROM tasks t, (${homeCleanersSql('?', '?')}) ordered
       WHERE t.organization_id = ? AND t.id = ?`, params: [organizationId, current.product_id, organizationId, taskId] },
-    { query: `SELECT m.id AS member_id, u.name, c.offer_cleans_on_decline OR c.offer_cleans_to_all AS offer
+    { query: `SELECT m.id AS member_id, c.offer_cleans_on_decline OR c.offer_cleans_to_all AS offer
       FROM product_booking_configs b JOIN member m ON m.id = ${jobAssigneeSql('b.organization_id', 'b.assigned_member_id')}
-      JOIN user u ON u.id = m.userId JOIN product_stay_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+      JOIN product_stay_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
       WHERE b.organization_id = ? AND b.product_id = ?`, params: [organizationId, current.product_id] },
   ], { operation: 'Read who cleans next' })).map(result => result.results)
-  const host = hostRows![0] as { member_id: string; name: string; offer: number } | undefined
+  const host = hostRows![0] as { member_id: string; offer: number } | undefined
   if (!host) throw new Error(`Home ${current.product_id} has no host`)
-  const cleaners = cleanerRows as Array<{ member_id: string; name: string; declined: number }>
+  const cleaners = cleanerRows as Array<{ member_id: string; declined: number }>
   const at = cleaners.findIndex(cleaner => cleaner.member_id === viewer.memberId)
   const offered = Boolean(host.offer && cleaners.some(cleaner => cleaner.member_id !== viewer.memberId && !cleaner.declined))
   const next = host.offer ? host : cleaners[at + 1] ?? host
   if (!offered && next.member_id === viewer.memberId) fail(409, 'NO_ONE_TO_HAND_ON', 'You are the last person this clean can go to: assign it to someone', 'task_id')
   const now = new Date().toISOString()
   const who = await memberFirstName(db, viewer)
-  const handed = offered ? 'The other cleaners can now accept it.' : next === host ? `It’s back with ${firstName(host.name)}.` : `${firstName(next.name)} has it now.`
-  const entry = await jobEntryQueries(db, viewer, current, `${who} can’t do it${reason ? `: ${reason}` : ''}. ${handed}`, { task_response: 'declined', reason, name: who }, now)
+  // Who has it now is the job's next notice in the same conversation.
+  const entry = await jobEntryQueries(db, viewer, current, `${who} can’t do it${reason ? `: ${reason}` : ''}.`, { task_response: 'declined', reason, name: who }, now)
   await executeBatch(db, [{
     query: `UPDATE tasks SET assigned_member_id = ?, accepted_member_id = NULL, accepted_at = NULL, claim_role = ?, version = version + 1, updated_at = ?
       WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open' AND assigned_member_id = ? RETURNING id AS changed_task_id`,

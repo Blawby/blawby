@@ -26,7 +26,7 @@ import { conversationHistorySql, conversationMessage, groupConversationEntries, 
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, parseGuestRequest, participantLabel } from './requests'
-import { jobAssigneeSql, jobBookingIdSql, jobPostMatchSql, jobReminderText, taskScopeSql, type JobReminder } from './tasks'
+import { hostHoldsCleanSql, jobBookingIdSql, jobPostMatchSql, jobReminderText, taskScopeSql, type JobReminder } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
@@ -258,9 +258,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
                   AND home.organization_id = t.organization_id AND json_array_length(home.turnover_checklist) > 0
               ) AS has_checklist,
               -- A clean given to someone answers Accept or Can't do it; the home's host holds his own and only closes it.
-              t.kind = 'turnover' AND t.assigned_member_id = c.member_id AND t.accepted_member_id IS NOT c.member_id
-                AND c.member_id IS NOT (SELECT ${jobAssigneeSql('b.organization_id', 'b.assigned_member_id')} FROM product_booking_configs b
-                  WHERE b.organization_id = t.organization_id AND b.product_id = t.product_id) AS respond,
+              t.kind = 'turnover' AND t.claim_role IS NULL AND t.assigned_member_id = c.member_id AND t.accepted_member_id IS NOT c.member_id
+                AND NOT ${hostHoldsCleanSql('t')} AS respond,
               CASE WHEN c.kind = 'team' AND EXISTS (
               SELECT 1 FROM conversation_participants seat JOIN member assigned
                 ON assigned.id = t.assigned_member_id AND assigned.organizationId = seat.organization_id AND assigned.userId = seat.user_id

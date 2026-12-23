@@ -421,6 +421,8 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   guard?: ConversationGuard
   /** Who made the change the post reports: it is read for them as it is written, so it does not mark their conversation unread. */
   readByUserIds?: readonly string[]
+  /** Whose job the post is. */
+  memberId?: string | null
 }): Promise<{ threadId: string; messageId: string; created: boolean }> {
   const alert = input.body.trim()
   const body = input.reminder ? jobReminderText(input.reminder, 'en') : alert
@@ -450,7 +452,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   const messageId = crypto.randomUUID()
   const row = await appendMessage(db, {
     id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
-    payload: { key: input.idempotencyKey, ...(input.reminder && { reminder: input.reminder }) }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
+    payload: { key: input.idempotencyKey, ...(input.memberId && { member_id: input.memberId }), ...(input.reminder && { reminder: input.reminder }) }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
   }, [...messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()),
     ...(input.readByUserIds ?? []).map(userId => readThroughQuery({ conversationId: threadId, organizationId: input.organizationId, userId, messageId, now: new Date().toISOString() }))])
   const created = row.id === messageId
@@ -473,7 +475,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
 }
 
 /**
- * A job's conversation keeps its history when the owners and admins change: the
+ * A job's conversation keeps its history when its cleaner, owners or admins change: the
  * seats are brought up to today's roster and the conversation is addressed by
  * that roster from now on. Nobody is removed; a departed member's seat is gone
  * with their membership.

@@ -199,15 +199,19 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal(await alerted(warningId!), 2, 'both hosts are warned')
     assert.equal(await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:05')), at(day(4), '18:00').toISOString(), 'only Lee’s turnover is still pending')
 
-    // The home is handed to the cook: the open job follows, the cleaner is told it is no longer theirs, the cook gets it.
+    // The home is handed to the cook: the job stays in its one conversation, which the cook joins, says who has it now and carries the job for them.
     await updateStayHome(env, db, manager, cabin.id, { assigned_member_id: 'm-cook' })
     assert.equal((await taskRow(`turnover:${dee.id}`))!.assigned_member_id, 'm-cook')
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:10'))
-    assert.ok((await automatic(thread.id)).some(message => message.key === `released:${turnover.id}`), 'the cleaner is told the job is no longer theirs')
-    const cookThreads = (await teamThreads(cook)).filter(item => item.booking_id === dee.id)
-    assert.equal(cookThreads.length, 1)
-    assert.deepEqual(cookThreads[0]!.participants.map(person => person.id).sort(), ['admin', 'cook', 'owner'])
-    assert.ok((await automatic(cookThreads[0]!.id)).some(message => message.key === jobKey(turnover)), 'the job is posted to the cook')
+    const jobConversations = async (bookingId: string) => (await db.prepare("SELECT id FROM conversations WHERE kind = 'team' AND booking_id = ?").bind(bookingId).all<{ id: string }>()).results.map(row => row.id)
+    assert.deepEqual(await jobConversations(dee.id), [thread.id])
+    const handedOver = (await automatic(thread.id)).slice(-2)
+    const release = await db.prepare("SELECT id FROM messages WHERE conversation_id = ? AND json_extract(payload_json, '$.key') = ?").bind(thread.id, `released:${turnover.id}`).first<string>('id')
+    assert.deepEqual(handedOver.map(message => message.key), [`released:${turnover.id}`, jobKey(turnover, release!)])
+    assert.match(handedOver[0]!.body, /^Cam has this job now: /)
+    assert.deepEqual((await readTeamThread(db, cook, thread.id)).participants.map(person => person.id).sort(), ['admin', 'cleaner', 'cook', 'owner'])
+    const cookThreads = [thread]
+    const beforeDone = (await automatic(thread.id)).length
 
     // The installed iPhone reads the sheet and closes it using its bearer session.
     const password = 'cook-task-fixture-password'
@@ -242,14 +246,13 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const cookMessages = (await conversationPageFor(db, env, cook, cookThreads[0]!.id)).entries.filter(entry => entry.type === 'message').reverse()
     assert.deepEqual([cookMessages[0]!.author_user_id, cookMessages[0]!.automatic, cookMessages[0]!.body, cookMessages[0]!.deliveries], ['cook', false, 'Done', []])
     assert.equal((await taskRow(`turnover:${dee.id}`))!.status, 'done')
-    // The cook's own message reads the conversation through for them and is unread for the hosts; the cleaner, no longer seated with it, never sees it.
+    // The cook's own message reads the conversation through for them and is unread for the hosts.
     assert.equal(await isUnread(db, owner, cookThreads[0]!.id), true)
     assert.equal(await isUnread(db, cook, cookThreads[0]!.id), false)
-    await assert.rejects(readTeamThread(db, cleaner, cookThreads[0]!.id), { status: 404, data: { code: 'THREAD_NOT_FOUND', field: 'conversation_id' } })
     // A reminder is sent once for a job: the cook, given it at 13:10 after today's reminders went, was told the job itself; a closed job is told about no more.
-    assert.deepEqual((await automatic(cookThreads[0]!.id)).map(message => message.key), [jobKey(turnover)])
+    assert.equal((await automatic(thread.id)).length, beforeDone)
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:00'))
-    assert.equal((await automatic(cookThreads[0]!.id)).length, 1, 'a job a person closed is not told about again')
+    assert.equal((await automatic(thread.id)).length, beforeDone, 'a job a person closed is not told about again')
 
     const cookViewer = await taskViewer(cook)
     await reopenTask(db, cookViewer, turnover.id, { version: closed.version })
@@ -299,17 +302,18 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal(await isUnread(db, owner, juneThread.id), true)
     assert.equal(await isUnread(db, cook, juneThread.id), true)
 
-    // A job the owner takes for themselves has its conversation too, with the hosts alone: the job is posted there and its morning reminder follows, once.
+    // A job the owner takes for themselves stays in its one conversation: it says so there, the job is posted for them and its morning reminder follows, once.
     const leeTurnover = (await taskRow(`turnover:${lee.id}`))!
     const ownerViewer = await taskViewer(principal('owner', 'owner'))
     await updateTask(db, ownerViewer, leeTurnover.id, { version: leeTurnover.version, assigned_member_id: 'm-owner' })
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '08:05'))
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '08:06'))
-    const leeThreads = (await teamThreads(owner)).filter(item => item.booking_id === lee.id)
-    const ownThread = leeThreads.find(item => item.participants.every(person => person.id === 'owner' || person.id === 'admin'))!
-    assert.deepEqual((await automatic(ownThread.id)).map(message => message.key).filter(key => !key.startsWith('reminder:') || key.includes(':morning:')), [jobKey(leeTurnover), `reminder:${leeTurnover.id}:morning:${day(5)}`])
-    // The cook, who had it, is told.
-    assert.ok((await automatic(leeThreads.find(item => item.participants.some(person => person.id === 'cook'))!.id)).some(message => message.key === `released:${leeTurnover.id}`))
+    const [leeThread, ...otherLeeThreads] = await jobConversations(lee.id)
+    assert.deepEqual(otherLeeThreads, [])
+    const leePosts = (await automatic(leeThread!)).slice(-3)
+    assert.match(leePosts[0]!.body, /^Olive has this job now: /)
+    assert.ok(leePosts[0]!.key.startsWith(`released:${leeTurnover.id}`) && leePosts[1]!.key.startsWith(`${jobKey(leeTurnover)}:after:`), leePosts.map(post => post.key).join(', '))
+    assert.equal(leePosts[2]!.key, `reminder:${leeTurnover.id}:morning:${day(5)}`)
 
     // A person's own message in a job conversation counts as unread for the others, from where they read.
     await markConversationRead(db, { organizationId: ORG, conversationId: thread.id, userId: 'cleaner' })
@@ -472,7 +476,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     }
     // Cy's card says the home is not cleaned yet, from the stored turnover; once Cy has arrived, the open job is no longer open work.
     const cyCard = async (when: Date) => (await readToday({ slug: ORG, userId: 'owner', range: 'upcoming', now: when })).cards.find(item => item.id === `booking:${cy.id}`)
-    assert.match((await cyCard(at(day(9), '09:00')))!.line ?? '', /Not cleaned yet/)
+    // The clean is the home's host's own: nobody has to confirm it.
+    assert.match((await cyCard(at(day(9), '09:00')))!.line ?? '', /Not cleaned yet(?! · no cleaner confirmed)/)
     const afterArrival = at(day(12), '16:00')
     assert.match((await getTask(db, cookViewer, annTurnover.id, afterArrival)).status_line ?? '', /^Not marked done/)
     assert.ok(!(await listTasks(db, cookViewer, { range: 'today', assignee: 'all' }, afterArrival)).sections.some(section => section.tasks.some(task => task.id === annTurnover.id)), 'a lapsed turnover is not open work')
@@ -537,16 +542,20 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await declineTask(db, dot, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version, reason: null })
     assert.equal((await taskRow(`turnover:${eve.id}`))!.assigned_member_id, 'm-cook', 'with no cleaner left it reaches the host')
     assert.deepEqual((await getTask(db, ownerViewer, eveClean.id)).confirmation?.declined, [{ name: 'Cara', reason: 'Away that week' }, { name: 'Dot', reason: null }])
-    // The host is alerted by the job's post in their own conversation, which says who could not do it and why.
+    // The host is alerted by the job's post in its conversation, which says who could not do it and why.
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:31'))
     const hostPost = await db.prepare(`SELECT m.id, m.body FROM messages m JOIN conversation_participants seat ON seat.conversation_id = m.conversation_id AND seat.user_id = 'cook'
-      WHERE m.author_kind = ? AND json_extract(m.payload_json, '$.key') = ? ORDER BY m.sequence DESC LIMIT 1`).bind(PLATFORM_MESSAGE_AUTHOR_KIND, jobKey(eveClean)).first<{ id: string; body: string }>()
+      WHERE m.author_kind = ? AND instr(json_extract(m.payload_json, '$.key'), ?) = 1 ORDER BY m.sequence DESC LIMIT 1`).bind(PLATFORM_MESSAGE_AUTHOR_KIND, jobKey(eveClean)).first<{ id: string; body: string }>()
     assert.match(hostPost!.body, /Cara can’t do it: Away that week\.\nDot can’t do it\./)
     // The host's own clean is never waiting on an Accept: its post carries Done, not Accept or Can't do it.
     const postPage = async (viewer: typeof cara, postId: string) => conversationPageFor(db, env, viewer.principal,
       (await db.prepare('SELECT conversation_id FROM messages WHERE id = ?').bind(postId).first<string>('conversation_id'))!)
     const hostHeld = await postPage(cookViewer, hostPost!.id)
     assert.deepEqual([hostHeld.job_actions?.[hostPost!.id], hostHeld.job_responses], [eveClean.id, undefined])
+    const hostCard = hostHeld.entries.find(entry => entry.id === hostPost!.id)
+    assert.equal(hostCard?.type === 'message' ? hostCard.job_confirmation : undefined, null)
+    const hostTask = await getTask(db, cookViewer, eveClean.id)
+    assert.deepEqual([hostTask.can.accept, hostTask.can.decline, hostTask.can.complete, hostTask.confirmation?.label, hostTask.card], [false, false, true, 'Assigned to Cam', { title: 'Open the job', detail: '', state: null }])
     // One alert, sent to the host and nobody else.
     assert.deepEqual((await db.prepare(`SELECT status, json_extract(email_json, '$.message.to') AS recipient FROM guest_thread_deliveries
       WHERE message_id = ? AND purpose = 'owner_alert'`).bind(hostPost!.id).all()).results, [{ status: 'sent', recipient: 'cook@example.test' }], 'the host is alerted')
@@ -600,6 +609,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const acceptedPage = await postPage(cara, givenPost)
     assert.deepEqual([acceptedPage.job_actions?.[givenPost], acceptedPage.job_responses], [eveClean.id, undefined])
     assert.equal((await getTask(db, ownerViewer, eveClean.id)).confirmation?.label, 'Confirmed by Cara')
+    // The next guests' card says who confirmed the clean before them.
+    assert.match((await readToday({ slug: ORG, userId: 'owner', range: 'upcoming', now: at(day(19), '09:00') })).cards.find(item => item.id === `booking:${fay.id}`)?.line ?? '', /Not cleaned yet · Cara confirmed/)
     // Accept makes a clean confirmed, by name.
     const fayClean = (await taskRow(`turnover:${fay.id}`))!
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:32'))
@@ -667,9 +678,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:35'))
     await declineTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
     const heldByHost = await getTask(db, ownerViewer, halClean.id)
-    assert.deepEqual(await halWords(), ['Waiting for Cam to accept', 'Waiting for Cam to accept'])
+    assert.deepEqual(await halWords(), ['Cam has it', 'Cam has it'])
     assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
-      ['Cam Cook', 'not_confirmed', ['Cara', 'Dot']])
+      ['Cam Cook', 'confirmed', ['Cara', 'Dot']])
   } finally {
     await runtime.dispose()
   }

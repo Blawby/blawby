@@ -56,7 +56,7 @@ const task = { type: 'object', properties: {
   checklist: taskChecklist,
   outcome: { anyOf: [{ type: 'object', properties: { note: nullableText, photos: { type: 'array', items: photo }, closed_at: text, closed_by: nullableText }, required: ['note', 'photos', 'closed_at', 'closed_by'] }, { type: 'null' }],
     description: 'How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open.' },
-  confirmation: { anyOf: [{ type: 'object', properties: { state: { type: 'string', enum: ['confirmed', 'not_confirmed', 'offered'] }, label: { ...text, description: '"Confirmed by Ann", "Not confirmed yet" or "Offered to the home’s cleaners".' },
+  confirmation: { anyOf: [{ type: 'object', properties: { state: { type: 'string', enum: ['confirmed', 'not_confirmed', 'offered'] }, label: { ...text, description: '"Confirmed by Ann", "Assigned to Ann" for the home’s own host, who has nothing to accept, "Not confirmed yet" or "Offered to the home’s cleaners".' },
     declined: { type: 'array', items: { type: 'object', properties: { name: text, reason: nullableText }, required: ['name', 'reason'] }, description: 'Who could not do this clean and why, in order.' } }, required: ['state', 'label', 'declined'] }, { type: 'null' }],
     description: 'An open clean: whether its cleaner has accepted it. Null for any other task.' },
 }, required: ['id', 'kind', 'status', 'version', 'image_url', 'status_line', 'title', 'place', 'when', 'detail', 'error', 'person', 'assignee', 'sheet', 'starts_at', 'due_at', 'timezone', 'notes', 'action', 'path', 'product_id', 'location_id', 'booking_id', 'conversation_id', 'can'] }

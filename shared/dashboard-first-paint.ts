@@ -15,7 +15,7 @@ export interface DashboardFirstPaint {
   personal_workspace: ShellWorkspace
   documents: Record<string, unknown>
   /** An account page's workspaces and unread mailboxes, read for `user_id`; a business's page has them in its context. */
-  account_shell?: { user_id: string; workspaces: Array<{ id: string; name: string; slug: string; image_url: string | null; workspace: ShellWorkspace }>; unread: UnreadMailboxes }
+  account_shell?: { user_id: string; workspaces: Array<{ id: string; name: string; slug: string; image_url: string | null; has_today_work: boolean; workspace: ShellWorkspace }>; unread: UnreadMailboxes }
 }
 
 export type DashboardNotFound = 'business' | 'page'
@@ -45,6 +45,14 @@ export function dashboardInitialUnread(page: DashboardPage | null): boolean | 'u
   const business = page?.context as { has_unread?: unknown } | null | undefined
   const unread = business?.has_unread
   return typeof unread === 'boolean' || unread === 'unavailable' ? unread : page?.paint?.account_shell?.unread.account_has_unread ?? false
+}
+
+/** Each workspace the page was served with, its Today dot included: a business's context carries them, an account page's first paint has its own. */
+export function dashboardPageWorkspaces(page: DashboardPage | null) {
+  const context = page?.context as { workspaces: NonNullable<DashboardFirstPaint['account_shell']>['workspaces']; personal_workspace: ShellWorkspace } | null | undefined
+  if (context) return { personal_workspace: context.personal_workspace, organizations: context.workspaces }
+  const paint = page?.paint
+  return paint?.account_shell ? { personal_workspace: paint.personal_workspace, organizations: paint.account_shell.workspaces } : undefined
 }
 
 /** The tab and its workspace use the same format on the first paint and after navigation. */

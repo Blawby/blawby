@@ -3,13 +3,13 @@ import { platformText } from '~/shared/platform-locales'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
-import type { BusinessToday, TodayCard, TodayItem } from '~/shared/dashboard-today'
+import type { BusinessToday, TodayCard, TodayGlyph, TodayItem } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
-import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
+import { dashboardBackTo, layoutScreenSchema, type DashboardLayout, type DashboardLayoutAction, type DashboardLayoutNode, type DashboardLayoutStyle, type LayoutScreen } from '~/shared/dashboard-layout'
 
 type Node = DashboardLayoutNode
 type Route = Extract<DashboardLayoutAction, { kind: 'route' }>
@@ -92,7 +92,7 @@ export function businessTodayScreen(
     ]))
   } else if (data.cards.length || cleaning.length) {
     // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
-    const list = (id: string, cards: TodayItem[]): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale, released))), role: 'list' })
+    const list = (id: string, cards: TodayItem[]) => agendaList(id, cards, locale, released)
     content.push(title)
     let offset = 0
     sections.forEach((section, index) => {
@@ -106,8 +106,7 @@ export function businessTodayScreen(
     })
     if (!sections.length) content.push(...cleaning)
   } else {
-    styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
-    content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
+    content.push(agendaEmpty(title))
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return agendaScreenSchema.parse({
@@ -159,9 +158,12 @@ function agendaStyles(): DashboardLayout['styles'] {
     grid: { fill_width: true, gap: p.gap, min_column_width: 300, max_column_width: 380, single_column_below: 768, justify: 'center', align: 'start' },
     card: { ...surface, gap: p.gap / 2, align: 'center' },
     card_lead: { fill_width: true, gap: p.gap / 2, align: 'center' },
-    // A card's picture is what was booked: the home's photo, or its artwork where it has none.
-    thumbnail: { width: 96, height: 96, image_fit: 'cover', radius: p.corner_radius },
-    art: { width: 96, height: 96, image_fit: 'contain' },
+    // A card's picture is a small square: the home's photo, or its artwork where it has none.
+    thumbnail: { width: 72, height: 72, image_fit: 'cover', radius: p.corner_radius },
+    guest_photo: { width: 72, height: 72, image_fit: 'cover', radius: 36 },
+    guest_initial: { width: 72, height: 72, radius: 36, align: 'center', justify: 'center', background: 'background', border_width: 1, border_color: 'border' },
+    guest_letter: { ...type(26, 600, 32, 'Jost'), text_align: 'center' },
+    art: { width: 72, height: 72, image_fit: 'contain' },
     heading: { ...type(28, 700, 34, 'Jost'), text_align: 'center', fill_width: true },
     title: { ...type(22, 600, 28, 'Jost'), text_align: 'center', fill_width: true },
     body_text: type(p.body_size, 400, 21), detail: { ...type(p.body_size, 400, 21), foreground: 'secondary' },
@@ -175,10 +177,49 @@ function agendaStyles(): DashboardLayout['styles'] {
     actions: { fill_width: true, gap: 8, align: 'stretch' },
     primary: { ...buttonStyle, background: 'text', foreground: 'background', fill_width: true }, secondary: { ...buttonStyle, fill_width: true },
     site_button: { ...buttonStyle, background: 'text', foreground: 'background' },
+    empty_image: { width: 112, height: 112, image_fit: 'contain' },
     error: { ...type(p.body_size, 400, 21), foreground: 'error' }, empty: { fill_width: true, align: 'center', gap: p.gap },
     site: { ...surface, max_width: 792, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, preview_viewport_width: 1440, radius: p.corner_radius },
   }
   return styles
+}
+
+const agendaList = (id: string, cards: TodayItem[], locale: string, released = false): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale, released))), role: 'list' })
+const agendaEmpty = (title: Node) => group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title])
+
+/** The Tasks list: Today's cards under the task filters, with the closed tasks a page at a time. */
+export function tasksAgendaScreen({ slug, locale, title, filters, lists, more, empty }: {
+  slug: string; locale: string; title: string; empty: string
+  filters: Array<{ value: string; label: string; selected: boolean; to: string; document: Route['document'] }>
+  lists: Array<{ id: string; title: string | null; cards: TodayItem[] }>
+  more?: { label: string; document: NonNullable<Route['document']> }
+}): LayoutScreen {
+  const styles = agendaStyles()
+  styles.screen_title = { ...styles.action_title, grow: true, font_size: 16, line_height: 24, text_align: 'center', max_lines: 1 }
+  // The chosen filters start at the page's edge and scroll past it, as Messages' do.
+  const chips = { ...group('row', 'task-filters', 'filters', filters.map(item => ({ ...text('task-filter-' + item.value, item.label, item.selected ? 'filter_on' : 'filter'), role: 'tab' as const, selected: item.selected,
+    action: { kind: 'route' as const, presentation: 'page' as const, to: item.to, document: item.document, replace: true } }))), role: 'tablist' as const, accessibility_label: platformText(locale, 'cms.view') }
+  styles.filters = { ...styles.filters, fill_width: true }
+  const last = lists.at(-1)
+  return layoutScreenSchema.parse({ title, header_dismiss: true, back_to: dashboardBackTo(slug, `/dashboard/${encodeURIComponent(slug)}`), presentation: dashboardPresentation,
+    layout: { styles, header: group('row', 'tasks-header', 'header', [{ ...text('tasks-title', title, 'screen_title'), role: 'heading' }]),
+      body: group('column', 'tasks-body', 'body', [chips,
+        ...lists.flatMap(list => [...list.title ? [{ ...text('tasks-section:' + list.id, list.title, 'heading'), role: 'heading' as const }] : [], agendaList('tasks-list:' + list.id, list.cards, locale)]),
+        ...more && last ? [{ ...text('tasks-more', more.label, 'secondary'), action: { kind: 'append' as const, document: more.document, list_id: 'tasks-list:' + last.id, control_id: 'tasks-more' } }] : [],
+        ...lists.length ? [] : [agendaEmpty({ ...text('tasks-empty', empty, 'heading'), role: 'heading' })]]) } })
+}
+
+/** The guest as Airbnb's cards show them: their photo in a circle, or their initial until it draws and when they have none. */
+function guestPortrait(id: string, guest: NonNullable<TodayItem['guest']>): Node {
+  const initial = group('column', 'guest-initial:' + id, 'guest_initial', [text('guest-letter:' + id, guest.initial, 'guest_letter')])
+  return guest.image_url ? { id: 'image:' + id, kind: 'image', style: 'guest_photo', children: [initial],
+    url: cfImageVariant(guest.image_url, { width: 144, height: 144, fit: 'cover' }) ?? guest.image_url } : initial
+}
+
+const ACTION_SYMBOLS: Record<TodayGlyph, string> = {
+  'i-lucide-messages-square': 'bubble.left.and.bubble.right', 'i-lucide-pencil': 'pencil', 'i-lucide-credit-card': 'creditcard', 'i-lucide-star': 'star', 'i-lucide-brush-cleaning': 'paintbrush', 'i-lucide-wrench': 'wrench',
+  'i-lucide-circle-check': 'checkmark.circle', 'i-lucide-calendar-check': 'calendar', 'i-lucide-list-checks': 'checklist', 'i-lucide-package': 'shippingbox',
+  'i-lucide-house': 'house', 'i-lucide-ticket': 'ticket', 'i-lucide-scale': 'scalemass', 'i-lucide-utensils': 'fork.knife',
 }
 
 function agendaCard(card: TodayItem, locale: string, released: boolean): DashboardLayoutNode {
@@ -187,11 +228,6 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
     ?? (isOfferingSetupPath(card.to.split('?')[0]!) ? 'offering_onboarding' : 'dashboard_destination')),
     ...(card.destination ? { query: card.destination.query } : {}), ...(card.draft ? { draft: card.draft } : {}) } : undefined
-  if (card.id.startsWith('guest-review:')) return {
-    ...group('column', 'today-item:' + card.id, 'card', [
-      text('when:' + card.id, card.when!, 'body_text'), text('title:' + card.id, card.headline, 'title'), text('line:' + card.id, card.line!, 'caption'),
-    ]), role: 'listitem', action: navigate, accessibility_label: [card.when, card.headline, card.line].join(' · '),
-  }
   let update: Extract<DashboardLayoutAction, { kind: 'submit' }> | undefined
   if ((card.claim || card.done) && !card.id.startsWith('task:')) throw new Error('Only Today task cards can mutate a task')
   const taskId = card.id.slice('task:'.length)
@@ -206,8 +242,8 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
   if (card.when) children.push(text('when:' + card.id, card.when, 'body_text'))
   // A photo is requested at twice its square, not as its stored original.
   const image: Node = { id: 'image:' + card.id, kind: 'image',
-    url: cfImageVariant(card.image_url, { width: 192, height: 192, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'thumbnail' : 'art' }
-  children.push(image, text('title:' + card.id, card.headline, 'title'))
+    url: cfImageVariant(card.image_url, { width: 144, height: 144, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'thumbnail' : 'art' }
+  children.push(card.guest ? guestPortrait(card.id, card.guest) : image, text('title:' + card.id, card.headline, 'title'))
   if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
   if (navigate && update) children.splice(0, children.length, {
     ...group('column', 'open:' + card.id, 'card_lead', [...children]), action: navigate, accessibility_label: card.headline,
@@ -218,10 +254,9 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
     if (card.action.detail) labels.push(text('action-detail:' + card.id, card.action.detail, 'action_detail'))
     const id = (card.claim ? 'today-item-claim:' : card.done ? 'today-item-done:' : 'action:') + card.id
     const row = group('row', id, 'action_row', [group('column', 'action-copy:' + card.id, 'labels', labels),
-      update ? glyph('action-icon:' + card.id, 'i-lucide-circle-check', 'checkmark.circle')
-        // A card that opens a conversation says so, as Airbnb's message strip. The renderer in released iPhone builds (contract/1.9.6-74) draws no such icon.
-        : !released && card.to && /^\/dashboard\/[^/]+\/messages\//.test(card.to) ? glyph('action-icon:' + card.id, 'i-lucide-message-square', 'bubble.left')
-          : glyph('action-icon:' + card.id, 'i-lucide-chevron-right', 'chevron.right')])
+      // What the tap does. The renderer in released iPhone builds (contract/1.9.6-74) throws on an icon it does not know: it has the check and the chevron.
+      released ? update ? glyph('action-icon:' + card.id, 'i-lucide-circle-check', 'checkmark.circle') : glyph('action-icon:' + card.id, 'i-lucide-chevron-right', 'chevron.right')
+        : glyph('action-icon:' + card.id, card.action.icon, ACTION_SYMBOLS[card.action.icon])])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
   return { ...group('column', 'today-item:' + card.id, 'card', children), role: 'listitem',
@@ -236,7 +271,6 @@ export function personalTodayScreen(range: 'today' | 'upcoming', locale: string,
   styles.visit = { ...styles.card, fill_width: true, align: 'center', justify: 'between', gap: 24 }
   styles.personal_art = { width: 60, height: 60, image_fit: 'contain' }
   styles.personal_photo = { width: 60, height: 60, radius: 30, image_fit: 'cover' }
-  styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
   const header = group('row', 'today-toolbar', 'header', [agendaFilters(personalAgendaFilters(locale), range, locale)])
   const rows = cards.map((card, index): Node => {
     const conversation = items[index]?.conversation_id

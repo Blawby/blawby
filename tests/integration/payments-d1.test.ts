@@ -1629,7 +1629,7 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
     const outcome = await db.prepare('SELECT status,error_code,reason FROM scheduled_guest_messages WHERE id=?').bind(reminder.id)
       .first<{ status: string; error_code: string; reason: string }>()
     assert.equal(outcome?.status, 'failed')
-    assert.equal(outcome?.error_code, 'SCHEDULED_MESSAGE_DELIVERY_FAILED')
+    assert.equal(outcome?.error_code, 'DELIVERY_FAILED')
     assert.match(outcome?.reason ?? '', failure.message)
   }
  } finally { await runtime.dispose() }

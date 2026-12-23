@@ -19,7 +19,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
   const sql = (command: string) => execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
     '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', command], { stdio: 'pipe' })
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
-  const names = ['Sample Guest', 'Example Guest']
+  const names = ['Priya Nair', 'Tom Becker']
   try {
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     const todayPath = `/dashboard/${tenant.slug}`
@@ -86,9 +86,9 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
       await expect(followUp).toContainText(/days left/)
       await expect(followUp).toContainText(`Leave ${names[0]} a review`)
       await expect(followUp.getByText('Cabin 63', { exact: true })).toHaveCSS('font-family', 'Poppins')
-      await expect(followUp.getByText(`Leave ${names[0]} a review`, { exact: true })).toHaveCSS('font-family', 'Jost')
+      await expect(followUp.getByText('Priya checked out', { exact: true })).toHaveCSS('font-family', 'Jost')
       await followUp.scrollIntoViewIfNeeded()
-      await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`stay-host-parity-guest-review-today-${width}.png`) })
+      await captureWholePage(page, testInfo.outputPath(`stay-host-parity-guest-review-today-${width}.png`))
       await followUp.click()
       await expect(page.getByRole('heading', { name: `Leave ${names[0]} a review`, exact: true })).toBeVisible()
       for (const [index, id] of ids.entries()) {

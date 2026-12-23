@@ -120,9 +120,8 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
         return { id: post.id, group: 'main', label: post.title.trim() || t('untitled_post'), image: cover ?? null, icon: 'i-lucide-newspaper',
           summary: [post.author_name ? t('by_value_1', { value_1: post.author_name }) : '', post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '',
             post.category?.name ?? t('no_category')].filter(Boolean).join(' · '),
-          lines: [[...post.published_at ? [t('published_value_1', { value_1: date(post.published_at) })] : [], t('updated_value_1', { value_1: date(post.updated_at) })].join(' · ')],
-          // The draft state and the visibility are each their own label: a draft says so, a live article says whether it is listed.
-          badge: post.status === 'draft' ? { label: t('draft'), tone: 'neutral' } : { label: post.visibility === 'unlisted' ? t('unlisted') : t('listed'), tone: post.visibility === 'unlisted' ? 'neutral' : 'success' },
+          // Its state leads the line: a draft says so, a live article says whether it is listed.
+          lines: [[t(post.status === 'draft' ? 'draft' : post.visibility === 'unlisted' ? 'unlisted' : 'listed'), ...post.published_at ? [t('published_value_1', { value_1: date(post.published_at) })] : [], t('updated_value_1', { value_1: date(post.updated_at) })].join(' · ')],
           ...article(post.id) }
       }),
       ...page.page_info.next_cursor ? [{ id: 'more', group: 'main', label: t('load_more_posts'), to: `${base}?${new URLSearchParams({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor })}`,

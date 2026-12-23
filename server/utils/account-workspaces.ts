@@ -8,6 +8,8 @@ import { prepareCalendarCapabilities } from './dashboard-context-service'
 import { groupMediaPlacements, mediaPlacementsQuery } from './media-asset-manager'
 import { roleAllows } from './member-access'
 import { applicationLocale } from './localization'
+import { requestNow } from './request-scope'
+import { prepareTodayWork } from '~/server/domain/tasks'
 import { prepareActiveOnboardingDraft } from './onboarding-drafts'
 
 const operationsRoles = new Set<string>(workspaceOperationsRoles)
@@ -19,21 +21,24 @@ export function prepareAccountWorkspaces(event: H3Event, user: string | BatchQue
   const calendar = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' }, locale)
   const predicate = `m.userId=${member.query} AND (? = 0 OR o.onboarding_status = ?)`
   const params = [...member.params ?? [], Number(options.activeOnly), 'active']
+  const work = prepareTodayWork({ query: `worker.userId = ${member.query}`, params: member.params }, requestNow(event))
   return {
     queries: [
+      work.query,
       { query: `SELECT o.id,o.slug,o.name,o.vertical,o.default_currency,m.id AS member_id,m.role, (${calendar.query.query}) AS calendar_json
         FROM member m JOIN organization o ON o.id=m.organizationId WHERE ${predicate} ORDER BY o.name`, params: [...calendar.query.params ?? [], ...params] },
       mediaPlacementsQuery({ organizationId: { sql: 'mp.owner_id' }, ownerType: 'organization',
         owners: { sql: `SELECT o.id FROM member m JOIN organization o ON o.id=m.organizationId WHERE ${predicate}`, params }, slot: ['favicon', 'logo'] }),
       ...(draft ? [draft.query] : []),
     ],
-    async read([members, media, pendingDraft]: D1Result[]) {
+    async read([workRows, members, media, pendingDraft]: D1Result[]) {
       const rows = members!.results as Array<{ id: string; slug: string; name: string; vertical: string; default_currency: string; member_id: string; role: string; calendar_json: string }>
+      const working = work.read(workRows!)
       const logos = groupMediaPlacements(media!.results)
       const organizations = await Promise.all(rows.map(async ({ calendar_json, ...row }) => {
         const capabilities = calendar.decode(calendar_json)
         return {
-          ...row,
+          ...row, has_today_work: working.has(row.id),
           workspace: describeWorkspace(row, locale, capabilities.default_mode),
           catalog_access: catalogAccess(row.role),
           operations_access: row.role.split(',').some(role => operationsRoles.has(role.trim())),

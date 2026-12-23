@@ -1,5 +1,4 @@
 import { calendarDayOffset } from '~/shared/calendar-date'
-import { SCHEDULED_FAILURE_REASONS } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { staffListingsQuery } from '~/server/domain/listing-access'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
@@ -7,7 +6,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -18,10 +17,11 @@ import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPa
 import { guestGroup, UPCOMING_RESERVATION_DAYS, todayIcon, type BusinessToday, type TodayItem } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
+import { initial } from '~/server/domain/guest-threads/presentation'
 import { bookingDues, ledgerStay, PAYMENT_TASK_KIND, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { formatMinorAmount } from '~/shared/prices'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
-import { viewerTimeZone } from '~/server/utils/request-scope'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isEndOfLocalDay, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
+import { viewerClock } from '~/server/utils/request-scope'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom } from '~/server/domain/stays'
@@ -86,6 +86,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const tasks = input.native ? prepareTaskList(input.native.query, now) : null
   // The document only gates on whether there are homes and whether one syncs; installed native clients read the homes themselves.
   const homes = input.document && !input.stayEditorHomes ? null : prepareStayHomesDocument(null)
+  const work = prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, now)
   const queries = [
     membership,
     withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: range === 'today', includePayments: true })),
@@ -109,7 +110,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       FROM bookings b INDEXED BY bookings_org_starts_idx
       WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, wideTo, wideTo, wideFrom] }),
     ...(input.document
-      ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
+      ? [...(range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : []), withViewer(membership, work.query)]
       : [
           ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
           withViewer(membership, taskAssigneesQuery(managed)),
@@ -122,6 +123,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
     const presence = !input.document ? null : homeRows[0]!.results[0] as { has_homes: number; connected: number }
     return presentToday(results.slice(0, count), input, {
+      work,
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
       homes: homes ? homes.read(homeRows.slice(presence ? 1 : 0)) : null,
       hasHomes: presence ? presence.has_homes === 1 : false,
@@ -133,7 +135,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 async function presentToday(
   [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
-  context: { tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
+  context: { work: ReturnType<typeof prepareTodayWork>; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; connectedHome: boolean },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
@@ -151,36 +153,40 @@ async function presentToday(
     .map(welcome => [welcome.conversation_id!, welcome] as const))
 
   const event = input.presentation?.event ?? native?.event
-  const viewerZone = event ? viewerTimeZone(event) : null
   const today = (timezone: string) => localDateAt(now, timezone)
   const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
-  // An API read that does not say the viewer's zone (the released iOS app sends none) names the home's zone. The HTML page, which
-  // cannot carry it, does not, and a direct read with no request has no viewer.
-  const unknownViewerNamesZone = Boolean(event?.url.pathname.startsWith('/api/'))
-  // A time reads on the home's clock. Its zone is named, as people say it, to a viewer whose own clock reads differently.
-  const time = (instant: string, timezone: string) => {
-    const home = formatTimestamp(instant, locale, timezone, { hour: 'numeric', minute: '2-digit' })
-    const at = new Date(instant)
-    const sameClock = viewerZone ? formatTimestamp(instant, locale, viewerZone, { hour: 'numeric', minute: '2-digit' }) === home && localDateAt(at, viewerZone) === localDateAt(at, timezone) : !unknownViewerNamesZone
-    return sameClock ? home : formatTimestampWithZone(instant, locale, timezone, { hour: 'numeric', minute: '2-digit' })
-  }
+  const time = viewerClock(event, locale)
   const dayTime = (instant: string, timezone: string) => `${formatTimestamp(instant, locale, timezone, { weekday: 'short', month: 'short', day: 'numeric' })} · ${time(instant, timezone)}`
   const nights = (record: Pick<BookedRecordInRange, 'starts_at' | 'ends_at' | 'timezone'>) => formatCalendarRange(bookingDay(record.starts_at, record.timezone), bookingDay(record.ends_at, record.timezone), locale)
   const visitWhen = (instant: string, timezone: string) => range === 'today' ? time(instant, timezone) : dayTime(instant, timezone)
+  // A day with no time of its own: "Due today", "Overdue since Wed, Dec 9", "Due Wed, Dec 30".
+  const dueOn = (day: string, timezone: string) => {
+    if (day === today(timezone)) return platformText(locale, 'cms_metadata.today.due_today')
+    return platformText(locale, `cms_metadata.today.${day < today(timezone) ? 'overdue_since_date' : 'due_date'}`, { date: formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
+  }
   const recordPath = (bookingId: string, conversationId: string | null, seated: number) => bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null)
   const first = (name: string | null) => name?.trim().split(/\s+/)[0] || null
   // Who booked, in the business's word: a home's guests, a law firm's client or clients.
-  const greeting = (record: BookedRecordInRange) => record.product_kind === 'service'
+  // A law firm's cards are about a client and a consultation, everyone else's about a guest and a reservation.
+  const legal = viewer.vertical === 'service'
+  const openBooking = platformText(locale, legal ? 'cms_metadata.today.open_the_consultation' : 'cms_metadata.today.open_the_reservation')
+  const opened: TodayItem['action'] = { title: openBooking, detail: '', icon: 'i-lucide-calendar-check' }
+  const message = (title: string): TodayItem['action'] => ({ title, detail: '', icon: 'i-lucide-messages-square' })
+  // A card about one guest shows them, as Airbnb's does; a guest nobody named is shown by what they booked.
+  const portrait = (name: string | null, image_url: string | null) => name ? { image_url, initial: initial(name) } : null
+  const greeting = (record: BookedRecordInRange) => legal
     ? record.party_size === 1 ? platformText(locale, 'cms_metadata.today.say_hello_to_your_client') : platformText(locale, 'cms_metadata.today.say_hello_to_your_clients')
     : record.party_size === 1 ? platformText(locale, 'cms_metadata.today.say_hello_to_your_guest') : platformText(locale, 'cms_metadata.today.say_hello_to_your_guests')
 
 
   const turnovers = new Map((readinessResult!.results as Array<{ id: string; before: string | null; after: string | null }>).map(row => [row.id, row]))
+  const works = workResult!.results as OpenWorkRow[]
+  const requests = new Set(works.filter(work => work.kind === 'booking_review' && work.viewer_does).map(work => work.booking_id))
   const cards: Card[] = []
   const byBooking = new Map<string, Card>()
   const byClass = new Map<string, { card: Card; party: number }>()
-  const add = (input: Omit<Card, 'done' | 'destination'> & { done?: Card['done']; destination?: Card['destination'] }) => {
-    const card: Card = { done: null, destination: null, ...input }
+  const add = (input: Omit<Card, 'done' | 'destination' | 'guest'> & Partial<Pick<Card, 'done' | 'destination' | 'guest'>>) => {
+    const card: Card = { done: null, destination: null, guest: null, ...input }
     cards.push(card)
     for (const id of card.bookings) byBooking.set(id, card)
     return card
@@ -190,7 +196,7 @@ async function presentToday(
     const zone = record.timezone
     const start = bookingDay(record.starts_at, zone), end = record.actual_check_out_date ?? bookingDay(record.ends_at, zone)
     const guest = first(record.guest_name)
-    const group = guestGroup(record.guest_name, record.party_size, locale)
+    const group = guestGroup(record.guest_name, record.party_size, locale, legal)
     const Group = group.charAt(0).toUpperCase() + group.slice(1)
     const image = record.product_kind === 'table' ? picture('business_location', record.location_id) : picture('product', record.product_id)
     // A visit with no location is held online, as its booking reads it.
@@ -201,15 +207,15 @@ async function presentToday(
     const welcome = record.conversation_id ? welcomes.get(record.conversation_id) : undefined
     const opens = record.conversation_id && record.viewer_seated
     const named = !guest
-      ? { title: platformText(locale, 'cms_metadata.today.open_the_reservation'), detail: record.owner === 'channel' ? platformText(locale, 'cms_metadata.today.no_guest_name_came_from_channel', { channel: STAY_CHANNEL_LABELS[record.channel] }) : platformText(locale, 'cms_metadata.today.no_guest_name_was_recorded') }
-      : opens ? { title: greeting(record), detail: platformText(locale, 'cms_metadata.today.see_if_they_have_any_questions') } : { title: platformText(locale, 'cms_metadata.today.open_the_reservation'), detail: platformText(locale, 'cms_metadata.today.see_what_guest_booked', { guest }) }
-    const action = welcome && opens ? { title: welcome.title, detail: welcome.detail } : named
-    const base = { image_url: image, icon: todayIcon(record.product_kind), line, to, draft: welcome && opens ? welcome.message : null, bookings: [record.id], day: start }
+      ? opened
+      : opens ? message(greeting(record)) : opened
+    const action = welcome && opens ? message(welcome.title) : named
+    const base = { image_url: image, guest: portrait(guest, record.guest_image_url), icon: todayIcon(record.product_kind), line, to, draft: welcome && opens ? welcome.message : null, bookings: [record.id], day: start }
     if (record.status === 'pending') {
-      // A request waits for a decision whenever it is for; Today shows it until it is answered.
-      if (range === 'today') add({ ...base, id: `booking:${record.id}`, noun: 'request', draft: null,
+      // A request waits for a decision whenever it is for; Today shows it, to whoever may answer it, until it is answered.
+      if (range === 'today' && requests.has(record.id)) add({ ...base, id: `booking:${record.id}`, noun: 'request', draft: null,
         order: [2, record.starts_at], when: record.unit === 'nights' ? nights(record) : dayTime(record.starts_at, zone), headline: platformText(locale, 'cms_metadata.today.group_wants_to_book', { group: Group }),
-        action: { title: platformText(locale, 'cms_metadata.today.review_the_request'), detail: platformText(locale, 'cms_metadata.today.accept_or_decline') } })
+        action: taskNextStep({ kind: 'booking_review', manage, assignee: null, service: legal }, locale) })
       continue
     }
     if (record.unit === 'nights') {
@@ -218,10 +224,8 @@ async function presentToday(
       const phase = start === today(zone) && end > start ? 'before' : stayReadinessPhase(record.starts_at, today(zone), end, now)
       const stored = phase === 'before' ? turnovers.get(record.id)?.before : null
       const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, record.starts_at, now, locale) : null
-      const homeLine = (home: string | null, showReadiness: boolean) => [home, showReadiness ? readiness?.label : null].filter(Boolean).join(' · ') || null
-      const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place, true), bookingMoneyLine].filter(Boolean).join(' · ') } : base
-      // The arrival time is said once, on the card: the strip says only that the guests arrive today.
-      const ready = phase === 'before' && readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: platformText(locale, 'cms_metadata.today.guests_arrive_today') } : action
+      const homeLine = (home: string | null) => [home, readiness?.label].filter(Boolean).join(' · ') || null
+      const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place), bookingMoneyLine].filter(Boolean).join(' · ') } : base
       // A stay unnamed by its channel is "a group of 2 from Airbnb"; one added by hand without a name, "a group of 2 you added".
       const who = guest ? group : record.owner === 'channel' ? platformText(locale, 'cms_metadata.today.group_from_channel', { group, channel: STAY_CHANNEL_LABELS[record.channel] }) : platformText(locale, 'cms_metadata.today.group_you_added', { group })
       const Who = who.charAt(0).toUpperCase() + who.slice(1)
@@ -245,24 +249,26 @@ async function presentToday(
           headline: platformText(locale, 'cms_metadata.today.group_moves_from_home_to_home', { group: Who, from: left.name, to: next.name }), action })
       } else if (end === day) {
         const after = turnovers.get(record.id)?.after
-        const job = after ? JSON.parse(after) as Pick<StoredTurnover, 'status' | 'cleaner'> : null
+        const job = after ? JSON.parse(after) as Pick<StoredTurnover, 'status' | 'cleaner'> & { offered: 0 | 1 } : null
+        // A clean on offer is nobody's yet: the card's action, or the clean's own card, says so.
         const clean = job?.status === 'done' ? platformText(locale, 'cms_metadata.today.clean_done')
+          : job?.offered ? null
           : job?.status === 'open' && job.cleaner ? platformText(locale, 'cms_metadata.today.clean_scheduled', { cleaner: job.cleaner })
             : platformText(locale, 'cms_metadata.today.clean_not_assigned')
         const last = segments.at(-1)
         add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: [last?.name ?? place, clean].filter(Boolean).join(' · '),
           id: `departure:${record.id}`, noun: 'reservation', order: [0, checkout], when: timed(checkout),
-          headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: platformText(locale, 'cms_metadata.today.see_if_they_have_any_questions') } : named })
+          headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : named })
       } else if (start === day) {
         const firstHome = segments[0]
-        add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place, phase === 'before'),
+        add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place),
           id: `arrival:${record.id}`, noun: 'reservation', order: [0, record.starts_at], when: timed(record.starts_at),
-          headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action: ready })
+          headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action })
       } else if (start <= day && day < end && phase === null) {
         const count = calendarDayOffset(day, end)
         add({ ...base, day, draft: null, image_url: currentHome ? picture('product', currentHome.product_id) : image, line: currentHome?.name ?? place,
           id: `staying:${record.id}`, noun: 'reservation', order: [1, String(count).padStart(6, '0')],
-          when: platformText(locale, 'stay.all_day'), headline: platformText(locale, 'stay.group_stays', { group: Who, count }), action: { title: guest && opens ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : named.title, detail: '' } })
+          when: platformText(locale, 'stay.all_day'), headline: platformText(locale, 'stay.group_stays', { group: Who, count }), action: guest && opens ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : named })
       }
       continue
     }
@@ -277,11 +283,11 @@ async function presentToday(
       }
       // It opens the session's conversation, where the host writes once to everyone booked, as Airbnb's Message guests does.
       const thread = record.session_conversation_id ?? null
-      const card = add({ ...base, id: `class:${record.product_session_id}`, noun: 'class', order: [0, record.starts_at], draft: null, when: visitWhen(record.starts_at, zone), headline: '',
+      const card = add({ ...base, guest: null, id: `class:${record.product_session_id}`, noun: 'class', order: [0, record.starts_at], draft: null, when: visitWhen(record.starts_at, zone), headline: '',
         to: thread ? guestConversationPath(viewer.slug, thread)
           : `/dashboard/${encodeURIComponent(viewer.slug)}/calendar/sessions/${encodeURIComponent(record.product_session_id)}?${new URLSearchParams({ date: start, product_id: record.product_id })}`,
         destination: thread ? null : { native: 'session', title: platformText(locale, 'cms.edit_availability'), query: { product_id: record.product_id, product_session_id: record.product_session_id, date: start } },
-        action: thread ? { title: platformText(locale, 'cms_metadata.today.message_guests'), detail: platformText(locale, 'cms_metadata.today.write_once_to_everyone_booked') } : { title: platformText(locale, 'cms_metadata.today.review_availability'), detail: platformText(locale, 'cms_metadata.today.see_this_scheduled_session') } })
+        action: thread ? message(platformText(locale, 'cms_metadata.today.message_guests')) : { title: platformText(locale, 'cms_metadata.today.review_availability'), detail: '', icon: 'i-lucide-calendar-check' } })
       byClass.set(record.product_session_id, { card, party: record.party_size })
       continue
     }
@@ -300,7 +306,8 @@ async function presentToday(
 
   const payments = new Map<string, OpenWorkRow[]>()
   const cleaningAssignments = new Map<string, { label: string; homes: Array<{ id: string; label: string }> }>()
-  for (const work of workResult!.results as OpenWorkRow[]) {
+  for (const work of works) {
+    if (work.kind === 'booking_review') continue
     if (work.kind === PAYMENT_TASK_KIND) {
       // One card for everything a booking has to pay, built below once every task is read.
       if (range === 'today' && administration && work.booking_id) payments.set(work.booking_id, [...payments.get(work.booking_id) ?? [], work])
@@ -309,31 +316,31 @@ async function presentToday(
     const job = work.kind === 'turnover' || work.kind === 'maintenance'
     const bookingZone = work.booking_timezone ?? work.timezone
     const at = work.starts_at ?? work.due_at
-    // An untimed job is on its booking's day: a clean on the checkout.
-    const untimed = work.booking_ends_at
-    const day = at ? localDateAt(new Date(at), work.timezone) : untimed ? bookingDay(untimed, bookingZone) : null
+    const day = workDay(work)
+    const listed = range === 'today' ? isTodaysWork(work, now) : day !== null && shows(day, work.timezone)
     const guest = first(work.guest_name)
-    const group = work.party_size === null ? platformText(locale, 'cms_metadata.today.a_guest') : guestGroup(work.guest_name, work.party_size, locale)
+    const group = work.party_size === null ? guestGroup(null, 1, locale, legal) : guestGroup(work.guest_name, work.party_size, locale, legal)
     const to = work.booking_id ? recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated) : null
+    const facts = { manage, service: legal, assignee: work.assigned_member_id === null ? null : { name: work.assignee_name, you: work.assigned_to_viewer === 1 } }
     if (work.kind === 'custom') {
       // A task someone added: the viewer's, or nobody's for an owner or admin; closed in one tap from its card.
       const available = !manage && work.claim_role !== null && work.assigned_member_id === null
-      if (!(available || work.assigned_to_viewer || (work.assigned_member_id === null && manage))) continue
-      if (day === null ? range !== 'today' : range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone)) continue
+      if (!work.viewer_does || !listed) continue
       if (!work.title) throw new Error(`Task ${work.id} has no title`)
       const late = range === 'today' && day !== null && day < today(work.timezone)
+      const allDay = work.starts_at === null && work.due_at !== null && isEndOfLocalDay(work.due_at, work.timezone)
       add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late,
-        when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }) : at ? visitWhen(at, work.timezone) : null,
+        when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }) : allDay ? dueOn(day!, work.timezone) : at ? visitWhen(at, work.timezone) : null,
         image_url: picture('product', work.product_id), icon: 'i-lucide-list-checks', headline: work.title,
         line: available ? work.product_name : work.created_by_viewer ? platformText(locale, 'cms_metadata.today.added_by_you') : work.creator_name ? platformText(locale, 'cms_metadata.today.added_by_name', { name: first(work.creator_name)! }) : null,
-        action: available ? { title: platformText(locale, 'cms_metadata.today.available_to_claim'), detail: '' } : { title: platformText(locale, 'cms_metadata.today.mark_as_done'), detail: work.notes ?? platformText(locale, 'cms_metadata.today.one_tap_when_it_s_finished') }, to: null, draft: null,
+        action: taskNextStep({ ...facts, kind: work.kind, claimable: available, closable: true, notes: work.notes }, locale), to: null, draft: null,
         ...(available ? { claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms_metadata.today.claim') } } : {}),
         done: available ? null : { path: `/api/organizations/${encodeURIComponent(viewer.organization_id)}/tasks/${encodeURIComponent(work.id)}/complete` } })
       continue
     }
     if (work.kind === 'order_fulfillment') {
       // A paid order is today's work from the moment it is paid until it is sent or collected, as Shopify lists unfulfilled orders; its conversation holds the order panel.
-      if (range !== 'today' || !(work.assigned_to_viewer || manage)) continue
+      if (range !== 'today' || !work.viewer_does) continue
       if (work.order_number === null || !work.order_conversation_id) throw new Error(`Order task ${work.id} has no order`)
       const buyer = first(work.order_guest_name) ?? platformText(locale, 'cms_metadata.today.the_buyer')
       const dueDay = work.due_at ? localDateAt(new Date(work.due_at), work.timezone) : null
@@ -343,27 +350,24 @@ async function presentToday(
         when: pickup ? platformText(locale, 'cms.pickup') : shipBy, image_url: null, icon: 'i-lucide-list-checks',
         // The place is said only where it matters: where a pickup is collected.
         headline: pickup ? platformText(locale, 'cms_metadata.today.order_number_for_pickup_by_buyer', { number: work.order_number, buyer }) : platformText(locale, 'cms_metadata.today.ship_order_number_to_buyer', { number: work.order_number, buyer }), line: pickup ? work.location_title : null,
-        action: { title: platformText(locale, 'cms_metadata.today.open_order'), detail: pickup ? platformText(locale, 'cms_metadata.today.mark_as_collected_when_it_is_picked_up') : platformText(locale, 'cms_metadata.today.mark_as_shipped_with_its_tracking') },
+        action: taskNextStep({ ...facts, kind: work.kind }, locale),
         to: guestConversationPath(viewer.slug, work.order_conversation_id), draft: null })
       continue
     }
     if (work.kind === 'maintenance') {
       // A repair: its person's card, which they close in one tap, and every repair for the people who manage the business.
-      if (!work.assigned_to_viewer && !manage) continue
-      if (day === null ? range !== 'today' : range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone)) continue
+      if (!work.viewer_does || !listed) continue
       if (!work.title) throw new Error(`Maintenance job ${work.id} has no title`)
-      const formatCalendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
       // The deadline is its due day, whichever day it starts.
       const dueDay = work.due_at ? localDateAt(new Date(work.due_at), work.timezone) : null
-      const due = dueDay === null ? null : dueDay === today(work.timezone) ? platformText(locale, 'cms_metadata.today.due_today') : dueDay < today(work.timezone) ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDay(dueDay) }) : platformText(locale, 'cms_metadata.today.due_date', { date: formatCalendarDay(dueDay) })
+      const due = dueDay === null ? null : dueOn(dueDay, work.timezone)
       const team = work.team_conversation_id
       add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late: dueDay !== null && dueDay < today(work.timezone),
         when: [platformText(locale, 'cms_metadata.registry.maintenance_17ccfa'), due].filter(Boolean).join(' · '),
         image_url: work.product_id ? picture('product', work.product_id) : picture('business_location', work.location_id),
         icon: work.product_kind ? todayIcon(work.product_kind) : 'i-lucide-list-checks', headline: work.title, line: work.product_name ?? work.location_title,
         // The job's conversation is where its note and photos go; the card's strip closes it.
-        action: work.assigned_to_viewer ? { title: platformText(locale, 'cms_metadata.today.mark_as_done'), detail: work.notes ?? platformText(locale, 'cms_metadata.today.add_a_note_and_photos_in_the_job_s_conversation') }
-          : { title: platformText(locale, 'cms_metadata.today.name_has_it', { name: first(work.assignee_name) ?? platformText(locale, 'cms_metadata.today.a_teammate') }), detail: platformText(locale, 'cms_metadata.today.open_the_job') },
+        action: taskNextStep({ ...facts, kind: work.kind, notes: work.notes }, locale),
         to: team ? guestConversationPath(viewer.slug, team) : null, draft: null,
         done: work.assigned_to_viewer ? { path: `${taskUpdatePath(viewer.organization_id, work.id)}/complete` } : null })
       continue
@@ -375,29 +379,34 @@ async function presentToday(
       const place = [work.product_kind === 'table' ? null : work.product_name, work.booking_unit === 'nights' ? null : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title].filter(Boolean).join(' · ') || null
       const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
       const image = work.product_kind === 'table' ? picture('business_location', work.location_id) : picture('product', work.product_id)
-      if (work.kind === 'message_delivery') {
+      if (work.kind === 'message_delivery' && work.subject_type === 'booking') {
+        if (!work.title) throw new Error(`Guest contact task ${work.id} names no message`)
+        add({ id: `task:${work.id}`, noun: 'task', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, draft: null,
+          to: `${bookingEditorPath(viewer.slug, work.booking_id)}/guest?${new URLSearchParams({ back: `/dashboard/${encodeURIComponent(viewer.slug)}` })}`,
+          headline: addEmailTitle(guest, facts.service, locale), action: taskNextStep({ ...facts, kind: work.kind, unreached: plannedMessageName(work.title, locale), conversation: opens }, locale) })
+      } else if (work.kind === 'message_delivery') {
         if (!work.message_title) throw new Error(`Delivery task ${work.id} has no scheduled message`)
-        add({ id: `task:${work.id}`, noun: 'message', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to, draft: null,
-          headline: platformText(locale, 'cms_metadata.today.message_to_guest_didn_t_send', { message: work.message_title, guest: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }), action: work.guest_unreachable
-            ? { title: opens ? platformText(locale, 'cms.open_conversation') : platformText(locale, 'cms_metadata.today.open_booking'), detail: platformText(locale, `cms.${SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE}`) }
-            : { title: platformText(locale, 'cms_metadata.today.send_it_yourself'), detail: opens ? platformText(locale, 'cms_metadata.today.open_guest_s_conversation', { guest: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }) : platformText(locale, 'cms_metadata.today.open_the_reservation') } })
+        add({ id: `task:${work.id}`, noun: 'message', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, to, draft: null,
+          headline: platformText(locale, 'cms_metadata.today.message_to_guest_didn_t_send', { message: work.message_title, guest: guest ?? platformText(locale, legal ? 'cms_metadata.today.the_client' : 'cms_metadata.today.the_guest') }), action: taskNextStep({ ...facts, kind: work.kind, unreached: null, conversation: opens }, locale) })
       } else {
-        const Group = group.charAt(0).toUpperCase() + group.slice(1)
-        add({ id: `task:${work.id}`, noun: 'change', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to, draft: null,
-          headline: work.product_kind === 'service' ? platformText(locale, 'cms_metadata.today.group_asked_to_change_their_consultation', { group: Group }) : work.booking_unit === 'nights' ? platformText(locale, 'cms_metadata.today.group_asked_to_change_their_stay', { group: Group }) : platformText(locale, 'cms_metadata.today.group_asked_to_change_their_booking', { group: Group }), action: { title: platformText(locale, 'cms_metadata.today.review_the_change'), detail: platformText(locale, 'cms_metadata.today.accept_or_decline') } })
+        add({ id: `task:${work.id}`, noun: 'change', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, to, draft: null,
+          headline: changeTitle(group, { proposed: work.starts_at !== null, service: facts.service, nights: work.booking_unit === 'nights' }, locale),
+          action: taskNextStep({ ...facts, kind: 'booking_change', proposal: changeProposal(work.starts_at, now) }, locale) })
       }
       continue
     }
-    if (day === null || (range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone))) continue
-    // A job always has someone. Another person's clean is the action of its booking's card on that day ("Casey is cleaning");
+    if (!listed) continue
+    if (day === null) throw new Error(`Turnover ${work.id} has no day`)
+    // A job always has someone. Another person's clean is the action of its booking's card on that day ("Casey accepted");
     // the viewer's own job is its own card, which opens the job's conversation, where its Done is.
     const confirmed = work.accepted_member_id !== null && work.accepted_member_id === work.assigned_member_id
     const offered = work.kind === 'turnover' && work.claim_role !== null && !confirmed
+    const clean = (claimable: boolean) => taskNextStep({ ...facts, kind: 'turnover', claimable, offered, confirmed, host_held: work.host_held === 1, conversation: true }, locale)
     if (input.document && manage && shows(day, work.timezone) && range === 'today' && work.kind === 'turnover' && work.show_cleaning_assignment) {
       if (!work.product_name || !work.assignee_name || !work.assigned_member_id) throw new Error(`Turnover ${work.id} is missing its home or assignee`)
       const key = offered ? 'available' : work.assigned_member_id
       const assignment = cleaningAssignments.get(key) ?? {
-        label: offered ? platformText(locale, 'cms_metadata.today.available_to_accept') : work.assignee_name,
+        label: offered ? clean(false).title : work.assignee_name,
         homes: [],
       }
       assignment.homes.push({ id: work.id, label: work.product_name })
@@ -405,20 +414,19 @@ async function presentToday(
     }
     // A clean left from an earlier day is still today's work, labelled overdue and listed with the other overdue work.
     const lateClean = range === 'today' && day < today(work.timezone)
-    const cleanOrder: Card['order'] = [0, at ?? untimed ?? '']
+    const cleanOrder: Card['order'] = [0, at ?? day]
     const cleanWhen = lateClean ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) })
       : at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' })
     if (offered && work.can_claim) {
       add({ id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
         image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
-        action: { title: platformText(locale, 'cms_metadata.today.available_to_accept'), detail: platformText(locale, 'cms_metadata.today.the_first_cleaner_to_accept_has_it') }, to: null, draft: null,
+        action: clean(true), to: null, draft: null,
         claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
       continue
     }
-    if (!work.assigned_to_viewer) {
+    if (!work.viewer_does) {
       const held = work.kind === 'turnover' && work.booking_id ? byBooking.get(work.booking_id) : undefined
-      const cleaner = first(work.assignee_name) ?? platformText(locale, 'cms_metadata.today.a_teammate')
-      if (held?.day === day && !held.id.startsWith('staying:')) held.action = { title: offered ? platformText(locale, 'cms_metadata.today.available_to_accept') : confirmed ? platformText(locale, 'cms_metadata.today.cleaner_is_cleaning', { cleaner }) : platformText(locale, 'cms_metadata.today.cleaner_hasn_t_confirmed_yet', { cleaner }), detail: guest && work.viewer_seated ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : held.action.detail }
+      if (held?.day === day && !held.id.startsWith('staying:')) held.action = clean(false)
       continue
     }
     const headline = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })
@@ -427,10 +435,7 @@ async function presentToday(
       id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
       image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: headline.charAt(0).toUpperCase() + headline.slice(1),
       line: work.booking_unit === 'nights' ? work.product_name : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title,
-      // The host's own job has nobody to message: it opens the job, where its Done is.
-      action: work.kind === 'turnover' && !confirmed && !manage ? { title: platformText(locale, 'cms_metadata.today.accept_or_hand_it_back'), detail: platformText(locale, 'cms_metadata.today.open_the_job_to_confirm_you_can_clean') }
-        : manage ? { title: platformText(locale, 'cms_metadata.today.open_the_job'), detail: platformText(locale, 'cms_metadata.today.tap_done_when_it_s_finished') }
-        : { title: platformText(locale, 'cms_metadata.today.message_the_host'), detail: range === 'today' ? platformText(locale, 'cms_metadata.today.send_photos_when_you_re_done') : platformText(locale, 'cms_metadata.today.ask_anything_before_the_day') },
+      action: clean(false),
       // The job's conversation is written with the job; a job read before it exists is not linked anywhere else.
       to: team ? guestConversationPath(viewer.slug, team) : null, draft: null,
     })
@@ -444,22 +449,14 @@ async function presentToday(
     const row = owing.get(bookingId)
     const zone = row?.timezone ?? work.booking_timezone ?? work.timezone
     const guest = first(row?.guest_name ?? work.guest_name)
-    const fallen = tasks.filter(task => task.due_at && localDateAt(new Date(task.due_at), zone) <= today(zone))
+    const fallen = tasks.filter(task => isTodaysWork(task, now))
     const due = (row ? bookingDues(row, row, now) : []).filter(entry => fallen.some(task => task.dedupe_key === `payment:${bookingId}:${entry.key}`))
       .sort((left, right) => left.due_at.localeCompare(right.due_at))
-    // A task whose debt the stored payments no longer show is out of date: its card says so, and the rest of Today stands.
-    if (due.length < fallen.length) {
-      add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, fallen[0]!.due_at!], bookings: [], day: today(zone), when: null, image_url: null, icon: 'i-lucide-credit-card',
-        headline: platformText(locale, 'cms_metadata.today.what_guest_owes_couldn_t_be_read', { guest: guest ?? platformText(locale, 'cms_metadata.today.this_booking') }), line: row?.product_name ?? work.product_name,
-        action: { title: platformText(locale, 'cms_metadata.today.open_the_reservation'), detail: platformText(locale, 'cms_metadata.today.its_payments_changed_since_this_was_written_check_them_there') },
-        to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
-      continue
-    }
     if (!due.length || !row) continue
     if (!row.currency) throw new Error(`Booking ${bookingId} owes money and has no currency`)
     const oldest = due[0]!
     const late = oldest.due_on < today(zone)
-    const debtor = guest ?? platformText(locale, 'cms_metadata.today.this_booking')
+    const debtor = guest ?? platformText(locale, legal ? 'cms_metadata.today.this_consultation' : 'cms_metadata.today.this_booking')
     const headline = oldest.reason === 'rent'
       ? late ? platformText(locale, 'cms_metadata.today.guest_s_rent_is_overdue', { guest: debtor }) : platformText(locale, 'cms_metadata.today.guest_s_rent_is_due_today', { guest: debtor })
       : oldest.reason === 'balance' ? platformText(locale, 'cms_metadata.today.guest_s_stay_balance_is_unpaid', { guest: debtor })
@@ -471,10 +468,12 @@ async function presentToday(
     const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
-      image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), icon: 'i-lucide-credit-card', headline,
+      image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, work.guest_image_url), icon: 'i-lucide-credit-card', headline,
       line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, oldest.period_end, locale) : amount].filter(Boolean).join(' · '),
-      action: { title: rentPeriod ? platformText(locale, 'cms.send_payment_link') : opens && guest ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : platformText(locale, 'cms_metadata.today.open_the_reservation'),
-        detail: platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: rentPeriod ? formatMinorAmount(oldest.owed_minor, row.currency as CurrencyCode, locale) : amount }) },
+      // Rent's line is its period; every other card's line already ends in the amount.
+      action: rentPeriod ? { title: platformText(locale, 'cms.send_payment_link'), icon: 'i-lucide-credit-card',
+        detail: platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: formatMinorAmount(oldest.owed_minor, row.currency as CurrencyCode, locale) }) }
+        : opens && guest ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : opened,
       to: rentPeriod ? `${bookingEditorPath(viewer.slug, bookingId)}/payment?period_start=${rentPeriod}` : recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
   }
 
@@ -485,10 +484,11 @@ async function presentToday(
       const state = guestReviewState(row, now)
       if (state?.days_left == null || !state.expiresAt) continue
       const title = guestReviewTitle(locale, state)
+      const group = guestGroup(row.guest_name, 1, locale)
       const to = `${bookingEditorPath(viewer.slug, row.booking_id)}/guest-review?${new URLSearchParams({ back })}`
       add({ id: `guest-review:${row.booking_id}`, noun: 'follow_up', order: [1, String(state.days_left).padStart(8, '0')],
-        bookings: [], day: today(row.timezone), when: guestReviewDaysLeft(locale, state.days_left), image_url: null,
-        icon: todayIcon('stay'), headline: title, line: row.home_name, action: { title, detail: '' }, to, draft: null })
+        bookings: [], day: today(row.timezone), when: guestReviewDaysLeft(locale, state.days_left), image_url: null, guest: portrait(row.guest_name, null),
+        icon: todayIcon('stay'), headline: platformText(locale, 'cms_metadata.today.group_checked_out', { group: group.charAt(0).toUpperCase() + group.slice(1) }), line: row.home_name, action: { title, detail: '', icon: 'i-lucide-star' }, to, draft: null })
       refreshSeconds = Math.min(refreshSeconds, Math.ceil((state.expiresAt.getTime() - now.getTime()) / 1000))
     }
   }
@@ -515,7 +515,7 @@ async function presentToday(
   const opportunities = (range === 'today' || quiet ? suggestions : []).filter(step => quiet || step.id.startsWith('payments.connect:') || step.id.startsWith('product.create:') || step.id.startsWith('product.readiness:')).slice(0, 3)
   for (const [index, step] of opportunities.entries()) {
     add({ id: step.id, noun: 'setup', order: [2, String(index).padStart(4, '0')], bookings: [], day: '', when: null, image_url: null, icon: step.icon,
-      headline: step.title, line: null, action: { title: step.detail.replace(/\.$/, ''), detail: step.status_line }, to: step.path, destination: step.destination, draft: null })
+      headline: step.title, line: null, action: { title: step.detail.replace(/\.$/, ''), detail: '', icon: step.icon }, to: step.path, destination: step.destination, draft: null })
   }
 
   const plan = todaySections(cards, range, locale)
@@ -568,6 +568,7 @@ async function presentToday(
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds, event !== undefined && releasedApp(event),
     ),
+    has_today_work: context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),
@@ -581,16 +582,15 @@ const OVERDUE = 'overdue'
 
 /**
  * Sorts the cards into sections. "You have 2 reservations and 1 request" heads
- * today's arrivals, departures and jobs in time order, then requests; overdue
+ * today's arrivals, departures, stays and jobs in time order, then requests; overdue
  * cleans, tasks and payments follow together under "Overdue", oldest first;
  * then "You have 3 messages that didn’t send" and so on, each over its own
- * cards. A guest merely staying is listed but not counted, and setup is not
- * counted: a business with only setup left reads "Finish setting up to take
- * bookings".
+ * cards. Setup is not counted: a business with only setup left reads "Finish
+ * setting up to take bookings".
  */
 function todaySections(cards: Card[], range: Range, locale: string) {
   const section = (card: Card): string => card.late ? OVERDUE : card.noun
-  const count = (noun: Noun) => NOUNS[noun][range] ? cards.filter(card => !card.late && card.noun === noun && !card.id.startsWith('staying:')).length : 0
+  const count = (noun: Noun) => NOUNS[noun][range] ? cards.filter(card => !card.late && card.noun === noun).length : 0
   const present = SECTIONS.filter(noun => cards.some(card => section(card) === noun))
   const lead: string[] = present.filter(noun => HEADLINE.has(noun) && count(noun)).slice(0, 2)
   const groups: string[][] = [...(lead.length ? [lead] : []), ...(cards.some(card => card.late) ? [[OVERDUE]] : []),

@@ -150,7 +150,7 @@ claim, requests or changes awaiting a decision, failed messages, paid orders
 to fulfill, and payments to collect. Owners and admins can see the workspace's
 bookings and unassigned work. Staff see work within their role and assignments.
 Scheduled bookings and jobs lead the list in time order. Where a job belongs
-with a booking, the booking can carry its status, such as “Casey is cleaning.”
+with a booking, the booking can carry its status, such as “Casey accepted.”
 Setup suggestions belong in Opportunities.
 
 The heading counts the work in the list using the business's terms. Each card
@@ -177,6 +177,10 @@ needs you today” or “Nothing needs you in the coming days.” Personal Today
 Upcoming show the buyer's own bookings and stays. Visit cards open their
 conversations. An empty personal agenda shows a calendar illustration and
 “No bookings today” or “No upcoming bookings.”
+
+Tasks (`/dashboard/:slug/tasks`) is the same agenda with `view=tasks`: every
+task as the card above, under Today, Upcoming, Assigned to me and Closed. A
+card opens its task.
 
 The Today document can include a first-run workspace notification sheet. It
 opens as a bottom sheet on compact screens and a centered dialog on wider
@@ -501,6 +505,11 @@ writer preserves fields the editor does not show.
 **Public addresses are assigned.** No row edits a slug. Renaming a Product,
 Page, Article, Post or Location keeps its address. New translations get their
 source's address in the new language.
+
+**No status badges.** The status of a reservation, a task or an appointment is
+a line of plain text under its heading, and the status of a list row is plain
+text in its context lines, never a badge. Only a card's picture carries a pill,
+such as a listing's Listed.
 
 **Sizes come from the theme.** Controls are `lg` (16px text, 44px tall, 8px
 radius); the commit bar's Save is `xl` (48px). Sub-labels and counters are 14px

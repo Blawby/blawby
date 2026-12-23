@@ -57,7 +57,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
   const previousMode = await consultationMode()
   const dayDate = new Date(Date.now() + 2 * 86_400_000)
   const day = dayDate.toISOString().slice(0, 10)
-  const guestName = `Maya${Date.now()} Chen`
+  const guestName = `Maya Chen${Date.now()}`
   const guestFirstName = guestName.split(' ')[0]!
   try {
     // The consultation's host is this attorney, and publishing it needs their published profile.
@@ -129,8 +129,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const today = await body<BusinessToday>(await memberContext.request.get('/api/dashboard/today', { params: { org: SLUG } }), 200)
     expect([today.title, today.cards]).toEqual(['You have 1 request', [{
       id: `booking:${bookingId}`, // This read sends no viewer zone, as the released iOS app does not, so the time names the practice's zone (UTC here).
-      when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, icon: 'i-lucide-scale', done: null,
-      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: 'Accept or decline' }, to: conversationPath, destination: null, draft: null,
+      when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, guest: { image_url: null, initial: guestFirstName.charAt(0) }, icon: 'i-lucide-scale', done: null,
+      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' }, to: conversationPath, destination: null, draft: null,
     }]])
 
     const memberPage = await memberContext.newPage()
@@ -145,7 +145,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(requestToday.locator('[data-testid^="today-section:"]')).toHaveCount(0)
     for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) {
       await requestToday.setViewportSize(size)
-      await requestToday.screenshot({ path: testInfo.outputPath(`stay-host-parity-legal-today-${size.width}.png`) })
+      await captureWholePage(requestToday, testInfo.outputPath(`stay-host-parity-legal-today-${size.width}.png`))
     }
     await requestToday.close()
     expect((await memberPage.goto(new URL(`${DASHBOARD}/locations`, baseURL!).href))?.status()).toBe(200)
@@ -206,12 +206,11 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await memberPage.setViewportSize({ width: 390, height: 844 })
     await expect(thread).toBeHidden()
     await expect(detail).toBeVisible()
-    await expect(detail.getByText('Awaiting review', { exact: true })).toBeVisible()
-    // The record leads with the client's full name, then the day and its times as one range, and the practice area booked.
+    // The record leads with the client's full name, then the day and its times as one range, the practice area booked and its state.
     await expect(detail.getByRole('heading', { name: guestName, level: 2, exact: true })).toBeVisible()
     const at = (instant: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: session.timezone }).format(new Date(instant)).replace(/[\u00a0\u202f]/g, ' ')
     const range = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: session.timezone }).formatRange(new Date(session.starts_at), new Date(session.ends_at)).replace(/[\u00a0\u2009\u202f]/g, ' ')
-    await expect(detail.getByText(`${at(session.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}`, { exact: true })).toBeVisible()
+    await expect(detail.getByText(`${at(session.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}\nAwaiting review`, { exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
     // The record's Help Center link opens a page that exists.
     const help = await detail.getByTestId('catalog-help').getAttribute('href')

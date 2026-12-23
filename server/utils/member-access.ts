@@ -466,10 +466,10 @@ export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & 
  * statement, so a batch resolves the membership and its data in one round trip.
  */
 export interface ViewerTerms { organization: string; user: string; member: string; organizationWide: string; role?: string }
-export const BATCH_VIEWER: ViewerTerms = {
+export const BATCH_VIEWER = {
   organization: '(SELECT organization_id FROM viewer)', user: '(SELECT user_id FROM viewer)',
   member: '(SELECT member_id FROM viewer)', role: '(SELECT role FROM viewer)', organizationWide: '(SELECT organization_wide FROM viewer)',
-}
+} satisfies ViewerTerms
 
 /** A membership as its own statement, and `viewer`: the row a statement beside it reads, without the business's addresses, which no such statement reads. */
 export type MembershipQuery = BatchQuery & { viewer?: BatchQuery }

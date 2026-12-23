@@ -231,26 +231,26 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           text('redirects.0.to_path', t('to'), '', { placeholder: t('new_page'), optional: false, visible_when: [{ field: 'redirects.0.type', values: redirecting }] }),
           field('redirects.0.type', t('type'), '301', 'select', { choices: [...redirecting.map(code => ({ value: code, label: type('redirect', Number(code)), body: { status_code: Number(code) } })), { value: 'gone', label: t('410_gone'), body: { behavior: 'gone' } }] }),
         ], { require_valid_save: true, save_label: t('add_redirect'), groups: [{ id: 'redirects', label: '', empty_label: t('no_redirects'), empty_illustration: '/images/empty-states/domains.webp' }], cancel_label: undefined, desktop_cancel: undefined, commit: { kind: 'submit_request', path: base, method: 'POST' } }),
-        rows: redirects.map(row => ({ id: row.id, group: 'redirects', label: row.from_path, summary: row.to_path ?? undefined, badge: { label: type(row.behavior, row.status_code), tone: 'neutral' as const },
+        rows: redirects.map(row => ({ id: row.id, group: 'redirects', label: row.from_path, summary: [row.to_path, type(row.behavior, row.status_code)].filter(Boolean).join(' · '),
           value_detail: formatTimestamp(row.created_at, locale, settings.timezone, { dateStyle: 'medium' }),
           action: { kind: 'request' as const, label: t('delete_redirect'), requests: [{ path: `${base}/${encodeURIComponent(row.id)}`, method: 'DELETE' as const }],
             confirm: { title: platformText(locale, 'cms.delete_the_redirect_from_value_1', { value_1: row.from_path }), detail: t('visitors_to_the_old_path_will_no_longer_be_sent_on'), confirm_label: t('delete_redirect'), cancel_label: t('keep_redirect') } } })) }
       }
       case 'preferences/domains': {
-        const payload = await organizationDomainsDashboardPayload(domainsPlan!.domains.read(extraRows), organization, env, domainsPlan!.plan.read(extraRows.at(-1)!, organization.id))
+        const payload = await organizationDomainsDashboardPayload(domainsPlan!.domains.read(extraRows), organization, env, domainsPlan!.plan.read(extraRows.at(-1)!, organization.id), locale)
         const base = `/api/organizations/${encodeURIComponent(settings.id)}/domains`
-        const tone = (status: string) => status === 'active' ? 'success' as const : status === 'failed' ? 'error' as const : 'warning' as const
+        const state = (status: string) => t(status === 'pending' ? 'dns_required' : status === 'verifying' ? 'checking_domain' : status)
         const groups = [{ id: 'address', label: '' }, { id: 'custom', label: t('custom_domain') }, ...payload.domain_groups.map(group => ({ id: `domain-${group.id}`, label: group.domain }))]
         const rows = [
-          ...payload.included_address && !payload.included_address.url ? [{ id: 'included-address', label: payload.included_address.host, badge: { label: payload.included_address.status, tone: payload.included_address.url ? 'success' as const : 'neutral' as const },
+          ...payload.included_address && !payload.included_address.url ? [{ id: 'included-address', label: payload.included_address.host, summary: t(settings.status === 'suspended' ? 'suspended' : 'private'),
             external_url: payload.included_address.url, group: 'address' }] : [],
-          ...payload.action?.to ? [{ id: 'domain-plans', label: payload.action.label, to: payload.action.to, group: 'custom' }] : [],
+          ...payload.action?.to ? [{ id: 'domain-plans', label: t('view_plans'), to: payload.action.to, group: 'custom' }] : [],
           ...payload.domain_groups.flatMap(group => {
             const id = `domain-${group.id}`
             const customs = group.domains.filter(domain => domain.type === 'custom')
             return [
-              { id: `${id}-site`, label: group.domain, summary: group.www_domain_id ? platformText(locale, 'cms.www_value_1_redirects_to_value_2', { value_1: group.root_domain, value_2: group.domain }) : undefined,
-                badge: { label: group.status_label, tone: tone(group.status) }, external_url: `https://${group.domain}`, group: id },
+              { id: `${id}-site`, label: group.domain, summary: state(group.status),
+              lines: group.www_domain_id ? [platformText(locale, 'cms.www_value_1_redirects_to_value_2', { value_1: group.root_domain, value_2: group.domain })] : [], external_url: `https://${group.domain}`, group: id },
               ...group.warning || group.error ? [{ id: `${id}-issue`, label: t(group.error ? 'action_required' : 'needs_attention'), summary: group.error ?? group.warning ?? undefined, status: group.error ? 'error' as const : 'neutral' as const, group: id }] : [],
               ...group.status === 'active' ? [] : group.records.map((record, index) => ({ id: `${id}-record-${index}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, group: id })),
               { id: `${id}-checked`, label: group.last_synced_at ? platformText(locale, 'cms.last_checked_value_1', { value_1: formatTimestamp(group.last_synced_at, locale, settings.timezone, { dateStyle: 'medium', timeStyle: 'short' }) }) : t('not_checked_yet'), group: id },
@@ -259,7 +259,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
               ...group.primary_domain_id && group.status === 'active' && group.role !== 'canonical' ? [{ id: `${id}-primary`, label: t('make_primary'), icon: 'i-lucide-star', group: id,
                 action: { kind: 'request' as const, label: t('make_primary'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}`, method: 'PATCH' as const, body: { role: 'canonical' } }] } }] : [],
               ...customs.length ? [{ id: `${id}-remove`, label: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), icon: 'i-lucide-trash-2', group: id,
-                action: { kind: 'request' as const, label: t('remove_domain'), requests: customs.map(domain => ({ path: `${base}/${encodeURIComponent(domain.id)}`, method: 'DELETE' as const })),
+                action: { kind: 'request' as const, label: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), requests: customs.map(domain => ({ path: `${base}/${encodeURIComponent(domain.id)}`, method: 'DELETE' as const })),
                   confirm: { title: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), detail: t('the_domain_stops_serving_this_site'), confirm_label: t('remove_domain'), cancel_label: t('keep_domain') } } }] : [],
             ]
           }),
@@ -288,9 +288,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
             ...tasks.map(task => ({ id: `task-${task.id}`, label: task.label, summary: task.language, value_detail: String(task.left), to: task.to, group: 'tasks' })),
             ...source ? [{ id: `language-${source.locale}`, label: platformText(locale, 'cms.value_1_default', { value_1: source.label }), group: 'languages' }] : [],
             ...state.languages.filter(language => !language.is_source).map(language => language.status === 'disabled'
-              ? { id: `language-${language.locale}`, label: language.label, badge: { label: t('draft'), tone: 'neutral' as const }, value_detail: t('publish'), group: 'languages',
+              ? { id: `language-${language.locale}`, label: language.label, summary: t('draft'), value_detail: t('publish'), group: 'languages',
                 action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/publish`, method: 'POST' as const }] } }
-              : { id: `language-${language.locale}`, label: language.label, badge: { label: t('published'), tone: 'success' as const }, value_detail: t('hide'), group: 'languages',
+              : { id: `language-${language.locale}`, label: language.label, summary: t('published'), value_detail: t('hide'), group: 'languages',
                 action: { kind: 'request' as const, label: t('hide_language'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/disable`, method: 'POST' as const }],
                   confirm: { title: platformText(locale, 'cms.hide_value_1', { value_1: language.label }), detail: t('its_translations_will_remain_saved_and_visitors_will_no_longer_see_them'), confirm_label: t('hide_language'), cancel_label: t('cancel') } } }),
             // Add a language is said once, over the languages that can be added, each with its plus.

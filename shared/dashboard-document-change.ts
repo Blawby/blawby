@@ -87,7 +87,7 @@ export function affectedDocument(scope: DocumentChange, path: string): boolean {
   if (scope.assignmentOrg && target.searchParams.get('org') === scope.assignmentOrg &&
     (target.pathname === '/api/dashboard/catalog' && (view === 'team' || view === 'team-conversation' || view === 'tasks' || view === 'product_create' || view === 'stay_setup'
       || view === 'listing' && /^(index|team|host|booking|availability|setup)(\/|$)/.test(target.searchParams.get('screen') ?? ''))
-      || target.pathname === '/api/dashboard/sessions/form')) return true
+      || target.pathname === '/api/dashboard/today' && view === 'tasks' || target.pathname === '/api/dashboard/sessions/form')) return true
   if (target.pathname === '/api/dashboard/catalog' && view === 'listing' && target.searchParams.get('screen') === 'index' &&
     scope.documents.some(document => {
       const location = new URL(document, base)

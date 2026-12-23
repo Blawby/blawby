@@ -6,7 +6,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
-import { Badge, PrimaryButton } from './Rows'
+import { PrimaryButton } from './Rows'
 import type { Confirm } from './Actions'
 import { SectionHeading } from '../FormControls'
 
@@ -214,10 +214,10 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
 
   const open = panel && listings.find(listing => listing.id === panel)
   // A listing's state as Vue's checklist named it: waiting or syncing, not syncing, or needing attention when its last change failed or its setup did not finish.
-  const statusOf = (listing: Listing, job: Change | undefined): { label: string; tone: 'success' | 'neutral' | 'warning' | 'error' } =>
-    job && (job.status === 'queued' || job.status === 'running') ? { label: text('status_waiting'), tone: 'neutral' }
-      : job?.status === 'failed' || interrupted(listing) ? { label: text('status_attention'), tone: 'error' }
-        : syncing(listing) ? { label: text('status_syncing'), tone: 'success' } : { label: text('status_not_syncing'), tone: 'neutral' }
+  const statusOf = (listing: Listing, job: Change | undefined) =>
+    job && (job.status === 'queued' || job.status === 'running') ? text('status_waiting')
+      : job?.status === 'failed' || interrupted(listing) ? text('status_attention')
+        : syncing(listing) ? text('status_syncing') : text('status_not_syncing')
   const backup = (listing: Listing) => /backup/i.test(listing.title) || listings.find(other => other.title === listing.title)?.id !== listing.id
   const rowFor = (listing: Listing) => {
     const job = jobs.find(candidate => candidate.listing_id === listing.id)
@@ -225,7 +225,6 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     const subtitle = [listing.city, listing.country_code].filter(Boolean).join(', ')
     let note: string | null
     if (job && (job.status === 'queued' || job.status === 'running')) note = job.action === 'stop' ? text('stopping') : job.stage ? importStageTitle(job.stage) : text('preparing')
-    else if (job?.status === 'failed') note = text('status_attention')
     else if (interrupted(listing)) note = text('unfinished')
     else note = listing.import.status === 'imported' && listing.import.stage === 'draft' ? text('draft') : null
     const idle = !(job && (job.status === 'queued' || job.status === 'running'))
@@ -240,14 +239,12 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
           {listing.import.status === 'imported' ? <Text accessibilityRole="link" onPress={() => void host.openRoute({ to: `${control.products_to}/${(listing.import as { product_id: string }).product_id}`, presentation: 'page' })}
             style={{ color: ink.text, fontWeight: '500', textDecorationLine: 'underline' }}>{listing.title}</Text> : <Text style={{ color: ink.text, fontWeight: '500' }}>{listing.title}</Text>}
           {subtitle ? <Text style={{ color: ink.secondary }}>{subtitle}</Text> : null}
-          {note ? <Text style={{ color: job?.status === 'failed' || interrupted(listing) ? ink.accent : ink.secondary }}>{note}</Text>
-            : backup(listing) ? <Text style={{ color: ink.secondary }}>{text('backup')}</Text> : null}
+          <Text style={{ color: job?.status === 'failed' || interrupted(listing) ? ink.accent : ink.secondary }}>{[statusOf(listing, job), note ?? (backup(listing) ? text('backup') : null)].filter(Boolean).join(' · ')}</Text>
           {review ? <Text style={{ color: review.could_not_import ? ink.accent : ink.secondary }}>
             {[text('reviews_imported', review.imported), text('reviews_updated', review.updated),
               text('reviews_failed', review.could_not_import), ...review.reasons].join(' · ')}
           </Text> : null}
         </View>
-        <Badge badge={statusOf(listing, job)} ink={ink} />
       </Pressable>
       {actions.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 36 }}>{actions.map(([label, onPress]) => button(label, onPress))}</View> : null}
     </View>

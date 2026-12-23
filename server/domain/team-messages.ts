@@ -9,7 +9,7 @@ import { notifyTeamMessage } from '~/server/utils/notifications'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
 import { getStay, stayAccessFor } from '~/server/domain/stays'
-import type { JobSubject } from '~/server/domain/tasks'
+import { jobReminderText, type JobReminder, type JobSubject } from '~/server/domain/tasks'
 import { appendMessage, participantGuard, readThroughQuery, type ConversationGuard, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { messagePhotoPlacements, messagePreview } from '~/server/domain/guest-threads/attachments'
 
@@ -405,6 +405,8 @@ export function jobThreadParticipantsKey(subject: JobSubject, seatMemberIds: rea
  */
 export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input: {
   organizationId: string; subject: JobSubject; seatMemberIds: readonly string[]; body: string; idempotencyKey: string
+  /** A reminder under its own job's card: the conversation says only when, and `body` is what its alert says. */
+  reminder?: JobReminder
   /** Who is told, by every channel they keep for team messages; the rest of the roster reads it in the conversation. */
   alertUserIds: readonly string[]
   /** Email them whatever they chose for team messages: a cleaning assignment or an arrival warning. */
@@ -419,9 +421,16 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   guard?: ConversationGuard
   /** Who made the change the post reports: it is read for them as it is written, so it does not mark their conversation unread. */
   readByUserIds?: readonly string[]
+  /** Whose job the post is. */
+  memberId?: string | null
+  /** The seats this post hands over, written with it. */
+  seating?: BatchQuery[]
+  /** Whose job it was: told of the handover that ends their seat. */
+  leavingUserIds?: readonly string[]
 }): Promise<{ threadId: string; messageId: string; created: boolean }> {
-  const body = input.body.trim()
-  if (!body || body.length > MAX_BODY) throw new Error(`An automatic team message must be 1 to ${MAX_BODY} characters`)
+  const alert = input.body.trim()
+  const body = input.reminder ? jobReminderText(input.reminder, 'en') : alert
+  if (!alert || alert.length > MAX_BODY) throw new Error(`An automatic team message must be 1 to ${MAX_BODY} characters`)
   if (input.idempotencyKey.length < 1 || input.idempotencyKey.length > 200) throw new Error('An automatic team message key must be 1 to 200 characters')
   const seatIds = [...new Set(input.seatMemberIds)].sort()
   if (!seatIds.length && !input.threadId) throw new Error('An automatic team message needs a roster')
@@ -447,16 +456,18 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   const messageId = crypto.randomUUID()
   const row = await appendMessage(db, {
     id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
-    payload: { key: input.idempotencyKey }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
+    payload: { key: input.idempotencyKey, ...(input.memberId && { member_id: input.memberId }), ...(input.reminder && { reminder: input.reminder }) }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
   }, [...messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()),
-    ...(input.readByUserIds ?? []).map(userId => readThroughQuery({ conversationId: threadId, organizationId: input.organizationId, userId, messageId, now: new Date().toISOString() }))])
+    ...(input.readByUserIds ?? []).map(userId => readThroughQuery({ conversationId: threadId, organizationId: input.organizationId, userId, messageId, now: new Date().toISOString() })),
+    ...input.seating ?? []])
   const created = row.id === messageId
   if (created) {
     const seated = await queryAll<{ user_id: string }>(db, `SELECT seat.user_id FROM conversation_participants seat
       JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id WHERE seat.conversation_id = ? AND seat.role = 'member'`, [threadId])
-    const recipients = seated.map(seat => seat.user_id).filter(userId => input.alertUserIds.includes(userId))
+    const readers = new Set([...seated.map(seat => seat.user_id), ...input.leavingUserIds ?? []])
+    const recipients = input.alertUserIds.filter(userId => readers.has(userId))
     try {
-      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: body, recipientUserIds: recipients, criticalEmail: input.criticalEmail })
+      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: alert, recipientUserIds: recipients, leavingUserIds: input.leavingUserIds, criticalEmail: input.criticalEmail })
     } catch (error) {
       // The alert is part of the message: one that could not be told is not kept, so the next post writes and tells it again.
       await executeBatch(db, [{ query: 'DELETE FROM messages WHERE organization_id = ? AND id = ?', params: [input.organizationId, row.id] }],
@@ -470,21 +481,21 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
 }
 
 /**
- * A job's conversation keeps its history when the owners and admins change: the
- * seats are brought up to today's roster and the conversation is addressed by
- * that roster from now on. Nobody is removed; a departed member's seat is gone
- * with their membership.
+ * A job's conversation keeps its history when its cleaner, owners or admins change: the
+ * seats become today's roster and the conversation is addressed by that roster
+ * from now on. Access follows the assignment: whoever is no longer on the roster leaves.
  */
-export async function reseatAutomaticThread(db: DbClient, input: { organizationId: string; threadId: string; seatMemberIds: readonly string[]; participantsKey: string }): Promise<{ threadId: string }> {
+export async function jobSeating(db: DbClient, input: { organizationId: string; threadId: string; seatMemberIds: readonly string[]; participantsKey: string }): Promise<{ threadId: string; queries: BatchQuery[] }> {
   // Someone may already have opened the conversation this roster is addressed by ("Message host" after a host joined): that one carries the job from here.
   const addressed = await queryFirst<{ id: string }>(db, 'SELECT id FROM conversations WHERE organization_id = ? AND participants_key = ?', [input.organizationId, input.participantsKey])
-  if (addressed) return { threadId: addressed.id }
-  const results = await executeBatch(db, [
+  if (addressed) return { threadId: addressed.id, queries: [] }
+  return { threadId: input.threadId, queries: [
+    { query: `DELETE FROM conversation_participants WHERE organization_id = ? AND conversation_id = ? AND role = 'member'
+        AND user_id NOT IN (SELECT userId FROM member WHERE organizationId = ? AND id IN (SELECT value FROM json_each(?)))`,
+    params: [input.organizationId, input.threadId, input.organizationId, d1JsonStringSet(input.seatMemberIds)] },
     ...seatQueries(input.organizationId, input.threadId, input.seatMemberIds, new Date().toISOString()),
     { query: "UPDATE conversations SET participants_key = ? WHERE organization_id = ? AND id = ? AND kind = 'team'", params: [input.participantsKey, input.organizationId, input.threadId] },
-  ], { operation: 'Bring a job conversation up to today’s roster' })
-  if ((results.at(-1)?.meta.changes ?? 0) !== 1) throw new Error(`Team conversation ${input.threadId} could not be addressed by its new roster`)
-  return { threadId: input.threadId }
+  ] }
 }
 
 /**

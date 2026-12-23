@@ -38,13 +38,15 @@ export const UPCOMING_RESERVATION_DAYS = 30
 /** Business Today tiles supported by released native clients. */
 export type TodayIcon = 'i-lucide-house' | 'i-lucide-ticket' | 'i-lucide-scale' | 'i-lucide-utensils'
   | 'i-lucide-calendar-check' | 'i-lucide-list-checks' | 'i-lucide-credit-card' | 'i-lucide-package'
+/** What a card's action row ends in: what tapping it does. */
+export type TodayGlyph = TodayIcon | 'i-lucide-messages-square' | 'i-lucide-pencil' | 'i-lucide-star' | 'i-lucide-brush-cleaning' | 'i-lucide-wrench' | 'i-lucide-circle-check'
 const PRODUCT_TODAY_ICONS: Record<string, TodayIcon> = { stay: 'i-lucide-house', experience: 'i-lucide-ticket', service: 'i-lucide-scale', table: 'i-lucide-utensils', dish: 'i-lucide-utensils' }
 export const todayIcon = (kind: string | null): TodayIcon => (kind && PRODUCT_TODAY_ICONS[kind]) || 'i-lucide-calendar-check'
 
-/** Who and how many, as a card names them: "Eva’s group of 4", "Ana", "a group of 2". */
-export function guestGroup(name: string | null, party: number, locale: string = 'en'): string {
+/** Who and how many, as a card names them: "Eva’s group of 4", "Ana", "a group of 2", "a guest"; at a law firm, "a client". */
+export function guestGroup(name: string | null, party: number, locale: string = 'en', legal = false): string {
   const first = name?.trim().split(/\s+/)[0] || null
-  if (!first) return party === 1 ? platformText(locale, 'cms_metadata.today.a_guest') : platformText(locale, 'cms_metadata.today.a_group_of_count', { count: party })
+  if (!first) return party === 1 ? platformText(locale, legal ? 'cms_metadata.today.a_client' : 'cms_metadata.today.a_guest') : platformText(locale, 'cms_metadata.today.a_group_of_count', { count: party })
   return party > 1 ? platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: first, count: party }) : first
 }
 
@@ -68,14 +70,16 @@ export interface TodayItem {
   when: string | null
   /** The home's or offering's own picture; a table's location. */
   image_url: string | null
+  /** Who the card is about, drawn in a circle in place of that picture: their own photo, or the initial of their name. */
+  guest: { image_url: string | null; initial: string } | null
   /** The small round tile drawn instead when there is no picture. */
   icon: TodayIcon
   /** "Eva’s group of 4 checks in", "Pottery wheel class for 6", "Clean up after Parity’s group of 2". */
   headline: string
   /** "Ao Nang Pool Villa · $1,240 paid", "Family law · Online · free". */
   line: string | null
-  /** "Share info about your place" / "Help Eva get ready". */
-  action: { title: string; detail: string }
+  /** "Say hello to your guest", with the glyph of what the tap does at the row's end. */
+  action: { title: string; detail: string; icon: TodayGlyph }
   /** The conversation about it, its record when the viewer has no seat in one, or the editor that finishes a setup step; none for a task someone added. */
   to: string | null
   destination: TodayDestination | null

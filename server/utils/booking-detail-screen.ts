@@ -77,7 +77,8 @@ export function timedItinerary(record: DashboardBookingDetails, code: string): C
  */
 /** The page that rendered a screen, when it is one of this business's dashboard pages (the conversation's reservation panel, say); else the booking's own page. */
 export function bookingScreenBase(event: H3Event, slug: string, bookingId: string, requested: unknown = getQuery(event).back) {
-  return typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
+  const today = `/dashboard/${encodeURIComponent(slug)}`
+  return requested === today || typeof requested === 'string' && requested.startsWith(today + '/') && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
 }
 
 /** What a screen of a reservation draws from: the staff read of the booking, its id, the query of the document path it is drawn at and its own rows. */
@@ -192,10 +193,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const headerCount = Math.max(headerParty ?? 1, 1)
   const headerLabel = !headerName ? title : legal ? [headerName, ...headerCount > 1 ? [bookingWords!.formatCount(headerCount)] : []].join(' · ') : guestGroup(headerName, headerCount, locale)
   // A stay the business manages names its dates and home on their own row under the party, beside the home's photo, as Airbnb's reservation.
-  add({ id: 'summary', group: 'summary', heading: true, label: headerLabel, ...managed ? {} : { summary: [when, headerName ? title : null].filter(Boolean).join('\n') },
+  add({ id: 'summary', group: 'summary', heading: true, label: headerLabel, summary: [...managed ? [] : [when, headerName ? title : null], phase ? null : statusLabel].filter(Boolean).join('\n') || undefined,
     ...(headerName ? { image_size: 56, avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
-      spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}),
-    ...(!phase && statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
+      spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}), })
   // The read of a stay the business manages always carries its home, so the dates and home are never dropped from the record.
   if (managedRead) {
     const env = cloudflareEnv(event)
@@ -372,15 +372,14 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     // The amount leads to where it is changed, with the dates and guests it is priced on.
     const priceLink = !channelManaged && actions.includes('edit') ? link('dates') : {}
     if (withPayments.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(withPayments.monthly_rate_minor), ...priceLink })
-    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { badge: { label: withPayments.payment_status === 'unpaid' ? t('unpaid') : withPayments.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: withPayments.payment_status === 'unpaid' ? 'error' : withPayments.payment_status === 'partial' ? 'warning' : 'success' } }) })
+    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { lines: [withPayments.payment_status === 'unpaid' ? t('unpaid') : withPayments.payment_status === 'partial' ? t('partly_paid') : t('paid')] }) })
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(withPayments.channel_booking_url ? { external_url: withPayments.channel_booking_url } : {}) })
     else {
       add({ id: 'paid', group: 'payments', label: t('paid'), value: money(withPayments.paid_minor) })
       if (withPayments.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(withPayments.refunded_minor) })
       add({ id: 'balance', group: 'payments', label: t('balance'), value: money(withPayments.balance_minor) })
       for (const period of withPayments.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
-        lines: [t('due_value_1', { value_1: day(period.due_on) })], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
-        badge: { label: t(period.status), tone: period.status === 'paid' ? 'success' : period.status === 'partial' ? 'warning' : period.status === 'overdue' ? 'error' : 'neutral' } })
+        lines: [`${t('due_value_1', { value_1: day(period.due_on) })} · ${t(period.status)}`], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor) })
       for (const payment of withPayments.payments) add({ id: payment.id, group: 'payments', label: `${money(payment.amount_minor)} · ${labels[payment.method as StayPaymentMethod]}`,
         summary: `${formatCalendarDate(payment.paid_on, locale)}${payment.reference ? ` · ${payment.reference}` : ''}`,
         action: { kind: 'request', label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), requests: [{ path: `${path}/payments/${encodeURIComponent(payment.id)}?org=${org}`, method: 'DELETE' }],

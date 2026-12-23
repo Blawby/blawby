@@ -1,45 +1,72 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import type { ShellWorkspace } from '@blawby/dashboard/native'
 import { api } from './api'
+import { reportExpoError } from './error-report'
 import { readDashboardPage } from './page'
+import { dashboardPageWorkspaces } from '../../../shared/dashboard-first-paint'
 
-interface Workspaces { personal_workspace: ShellWorkspace; organizations: Array<{ id: string; slug: string; workspace: ShellWorkspace }> }
+interface Workspaces { personal_workspace: ShellWorkspace; organizations: Array<{ id: string; slug: string; has_today_work: boolean; workspace: ShellWorkspace }> }
+interface Held { workspaces?: Workspaces; failure?: { cause: unknown } }
 
-/** The workspaces the page was served with: a business's context carries them, an account page's first paint has its own. */
-function pageWorkspaces(): Workspaces | undefined {
-  const page = readDashboardPage()
-  const context = page?.context as { workspaces: Workspaces['organizations']; personal_workspace: ShellWorkspace } | null | undefined
-  if (context) return { personal_workspace: context.personal_workspace, organizations: context.workspaces }
-  const paint = page?.paint
-  if (paint?.account_shell) return { personal_workspace: paint.personal_workspace, organizations: paint.account_shell.workspaces }
-  return undefined
+// The one read of the signed-in person's businesses, whoever draws it. It belongs to one session: another person's sign-in starts its own.
+let held: Held = { workspaces: dashboardPageWorkspaces(readDashboardPage()) }
+let holder: string | undefined
+let pending: Promise<Workspaces> | undefined
+const NONE: Held = {}
+const listeners = new Set<() => void>()
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function hold(next: Held) {
+  held = next
+  for (const listener of listeners) listener()
 }
 
-let read: Promise<Workspaces> | undefined
-const first = pageWorkspaces()
-if (first) read = Promise.resolve(first)
+/**
+ * Read the businesses again. What is on screen stays until the answer, and a newer read replaces this one. A failure is only reported, unless the
+ * next screen needs the answer (`needed`): then that screen says it could not load and offers to try again.
+ */
+export async function readWorkspaces(needed = false): Promise<void> {
+  const reading = pending = api('/api/account/organizations') as Promise<Workspaces>
+  try {
+    const workspaces = await reading
+    if (pending === reading) hold({ workspaces })
+  } catch (cause) {
+    if (pending !== reading) return
+    if (held.workspaces && !needed) void reportExpoError(cause, 'Dashboard background refresh')
+    else hold({ failure: { cause } })
+  } finally {
+    if (pending === reading) pending = undefined
+  }
+}
 
-export function invalidateWorkspaceRead() {
-  read = undefined
+/** What a business's Today or Tasks just answered about its dot. */
+export function readTodayWork(organizationId: string, work: boolean) {
+  const { workspaces } = held
+  if (!workspaces?.organizations.some(({ id, has_today_work }) => id === organizationId && has_today_work !== work)) return
+  hold({ workspaces: { ...workspaces, organizations: workspaces.organizations.map(entry => entry.id === organizationId ? { ...entry, has_today_work: work } : entry) } })
+}
+
+function load() {
+  if (held.failure) hold({})
+  void readWorkspaces()
 }
 
 /**
  * The workspace a route is in: the business its address names, otherwise Better Auth's active organization. Account settings is one page at one
  * URL, and someone who opens it from their business is still in their business; their own workspace is reached by switching to it.
  */
-export function useWorkspace(org: string | null, activeOrganizationId: string | null | undefined) {
-  const [workspaces, setWorkspaces] = useState<Workspaces | undefined>(first)
-  const [failure, setFailure] = useState<{ cause: unknown }>()
-  function load() {
-    setFailure(undefined)
-    const pending = read ??= api('/api/account/organizations') as Promise<Workspaces>
-    pending.then(setWorkspaces, (cause: unknown) => {
-      if (read === pending) read = undefined
-      setFailure({ cause })
-    })
-  }
-  useEffect(load, [])
-  const business = workspaces?.organizations.find(organization => org ? organization.slug === org : organization.id === activeOrganizationId)
+export function useWorkspace(org: string | null, session: { id: string; activeOrganizationId?: string | null } | undefined) {
+  const id = session?.id
+  const { workspaces, failure } = useSyncExternalStore(subscribe, () => holder === undefined || holder === id ? held : NONE)
+  useEffect(() => {
+    if (!id) return
+    if (holder !== undefined && holder !== id) { pending = undefined; held = NONE }
+    holder = id
+    if (!held.workspaces && !pending) load()
+  }, [id])
+  const business = workspaces?.organizations.find(organization => org ? organization.slug === org : organization.id === session?.activeOrganizationId)
   const workspace = business ? business.workspace : org === null ? workspaces?.personal_workspace : undefined
   return { workspace, business, routed: org ? business : undefined, ready: Boolean(workspaces), failure, chrome: workspaces?.personal_workspace.chrome, load }
 }

@@ -631,7 +631,8 @@ for (const collection of ['blog', 'docs'] as const) {
         await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[0]!.id}:markdown`)).toHaveValue('Pruebas de edición.')
         await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`)).toHaveValue('Traiga las cartas')
         expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
-        await page.getByRole('textbox', { name: 'Article body', exact: true }).last().click()
+        // The written section moved to the end, so the empty line is the first of the two.
+        await page.getByRole('textbox', { name: 'Article body', exact: true }).first().click()
         await page.getByRole('button', { name: /^Insert an image, video/ }).click()
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-insert-menu-375.png')
         expect((await page.goto(`${root}/${id}/category`))?.status()).toBe(200)

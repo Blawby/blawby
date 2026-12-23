@@ -601,7 +601,7 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       const response = { product: product! }
       if (!fields) return response
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
-      if (product!.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
+      if ((product as Record<string, unknown>).kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
       const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
       requireManager(access)
       return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), fields) }

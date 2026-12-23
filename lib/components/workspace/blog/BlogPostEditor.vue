@@ -50,6 +50,7 @@
             v-model:title="form.title"
             :excerpt="form.excerpt || null"
             :blocks="blocks"
+            :cover="cover"
             :site="siteSurface"
             editable
             :show-meta="false"
@@ -61,8 +62,16 @@
             @split-insert="handleSplitInsert"
           >
             <template #cover-empty>
-              <button type="button" class="mb-8 flex aspect-video w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-current/30 text-sm opacity-70 transition hover:border-current/60 hover:opacity-100" @click="addCover">
-                <i18n-t keypath="cms.content_1_add_a_cover_photo" scope="global"><template #content_1><UIcon name="i-lucide-image-plus" class="size-4" /></template></i18n-t> </button>
+              <div class="mb-8 flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-current/30 text-sm opacity-80">
+                <i18n-t keypath="cms.content_1_add_a_cover_photo" scope="global" tag="span" class="flex items-center gap-2"><template #content_1><UIcon name="i-lucide-image-plus" class="size-4" /></template></i18n-t>
+                <component :is="mediaPickerComponent" :organization-id="organizationId" model-value="" accept="image" @change="setCover" />
+              </div>
+            </template>
+            <template #cover-editor>
+              <div class="flex flex-wrap items-center gap-2">
+                <component :is="mediaPickerComponent" :organization-id="organizationId" :model-value="cover?.asset_id || ''" accept="image" @change="setCover" />
+                <UButton :label="$t('cms.remove_photo')" color="neutral" variant="ghost" size="sm" icon="i-lucide-trash-2" @click="cover = null" />
+              </div>
             </template>
             <template #image-editor="{ block, index }">
               <component
@@ -148,6 +157,8 @@ const route = useRoute()
 const postId = computed(() => String(route.params.post_id || ''))
 const newArticle = postId.value === 'new'
 const post = ref<BlogPost | null>(null)
+/** The article's cover, saved as cover_asset_id. */
+const cover = ref<NonNullable<BlogPost['cover']> | null>(null)
 const persistedPostId = computed(() => post.value?.id || postId.value)
 if (newArticle && route.query.collection !== undefined && !isArticleCollection(route.query.collection)) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_an_article_collection') } })
 const initialCollection = isArticleCollection(route.query.collection) ? route.query.collection : 'blog'
@@ -389,13 +400,18 @@ function applyLoadedPost(loaded: BlogPost) {
   post.value = loaded
   Object.assign(form, { title: loaded.title, slug: loaded.slug, collection: loaded.collection ?? 'blog', category_id: loaded.category?.id ?? '', site_author_id: loaded.site_author_id ?? noAuthor, excerpt: loaded.excerpt || '', seo_keywords: loaded.seo_keywords ?? '', visibility: loaded.visibility || 'listed' })
   blocks.value = cloneEditorBlocks(loaded.content_document.blocks || [])
+  cover.value = loaded.cover ?? null
   ensureTrailingTextBlock()
   savedSignature.value = JSON.stringify(buildSavePayload())
   saveState.value = 'saved'
 }
-/** Opens the article with an empty image block; choosing its picture makes it the cover. */
-function addCover() {
-  blocks.value.unshift({ type: 'image', data: { caption: '' }, media: [] })
+function setCover(value: unknown) {
+  const asset = value && typeof value === 'object' ? value as { asset_id?: unknown; public_url?: unknown; thumbnail_url?: unknown; kind?: unknown; alt_text?: unknown; width?: unknown; height?: unknown } : null
+  const text = (field: unknown) => typeof field === 'string' ? field : null
+  const size = (field: unknown) => typeof field === 'number' ? field : null
+  cover.value = typeof asset?.asset_id === 'string' && asset.asset_id
+    ? { asset_id: asset.asset_id, public_url: text(asset.public_url), thumbnail_url: text(asset.thumbnail_url), kind: text(asset.kind), alt_text: text(asset.alt_text), width: size(asset.width), height: size(asset.height) }
+    : null
 }
 /** What is written: an image block waiting for its picture, a video block for its link, or a transcript for its text, stays on the canvas and out of the document. */
 function isSavable(block: BlogEditorBlock) {
@@ -416,7 +432,7 @@ function savedBlocks() {
   return cloneEditorBlocks(blocks.value).filter(isSavable)
 }
 function buildSavePayload(): BlogPostUpdateInput {
-  return { title: form.title, ...(post.value ? { slug: form.slug } : {}), collection: form.collection, category_id: form.category_id || undefined, site_author_id: form.site_author_id === noAuthor ? null : form.site_author_id, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks() }
+  return { title: form.title, ...(post.value ? { slug: form.slug } : {}), collection: form.collection, category_id: form.category_id || undefined, site_author_id: form.site_author_id === noAuthor ? null : form.site_author_id, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks(), cover_asset_id: cover.value?.asset_id ?? null }
 }
 function lifecycleVersionInput() {
   if (!serverPostUpdatedAt) throw new Error(t('cms.blog_lifecycle_version_is_unavailable_reload_the_editor'))

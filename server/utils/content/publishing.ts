@@ -36,14 +36,14 @@ import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
 import { buildSingleMediaPlacementQueries, hydrateMediaPlacementRefs, insertInitialMediaPlacements } from '~/server/utils/media-asset-manager'
-import { COVER_SELECT, attachCoverMedia, coverJoinSql } from '~/server/utils/content/cover'
+import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries } from '~/server/utils/content/cover'
 import { attachPageQa } from '~/server/utils/location-qa'
 import { isSingleMediaPlacement } from '~/shared/media-placement-contract'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertPublicOrganizationLanguage } from '~/server/utils/localization'
-import { refreshSocialCard } from '~/server/utils/social-card'
+import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS } from '~/server/utils/preview-token'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -68,6 +68,7 @@ export const BLOG_UPDATE_MUTATION_FIELDS: Array<keyof PlatformBlogUpdateInput> =
   'visibility',
   'slug',
   'content_blocks',
+  'cover_asset_id',
 ]
 
 export interface BlogScope {
@@ -86,6 +87,7 @@ export interface PlatformBlogCreateInput {
   site_author_id?: string | null
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
+  cover_asset_id?: string | null
 }
 
 export interface PlatformBlogUpdateInput {
@@ -99,6 +101,7 @@ export interface PlatformBlogUpdateInput {
   visibility?: 'listed' | 'unlisted'
   slug?: string | null
   content_blocks?: Array<ContentBlockInput & { id?: string }>
+  cover_asset_id?: string | null
   updated_at?: string
 }
 
@@ -266,10 +269,11 @@ async function contentBlockPlacementQueries(
         const current = currentBySlot.get(slot) ?? []
         const requested = (bySlot.get(slot) ?? []).map(item => item.asset_id)
         if (current.length === requested.length && current.every((assetId, index) => assetId === requested[index])) continue
-        if (!isSingleMediaPlacement({ owner_type: 'content_block', slot })) {
-          badRequest(`content_blocks.${block.id}.media cannot replace an existing gallery; use attach/remove/reorder media operations`)
+        if (current.length && !isSingleMediaPlacement({ owner_type: 'content_block', slot })) {
+          badRequest(`Block ${block.id} already has ${current.length} picture${current.length === 1 ? '' : 's'} in its ${slot}; send them back as read, or change them with attach_media, remove_media and reorder_media on owner_type content_block, owner_id ${block.id}, slot ${slot}`)
         }
-        queries.push(...buildSingleMediaPlacementQueries({
+        // An empty gallery takes its first pictures as a new one does.
+        queries.push(...(isSingleMediaPlacement({ owner_type: 'content_block', slot }) ? buildSingleMediaPlacementQueries : insertInitialMediaPlacements)({
           ...scope,
           placement: { owner_type: 'content_block', owner_id: block.id, slot },
           media: bySlot.get(slot) ?? [],
@@ -807,6 +811,7 @@ export async function createBlogPost(
     additionalQueriesAfter = [
       ...(article.category_id === undefined ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: id, collection, categoryId: article.category_id })]),
       ...await contentBlockPlacementQueries(db, canonicalBlocks, placementScope, now),
+      ...await documentCoverQueries(db, { organizationId, documentId: id, assetId: article.cover_asset_id, now }),
       organizationEventQuery({ organizationId, actorId, eventType: 'article.created', entityType: 'article', entityId: id,
         metadata: { request_hash: requestHash, evidence_basis: 'persisted_change', public_visibility: 'unverified' }, dedupeKey }),
     ]
@@ -935,6 +940,7 @@ export async function updateBlogPost(
   const normalizedBlocks = input.content_blocks === undefined ? undefined : await normalizeEditorContentBlocks(db, input.content_blocks, placementScope, media)
   const now = new Date().toISOString()
   const placementQueries = normalizedBlocks === undefined ? [] : await contentBlockPlacementQueries(db, normalizedBlocks, placementScope, now, media)
+  const coverQueries = await documentCoverQueries(db, { organizationId, documentId: postId, assetId: input.cover_asset_id, now, current: typeof current.cover_asset_id === 'string' ? current.cover_asset_id : null })
   let blocksChanged = false
   if (normalizedBlocks !== undefined) {
     const [existingHash, requestedHash] = await Promise.all([
@@ -964,6 +970,7 @@ export async function updateBlogPost(
     changedFields.push('site_author_id')
   }
   if (blocksChanged) changedFields.push('content_blocks')
+  if (coverQueries.length) changedFields.push('cover_asset_id')
   const changed = changedFields.length > 0
   const pathChanged = nextSlug !== current.slug || effectiveCollection !== articleCollectionOf(current.collection)
   const routeQueries: BatchQuery[] = []
@@ -993,7 +1000,7 @@ export async function updateBlogPost(
       changes.updated_by = actorId
       await updateContentDocument(db, document, {
         updated_at: input.updated_at ?? document.updated_at, blocks: blocksChanged ? normalizedBlocks : undefined, changes,
-        additionalQueriesAfter: [...placementQueries,
+        additionalQueriesAfter: [...placementQueries, ...coverQueries,
           ...(changedFields.includes('category_id') ? categoryMembership : []),
           ...routeQueries,
           organizationEventQuery({ organizationId, actorId, eventType: 'article.updated', entityType: 'article', entityId: postId,
@@ -1005,11 +1012,15 @@ export async function updateBlogPost(
     if (!changed && post.updated_at !== document.updated_at) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer' })
     }
-    // Title and excerpt are drawn on the card, and the blocks hold its leading
-    // picture. An unchanged retry still finishes a card refresh that may have
-    // failed after an earlier edit committed, without another article revision.
-    const cardInputChanged = input.title !== undefined || input.excerpt !== undefined || normalizedBlocks !== undefined || pathChanged
+    // Title, excerpt and cover are drawn on the card. An unchanged retry still
+    // finishes a card refresh that may have failed after an earlier edit
+    // committed, without another article revision.
+    const cardInputChanged = input.title !== undefined || input.excerpt !== undefined || input.cover_asset_id !== undefined || normalizedBlocks !== undefined || pathChanged
     if (env && cardInputChanged) await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: postId }, actorId })
+    // Its translations draw the source's cover.
+    if (env && coverQueries.length) for (const owner of await socialCardRefreshOwnersForPlacement(db, { owner_type: 'content_document', owner_id: postId, slot: 'cover' })) {
+      if (owner.owner_id !== postId) await refreshSocialCard({ db, env, owner, actorId })
+    }
     return { success: true, changed, admin_edit_url: post.admin_edit_url, edit_url: post.edit_url,
       public_path: post.public_path, public_url: post.public_url, preview_url: post.preview_url, post }
   } catch (error) {

@@ -111,15 +111,19 @@ async function postMediaQueries(db: DbClient, input: PlacementAuthInput): Promis
 async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput, adding = false): Promise<string | null> {
   const locationId = await requirePlacementOwner(db, input)
   if (input.placement.owner_type === 'content_document' || input.placement.owner_type === 'content_block') {
-    const document = await queryFirst<{ kind: string; product_id: string | null }>(db,
+    const document = await queryFirst<{ kind: string; product_id: string | null; root_id: string | null }>(db,
       input.placement.owner_type === 'content_document'
-        ? 'SELECT d.kind, root.product_id FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE d.id = ?'
-        : 'SELECT d.kind, NULL AS product_id FROM content_blocks b JOIN content_documents d ON d.id = b.document_id WHERE b.id = ?',
+        ? "SELECT d.kind, root.product_id, CASE WHEN d.row_role = 'representation' THEN d.root_id END AS root_id FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE d.id = ?"
+        : 'SELECT d.kind, NULL AS product_id, NULL AS root_id FROM content_blocks b JOIN content_documents d ON d.id = b.document_id WHERE b.id = ?',
       [input.placement.owner_id])
     if (document?.kind === 'qa') throw new HTTPError({ statusCode: 403, statusMessage: 'Q&A is read-only' })
-    // An article's cover is its leading image block (content/cover.ts); nothing reads an article's own cover or gallery slot.
-    if (adding && input.placement.owner_type === 'content_document' && document?.kind === 'article' && (input.placement.slot === 'cover' || input.placement.slot === 'gallery')) {
-      throw new HTTPError({ statusCode: 409, message: 'An article’s cover is its first block. Put the picture in an image block at the top: update_blog_post with that image block first and the other blocks after it. Steps: https://blawby.com/docs/add-photos-and-video', data: { code: 'ARTICLE_COVER_IS_FIRST_BLOCK', field: 'slot' } })
+    // A translation shows its source's cover (content/cover.ts).
+    if (adding && document?.root_id && input.placement.slot === 'cover') {
+      throw new HTTPError({ statusCode: 409, message: `A translation shows its source's cover. Set the cover on ${document.root_id}.`, data: { code: 'TRANSLATION_COVER_IS_THE_SOURCE', field: 'owner_id', root_id: document.root_id } })
+    }
+    // An article's pictures are its cover and its blocks; nothing reads a gallery on the article itself.
+    if (adding && input.placement.owner_type === 'content_document' && document?.kind === 'article' && input.placement.slot === 'gallery') {
+      throw new HTTPError({ statusCode: 409, message: 'An article has no gallery of its own. Set its cover with cover_asset_id on update_blog_post, and put other pictures in image or gallery blocks.', data: { code: 'ARTICLE_GALLERY_IS_A_BLOCK', field: 'slot' } })
     }
     // An offering's page shows the offering's own photos: one owner, the product's image and gallery.
     if (document?.product_id && (input.placement.slot === 'cover' || input.placement.slot === 'gallery')) {

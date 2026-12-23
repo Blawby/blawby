@@ -5,7 +5,7 @@ import { loadExactPublicLocalizations, resolveLocalizedRouteResourceId } from '~
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { pageEditorPath } from '~/server/utils/dashboard-links'
 import type { McpToolDefinition } from './shared'
-import { contentBlockDataInputSchema, contentBlockMediaInputRef, contentBlockObject, contentBlockTypeBranches, contentBlockUpdatedAtInput, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
+import { contentBlockDataInputSchema, contentBlockMediaInputRef, contentBlockObject, contentBlockTypeBranches, contentBlockUpdatedAtInput, coverObject, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
 import { HTTPError } from 'nitro';
 import type { McpExecutorContext } from './execution'
 import {
@@ -125,13 +125,14 @@ const TENANT_PAGE_LIFECYCLE_OUTPUT = {
         page_type: { type: 'string', enum: ['custom', 'recipe', 'legal', 'system'] },
         recipe: { type: ['string', 'null'] },
         sort_order: { type: 'number' },
+        cover: coverObject,
         updated_at: { type: 'string', minLength: 1 },
         blocks: { type: 'array', items: contentBlockObject },
         document: { type: 'object', properties: { id: { type: 'string', minLength: 1 }, updated_at: { type: 'string', minLength: 1 } }, required: ['id', 'updated_at'] },
         admin_edit_url: { type: ['string', 'null'] },
         public_url: { type: ['string', 'null'], description: 'The saved public URL for this variant, when publicly visible.' },
       },
-      required: ['id', 'page_id', 'organization_id', 'product_id', 'locale', 'path', 'title', 'summary', 'page_type', 'recipe', 'sort_order', 'updated_at', 'blocks', 'document', 'admin_edit_url', 'public_url'],
+      required: ['id', 'page_id', 'organization_id', 'product_id', 'locale', 'path', 'title', 'summary', 'page_type', 'recipe', 'sort_order', 'cover', 'updated_at', 'blocks', 'document', 'admin_edit_url', 'public_url'],
     },
   },
   required: ['page'],
@@ -150,7 +151,7 @@ const REDIRECT_OBJECT = {
 export const CONTENT_TOOLS: McpToolDefinition[] = [
   organizationTool({
       name: 'append_content_block',
-      description: 'Add a block to an article or site page. An image in an article’s first block becomes its cover.',
+      description: 'Add a block to an article or site page.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {
@@ -244,6 +245,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
         recipe: { ...TENANT_PAGE_METADATA_SCHEMA.recipe, description: 'Template section it fills, or null. Omit for a language version.' },
         sort_order: { ...TENANT_PAGE_METADATA_SCHEMA.sort_order, description: 'Omit for a language version.' },
         blocks: { ...TENANT_PAGE_BLOCKS_SCHEMA, description: 'In order. Images go in each block’s media.' },
+        cover_asset_id: { type: ['string', 'null'], description: 'The page’s share picture, from list_media_assets; null removes it. Without one, shares use the first picture on the page, a gallery’s first. Set on the source page; a language version shows its source’s.' },
       },
       required: ['path', 'title', 'blocks'],
       outputSchema: TENANT_PAGE_LIFECYCLE_OUTPUT,
@@ -259,6 +261,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
         updated_at: { type: 'string' },
         ...TENANT_PAGE_METADATA_SCHEMA,
         blocks: TENANT_PAGE_BLOCKS_SCHEMA,
+        cover_asset_id: { type: ['string', 'null'], description: 'The page’s share picture, from list_media_assets; null removes it; omit to keep. Without one, shares use the first picture on the page, a gallery’s first. Set on the source page; a language version shows its source’s.' },
         removed_block_ids: { type: 'array', items: { type: 'string' }, description: 'Blocks you left out on purpose.' },
       },
       required: ['variant_id', 'updated_at', 'path', 'title', 'page_type', 'recipe', 'sort_order', 'blocks'],
@@ -537,6 +540,7 @@ export async function handleContentTools(ctx: McpExecutorContext): Promise<unkno
             recipe: args.recipe === undefined ? undefined : nullableStringArg(args, "recipe", null),
             sort_order: typeof args.sort_order === 'number' ? args.sort_order : undefined,
             blocks: args.blocks,
+            cover_asset_id: args.cover_asset_id === undefined ? undefined : requiredNullableString(args, "cover_asset_id"),
           },
           env: organization.env,
         });
@@ -563,6 +567,7 @@ export async function handleContentTools(ctx: McpExecutorContext): Promise<unkno
             recipe: requiredNullableString(args, "recipe"),
             sort_order: requiredNumber(args, "sort_order"),
             blocks: args.blocks,
+            cover_asset_id: args.cover_asset_id === undefined ? undefined : requiredNullableString(args, "cover_asset_id"),
             updated_at: requiredString(args, "updated_at"),
           },
           env: organization.env,

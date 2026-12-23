@@ -60,7 +60,7 @@ export function mixedHeadlineLabels(booked: readonly InsightsKind[], locale = 'e
   const value_1 = new Intl.ListFormat(locale).format(others.map(kind => labels[kind]))
   const named = only(others, 'service') || only(others, 'table')
   return {
-    stay_value: platformText(locale, 'cms.insights_kind_booking_value', { value_1: labels.stay }),
+    stay_value: platformText(locale, 'cms.insights_kind_booking_value', { value_1: platformText(locale, 'vertical.lodging.page_kicker') }),
     bookings: named ? pageTitle('rates/bookings', others, 'all', locale) : platformText(locale, 'cms.insights_kind_bookings', { value_1 }),
     income: named ? insightsWording(others, 'all', locale).income : platformText(locale, 'cms.insights_kind_booking_income', { value_1 }),
   }

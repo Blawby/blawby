@@ -22,7 +22,6 @@ import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights'
-import { dashboardPresentation } from '../../shared/dashboard-presentation'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
 import { resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
@@ -1730,9 +1729,8 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-change')).toHaveText('“5-star cleanliness ratings” went down 50.0 points compared to the previous 30 days.')
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
   // Two days are rated in each period; the one no guest gave five stars has no bar.
-  const bars = page.getByTestId('insights-chart').locator('svg rect')
-  await expect(bars).toHaveCount(3)
-  await expect(bars.and(page.locator(`[fill="${dashboardPresentation.light.text}"]`))).toHaveCount(1)
+  await expect.poll(() => page.getByTestId('insights-chart').locator('svg rect').evaluateAll(bars => bars.map(bar => getComputedStyle(bar).fill)))
+    .toEqual(['rgb(142, 142, 151)', 'rgb(142, 142, 151)', 'rgb(31, 37, 71)'])
   const reviews = page.getByTestId('insights-reviews')
   await expect(reviews.getByRole('button')).toHaveText([/^★ 2/, /^★ 5/])
   await reviews.getByRole('button').first().click()

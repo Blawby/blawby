@@ -2,6 +2,7 @@ import React, { createContext, useContext, useLayoutEffect, useRef, useState } f
 import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextStyle } from 'react-native'
 import { Figure, Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
+import { useAnchor } from './KeyboardSpace'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Plus, Search, X } from './Glyphs'
@@ -155,16 +156,15 @@ export function Popover({ anchor, open, close, width, ink, children }: {
   anchor: React.RefObject<React.ComponentRef<typeof View> | null>; open: boolean; close(): void; width?: number; ink: Ink; children: React.ReactNode
 }) {
   const screen = useWindowDimensions()
-  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const at = useAnchor(anchor, open)
   const [drawn, setDrawn] = useState({ width: 0, height: 0 })
   const height = drawn.height
   // The space it floats in: the window, less the keyboard in the apps.
   const [measured, setMeasured] = useState<number>()
   const room = measured ?? screen.height
   useLayoutEffect(() => {
-    if (!open) { setAt(undefined); setDrawn({ width: 0, height: 0 }); return }
-    anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
-  }, [open, anchor, screen.width, screen.height])
+    if (!open) setDrawn({ width: 0, height: 0 })
+  }, [open])
   // Closed, the modal stays mounted so iOS reports its dismissal (Dialog.tsx).
   if (!open || !at) return <Modal transparent visible={false} animationType="none" onRequestClose={close} />
   // A set width is kept; otherwise the list is at least as wide as its field and grows to fit its labels up to the menu width, and is

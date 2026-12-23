@@ -1,8 +1,11 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
 // TextInput is read for the field that has the keyboard, never drawn.
 // eslint-disable-next-line no-restricted-imports
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
 import type { Caret } from './catalog/caret'
+
+/** Who measures again when the keyboard's space is laid out or its form scrolls. */
+const Moved = createContext<Set<() => void> | null>(null)
 
 /**
  * A surface's content in the space the device's keyboard leaves it, so a pinned footer, a composer or a sheet's foot stands on the keyboard. The
@@ -19,14 +22,30 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
   // Where the surface starts on the screen the keyboard is measured on.
   const [top, setTop] = useState(0)
   const content = useRef<React.ComponentRef<typeof View>>(null)
+  const moved = useRef(new Set<() => void>()).current
   if (Platform.OS === 'web') return children
   return <KeyboardAvoidingView behavior="padding" enabled={!idle} keyboardVerticalOffset={top} style={{ flex: 1, minHeight: 0 }}
     onLayout={({ nativeEvent: { layout } }) => {
       if (pageSheet && Platform.OS === 'ios') setTop(window.height - layout.height)
       else content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setTop(pageY - layout.y))
     }}>
-    <View ref={content} style={{ flex: 1, minHeight: 0 }}>{children}</View>
+    <View ref={content} onLayout={() => moved.forEach(measure => measure())} style={{ flex: 1, minHeight: 0 }}><Moved.Provider value={moved}>{children}</Moved.Provider></View>
   </KeyboardAvoidingView>
+}
+
+/** Where the control a panel hangs from is in the window while the panel is open, measured again when the keyboard leaves or returns: the content around the control moves with it. */
+export function useAnchor(anchor: React.RefObject<React.ComponentRef<typeof View> | null>, open: boolean) {
+  const { width, height } = useWindowDimensions()
+  const moved = useContext(Moved)
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  useLayoutEffect(() => {
+    if (!open) return setAt(undefined)
+    const measure = () => anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
+    measure()
+    moved?.add(measure)
+    return () => { moved?.delete(measure) }
+  }, [open, anchor, width, height, moved])
+  return at
 }
 
 type Editing = { view: React.ComponentRef<typeof View>; caret: Caret }
@@ -45,6 +64,7 @@ export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.Compone
   const height = useRef(0)
   const offset = useRef(0)
   const editing = useRef<Editing | null>(null)
+  const moved = useContext(Moved)
   const attach = useCallback((node: React.ComponentRef<typeof ScrollView> | null) => {
     scroll.current = node
     if (typeof ref === 'function') return ref(node)
@@ -71,7 +91,7 @@ export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.Compone
   const follow = useCallback((next: Editing | null) => { editing.current = next; if (next) show() }, [show])
   if (Platform.OS === 'web') return <ScrollView ref={ref} onLayout={onLayout} onScroll={onScroll} {...props} />
   return <FollowCaret.Provider value={follow}><ScrollView {...props} ref={attach} scrollEventThrottle={props.scrollEventThrottle ?? 16}
-    onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; onScroll?.(event) }}
+    onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; moved?.forEach(measure => measure()); onScroll?.(event) }}
     onLayout={event => {
       const room = event.nativeEvent.layout.height
       const shorter = room < height.current

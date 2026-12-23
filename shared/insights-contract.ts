@@ -110,9 +110,8 @@ export const insightsOverviewSchema = z.object({
   presentation: dashboardPresentationSchema,
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),
-  category_averages: z.optional(z.array(overviewMetric)),
   sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.optional(z.array(z.object({ label: text, count: z.int().check(z.nonnegative()) }))) })),
-  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: z.nullable(text), page: z.string() })),
+  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), rating_label: text, content: z.nullable(text), page: z.string() })),
   opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.optional(z.object({ completed: z.int().check(z.nonnegative()), total: z.int().check(z.positive()), label: text })) })),
 })
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>
@@ -131,7 +130,17 @@ const chartPoint = z.object({ value: z.nullable(z.number()), display: text })
 const rowsList = z.object({
   heading: text,
   columns: z.array(z.object({ label: text })),
-  rows: z.array(z.object({ key: z.string(), label: text, cells: z.array(text) })),
+  /** On a table of homes or other offerings: what its first column is headed, and its change column when the page compares. */
+  rate_label: z.optional(text),
+  change_label: z.optional(text),
+  rows: z.array(z.object({
+    key: z.string(), label: text, cells: z.array(text),
+    /** A home's cover photo; null for one without. */
+    image_url: z.optional(z.nullable(text)),
+    change: z.optional(text),
+    /** The first cell as a share of 100, drawn as a ring. */
+    share: z.optional(z.nullable(z.number())),
+  })),
   empty: text,
 })
 
@@ -173,11 +182,14 @@ export const insightsPageSchema = z.object({
     previous_date_labels: z.optional(z.array(text)),
     current_period_label: z.optional(text),
     period_labels: z.optional(z.tuple([text, text])),
-    /** Per chartable metric: the y-axis ticks bottom to top, and one point per date (null: nothing to measure that day). */
+    /** What the charts say while the period has nothing in it. */
+    empty: z.optional(text),
+    /** Per chartable metric: the y-axis ticks bottom to top, and one point per date, or per week of a longer range (null: nothing to measure then). */
     charts: z.record(z.string(), z.object({
       axis: z.array(z.object({ value: z.number(), label: text })),
       points: z.array(chartPoint),
       previous_points: z.optional(z.array(chartPoint)),
+      /** How the number changed from the earlier period, in one sentence. */
       change_sentence: z.optional(text),
     })),
   }),
@@ -189,14 +201,22 @@ export const insightsPageSchema = z.object({
     }),
     z.object({
       kind: z.literal('reviews'),
+      heading: text,
+      read_more: text,
+      show_all: text,
+      /** The 5-star share of each home the filters keep; none for a home not rated in the period. */
+      homes: z.optional(rowsList),
       reviews: z.array(z.object({
         id: z.string(),
         author: text,
         rating: z.int().check(z.gte(1)).check(z.lte(5)),
+        /** The stars in words: "4 out of 5 stars". */
+        rating_label: text,
         /** "Awaiting review", "Not published", "Private"; none once published. */
         status: z.nullable(text),
         category_rating: z.optional(text),
-        /** What was reviewed and the day it was written: "Pottery class · Nov 3, 2026". */
+        image_url: z.optional(z.nullable(text)),
+        /** The visit's dates, or the day a review of no booking was written, and what was reviewed: "Dec 8 – 9, 2026 • Pottery class". */
         line: text,
         /** "Atmosphere 3 · Food 5". */
         categories: z.nullable(text),

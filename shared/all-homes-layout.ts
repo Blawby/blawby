@@ -9,6 +9,14 @@ export function calendarOpensReservation(destination: URL, calendar: URL) {
   return destination.pathname.startsWith(calendar.pathname.replace(/\/$/, '') + '/reservation/')
 }
 
+/** What a home's name opens on web: its settings carry the calendar the settings button carries, so both return to the same days. */
+export function calendarHomeTo(to: string, settingsTo: string | undefined) {
+  const [path, query] = to.split('?')
+  const scope = new URLSearchParams(query)
+  for (const [name, value] of new URLSearchParams(settingsTo?.split('?')[1])) scope.set(name, value)
+  return path + (scope.size ? '?' + scope : '')
+}
+
 /** A stay drawn on a home's row: the whole stay, or one home's part of a stay the host moved partway through. */
 export type CalendarBarStay = CalendarStay & { segment_key?: string; continues_from?: boolean; continues_to?: boolean }
 
@@ -26,7 +34,7 @@ export type VisibleStay = {
 }
 export type BarPart = { left: number; right: number; top: number; height: number }
 /** `at` is where its nights begin. */
-export type BarCrowd = BarPart & { count: number; at: number }
+export type BarCrowd = BarPart & Omit<CountedStays, 'from' | 'to'> & { at: number }
 export type HomeStays = { bars: VisibleStay[]; crowds: BarCrowd[] }
 type BarDue = { left: number; right: number; owed: boolean; label: string }
 
@@ -36,11 +44,13 @@ const CROWD_WIDTH = 34
 const barKey = (stay: CalendarBarStay) => stay.segment_key ?? stay.booking_id
 
 type Dates = { from: string; to: string }
+/** How many stays a count stands for on each of its nights, and every stay it stands for on any of them. */
+type CountedStays = Dates & { count: number; stays: CalendarBarStay[] }
 export type StayLanes = {
   /** The lane of each stay that shares a night of its home, by the bar's key. A stay alone on its nights has none. */
   lanes: Map<string, Array<Dates & { lane: number }>>
-  /** The nights of each home that hold more stays than the two lanes draw, and how many more. */
-  crowds: Map<string, Array<Dates & { count: number }>>
+  /** The nights of each home that hold more stays than the two lanes draw. */
+  crowds: Map<string, CountedStays[]>
 }
 
 /**
@@ -84,26 +94,29 @@ function shareLanes(home: string, group: CalendarBarStay[], { lanes, crowds }: S
   }
   if (!waiting.length) return
   const dates = [...new Set(group.flatMap(stay => [stay.check_in_date, stay.check_out_date]))].sort()
-  const counted: Array<Dates & { count: number }> = []
+  const counted: CountedStays[] = []
   for (let index = 0; index + 1 < dates.length; index++) {
     const from = dates[index]!, to = dates[index + 1]!
     const holds = (stay: CalendarBarStay) => stay.check_in_date <= from && stay.check_out_date >= to
     const taken = placed.filter(({ stay }) => holds(stay)).map(({ lane }) => lane)
-    let count = 0
+    const hidden: CalendarBarStay[] = []
     for (const stay of waiting) {
       if (!holds(stay)) continue
       const drawn = lanes.get(barKey(stay)) ?? []
       const last = drawn.at(-1)
       const before = last?.to === from ? last : undefined
       const lane = before && !taken.includes(before.lane) ? before.lane : [0, 1].find(at => !taken.includes(at))
-      if (lane === undefined) { count++; continue }
+      if (lane === undefined) { hidden.push(stay); continue }
       taken.push(lane)
       if (before?.lane === lane) before.to = to
       else lanes.set(barKey(stay), [...drawn, { from, to, lane }])
     }
     const last = counted.at(-1)
-    if (count && last?.to === from && last.count === count) last.to = to
-    else if (count) counted.push({ from, to, count })
+    if (!hidden.length) continue
+    if (last?.to === from && last.count === hidden.length) {
+      last.to = to
+      last.stays.push(...hidden.filter(stay => !last.stays.includes(stay)))
+    } else counted.push({ from, to, count: hidden.length, stays: hidden })
   }
   // A stay drawn on none of its nights is counted on them all.
   for (const stay of waiting) if (!lanes.has(barKey(stay))) lanes.set(barKey(stay), [])
@@ -146,13 +159,13 @@ export function staysInView(bookings: Iterable<CalendarBarStay>, { lanes, crowds
   }
   for (const [home, counted] of crowds) {
     const row = rows.get(home)
-    for (const { from, to, count } of counted) {
+    for (const { from, to, count, stays } of counted) {
       const left = at(from), under = row?.bars.flatMap(bar => bar.parts).find(part => part.top === laneTop(1) && part.left < at(to) && part.right > left)
       if (!under) continue
       // The count is at the end of its nights in the second lane; the stay that ends there stops before it.
       const right = Math.min(at(to), under.right), width = Math.min(CROWD_WIDTH, (right - left) / 2)
       if (right === under.right) under.right -= width
-      row!.crowds.push({ left: right - width, right, top: under.top, height: under.height, count, at: left })
+      row!.crowds.push({ left: right - width, right, top: under.top, height: under.height, count, stays, at: left })
     }
   }
   return rows
@@ -366,7 +379,7 @@ export function allHomesColumns(firstDay: string, count: number, format: ReturnT
   })
 }
 
-export function nightWords(night: CalendarNight | undefined, price: string | undefined, minimumNights: number, labels: HomeCalendarViewport['labels']) {
+export function nightWords(night: CalendarNight | undefined, price: string | undefined, minimumNights: number | undefined, labels: HomeCalendarViewport['labels']) {
   const blocked = night?.closed || night?.available === false
   const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== minimumNights
     ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined

@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
+import { Minus } from './ScreenGlyphs'
 import { menuWidth } from './MenuPopover'
 import { chipStyle } from './Chips'
 import { SheetHeader } from './SheetHeader'
@@ -140,7 +141,7 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
   }
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
     style={{ width: figure ? 44 : 32, height: figure ? 44 : 32, flexShrink: 0, borderRadius: figure ? 22 : 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
-    {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Picture name="i-lucide-minus" required size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
+    {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
   // A figure stepper takes its container's width and its number gives way, so both circles stay whole on a phone.
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, ...(figure ? { alignSelf: 'stretch' as const, justifyContent: 'center' as const, maxWidth: '100%' as const } : {}) }}>
     {button(-1, !known || atMinimum && !optional)}

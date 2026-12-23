@@ -217,7 +217,7 @@ export const contentBlockMediaInputObject = {
     width: { type: ['number', 'null'] },
     height: { type: ['number', 'null'] },
   },
-  required: ['asset_id', 'slot'],
+  required: ['asset_id'],
   additionalProperties: false,
 }
 

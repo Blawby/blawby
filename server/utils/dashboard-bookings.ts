@@ -119,7 +119,7 @@ async function bookingAccessFrom(event: H3Event, env: MemberResources['env'], or
 /** Validate a deferred reservation in the page batch without reading its document. */
 export function bookingAccessPane(event: H3Event, slug: string, bookingId: string): import('./dashboard-context').MemberPane {
   return { slug, statements: [bookingAccessQuery(bookingId)], async read({ env, organization, rows }) {
-    await bookingAccessFrom(event, env, organization, rows[0], 'read', undefined, surface === 'api')
+    await bookingAccessFrom(event, env, organization, rows[0], 'read')
     return undefined
   } }
 }
@@ -253,7 +253,7 @@ export async function dashboardBookingDetailsFrom(
   event: H3Event, { env, db, session, organization }: Pick<MemberResources, 'env' | 'db' | 'session' | 'organization'>,
   bookingId: string, plan: ReturnType<typeof prepareDashboardBookingRead>, rows: D1Result[], surface: 'api' | 'document',
 ) {
-  const { access, booking } = await bookingAccessFrom(event, env, organization, rows[0], 'read')
+  const { access, booking } = await bookingAccessFrom(event, env, organization, rows[0], 'read', undefined, surface === 'api')
   const viewer = { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null, canManage: Boolean(access.manage || booking.operates || booking.assigned), guest: false }
   const agreementOf = () => bookingAgreementFromRows(env, rows.slice(plan.agreementOffset), viewer, { userId: session.user.id, name: session.user.name }, applicationLocale(event))
   if (booking.unit === 'slot') {

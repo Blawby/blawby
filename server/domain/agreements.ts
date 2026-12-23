@@ -20,7 +20,7 @@ import { mediaLinks } from '~/server/utils/private-media'
 import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, type AgreementField, type AgreementSigner, type BookingAgreement } from '~/shared/agreements'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
 import type { ProductKind } from '~/shared/product-details'
-import { dateTimeFormat } from '~/utils/timezone'
+import { dateTimeFormat, localDateAt } from '~/utils/timezone'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
@@ -30,6 +30,8 @@ const sentSchema = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), signer
 const signedSchema = z.object({
   request_id: z.string().nullable(), signer_key: z.string(), typed_name: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/),
   ip: z.string().nullable(), user_agent: z.string().nullable(),
+  /** The clock the signed copy's days are printed in; one drawn before it was recorded printed UTC days. */
+  timezone: z.string().optional(),
 })
 const cancelledSchema = z.object({ request_id: z.string() })
 
@@ -42,7 +44,8 @@ export interface AgreementBooking {
   productKind: ProductKind
   status: string
   endsAt: string
-  /** The account that booked; it signs the listing's agreement under the booking's guest name. */
+  timezone: string
+  /** The account that booked; it signs under the booking's guest name. */
   bookingUserId: string | null
   guestName: string | null
   /** The business the host signs for. */
@@ -107,13 +110,12 @@ function listingQuery(target: AgreementTarget): BatchQuery {
 
 function bookingQuery(target: AgreementTarget): BatchQuery {
   return {
-    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.ends_at, b.user_id, COALESCE(json_extract(c.payload_json, '$.guest.name'), u.name) AS guest_name,
+    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.ends_at, b.timezone, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
         (SELECT name FROM organization WHERE id = b.organization_id) AS organization_name,
         EXISTS (SELECT 1 FROM media_placements tp JOIN media_assets ta ON ta.id = tp.asset_id AND ta.organization_id = tp.organization_id AND ta.status = 'active'
                  WHERE tp.organization_id = b.organization_id AND tp.owner_type = 'product' AND tp.owner_id = b.product_id AND tp.slot = 'agreement_template' AND tp.status = 'active') AS has_template
       FROM bookings b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
       JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id AND c.kind = 'booking'
-      LEFT JOIN user u ON u.id = b.user_id
      WHERE b.id = ${target.booking.sql} AND b.organization_id = ${target.organization.sql}`,
     params: [...target.booking.params, ...target.organization.params],
   }
@@ -145,11 +147,11 @@ type SignerRow = { user_id: string; name: string | null; anonymous: number; emai
 /** The batch results of `agreementQueries`, in their order. */
 export function agreementFromResults(results: { results: unknown[] }[], locale = 'en') {
   const [bookingRows, records, listing, deposit, signers] = results
-  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; ends_at: string; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
+  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; ends_at: string; timezone: string; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found', data: { code: 'BOOKING_NOT_FOUND', field: 'booking_id' } })
   const booking: AgreementBooking = {
     conversationId: row.conversation_id, organizationId: row.organization_id, bookingId: row.booking_id,
-    productId: row.product_id, productKind: row.kind, status: row.status, endsAt: row.ends_at, bookingUserId: row.user_id, guestName: row.guest_name?.trim() || null, organizationName: row.organization_name,
+    productId: row.product_id, productKind: row.kind, status: row.status, endsAt: row.ends_at, timezone: row.timezone, bookingUserId: row.user_id, guestName: row.guest_name?.trim() || null, organizationName: row.organization_name,
   }
   return {
     booking,
@@ -216,7 +218,7 @@ function agreementState(records: AgreementRecord[], listing: ListingDocument | n
     return { request: null, listing: null, listingSignature, fields: [], signers: [{ key: signed.signer_key, name: signed.typed_name, role: 'guest', signature: listingSignature }] }
   }
   // A stay on a home with no checkout time ends on a date: it is open through that day.
-  const open = (booking.status === 'pending' || booking.status === 'confirmed') && (booking.endsAt.length === 10 ? booking.endsAt >= now.slice(0, 10) : booking.endsAt > now)
+  const open = (booking.status === 'pending' || booking.status === 'confirmed') && (booking.endsAt.length === 10 ? booking.endsAt >= localDateAt(new Date(now), booking.timezone) : booking.endsAt > now)
   // A booking with no guest named has no one to sign the listing's agreement.
   if (!listing || !open || !booking.bookingUserId || !booking.guestName) return null
   return { request: null, listing, listingSignature: null, fields: [], signers: [{ key: `user:${booking.bookingUserId}`, name: booking.guestName, role: 'guest', signature: null }] }
@@ -237,7 +239,7 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
   const own = state.signers.find(signer => viewerSigns(signer, viewer, signersRows, booking.bookingUserId)) ?? null
   const guestsSigned = signers.every(signer => signer.role === 'host' || signer.signed_at !== null)
   const document = state.request ?? state.listingSignature
-  const base = { label: agreementLabel(booking.productKind, false, locale), fields: state.fields, viewer_signer_key: own?.key ?? null, can_manage: viewer?.canManage === true,
+  const base = { timezone: booking.timezone, label: agreementLabel(booking.productKind, false, locale), fields: state.fields, viewer_signer_key: own?.key ?? null, can_manage: viewer?.canManage === true,
     document_id: document?.id ?? state.listing!.asset_id }
   if (state.request?.event_name === 'agreement.stored') {
     const url = await documentLink(env, state.request, MESSAGE_DOCUMENT)
@@ -249,7 +251,7 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
     const signedCopy = complete ? state.signers.map(signer => signer.signature).find(signature => signature?.asset_id) : null
     if (complete && !signedCopy) throw new Error(`The signed ${base.label.toLowerCase()} ${document.id} has no signed copy`)
     return {
-      ...base, source: state.request ? 'booking' : 'listing', file_name: document.file_name ?? 'Agreement.pdf',
+      ...base, ...signedCopy ? { timezone: signedSchema.parse(payload(signedCopy)).timezone ?? 'UTC' } : {}, source: state.request ? 'booking' : 'listing', file_name: document.file_name ?? 'Agreement.pdf',
       url: await documentLink(env, document, MESSAGE_DOCUMENT),
       signed_url: signedCopy ? await documentLink(env, signedCopy, MESSAGE_DOCUMENT) : null,
       status: complete ? 'signed' : 'signing', completed_at: completedAt, signers,
@@ -279,14 +281,14 @@ export async function bookingAgreementFromRows(env: AgreementLinkEnv, rows: { re
   return {
     agreement: await presentBookingAgreement(env, read, viewer, locale),
     deposit: read.deposit,
-    ...(viewer.canManage && read.signerRows && actor ? { agreement_signers: availableSigners(read.signerRows, actor), agreement_template: read.hasTemplate } : {}),
+    ...(viewer.canManage && read.signerRows && actor ? { agreement_signers: availableSigners(read.booking, read.signerRows, actor), agreement_template: read.hasTemplate } : {}),
   }
 }
 
 /** The agreement, and for the business who it may ask to sign, in one D1 round trip. */
 export async function readBookingAgreement(env: AgreementLinkEnv & { DB: DbClient }, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'booking_id' | 'kind'>, viewer: AgreementViewer, actor: AgreementActor, locale = 'en') {
   const read = await readAgreement(env.DB, conversation, viewer.canManage, locale)
-  return { agreement: await presentBookingAgreement(env, read, viewer, locale), deposit: read.deposit, available_signers: read.signerRows ? availableSigners(read.signerRows, actor) : null }
+  return { agreement: await presentBookingAgreement(env, read, viewer, locale), deposit: read.deposit, available_signers: read.signerRows ? availableSigners(read.booking, read.signerRows, actor) : null }
 }
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -358,7 +360,7 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
   // The business signs last, as one signer: the member who sends it.
   if (hosts.length !== 1 || hosts[0]!.key !== `user:${actor.userId}`) throw new HTTPError({ statusCode: 422, message: 'You sign for the business, once, after your guests', data: { code: 'INVALID_HOST_SIGNER', field: 'signers' } })
   // A guest signer with an account is a guest in this conversation; anyone else is invited by email.
-  const seated = new Set(availableSigners(signerRows!, actor).filter(signer => signer.role === 'guest').map(signer => signer.key))
+  const seated = new Set(availableSigners(booking, signerRows!, actor).filter(signer => signer.role === 'guest').map(signer => signer.key))
   if (signers.some(signer => signer.role === 'guest' && signer.key.startsWith('user:') && !seated.has(signer.key))) {
     throw new HTTPError({ statusCode: 422, message: 'A signer is not a guest on this booking', data: { code: 'SIGNER_NOT_GUEST', field: 'signers' } })
   }
@@ -484,7 +486,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   if (state.request && fingerprint !== sentSchema.parse(payload(state.request)).sha256) throw new Error(`The ${label} changed in storage after it was sent`)
   const requestId = state.request?.id ?? null
   const occurredAt = new Date().toISOString()
-  const signed = { request_id: requestId, signer_key: signerKey, typed_name: typedName, sha256: fingerprint, ip: input.ip, user_agent: input.userAgent }
+  const signed = { request_id: requestId, signer_key: signerKey, typed_name: typedName, sha256: fingerprint, ip: input.ip, user_agent: input.userAgent, timezone: booking.timezone }
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: `Signed the ${label}`,
     payload: signed, occurredAt,
@@ -509,7 +511,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
       })
       const copy = await renderSignedAgreement(env, {
         original, fingerprint, fields: state.fields, signatures, label: agreement.label, fileName: document.file_name ?? 'Agreement.pdf',
-        organizationName: booking.organizationName, sentAt: state.request?.occurred_at ?? null, completedAt: occurredAt,
+        organizationName: booking.organizationName, timezone: booking.timezone, sentAt: state.request?.occurred_at ?? null, completedAt: occurredAt,
       })
       await storeMessageDocument(env, conversation, viewer.userId, { bytes: copy.bytes, filename: copy.fileName, source: 'generated' }, writer)
     }
@@ -654,6 +656,8 @@ interface SignedCopyInput {
   label: string
   fileName: string
   organizationName: string
+  /** The booking's own clock, which the document's dates are read in. */
+  timezone: string
   /** When the business sent it to sign; a listing's agreement was never sent. */
   sentAt: string | null
   completedAt: string
@@ -672,7 +676,7 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
 
   const layout = agreementTextLayout(env, pdf)
 
-  const day = (at: string) => dateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(at))
+  const day = (at: string) => dateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: input.timezone }).format(new Date(at))
   for (const field of input.fields) {
     const page = pdf.getPage(field.page - 1)
     // Fields were placed on the page as a viewer shows it: its crop box, which need not start at the origin.
@@ -724,7 +728,7 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
 }
 
 /** Who the business may ask to sign: the booking's guests in its conversation, and the business's own signer last. */
-function availableSigners(guests: SignerRow[], actor: AgreementActor): { key: string; name: string; role: 'guest' | 'host' }[] {
+function availableSigners(booking: AgreementBooking, guests: SignerRow[], actor: AgreementActor): { key: string; name: string; role: 'guest' | 'host' }[] {
   // A guest with an account signs as it; one who booked without one is invited by the email they booked with.
   return [
     ...guests.flatMap(guest => {
@@ -732,7 +736,9 @@ function availableSigners(guests: SignerRow[], actor: AgreementActor): { key: st
         const email = guest.booked_email?.trim().toLowerCase()
         return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const }] : []
       }
-      return guest.name?.trim() ? [{ key: `user:${guest.user_id}`, name: guest.name.trim(), role: 'guest' as const }] : []
+      // Whoever booked signs under the guest's name given for the booking, not the account's.
+      const name = guest.user_id === booking.bookingUserId ? booking.guestName : guest.name?.trim()
+      return name ? [{ key: `user:${guest.user_id}`, name, role: 'guest' as const }] : []
     }),
     { key: `user:${actor.userId}`, name: actor.name, role: 'host' as const },
   ]

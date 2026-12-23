@@ -10,6 +10,7 @@ import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
 import { catalogScreenDocumentSchema, listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
+import { ALL_HOMES_VISIBLE_DESKTOP_DAYS } from '../../shared/home-calendar-viewport'
 import { publicArea } from '../../shared/public-area'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
@@ -47,6 +48,17 @@ async function commitListingLeaf(page: Page, status = 200) {
   await save.click()
   await expectStatus(await written, status)
   await expect.poll(async () => await save.count() === 0 || await save.isDisabled()).toBe(true)
+}
+
+/** The photos a home needs before it is listed. */
+async function addFivePhotos(request: APIRequestContext, baseURL: string, organizationId: string, productId: string) {
+  for (const name of ['room', 'venue', 'class', 'office', 'dish']) {
+    const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers: authRequestHeaders(baseURL),
+      multipart: { image: { name: `${name}.avif`, mimeType: 'image/avif', buffer: await readFile(`tests/e2e/seed/media/${name}.avif`) } } })
+    await expectStatus(uploaded, 200)
+    const attached = await tool(request, baseURL, organizationId, 'attach_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_id: (await uploaded.json() as { asset_id: string }).asset_id })
+    expect(attached.error).toBeNull()
+  }
 }
 
 async function createStayHome(page: Page, baseURL: string, options: { selectDifferentLocation?: boolean; internalName?: string; createInForm?: boolean } = {}) {
@@ -332,6 +344,12 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const hosted = await call<{ product: Product }>('update_product', { product_id: productId, stay: { assigned_member_id: host.memberId } })
   expect(hosted.error).toBeNull()
   expect(hosted.data!.product.stay).toMatchObject({ assigned_member_id: host.memberId })
+  // A home is listed with the five photos the guided setup asks for: until they are added its steps ask for them and do not offer Publish listing.
+  const steps = page.locator('#dashboard-panel-product-publication')
+  await page.goto(`${publicationPath}`)
+  await expect(steps.getByTestId('catalog-photo')).toContainText('Add 5 photos')
+  await expect(steps.getByTestId('catalog-visibility')).toHaveCount(0)
+  await addFivePhotos(request, baseURL!, organizationId, productId)
   const productEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}`
   const activationHandoff = { status: 409, code: 'HOME_ACTIVATION_REQUIRES_DASHBOARD', operation_completed: false, action_required: true, dashboard_url: `${baseURL}/dashboard/${slug}/products` }
   const unpublishedNativeRead = await request.get(`${baseURL}${productEndpoint}`)
@@ -717,6 +735,26 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:0`)).toHaveAccessibleName(/^Cliff Cabin, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
+  // The grid opens on dates that end where the stay does. Reading on from its checkout morning keeps both parts drawn and reads nothing again.
+  const from = localDay(2 - ALL_HOMES_VISIBLE_DESKTOP_DAYS)
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${from}`)
+  const parts = [0, 1].map(part => grid.getByTestId(`stay-${booked.data!.booking_id}:${part}`))
+  for (const part of parts) await expect(part).toBeInViewport()
+  const read: string[] = []
+  page.on('request', sent => {
+    const url = new URL(sent.url())
+    if (url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights') read.push(`${url.searchParams.get('from')} ${url.searchParams.get('to')}`)
+  })
+  const [first, second] = await Promise.all([from, localDay(3 - ALL_HOMES_VISIBLE_DESKTOP_DAYS)].map(day => page.getByTestId(`calendar-day-${day}`).boundingBox()))
+  await grid.hover()
+  for (const day of [2, 3]) {
+    await page.mouse.wheel(second!.x - first!.x, 0)
+    await expect(grid.getByTestId(`night-${productId}-${localDay(day)}`)).toBeInViewport()
+    await expect(grid.getByTestId(`night-${productId}-${localDay(day)}`)).not.toHaveText('…')
+    for (const part of parts) await expect(part).toBeInViewport()
+  }
+  expect(read).toEqual([2, 3].map(day => `${localDay(day)} ${localDay(day + 1)}`))
+  await page.screenshot({ path: info.outputPath('calendar-moved-stay-after-checkout-read.png') })
   const arrival = await call<{ booking_id: string }>('create_product_booking', { product_id: productId, idempotency_key: `${slug}-after-move`,
     check_in_date: localDay(0), check_out_date: localDay(2), adults: 1, guest_name: 'Next Guest', total_minor: 400_00 })
   expect(arrival.error).toBeNull()
@@ -1125,6 +1163,7 @@ test('a manager turns on every draft from Catalog after reviewing what they add 
   await expectStatus(added, 201)
   const lake = (await added.json() as { product: { id: string } }).product.id
   for (const id of [cabin, lake]) await expectStatus(await request.patch(`/api/dashboard/stay-homes/${id}?org=${slug}`, { headers, data: { base_price_minor: 150_00 } }), 200)
+  for (const id of [cabin, lake]) await addFivePhotos(request, baseURL!, organizationId, id)
   // Each read goes through its own path: the product, the list's document and the plan's count of homes.
   const read = async () => {
     const listed = await Promise.all([cabin, lake].map(async id => {
@@ -1151,7 +1190,7 @@ test('a manager turns on every draft from Catalog after reviewing what they add 
   await page.goto(`/dashboard/${slug}/products`)
   await page.getByRole('button', { name: 'Turn on 2 drafts', exact: true }).click()
   const review = page.getByRole('group', { name: 'Turn on 2 homes?', exact: true })
-  const periodEnd = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(before.quote.billing.period_end))
+  const periodEnd = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: TIME_ZONE }).format(new Date(before.quote.billing.period_end))
   await expect(review.getByText(`2 × $4.00 per month, $8.00 in total. Billed on your next invoice for the period ending ${periodEnd}.`, { exact: true })).toBeInViewport()
   await expect(review.getByText('• Cliff Cabin', { exact: true })).toBeVisible()
   await expect(review.getByText('• Lake House', { exact: true })).toBeVisible()

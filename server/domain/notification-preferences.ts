@@ -81,7 +81,11 @@ export function prepareNotificationBounce(userId: string | BatchQuery) {
   const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
   return {
     query: {
-      query: `SELECT u.email AS address, d.error, d.updated_at AS failed_at FROM user u JOIN guest_thread_deliveries d
+      query: `SELECT u.email AS address, d.error, d.updated_at AS failed_at,
+          (SELECT timezone FROM organization WHERE id = COALESCE((SELECT organization_id FROM activity_entries WHERE id = d.activity_entry_id),
+            (SELECT organization_id FROM tasks WHERE id = d.task_id),
+            (SELECT c.organization_id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = d.message_id))) AS timezone
+        FROM user u JOIN guest_thread_deliveries d
         ON json_extract(d.email_json, '$.message.to') = u.email
         WHERE u.id = ${user.query} AND d.purpose = 'owner_alert' AND d.channel = 'email' AND d.status = 'failed'
         AND d.updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')
@@ -89,7 +93,7 @@ export function prepareNotificationBounce(userId: string | BatchQuery) {
         ORDER BY d.updated_at DESC LIMIT 1`,
       params: user.params,
     },
-    read: (result: D1Result) => (result.results[0] as { address: string; error: string | null; failed_at: string } | undefined) ?? null,
+    read: (result: D1Result) => (result.results[0] as { address: string; error: string | null; failed_at: string; timezone: string } | undefined) ?? null,
   }
 }
 

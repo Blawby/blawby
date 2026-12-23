@@ -107,7 +107,7 @@ type Facts = {
 const factsQuery = `SELECT p.kind, p.name AS offering, o.name AS business_name, b.starts_at, b.ends_at, b.timezone, b.total_minor, b.monthly_rate_minor, b.currency, b.deposit_minor, b.policy_json, b.owner, b.channel,
     (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id ORDER BY created_at, id LIMIT 1) AS installments_json,
     EXISTS (SELECT 1 FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id) AS paid_online,
-    l.address, COALESCE(json_extract(c.payload_json, '$.guest.name'), u.name) AS client_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS client_email,
+    l.address, json_extract(c.payload_json, '$.guest.name') AS client_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS client_email,
     (${templateQuery.replace('mp.organization_id = ?', 'mp.organization_id = b.organization_id').replace('mp.owner_id = ?', 'mp.owner_id = b.product_id')}) AS template_key
   FROM conversations c JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
   JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id

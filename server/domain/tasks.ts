@@ -848,7 +848,10 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const day = (instant: string) => formatTimestamp(instant, locale, zone, { weekday: 'short', month: 'short', day: 'numeric' })
   const calendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
   const sameDay = (a: string, b: string) => localDateAt(new Date(a), zone) === localDateAt(new Date(b), zone)
-  const product = row.product_id ? context.product(row.product_id) : null
+  // Work about a booking names the home the booking is at now, as Today does; a clean is of the home it was made for.
+  const about = row.kind === 'message_delivery' ? context.messages.get(row.subject_id!)?.booking_id : row.kind === 'booking_review' || row.kind === 'booking_change' ? row.subject_id : null
+  const product_id = (about && context.stay(about)?.product_id) || row.product_id
+  const product = product_id ? context.product(product_id) : null
   const place = product?.name ?? (row.location_id ? context.locations.get(row.location_id) ?? null : null)
   const member = row.assigned_member_id ? context.people.get(row.assigned_member_id) : null
   const assignee: TaskPerson | null = row.assigned_member_id && member ? { type: 'member', id: row.assigned_member_id, name: member.userId === viewer.principal.userId ? ct('you_08b041') : member.name, initial: initialOf(member.name), you: member.userId === viewer.principal.userId } : null
@@ -1310,8 +1313,9 @@ export function openWorkQuery(viewer: ViewerTerms, to: string, now: string): Bat
             AND ${taskScopeSql('t', () => viewer)})
             OR (t.kind = '${PAYMENT_TASK_KIND}' AND ${viewer.role ? roleMatchesSql(viewer.role, workspaceManagementRoles) : '0'}))) x
       LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id
-      LEFT JOIN products p ON p.organization_id = x.organization_id AND p.id = COALESCE(b.product_id, x.product_id)
-      LEFT JOIN product_stay_configs sc ON (b.id IS NULL OR b.product_session_id IS NULL) AND sc.organization_id = x.organization_id AND sc.product_id = COALESCE(b.product_id, x.product_id)
+      -- A clean is of the home it was made for: a guest who changed homes leaves one behind.
+      LEFT JOIN products p ON p.organization_id = x.organization_id AND p.id = COALESCE(CASE WHEN x.kind = 'turnover' THEN x.product_id END, b.product_id, x.product_id)
+      LEFT JOIN product_stay_configs sc ON (b.id IS NULL OR b.product_session_id IS NULL) AND sc.organization_id = x.organization_id AND sc.product_id = COALESCE(CASE WHEN x.kind = 'turnover' THEN x.product_id END, b.product_id, x.product_id)
       LEFT JOIN business_locations l ON l.organization_id = x.organization_id
         AND l.id = COALESCE(b.location_id, CASE WHEN x.kind IN ('maintenance', 'order_fulfillment') THEN x.location_id END, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'

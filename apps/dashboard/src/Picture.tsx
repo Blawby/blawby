@@ -28,6 +28,7 @@ function DeferredPicture({ name, size, color, required }: Props) {
   const Icon = name ? loaded?.[name] : undefined
   if (Icon) return <Icon size={size} color={color} />
   if (required && (!name || loaded)) throw new Error('Unrecognized dashboard icon ' + name)
-  if (required && !failure) return <View style={{ width: size, height: size }} />
+  // Its place is kept while the chunk loads, so nothing below it moves under a tap.
+  if (!loaded && !failure) return <View style={{ width: size, height: size }} />
   return failure ? <Text accessibilityRole="alert" style={{ color, fontSize: 14 }}>{failure}</Text> : null
 }

@@ -343,7 +343,7 @@ export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug:
         label: t('find_this_location_on_google_maps'), description: t('picking_it_connects_it_and_imports_its_address_phone_opening_hours_timezone'), connecting_label: t('connecting_to_google_maps'),
         failure: t('google_maps_import_failed'), retry_label: t('retry'), initial: place.title } }
     }
-    const detail = [place.phone, place.website_url, place.last_synced_at ? t('updated_value_1', { value_1: place.last_synced_at.slice(0, 10) }) : t('not_updated_from_google_yet')].filter((line): line is string => Boolean(line))
+    const detail = [place.phone, place.website_url, place.last_synced_at ? t('updated_value_1', { value_1: formatTimestamp(place.last_synced_at, locale, place.timezone, { dateStyle: 'medium' }) }) : t('not_updated_from_google_yet')].filter((line): line is string => Boolean(line))
     return { ...shell, title: place.title, back_to: base, ...lock ? { intro: lock.intro } : {}, groups: [{ id: 'place', label: '' }, { id: 'actions', label: '' }], rows: [
       ...lock?.upgrade.map(row => ({ ...row, group: 'actions' })) ?? [],
       { id: 'place', group: 'place', label: place.title, summary: facts(place), image: place.image, icon: 'i-lucide-map-pin', lines: detail, status: 'success' },

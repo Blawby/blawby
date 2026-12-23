@@ -23,7 +23,7 @@ export default defineHandler(async (event) => {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const amount = (cents: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: quote.currency }).format(cents / 100)
-  const date = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso))
+  const date = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: organization.timezone }).format(new Date(iso))
   let detail: string
   if (!quote.adding.allowed) detail = t('your_plan_includes_live_homes_review_it_before_turning_on_these_listings', { count: quote.homes.included })
   else if (!quote.adding.amount_minor) detail = t('these_listings_add_no_charge_to_your_subscription')

@@ -42,6 +42,8 @@ import {
   type PriceInput,
   type PriceSelection,
 } from '~/shared/prices'
+import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
+import { platformText } from '~/shared/platform-locales'
 import { isMembershipProduct, membershipPrice } from '~/shared/memberships'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
@@ -145,6 +147,12 @@ async function assertStayBookable(db: DbClient, organizationId: string, product:
   if (product.kind !== 'stay') return
   const readiness = await stayBookingReadiness(db, organizationId, product, {})
   if (!readiness.ready) throw new HTTPError({ statusCode: 409, statusMessage: 'This place to stay needs a nightly price before guests can see it', data: { code: 'STAY_BOOKING_INCOMPLETE', field: readiness.missing[0], missing: readiness.missing } })
+}
+
+/** Airbnb lists no home with fewer photos, so neither does Blawby: the same count and sentence the guided setup's photos step uses. */
+function assertStayPhotos(kind: ProductKind, photos: number, locale = 'en'): void {
+  if (kind !== 'stay' || photos >= STAY_SETUP_MIN_PHOTOS) return
+  throw new HTTPError({ statusCode: 409, statusMessage: platformText(locale, 'cms.stay_setup_photos_detail', { count: STAY_SETUP_MIN_PHOTOS }), data: { code: 'STAY_PHOTOS_REQUIRED', field: 'photos', minimum: STAY_SETUP_MIN_PHOTOS, photos } })
 }
 
 /** What a place to stay still needs before guests can see it on the site: its home and a base nightly price. */
@@ -1775,7 +1783,8 @@ export async function createProduct(db: DbClient, input: {
       writes.push(...await prepareProductBookingSetup(db, { organizationId: input.organizationId, productId: planned.id, actorId: input.actor.actorId, env: input.booking.env, now, booking: input.booking.data, productInSameBatch: true, productKind: planned.kind }))
     }
     if (input.publication?.published && planned.kind === 'experience' && !input.booking && !planned.order_url) invalid('Provide booking details or an external booking destination before publishing an experience')
-    if (input.publication?.published) await assertStayBookable(db, input.organizationId, planned)
+    // A home's photos are attached to the saved home, so it is published after it is created.
+    if (input.publication?.published) assertStayPhotos(planned.kind, 0)
     const page = await prepareProductPageCreate(db, { organizationId: input.organizationId, product: planned, actor: input.actor, page: pageInput, env })
     if (page) writes.push(...page.queries)
     if (input.publication && input.organizationId) {
@@ -2878,12 +2887,16 @@ export async function productBookingReadiness(db: DbClient, organizationId: stri
 }
 
 export async function prepareProductPublication(db: DbClient, input: {
-  organizationId: string; productId: string; published: boolean; actor: Actor & { actorType?: 'system' }; env: CloudflareEnv; allowHomeActivation?: boolean
+  organizationId: string; productId: string; published: boolean; actor: Actor & { actorType?: 'system' }; env: CloudflareEnv; allowHomeActivation?: boolean; locale?: string
 }) {
   const product = await requireOrganizationProduct(db, input)
   if (input.published) await assertStayBookable(db, input.organizationId, product)
   const alreadyPublished = product.publications.some(publication => publication.organization_id === input.organizationId && publication.published)
-  if (input.published && !alreadyPublished) await assertHostForPublication(db, input.organizationId, product)
+  if (input.published && !alreadyPublished) {
+    await assertHostForPublication(db, input.organizationId, product)
+    const photos = product.kind === 'stay' ? (await readProductPhotos(db, { organizationId: input.organizationId, productIds: [product.id] })).get(product.id) ?? [] : []
+    assertStayPhotos(product.kind, photos.filter(photo => photo.kind === 'image').length, input.locale)
+  }
   let readiness: Awaited<ReturnType<typeof productBookingReadiness>> | undefined
   if (input.published && (product.kind === 'experience' || product.booking)) {
     readiness = await productBookingReadiness(db, input.organizationId, product, { requireAllocation: !alreadyPublished, env: input.env })

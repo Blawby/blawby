@@ -52,6 +52,12 @@ async function publishWebsite(page: Page, slug: string) {
   await expect(page.getByTestId('catalog-website-status-banner')).toContainText('Published')
 }
 
+/** A setup step as a person sees it once it has arrived: its buttons are off while it slides in and while its answers are checked. */
+async function captureStep(page: Page, path: string) {
+  await expect(page.getByRole('button', { name: /^(Exit|Save & exit)$/ })).toBeEnabled()
+  await captureWholePage(page, path)
+}
+
 test('a new owner builds a draft and creates a site through the routed flow', async ({ page, request, baseURL, browser, playwright }, info) => {
   test.setTimeout(60_000)
   const owner = await playwright.request.newContext({ baseURL })
@@ -101,7 +107,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const viewport = page.viewportSize()!
   const capture = async (name: string) => {
     await page.setViewportSize({ width: 375, height: 812 })
-    await captureWholePage(page, info.outputPath(`account-setup-website-${name}-375.png`))
+    await captureStep(page, info.outputPath(`account-setup-website-${name}-375.png`))
     await page.setViewportSize(viewport)
   }
   await capture('type')
@@ -180,7 +186,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Street address' })).toHaveCount(0)
   await page.setViewportSize({ width: 375, height: 900 })
-  await captureWholePage(page, info.outputPath('account-setup-business-address-new-375.png'))
+  await captureStep(page, info.outputPath('account-setup-business-address-new-375.png'))
   await page.setViewportSize(viewport)
   await page.getByRole('searchbox', { name: 'Enter your address', exact: true }).fill('Ao')
   await page.getByRole('button', { name: 'Enter address manually', exact: true }).click()
@@ -191,7 +197,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(next).toBeEnabled()
   await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
   await page.setViewportSize({ width: 375, height: 900 })
-  await captureWholePage(page, info.outputPath('account-setup-business-address-thailand-375.png'))
+  await captureStep(page, info.outputPath('account-setup-business-address-thailand-375.png'))
   await page.setViewportSize(viewport)
   await exitSetup()
   await continueSetup(3, 5)
@@ -294,6 +300,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   }, { times: 1 })
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
   await answered
+  await expect(page.getByText('Blawby couldn’t be reached. Check your connection, then try again.', { exact: true })).toBeVisible()
+  await capture('unreachable')
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(page).not.toHaveURL(/\/dashboard\/onboarding/)
   const opened = page.url()
@@ -559,7 +567,7 @@ test('lodging setup starts on Instant Book', async ({ page, baseURL }, info) => 
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/dashboard/onboarding')
   const next = page.getByRole('button', { name: 'Next', exact: true })
-  const capture = (name: string) => captureWholePage(page, info.outputPath(`account-setup-website-${name}-375.png`))
+  const capture = (name: string) => captureStep(page, info.outputPath(`account-setup-website-${name}-375.png`))
   const title = (name: string) => page.getByRole('heading', { name, exact: true })
   await page.getByRole('radio', { name: 'Lodging or vacation rentals' }).click()
   await capture('type-chosen')

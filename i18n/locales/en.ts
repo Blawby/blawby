@@ -4683,7 +4683,6 @@ export default {
     "value_1_billed_on_your_next_invoice_on_value_2": "{value_1}, billed on your next invoice on {value_2}.",
     "enter_a_valid_stock_count": "Enter a whole number between −100,000 and 1,000,000.",
     "enter_a_valid_price": "Enter a valid price",
-    "dashboard_write_failed": "That didn’t save. Try again.",
     "check_this_field_value": "Check the value in this field.",
     "this_field_is_required": "This field is required",
     "enter_a_valid_amount": "Enter a valid amount",

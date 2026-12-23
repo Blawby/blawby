@@ -885,7 +885,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   reorder_collections: { ...D, openWorldHint: true },
   reorder_blog_posts: { ...D, openWorldHint: true },
   list_blog_authors: R,
-  create_blog_author: W,
+  create_blog_author: { ...W, openWorldHint: true },
   list_article_categories: R,
   // An empty category is not shown publicly, and only an empty one can be created or deleted here.
   create_article_category: W,

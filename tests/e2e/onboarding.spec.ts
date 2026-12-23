@@ -24,6 +24,9 @@ import type { Product } from '../../server/types/products'
 const otherTenantId = () => seededTenant('restaurant').organizationId
 let otherTenant: { owner: APIRequestContext; collectionId: string } | null = null
 
+/** What the owner reads when their draft was saved elsewhere while the form was open. */
+const DRAFT_CHANGED = 'This form changed while you were filling it in. Check your answers below, then send it again.'
+
 test.afterEach(async () => {
   if (!otherTenant) return
   const { owner, collectionId } = otherTenant
@@ -277,7 +280,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   const failedExit = await failedExitResponse
   expect(failedExit.status(), await failedExit.text()).toBe(409)
-  await expect(page.getByText('Website draft changed; read it before saving', { exact: true })).toBeVisible()
+  await expect(page.getByText(DRAFT_CHANGED, { exact: true })).toBeVisible()
   await expect(step(6)).toBeVisible()
   const newerDraft = await page.request.get('/api/dashboard/onboarding/drafts/active')
   expect(newerDraft.status(), await newerDraft.text()).toBe(200)
@@ -559,7 +562,7 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   }
 })
 
-test('lodging setup starts on Instant Book', async ({ page, baseURL }, info) => {
+test('lodging setup starts on Instant Book and Finish opens the first home', async ({ page, baseURL }, info) => {
   test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Requires isolated CI data')
   await loginAs(page.request, baseURL!, 'user-e2e-onboarding-wizard')
   const discarded = await page.request.delete('/api/dashboard/onboarding/drafts/active')
@@ -598,6 +601,40 @@ test('lodging setup starts on Instant Book', async ({ page, baseURL }, info) => 
   await expect(options.nth(1).locator('svg, img')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Finish', exact: true })).toBeEnabled()
   await capture('booking')
+
+  // Another window saves the draft first: Finish says so in the owner's words, keeps the answers, and the next Finish creates the business.
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(`${baseURL}${WEBSITE_ONBOARDING_EXIT_PATH}`)
+  await page.goto('/dashboard/onboarding')
+  const finish = page.getByRole('button', { name: 'Finish', exact: true })
+  await options.nth(1).click()
+  const { draft } = await (await page.request.get('/api/dashboard/onboarding/drafts/active')).json() as { draft: { draft_id: string; updated_at: string } }
+  const competing = await page.request.post('/api/dashboard/onboarding/drafts/active', { data: { draft_id: draft.draft_id, updated_at: draft.updated_at, details: { phone: '+66821234567' } } })
+  expect(competing.status(), await competing.text()).toBe(200)
+  await finish.click()
+  await expect(page.getByText(DRAFT_CHANGED, { exact: true })).toBeVisible()
+  await expect(options.nth(1)).toHaveAttribute('aria-checked', 'true')
+  await capture('changed')
+  await finish.click()
+  // A lodging business with no homes opens on its first one, not on Today.
+  await expect(page).toHaveURL(url => /^\/dashboard\/[^/]+\/products$/.test(url.pathname) && url.searchParams.get('kind') === 'stay')
+  const slug = new URL(page.url()).pathname.split('/')[2]!
+  await expect(page.getByRole('heading', { name: 'No places to stay yet', exact: true })).toBeVisible()
+  const settings = async () => (await (await page.request.get('/api/dashboard/settings', { params: { org: slug } })).json() as { settings: { name: string; confirmation_mode?: string } }).settings
+  expect((await settings()).name).toBe('Lodging setup')
+
+  // A social card that could not be drawn after a rename keeps its retry in view; the name is saved either way.
+  const outcomes = ['failed', 'complete']
+  await page.route('**/social-cards/regenerate', route => route.fulfill({ json: { refresh: { status: outcomes.shift() }, results: [], next_cursor: null } }), { times: 2 })
+  await page.goto(`/dashboard/${slug}/website/brand/name`)
+  await page.getByRole('textbox', { name: 'Brand name' }).fill('Lodging by the sea')
+  await page.getByTestId('catalog-save').click()
+  const unfinished = page.getByText('The name was saved. Social cards still need updating.', { exact: true })
+  await expect(unfinished).toBeVisible()
+  await captureWholePage(page, info.outputPath('brand-name-social-cards-375.png'))
+  expect((await settings()).name).toBe('Lodging by the sea')
+  await page.getByRole('button', { name: 'Retry social cards', exact: true }).click()
+  await expect(unfinished).toHaveCount(0)
 })
 
 test('a guided consultation duration stays visible when empty and filled at 375 px', async ({ page, baseURL }, info) => {

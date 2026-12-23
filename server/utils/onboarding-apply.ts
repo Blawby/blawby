@@ -259,7 +259,7 @@ export async function ensureOnboardingTarget(
       SELECT organization_id FROM onboarding_drafts WHERE id = ? LIMIT 1
     `, [draft.id])
     if (!claimed?.organization_id) return { status: 500, error: 'Could not record the new organization.' }
-    if (claimed.organization_id !== created.organizationId) return { status: 409, error: 'Website draft organization changed; retry the same request.' }
+    if (claimed.organization_id !== created.organizationId) return { status: 409, error: 'Website draft organization changed; retry the same request.', data: { code: 'ONBOARDING_DRAFT_CHANGED' } }
     organizationId = claimed.organization_id
   }
 

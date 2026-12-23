@@ -613,13 +613,15 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       if (activePhotoPath.current === photoPath) setFailure(say(cause))
     } finally { setBusy(false) }
   }
-  /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
-  async function finishSocialCards(path: string, refreshId: string) {
-    let next: unknown
-    do {
+  /**
+   * A saved name leaves the social cards to regenerate; they are run to their end. Resolves false when one failed, which keeps the retry in view.
+   * One still pending with no cursor is being drawn by the server's own run of the same refresh, which finishes it.
+   */
+  async function finishSocialCards(path: string, refreshId: string): Promise<boolean> {
+    for (;;) {
       const batch = await host.request(path, 'POST', { refresh_id: refreshId }) as { refresh: { status: string }; next_cursor?: unknown }
-      next = batch.refresh.status === 'pending' ? batch.next_cursor : null
-    } while (next)
+      if (batch.refresh.status !== 'pending' || !batch.next_cursor) return batch.refresh.status !== 'failed'
+    }
   }
   async function resetPalette() {
     const control = doc.fields.find(field => field.kind === 'palette')?.palette?.reset
@@ -766,7 +768,12 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           return true
         }
         if (split) setDraft(current => ({ ...current, [split.field.key]: split.before }))
-        await savedForm(commit.refresh_documents && { documents: commit.refresh_documents })
+        // The last step completes what its document sets up, and the response names where to go: read again, that document would send its reader elsewhere.
+        if (commit.step_key && commit.return_key && !leaving) {
+          touched.current.clear()
+          setChecked(new Set())
+          host.changed?.(commit.refresh_documents && { documents: commit.refresh_documents })
+        } else await savedForm(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
@@ -792,7 +799,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         const refresh = settings.social_card_refresh
         if (commit.social_cards && isRecord(refresh) && refresh.status !== 'complete' && typeof refresh.id === 'string') {
           setUnfinishedRefresh(refresh.id)
-          await finishSocialCards(commit.social_cards.path, refresh.id)
+          if (!await finishSocialCards(commit.social_cards.path, refresh.id)) {
+            await savedForm()
+            return false
+          }
           setUnfinishedRefresh('')
         }
         await savedForm()
@@ -817,6 +827,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       if (approval) { go(approval); return false }
       // A refusal the document lets the reader override is said with its own lines, beside the button that overrides it.
       const refused = refusal(cause)
+      const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
       if (commit.kind === 'submit_request' && commit.completion_failed_label && refused?.data.committed === true
         && ['POST_WRITE_COMPLETION_FAILED', 'CHANNEL_PUSH_FAILED'].includes(refused.code)) {
         void host.reportError(cause, 'Saved form completion')
@@ -825,7 +836,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         return false
       }
       if (commit.kind === 'submit_request' && refused && commit.refresh_on_refusal?.includes(refused.code)) {
-        setFailure(say(cause))
+        setFailure(catalogMessage ?? say(cause))
         await saved(commit.refresh_documents && { documents: commit.refresh_documents })
         return false
       }
@@ -841,7 +852,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         }) : [], sent: submission() })
         return false
       }
-      const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
       const key = refusedField(cause)
       const field = key ? doc.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
       if (field) setRefused(previous => ({ ...previous, [field.key]: { message: catalogMessage ?? say(cause), sent: submission() } }))
@@ -1170,7 +1180,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{busy ? commit.social_cards.updating_label : commit.social_cards.label_failed}</Text>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(done => { if (done) { setUnfinishedRefresh(''); return saved() } }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
   </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}

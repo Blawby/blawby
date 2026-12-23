@@ -235,8 +235,11 @@ async function readOnboardingScreen(env: CloudflareEnv, locale: string, userId: 
   return {
     title: t(STEP_TITLES[flow.resumeStep]), presentation: dashboardPresentation, rows: [], fields, steps: onboardingSteps(flow, locale), active_step: flow.resumeStep,
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
+    error_messages: { ONBOARDING_DRAFT_CHANGED: platformText(locale, 'forms.questions_changed') },
     commit: { kind: 'submit_request', path: STEP_PATH, method: 'POST', step_key: 'step', next_key: 'next', steps_key: 'steps', return_key: 'to', created_organization_key: 'organization_id',
       next_failed_label: t('the_server_did_not_return_a_setup_destination'),
+      // Another save, or a Finish still running, moved the draft on: the form reads it again, which opens the business if it is finished and otherwise lets the same answers be sent.
+      refresh_on_refusal: ['ONBOARDING_DRAFT_CHANGED'],
       base: { ...(row ? { draft_id: row.id, revision: row.updated_at } : draftId ? { draft_id: draftId } : {}), ...(returnTo ? { return_to: returnTo } : {}) },
       exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: key('vertical'), label: t('exit') } } },
   }

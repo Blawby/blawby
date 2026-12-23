@@ -4,6 +4,9 @@ import { hashPassword } from 'better-auth/crypto'
 import { Miniflare } from 'miniflare'
 import { captureEvents } from './support/events.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import { H3 } from 'h3'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { catalogScreenDocumentSchema, teamScreenEndpoint } from '../../shared/catalog-screen.ts'
 import { applySchema } from './support/schema.ts'
 
 const BASE = 'https://invitation-proof.example'
@@ -69,6 +72,28 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     const afterResend = await deliveryReceipts()
     assert.equal(afterResend.results.length, 2)
     assert.equal(new Set(afterResend.results.map(receipt => receipt.provider_message_id)).size, 2)
+
+    // The Team list says when an invitation's email went and when it lapses, and says so when the email was not sent.
+    const app = new H3()
+    app.get('/api/dashboard/catalog', catalogRoute)
+    const row = async (email: string) => {
+      const response = await app.request(Object.assign(new Request(new URL(teamScreenEndpoint('strut', 'index'), BASE), { headers: { authorization: `Bearer ${ownerToken}`, origin: BASE } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const found = catalogScreenDocumentSchema.parse(await response.json()).rows.find(item => item.label === email)
+      return { summary: found?.summary, lines: found?.lines }
+    }
+    const day = (at: Date) => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'America/Denver' }).format(at)
+    const expires = day(new Date(String(resent.body.expiresAt)))
+    const sentAt = await db.prepare(`SELECT max(d.created_at) AS sent_at FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id
+      WHERE a.dedupe_key = ? AND a.organization_id = ?`).bind(`organization-invitation:${invitationId}`, ORG).first<string>('sent_at')
+    assert.deepEqual(await row(INVITEE), { summary: `Member · Sent ${day(new Date(sentAt!))} · Expires ${expires}`, lines: [] })
+    // Where email is real, an address on a reserved domain is refused and the refusal is recorded.
+    env.EMAIL_DELIVERY_MODE = 'provider'
+    const unsent = await invite('unsent@invitation-proof.example')
+    env.EMAIL_DELIVERY_MODE = 'log_only'
+    assert.equal(unsent.status, 200, JSON.stringify(unsent.body))
+    assert.deepEqual(await row('unsent@invitation-proof.example'), { summary: `Member · Expires ${day(new Date(String(unsent.body.expiresAt)))}`, lines: ['The invitation email wasn’t sent. Resend it to try again.'] })
+
     const getInvitation = async (token?: string) => {
       const url = new URL('/api/auth/organization/get-invitation', BASE)
       url.searchParams.set('id', invitationId)

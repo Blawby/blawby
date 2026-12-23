@@ -20,6 +20,7 @@ import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { FailureCard, NotFound } from '../FailureCard'
 import { SheetCover, SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
+import { OutlineButton } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
@@ -155,6 +156,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const held = useRef(new Map<string, Promise<unknown>>())
   const [failure, setFailure] = useState('')
   const [formCommit, setFormCommit] = useState<Parameters<NonNullable<DashboardHost['formCommit']>>[0]>()
+  const [formExit, setFormExit] = useState<Parameters<NonNullable<DashboardHost['formExit']>>[0]>()
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const makeSeed = () => ({ path: level.documentPath, document: initialDocument, served, revalidate, generation: store.generation(level.documentPath) })
   const [seed, setSeed] = useState(makeSeed)
@@ -182,6 +184,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
     formCommit: setFormCommit,
+    formExit: setFormExit,
     heldDocument: store.held,
     readValues: store.read,
     subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
@@ -254,6 +257,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   useEffect(() => {
     if (!target || mode !== 'index' || query.has('editMode') || level.autoOpenOnce && been.current) return
     if (target.split('?')[0] === level.path || !create && !opensBeside(target)) return
+    const beside = resolveDashboardRoute(target)
+    if (beside?.thirdPane) store.openBeside(beside.documentPath)
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
   }, [target, mode])
   // Focus goes only to a pane on screen: the width decides which panes those are.
@@ -290,13 +295,14 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   // Translate opens this level's own translations: a deeper level open beside it is closed, so only this level's sheet opens.
   const translateTo = head?.translate ? (() => { const [path, query] = url.split('?') as [string, string | undefined]; const next = new URLSearchParams(path === level.path ? query : ''); next.delete('locale'); next.set('editMode', 'translations'); return `${level.path}?${next}` })() : undefined
   // Below md a compact header keeps one of the screen's actions beside its title and puts the others under More, decided by how many there are:
-  // two fit, so two never make a More, and Translate, the level's own, stays beside them; once there is a More, Translate is its first choice.
+  // two fit, and three beside a tab root's large title, which has no Back, so those never make a More, and Translate, the level's own, stays beside them; once there is a More, Translate is its first choice.
   // From md every action shows, as before.
-  // The account's avatar is not one of them: it always draws, and is neither counted nor kept. With three or more, the one kept is the first
+  // The account's avatar is not one of them: it always draws, and is neither counted nor kept. Where they do not fit, the one kept is the first
   // drawn as its picture, so a label's width does not take the title's line.
   const shownBelowMd = (head?.header_actions ?? []).filter(action => !action.wide_only && !action.avatar && (action.menu || action.to))
   const kept = shownBelowMd.find(action => action.icon) ?? shownBelowMd[0]
-  const moved = shownBelowMd.length > 2 ? shownBelowMd.filter(action => action !== kept) : []
+  const tabRoot = !leaf && !record && !(backTo && head?.back_style !== 'button')
+  const moved = shownBelowMd.length > (tabRoot ? 3 : 2) ? shownBelowMd.filter(action => action !== kept) : []
   const movedIds = new Set([...moved.length && translateTo ? ['translate'] : [], ...moved.map(action => action.id)])
   // A moved menu is a group under its own name, its choices with their own pictures; a moved action is one choice with its own.
   const moreChoices = [...moved.length && translateTo ? [{ id: 'translate', label: head!.translate!, icon: 'i-lucide-languages', to: translateTo, testID: 'dashboard-action-more-translate' }] : [],
@@ -309,7 +315,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const placed = (compact: boolean, id: string, element: ReactNode) => compact && movedIds.has(id) ? <View key={id} style={{ display: at('md', 'none', 'flex') }}>{element}</View> : element
   const translateButton = translateTo ? <Round ink={ink} label={head!.translate!} testID="dashboard-translate" to={translateTo} onPress={() => open(translateTo)}><Languages size={20} color={ink.text} /></Round> : null
   const translate = (compact: boolean) => translateButton && placed(compact, 'translate', translateButton)
-  // Beside a large title an action is a filled pill with its label; in a compact header it is its round picture, or its label where it has none.
+  // Beside a large title one action is a filled pill with its label; several, and any in a compact header, are their round pictures, or a label where one has none.
   const headerActions = (pill: boolean) => [...(head?.header_actions ?? []).map(action => placed(!pill, action.id, headerAction(pill, action))), more(!pill)]
   const headerAction = (pill: boolean, action: CatalogRow) => {
     const target = action.to ?? action.external_url
@@ -354,18 +360,22 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     : { numberOfLines: at<number | undefined>('md', 1, undefined), style: {} }
   const backControl = (to: string) => labels ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={to}
     onPress={() => void host.openRoute({ to, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
-  const back = backTo ? backShown === 'flex' ? backControl(backTo) : <View style={{ display: backShown }}>{backControl(backTo)}</View> : null
+  const leaveSteps = head?.in_steps && !leaf && backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={backTo} onPress={() => void host.dismiss(backTo).catch(report)}><X size={20} color={ink.text} /></Round> : null
+  const back = leaveSteps ?? (backTo ? backShown === 'flex' ? backControl(backTo) : <View style={{ display: backShown }}>{backControl(backTo)}</View> : null)
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
     : capped === 'record' ? at('sm', COLUMN.record + 32, COLUMN.record + 48) : at('lg', undefined, COLUMN[capped] + 48) } : null
-  const closeControl = (sheetable || aside) && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
-  // A panel closes at every width; a leaf only where it is a sheet.
-  const closeShown = aside ? 'flex' : sheet
+  const closeControl = (sheetable || aside || leaf && head?.in_steps) && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
+  // A panel and a form in steps close at every width; any other leaf only where it is a sheet.
+  const closeShown = aside || head?.in_steps ? 'flex' : sheet
   const close = closeControl && closeShown !== 'flex' ? <View style={{ display: closeShown }}>{closeControl}</View> : closeControl
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
   const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
-  const header = head?.step_heading ? null : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
+  // A setup's step names itself over its fields, so its header holds only Save & exit, at its end. Its height is kept while the form is read.
+  const header = head?.step_heading ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
+    {formExit ? <OutlineButton pill ink={ink} testID="catalog-exit" label={formExit.label} disabled={formExit.disabled} onPress={formExit.run} /> : null}
+  </View> : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
     : leaf ? <View style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8, paddingHorizontal: gutter, ...(head?.compact_sheet
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
       <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: head?.compact_sheet ? 8 : 12 }]}>
@@ -403,7 +413,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { fontSize: large, lineHeight: at('lg', 32, 40) }, oneLine.style]}>{head?.title ?? ''}</Text>
           </View>
-          {actions(true)}
+          {actions(shownBelowMd.length < 2)}
         </View>
   // A catalog takes its inset as a number: its save bar reaches the pane's edges by it.
   const inside = level.screen === 'catalog' && !fill

@@ -2712,7 +2712,8 @@ export async function updateProduct(db: DbClient, input: {
  * imports it again. A home with stays or guest conversations is then kept so
  * they stay readable where they appear, but turned off, unpublished and
  * marked removed, which takes it out of every list, picker, calendar, editor
- * and count (`deleted: false`); any other product is deleted. A home with a
+ * and count (`deleted: false`); any other product is deleted. A location
+ * nothing else uses goes with its home, the same way. A home with a
  * stay still to come, or an active checkout, is refused.
  */
 export async function deleteProduct(db: DbClient, input: {
@@ -2721,10 +2722,12 @@ export async function deleteProduct(db: DbClient, input: {
   const product = await getProduct(db, input.organizationId, input.productId)
   const stay = product.kind === 'stay'
   const now = new Date().toISOString()
-  const [booked, upcoming, threads] = await executeBatch(db, [
+  const locations = product.stay ? await import('~/server/utils/location-management') : null
+  const [booked, upcoming, threads, written] = await executeBatch(db, [
     { query: 'SELECT count(*) AS n FROM bookings WHERE organization_id = ? AND product_id = ?', params: [input.organizationId, input.productId] },
     { query: "SELECT count(*) AS n FROM bookings WHERE organization_id = ? AND product_id = ? AND status <> 'cancelled' AND ends_at > ?", params: [input.organizationId, input.productId, now] },
     { query: 'SELECT count(*) AS n FROM channel_threads WHERE organization_id = ? AND product_id = ?', params: [input.organizationId, input.productId] },
+    ...(locations ? [locations.homeLocationHistoryQuery(input.organizationId, input.productId)] : []),
   ], { operation: 'Read product history' })
   const count = (result: D1Result | undefined) => Number((result?.results[0] as { n: number } | undefined)?.n ?? 0)
   // The same rule an edit follows: a product anything was ever booked on is
@@ -2741,7 +2744,7 @@ export async function deleteProduct(db: DbClient, input: {
   const { ChannexConnection } = await import('~/server/integrations/channex/channel-connection')
   const released = stay ? await new ChannexConnection(db, input.env, input.organizationId, input.actorId).releaseHome(input.productId) : []
   const leftUnit = stay ? await (await import('~/server/domain/stays')).unitHomeRemovalQueries(db, input.organizationId, input.productId) : []
-  const kept = stay && (count(booked) > 0 || count(threads) > 0)
+  const kept = stay && (count(booked) > 0 || count(threads) > 0 || count(written) > 0)
   const removal = kept ? [
     { query: 'UPDATE products SET active = 0, removed_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND removed_at IS NULL', params: [now, now, input.organizationId, input.productId] },
     { query: 'UPDATE product_publications SET published = 0, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?', params: [now, input.actorId, input.organizationId, input.productId] },
@@ -2751,6 +2754,7 @@ export async function deleteProduct(db: DbClient, input: {
     ...released,
     ...leftUnit,
     ...removal,
+    ...(locations ? await locations.unusedLocationRemovalQueries(input.organizationId, product.stay!.location_id) : []),
     publicResourceCacheInvalidationQuery(input.organizationId, 'product_deleted'),
   ], { operation: kept ? 'Remove home' : 'Delete product', action: kept ? 'remove it' : 'delete it', stay }).catch((error: unknown) => {
     if (/NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))) conflict('This product received a booking, guest conversation, schedule or checkout while you were deleting it. Try again.')
@@ -2766,7 +2770,7 @@ async function productDeletionWrites(db: DbClient, input: { organizationId: stri
     SELECT id, updated_at FROM content_documents WHERE organization_id = ? AND product_id = ? AND kind='page' AND row_role='root'
   `, [input.organizationId, input.productId])
   const pages = await Promise.all(bound.map(page => prepareTenantPageDelete(db, page.id, { scope: { organizationId: input.organizationId }, expectedUpdatedAt: page.updated_at })))
-  // A home deleted is one fewer home, and its location, if still active, is a
+  // A home deleted is one fewer home, and a location it leaves behind is a
   // location again: guarded as one, since Basic may already have the locations it includes.
   return [
     { query: `UPDATE products SET updated_at=NULL WHERE organization_id=? AND id=? AND (EXISTS(SELECT 1 FROM bookings WHERE organization_id=? AND product_id=?)

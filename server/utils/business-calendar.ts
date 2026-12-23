@@ -20,7 +20,7 @@ import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
-import { AGENDA_KINDS, agendaStaff, prepareAgenda, prepareAgendaDays, type AgendaItem } from './dashboard-agenda'
+import { agendaStaff, prepareAgenda, prepareAgendaDays, type AgendaItem, type AgendaKind } from './dashboard-agenda'
 import { requestNow, viewerTimeZone } from './request-scope'
 import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
@@ -49,7 +49,7 @@ interface CalendarLocation {
 }
 interface CalendarProduct { id: string; kind: 'experience' | 'service'; name: string }
 /** A stay is on All Homes, so the agenda lists the business's timed bookings and posts. */
-const CALENDAR_KINDS = ['booking', 'post'] as const satisfies readonly (typeof AGENDA_KINDS)[number][]
+const CALENDAR_KINDS = ['booking', 'post'] as const satisfies readonly AgendaKind[]
 
 function readRoute(path: unknown, org?: unknown) {
   if (typeof path !== 'string' || path.includes('#') || path.includes('\\')) throw new HTTPError({ statusCode: 404, message: 'Calendar not found' })

@@ -82,7 +82,7 @@ export interface AgendaQuery {
   organizationId?: string
   locationId?: string
   assignedMemberId?: string
-  kinds?: AgendaKind[]
+  kinds?: readonly AgendaKind[]
   principal?: AgendaPrincipal
   organizationSlug?: string
   /** Today alone includes currently hosted guests for managers. Calendar keeps dated moments. */

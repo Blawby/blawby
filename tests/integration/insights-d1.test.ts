@@ -15,13 +15,14 @@ import { recordOrganizationConversionEvent } from '../../server/utils/organizati
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
 import { listBookableSessions } from '../../server/utils/availability.ts'
 import { createStay, setStayNights, setStayUnit } from '../../server/domain/stays.ts'
-import { createProduct } from '../../server/utils/product-management.ts'
+import { createProduct, setProductPublication } from '../../server/utils/product-management.ts'
 import { prepareInsightsIndex, prepareInsightsOverview, readInsightsPage, type InsightsReader } from '../../server/domain/insights.ts'
 import { handleAnalyticsTools } from '../../server/utils/mcp-tools/analytics.ts'
 import { addLocalDays, localDateAt, localDateTimeToInstant, localNow } from '../../utils/timezone.ts'
 import { createTables } from './support/table-product.ts'
 import { buyStay } from './support/stay-checkout.ts'
 import { captureEvents } from './support/events.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { insightsIndexSchema, insightsPageSchema, type InsightsPage } from '../../shared/insights.ts'
 import { applySchema } from './support/schema.ts'
@@ -335,13 +336,17 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
       "INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('stays-en', 'org-stays', 'en', 1, 'published')",
       "INSERT INTO user (id, name, email) VALUES ('stays-owner', 'Owner', 'owner@stays.example')",
       "INSERT INTO member (id, organizationId, userId, role) VALUES ('m-stays-owner', 'org-stays', 'stays-owner', 'owner')",
+      `INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_bio, public_approved, updated_at, updated_by)
+        VALUES ('m-stays-owner', 'org-stays', '${TZ}', '[]', '[]', 'Owner', NULL, 1, '2026-10-15T00:00:00.000Z', 'stays-owner')`,
       `INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('loc-stays', 'org-stays', 'retreat', 'Retreat', '${TZ}', 'active')`,
     ]) await db.prepare(statement).run()
     const access = { organizationId: 'org-stays', actorId: 'stays-owner', manage: true }
-    const home = await createProduct(db, { env, organizationId: 'org-stays', actor: { actorId: 'stays-owner' }, publication: { published: true }, product: {
+    const home = await createProduct(db, { env, organizationId: 'org-stays', actor: { actorId: 'stays-owner' }, publication: { published: false }, product: {
       kind: 'stay', name: 'Cabin', variants: [{ name: 'Cabin', prices: [{ unit_amount: 15000, currency: 'USD' }] }],
       stay: { location_id: 'loc-stays', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-stays-owner' },
     } })
+    await addHomePhotos(db, 'org-stays', home.id)
+    await setProductPublication(db, { env, organizationId: 'org-stays', productId: home.id, published: true, actor: { actorId: 'stays-owner' } })
     const today = localDateAt(new Date(), TZ)
     // The host adds a three-night stay; a guest buys two nights on the site; the host closes two more.
     await createStay(db, env, access, { product_id: home.id, idempotency_key: 'host-stay', check_in_date: addLocalDays(today, 5), check_out_date: addLocalDays(today, 8),

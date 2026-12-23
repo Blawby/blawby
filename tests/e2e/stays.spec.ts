@@ -330,6 +330,18 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const hosted = await call<{ product: Product }>('update_product', { product_id: productId, stay: { assigned_member_id: host.memberId } })
   expect(hosted.error).toBeNull()
   expect(hosted.data!.product.stay).toMatchObject({ assigned_member_id: host.memberId })
+  // A home is listed with the five photos the guided setup asks for: until they are added its steps ask for them and do not offer Publish listing.
+  const steps = page.locator('#dashboard-panel-product-publication')
+  await page.goto(`${publicationPath}`)
+  await expect(steps.getByTestId('catalog-photo')).toContainText('Add 5 photos')
+  await expect(steps.getByTestId('catalog-visibility')).toHaveCount(0)
+  for (const name of ['room', 'venue', 'class', 'office', 'dish']) {
+    const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers,
+      multipart: { image: { name: `${name}.avif`, mimeType: 'image/avif', buffer: await readFile(`tests/e2e/seed/media/${name}.avif`) } } })
+    await expectStatus(uploaded, 200)
+    const attached = await call('attach_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_id: (await uploaded.json() as { asset_id: string }).asset_id })
+    expect(attached.error).toBeNull()
+  }
   const productEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}`
   const activationHandoff = { status: 409, code: 'HOME_ACTIVATION_REQUIRES_DASHBOARD', operation_completed: false, action_required: true, dashboard_url: `${baseURL}/dashboard/${slug}/products` }
   const unpublishedNativeRead = await request.get(`${baseURL}${productEndpoint}`)
@@ -424,7 +436,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const resumedNative = await request.get(`${baseURL}${productEndpoint}`)
   await expectStatus(resumedNative, 200)
   expect((await resumedNative.json()).product).toMatchObject({ id: productId, active: true })
-  const locationEndpoint = `${baseURL}/api/organizations/${organizationId}/locations/${location.id}`
+  const locationEndpoint = `${baseURL}/api/dashboard/locations/${location.id}?org=${slug}`
   const pauseLocation = await request.patch(locationEndpoint, { headers, data: { status: 'inactive' } })
   await expectStatus(pauseLocation, 200)
   const inactiveLocationRead = await request.get(locationEndpoint)
@@ -1131,6 +1143,9 @@ test('homes that share availability close each other\'s nights in both calendars
   await expect(page).toHaveURL(editor)
   await expect(page.getByTestId('catalog-unit')).toContainText('Home A')
   await expect(page.getByTestId('catalog-unit')).toContainText('A night taken on a home that shares availability with this one is closed here too.')
+  // The home it shares with opens from there.
+  await page.goto(`${editor}/unit`)
+  await expect(page.getByTestId(`catalog-peer-${a}`)).toHaveAttribute('href', `/dashboard/${slug}/products/${a}`)
   const reservation = await call<{ booking_id: string; version: number }>('create_product_booking', { product_id: a, idempotency_key: `${slug}-unit-stay`, check_in_date: localDay(2), check_out_date: localDay(4), adults: 1, guest_name: 'Guest', total_minor: 20000 })
   expect(reservation.error).toBeNull()
   const calendar = await call<{ nights: Array<{ available: boolean; sibling_closure: { booking_id: string; code: string } | null }> }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })

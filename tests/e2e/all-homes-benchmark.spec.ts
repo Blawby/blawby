@@ -155,11 +155,13 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const currentOperation = catalogScreenDocumentSchema.parse(await refreshed.json()).business_calendar?.operation
   if (currentOperation?.kind !== 'inventory' || !currentOperation.scope) throw new Error('The current fixture calendar is missing')
   const currentInventory = currentOperation.scope.all_homes_window
-  const cabin = currentInventory.homes[0]!
-  const night = cabin.nights.find(day => day.date >= anchor && day.available && !day.closed && !day.booking_id)
-  if (!night) throw new Error('The first fixture row needs an available night')
-  const cellId = `night-${cabin.home.product_id}-${night.date}`
-  const stay = currentInventory.bookings.find(stay => stay.to && stay.check_in_date <= anchor && stay.check_out_date > anchor)
+  // A run can cross midnight in the reader's zone, and the grid then opens a day later: the night and the stay it measures are on both.
+  const nextAnchor = addLocalDays(anchor, 1)
+  // Its date is fixed and its home is the first one free then: a later night can be past the days a phone draws, and is never there to tap.
+  const cabin = currentInventory.homes.find(row => row.nights.some(day => day.date === nextAnchor && day.available && !day.closed && !day.booking_id))
+  if (!cabin) throw new Error('The fixture needs a home available on the night after the opening day')
+  const cellId = `night-${cabin.home.product_id}-${nextAnchor}`
+  const stay = currentInventory.bookings.find(stay => stay.to && stay.check_in_date <= anchor && stay.check_out_date > nextAnchor)
   if (!stay?.to || !stay.guest_name) throw new Error('The fixture requires a visible reservation with a guest')
   const reservePane = resolveDashboardLevels(stay.to).at(-1)!.id
   const storageState = await request.storageState()
@@ -471,7 +473,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
             const payload = JSON.parse(json) as DashboardPage
             const calendar = Object.values(payload.paint?.documents ?? {}).map(calendarHomesOperation).find(operation => operation?.scope)
             const row = calendar?.scope?.all_homes_window.homes.find(row => row.home.product_id === cabin.home.product_id)
-            const sample = row?.nights.find(day => day.date === night.date)
+            const sample = row?.nights.find(day => day.date === nextAnchor)
             if (!sample) throw new Error('The crop night is outside the opening dates')
             // Exercise the same populated cell with provider-owned display state in both arms.
             sample.channel = { state: 'needs_review', detail: 'Calendar update needs review' }

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { createContext, useCallback, useContext, useRef } from 'react'
 import { Platform, Pressable, ScrollView, type TextStyle, type ViewStyle } from 'react-native'
 import { Text } from './Typography'
 import { dashboardFilterChip as filter, type DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -15,13 +15,24 @@ export function chipStyle(ink: Ink, selected: boolean): { box: ViewStyle; label:
   }
 }
 
-/** A row of chips: one line that scrolls sideways and never wraps. On the web the scrollbar stays hidden; a wheel, a drag or the keyboard moves it. */
+type Place = { x: number; width: number }
+const ChosenChip = createContext<((place: Place) => void) | undefined>(undefined)
+
+/** A row of chips: one line that scrolls sideways, never wraps, and opens scrolled to its chosen chip. On the web the scrollbar stays hidden; a wheel, a drag or the keyboard moves it. */
 export function ChipRow({ children, gap = 8, style, ...rest }: React.ComponentProps<typeof ScrollView> & { gap?: number }) {
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" {...rest}
-    style={[{ flexGrow: 0, flexShrink: 1, maxWidth: '100%' }, style]} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap }}>{children}</ScrollView>
+  const row = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const width = useRef(0)
+  const chosen = useRef<Place>(undefined)
+  const reveal = useCallback(() => {
+    if (width.current && chosen.current) row.current?.scrollTo({ x: Math.max(0, chosen.current.x + chosen.current.width - width.current), animated: false })
+  }, [])
+  const choose = useCallback((place: Place) => { chosen.current = place; reveal() }, [reveal])
+  return <ChosenChip value={choose}><ScrollView ref={row} onLayout={event => { width.current = event.nativeEvent.layout.width; reveal() }} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" {...rest}
+    style={[{ flexGrow: 0, flexShrink: 1, maxWidth: '100%' }, style]} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap }}>{children}</ScrollView></ChosenChip>
 }
 
 export function Chip({ label, selected, ink, onPress, ...rest }: { label: string; selected: boolean; ink: Ink; onPress(): void } & Omit<React.ComponentProps<typeof Pressable>, 'style' | 'children' | 'onPress'>) {
   const chip = chipStyle(ink, selected)
-  return <Pressable {...rest} onPress={onPress} style={[chip.box, Platform.OS === 'web' && { cursor: 'pointer' }]}><Text style={chip.label}>{label}</Text></Pressable>
+  const choose = useContext(ChosenChip)
+  return <Pressable {...rest} onLayout={selected && choose ? event => choose(event.nativeEvent.layout) : undefined} onPress={onPress} style={[chip.box, Platform.OS === 'web' && { cursor: 'pointer' }]}><Text style={chip.label}>{label}</Text></Pressable>
 }

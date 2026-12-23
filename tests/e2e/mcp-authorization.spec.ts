@@ -172,7 +172,6 @@ test('order operations follow the permissions of the selected business', async (
           expect.soft(tools).not.toContain('save_shipping_zone')
           const params = { org: slug }
           for (const [path, status] of [
-            ['/api/dashboard/shipping', 404],
             ['/api/dashboard/payments', 404],
             ['/api/dashboard/payments?view=payouts', 403],
             ['/api/dashboard/members/invitations', 403],
@@ -181,6 +180,11 @@ test('order operations follow the permissions of the selected business', async (
             const denied = await workspace.get(path, { params })
             expect.soft(denied.status(), path).toBe(status)
           }
+          const pickup = await workspace.put('/api/dashboard/shipping/pickup', {
+            params, headers, data: { location_id: 'missing-location', pickup_enabled: true },
+          })
+          expect.soft(await pickup.json()).toMatchObject({ message: 'Not found or access denied' })
+          expect.soft(pickup.status()).toBe(404)
           const refund = await workspace.post('/api/dashboard/payments/refund', {
             params, headers, data: { action: 'prepare', payment_id: 'missing-payment', amount: 1 },
           })

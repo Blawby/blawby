@@ -29,6 +29,7 @@ export interface AccountActivityItem {
   starts_at: string | null
   ends_at: string | null
   ongoing_rent?: boolean
+  /** The visit's zone; for a payment with no visit, the place's or the business's, null once that business is deleted. */
   timezone: string | null
   created_at: string
   image_url: string | null
@@ -52,10 +53,11 @@ export function isAccountActivityItem(value: unknown): value is AccountActivityI
   return record(value) && isAccountActivityKind(value.kind) && typeof value.id === 'string'
     && typeof value.organization_id === 'string' && typeof value.title === 'string' && !!value.title.trim()
     && typeof value.status === 'string' && isValidInstant(value.created_at)
-    && ['conversation_id', 'booking_id', 'payment_id', 'organization_name', 'organization_slug', 'starts_at', 'ends_at', 'timezone', 'image_url', 'location_title'].every(key => nullableString(value[key]))
+    && ['conversation_id', 'booking_id', 'payment_id', 'organization_name', 'organization_slug', 'starts_at', 'ends_at', 'image_url', 'location_title'].every(key => nullableString(value[key]))
     && (value.party_size === null || (typeof value.party_size === 'number' && Number.isSafeInteger(value.party_size) && value.party_size > 0))
-    && ((value.starts_at === null && value.ends_at === null && value.timezone === null) || ((isValidInstant(value.starts_at) || (value.kind === 'stay' && isValidCalendarDate(value.starts_at))) && (isValidInstant(value.ends_at) || (value.kind === 'stay' && isValidCalendarDate(value.ends_at))) && typeof value.starts_at === 'string' && typeof value.ends_at === 'string' && (isValidInstant(value.starts_at) && isValidInstant(value.ends_at) ? Date.parse(value.ends_at) > Date.parse(value.starts_at) : value.ends_at.slice(0, 10) > value.starts_at.slice(0, 10)) && typeof value.timezone === 'string' && isValidTimezone(value.timezone)))
-    && (value.kind === 'payment' ? value.booking_id === null && value.payment_id === value.id : value.id === (value.conversation_id ?? value.booking_id) && typeof value.booking_id === 'string' && typeof value.starts_at === 'string' && typeof value.ends_at === 'string' && typeof value.timezone === 'string')
+    && (value.timezone === null || (typeof value.timezone === 'string' && isValidTimezone(value.timezone)))
+    && ((value.starts_at === null && value.ends_at === null) || (value.timezone !== null && ((isValidInstant(value.starts_at) || (value.kind === 'stay' && isValidCalendarDate(value.starts_at))) && (isValidInstant(value.ends_at) || (value.kind === 'stay' && isValidCalendarDate(value.ends_at))) && typeof value.starts_at === 'string' && typeof value.ends_at === 'string' && (isValidInstant(value.starts_at) && isValidInstant(value.ends_at) ? Date.parse(value.ends_at) > Date.parse(value.starts_at) : value.ends_at.slice(0, 10) > value.starts_at.slice(0, 10)))))
+    && (value.kind === 'payment' ? value.booking_id === null && value.payment_id === value.id : value.id === (value.conversation_id ?? value.booking_id) && typeof value.booking_id === 'string' && typeof value.starts_at === 'string' && typeof value.ends_at === 'string')
 }
 
 export function isAccountActivityPath(value: unknown): value is string {

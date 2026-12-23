@@ -1,5 +1,6 @@
 import { isAPIError } from 'better-auth/api'
 import { HTTPError, type H3Event } from 'nitro'
+import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
 import { applicationLocale } from '~/server/utils/localization'
@@ -8,17 +9,19 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { isOrganizationWideRole } from '~/utils/organization-access'
+import { formatTimestamp } from '~/utils/timezone'
 
 /** A workspace invitation as Better Auth reads it for its recipient, and its two answers, which Better Auth's own endpoints take. */
 export async function readInvitationScreen(event: H3Event, invitationId?: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   if (!invitationId) return { title: t('choose_an_invitation'), presentation: dashboardPresentation, fields: [], rows: [] }
-  const invitation = await createAuth(cloudflareEnv(event)).api.getInvitation({ headers: event.req.headers, query: { id: invitationId } }).catch((error: unknown) => {
+  const env = cloudflareEnv(event)
+  const [invitation, business] = await Promise.all([createAuth(env).api.getInvitation({ headers: event.req.headers, query: { id: invitationId } }).catch((error: unknown) => {
     if (!isAPIError(error)) throw error
     if (error.statusCode === 403 && error.body?.code === 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION') return null
     throw new HTTPError({ statusCode: error.statusCode, message: error.message, data: error.body, cause: error })
-  })
+  }), queryFirst<{ timezone: string }>(env.DB, 'SELECT o.timezone FROM invitation i JOIN organization o ON o.id = i.organizationId WHERE i.id = ?', [invitationId])])
   if (!invitation) {
     const label = t('use_different_account')
     return {
@@ -31,7 +34,8 @@ export async function readInvitationScreen(event: H3Event, invitationId?: string
     }
   }
   const role = invitation.role === 'owner' ? t('invitation_role_owner') : invitation.role === 'admin' ? t('invitation_role_admin') : t('invitation_role_member')
-  const expires = new Date(invitation.expiresAt).toLocaleDateString(locale, { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+  if (!business) throw new Error(`Invitation ${invitation.id} names no business`)
+  const expires = formatTimestamp(new Date(invitation.expiresAt).toISOString(), locale, business.timezone, { month: 'long', day: 'numeric', year: 'numeric' })
   // Someone who runs the workspace opens it; a team member opens their own hours for it.
   const destination = isOrganizationWideRole(invitation.role) ? `/dashboard/${encodeURIComponent(invitation.organizationSlug)}` : accountAvailabilityPath(invitation.organizationId)
   const answer = (id: 'accept' | 'decline', label: string, path: string, return_to: string) =>

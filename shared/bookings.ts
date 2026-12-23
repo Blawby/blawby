@@ -2,7 +2,7 @@ import { currencyFractionDigits, type CurrencyCode } from './currencies.ts'
 import type { StayChannel } from './stay-channels.ts'
 import { platformText } from './platform-locales.ts'
 
-export { STAY_CHANNELS, STAY_CHANNEL_LABELS, STAY_CHANNEL_COLORS, type StayChannel } from './stay-channels.ts'
+export { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from './stay-channels.ts'
 
 /** Session Bookings support instant confirmation or staff review. */
 
@@ -307,6 +307,19 @@ export function stayWeekendAdjustment(base: number, weekend: number): number {
   const percent = Number((magnitude * 2n + BigInt(base)) / (2n * BigInt(base)))
   if (!Number.isSafeInteger(percent)) throw new RangeError('The weekend adjustment is too large')
   return (difference < 0n && percent !== 0 ? -percent : percent) / 100
+}
+
+/**
+ * Released Swift home documents display the former amount in their pricing editor. A save answers with the amount it `submitted` when that is the
+ * amount the stored percent was made from: the app compares the two and calls the save failed when they differ by the percent's rounding.
+ */
+export function dashboardStayHome<T extends { calendar_rules: StayCalendarRules | null; base_price_minor: number | null; currency: CurrencyCode }>(home: T, submitted?: unknown) {
+  const adjustment = home.calendar_rules?.weekend_adjustment_percent
+  if (adjustment === undefined) return home
+  const kept = typeof submitted === 'number' && home.base_price_minor && stayWeekendAdjustment(home.base_price_minor, submitted) === adjustment
+  return {
+    ...home, calendar_rules: { ...home.calendar_rules, weekend_price_minor: kept ? submitted : stayWeekendPrice(home.base_price_minor, adjustment, home.currency) },
+  }
 }
 
 /** A night's price moved by a whole percent, rounded to its minor unit: the nights write and its read-back agree on this. */

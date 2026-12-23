@@ -231,8 +231,9 @@ export async function readLoginMethods(event: H3Event, current: string, timezone
         .map(item => {
           const at = new Date(item.updatedAt).toISOString()
           return { id: item.id, label: describeDevice(item.userAgent, locale),
-            ...(timezone ? { summary: formatTimestamp(at, locale, timezone) } : { local_timestamp: { at, locale } }),
-            lines: item.ipAddress ? [item.ipAddress] : [],
+            // Released iPhone builds, which send their time zone, show the summary and no badge.
+            ...(timezone ? { summary: item.current ? platformText(locale, 'cms.current_session') : formatTimestamp(at, locale, timezone) } : { local_timestamp: { at, locale } }),
+            lines: timezone && item.current ? [[item.ipAddress, formatTimestamp(at, locale, timezone)].filter(Boolean).join(' · ')] : item.ipAddress ? [item.ipAddress] : [],
             ...(item.current ? { badge: { label: platformText(locale, 'cms.current_session'), tone: 'neutral' as const } } : { query: { token: item.token } }) }
         }),
     }
@@ -305,15 +306,16 @@ function accountActivityScreen(activities: AccountActivityItem[], range: Account
   const direction = range === 'upcoming' ? 1 : -1
   selected.sort((a, b) => direction * (Date.parse(a.starts_at!) - Date.parse(b.starts_at!)))
   const row = (item: AccountActivityItem, group: string): CatalogRow => {
-    const date = item.starts_at && item.timezone
+    // A purchase from a business since deleted has no zone of its own: its date is the reader's.
+    const date = !item.timezone ? null : item.starts_at
       ? isValidCalendarDate(item.starts_at) ? formatCalendarDate(item.starts_at, locale) : formatTimestamp(item.starts_at, locale, item.timezone)
-      : formatTimestamp(item.created_at, locale, 'UTC', { dateStyle: 'medium' })
+      : formatTimestamp(item.created_at, locale, item.timezone, { dateStyle: 'medium' })
     const status = item.kind === 'payment' ? paymentStateLabel({
       captured_amount: item.status === 'captured' || item.status === 'refunded' ? 1 : 0,
       refunded_amount: item.status === 'refunded' ? 1 : 0,
     }, locale) : undefined
     return {
-      id: `${item.kind}-${item.id}`, group, label: item.title, lines: [date, item.organization_name].filter((line): line is string => Boolean(line)),
+      id: `${item.kind}-${item.id}`, group, label: item.title, ...(date === null ? { local_timestamp: { at: item.created_at, locale } } : {}), lines: [date, item.organization_name].filter((line): line is string => Boolean(line)),
       image: item.image_url, image_fit: 'cover', icon: item.kind === 'payment' ? 'i-lucide-receipt' : 'i-lucide-calendar-days',
       symbol: item.kind === 'payment' ? 'receipt' : 'calendar',
       ...(range === 'cancelled' ? { badge: { label: platformText(locale, 'cms.cancelled'), tone: 'error' } } : status ? { badge: { label: status, tone: 'neutral' } } : {}),
@@ -669,7 +671,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           return { title: platformText(locale, 'cms_metadata.account.notifications'), presentation: dashboardPresentation, fields: [], rows, auto_open: `${ACCOUNT_NOTIFICATIONS_PATH}/${NOTIFICATION_CATEGORIES[0]}`, device_control: 'notifications', notification_control: deviceNotificationControl(locale),
             ...(bounced ? { issues: [{ group: 'email', title: text('alerts_to_value_1_are_bouncing', { value_1: bounced.address }),
               detail: text('the_last_one_bounced_value_1_value_2', {
-                value_1: formatTimestamp(bounced.failed_at, locale, 'UTC', { dateStyle: 'medium', timeStyle: 'short' }),
+                value_1: formatTimestamp(bounced.failed_at, locale, bounced.timezone, { dateStyle: 'medium', timeStyle: 'short' }),
                 value_2: bounced.error ? `: ${bounced.error}` : '.',
               }) }] } : {}) }
         }
@@ -716,7 +718,9 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           summary: [entry.organization_name, paymentWhenLabel(entry, locale), paymentAmountLabel(entry, locale)].filter(Boolean).join('\n'),
           lines: [entry.organization_name, paymentWhenLabel(entry, locale)].filter((line): line is string => Boolean(line)),
           value: paymentMoney(entry.amount, entry.currency, locale), value_detail: entry.currency,
-          image: entry.image_url ?? PAYMENT_ART, image_fit: entry.image_url ? 'cover' : 'contain', icon: 'i-lucide-receipt', symbol: 'receipt', group: paymentYearLabel(entry, now, locale), to: entry.to,
+          image: entry.image_url ?? PAYMENT_ART, image_fit: entry.image_url ? 'cover' : 'contain', icon: 'i-lucide-receipt', symbol: 'receipt', group: paymentYearLabel(entry, now, locale),
+          // Released iPhone builds, which read no memberships, refuse a row that opens a screen they do not have.
+          ...(includeMemberships ? { to: entry.to } : {}),
         }))],
       }
     },

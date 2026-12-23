@@ -16,20 +16,9 @@ export type {
   HomeCalendarOperation, HomeCalendarViewport, NightEditor,
 } from '../../../../shared/home-calendar-viewport'
 
+/** The night sheet while its nights are read: only what is already certain, never a control the read could take away. */
 export function nightSheetPreview(words: NightSheetWords | undefined, lead: string): CatalogScreenDocument | undefined {
-  if (!words) return undefined
-  return {
-    title: words.title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [],
-    cards: [
-      { id: 'night-price', label: words.price, card_style: 'tile' },
-      { id: 'night-minimum', label: words.minimum, card_style: 'tile' },
-    ],
-    rows: [
-      { id: 'dates', label: words.dates },
-      { id: 'availability', label: words.availability },
-      { id: 'custom', label: words.custom },
-    ],
-  }
+  return words && { title: words.title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [], rows: [] }
 }
 
 type DisplayNight = CalendarNight & { priceLabel: CalendarPriceLabel | null }

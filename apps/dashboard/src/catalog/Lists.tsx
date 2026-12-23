@@ -181,7 +181,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
           </ScrollView>
           {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
           {!!failure && active.labels.use_current ? button(active.labels.use_current, () => void refresh()) : null}
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 12 }}>
             {button(active.cancel_label, () => setActive(undefined))}
             {button(active.save_label, () => void submit(active), { solid: true, disabled: active.mode === 'move' ? !targetId : !chosen.length })}
           </View>
@@ -242,7 +242,7 @@ function TargetChoice({ action, host, ink, cancel, saved, writing, failure, setF
         {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
         {!!failure && action.labels.use_current ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void done().catch((cause: unknown) => setFailure(say(cause)))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
           <Text style={{ color: ink.text }}>{action.labels.use_current}</Text></Pressable> : null}
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 12 }}>
           <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{action.cancel_label}</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={busy || !target} onPress={() => void save()} style={{ padding: 12, borderRadius: 8, backgroundColor: !target ? ink.disabled_fill : ink.text }}>
             {busy ? <ActivityIndicator /> : <Text style={{ color: !target ? ink.disabled : ink.background }}>{action.save_label}</Text>}</Pressable>

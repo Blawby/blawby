@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:bd8717470e37d066c7f84b8aa36dc8f902a313391233bb8e18ea707de341cd92",
-  "documentationFingerprint": "sha256:c09959527dd42f98c2450a1831b4b779445f2937b199be950c07c02d7658e903",
+  "documentationFingerprint": "sha256:5537bf27ec1d6e9771ca784c250d6baa869cd4f8135ae1dffa965f42db5bf9d1",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -75568,6 +75568,25 @@
                 "adults": {
                   "type": "integer"
                 },
+                "billed_nights": {
+                  "additionalProperties": false,
+                  "description": "On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.",
+                  "properties": {
+                    "from": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "to": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                },
                 "booking_id": {
                   "minLength": 1,
                   "type": "string"
@@ -75662,6 +75681,19 @@
                 "paid_minor": {
                   "type": "integer"
                 },
+                "payment_status": {
+                  "enum": [
+                    "unpaid",
+                    "partial",
+                    "paid",
+                    "overpaid",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "product_id": {
                   "description": "The home the guest slept at for this part.",
                   "minLength": 1,
@@ -75712,6 +75744,25 @@
               "properties": {
                 "adults": {
                   "type": "integer"
+                },
+                "billed_nights": {
+                  "additionalProperties": false,
+                  "description": "On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.",
+                  "properties": {
+                    "from": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "to": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
                 },
                 "booking_id": {
                   "minLength": 1,
@@ -75796,6 +75847,19 @@
                 },
                 "paid_minor": {
                   "type": "integer"
+                },
+                "payment_status": {
+                  "enum": [
+                    "unpaid",
+                    "partial",
+                    "paid",
+                    "overpaid",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "product_id": {
                   "minLength": 1,
@@ -115465,6 +115529,25 @@
                 "adults": {
                   "type": "integer"
                 },
+                "billed_nights": {
+                  "additionalProperties": false,
+                  "description": "On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.",
+                  "properties": {
+                    "from": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "to": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                },
                 "booking_id": {
                   "minLength": 1,
                   "type": "string"
@@ -115559,6 +115642,19 @@
                 "paid_minor": {
                   "type": "integer"
                 },
+                "payment_status": {
+                  "enum": [
+                    "unpaid",
+                    "partial",
+                    "paid",
+                    "overpaid",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "product_id": {
                   "description": "The home the guest slept at for this part.",
                   "minLength": 1,
@@ -115609,6 +115705,25 @@
               "properties": {
                 "adults": {
                   "type": "integer"
+                },
+                "billed_nights": {
+                  "additionalProperties": false,
+                  "description": "On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.",
+                  "properties": {
+                    "from": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "to": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
                 },
                 "booking_id": {
                   "minLength": 1,
@@ -115693,6 +115808,19 @@
                 },
                 "paid_minor": {
                   "type": "integer"
+                },
+                "payment_status": {
+                  "enum": [
+                    "unpaid",
+                    "partial",
+                    "paid",
+                    "overpaid",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "product_id": {
                   "minLength": 1,

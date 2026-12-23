@@ -21,7 +21,7 @@ import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/domain/guest-threads/booking-changes'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
-import { PAYER_EMAIL_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery } from '~/server/domain/payments'
+import { PAYER_EMAIL_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery, paymentTimezoneSql } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
@@ -633,8 +633,7 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
            ${PAYER_NAME_SQL} AS buyer_name, ${PAYER_EMAIL_SQL} AS buyer_email,
            ${PAYER_IMAGE_SQL} AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id,
-           -- A purchase's day is its place's, or the business's when it was bought online.
-           COALESCE(l.timezone, s.timezone) AS timezone
+           ${paymentTimezoneSql('p')} AS timezone
     FROM payments p
     JOIN organization s ON s.id = p.organization_id
     LEFT JOIN business_locations l ON l.id = p.location_id AND l.organization_id = p.organization_id

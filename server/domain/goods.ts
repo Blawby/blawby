@@ -93,11 +93,6 @@ export interface ShippingRate { id: string; name: string; currency: string; amou
 /** `updated_at` is the zone's revision: a replacement names the one it was edited from. */
 export interface ShippingZone { id: string; location_id: string; name: string; countries: string[]; updated_at: string; rates: ShippingRate[] }
 
-/** Where the business ships from and to, and where buyers can collect: one batch. */
-export async function readShippingSettings(db: DbClient, organizationId: string) {
-  return shippingSettingsFrom(await executeBatch(db, shippingSettingsQueries(organizationId), { operation: 'Read shipping settings' }))
-}
-
 /** The zones, their rates and the active locations, as statements a screen's batch carries. */
 export function shippingSettingsQueries(organizationId: string | { sql: string }): BatchQuery[] {
   const [org, params] = typeof organizationId === 'string' ? ['?', [organizationId]] : [organizationId.sql, []]
@@ -119,7 +114,7 @@ export function shippingSettingsFrom([zoneRows, rateRows, locationRows]: D1Resul
 }
 
 export async function listShippingZones(db: DbClient, organizationId: string): Promise<ShippingZone[]> {
-  return (await readShippingSettings(db, organizationId)).zones
+  return shippingSettingsFrom(await executeBatch(db, shippingSettingsQueries(organizationId), { operation: 'Read shipping settings' })).zones
 }
 
 export interface ShippingZoneInput {
@@ -728,6 +723,8 @@ export function releaseOrderQuery(payment: Pick<Payment, 'organization_id' | 'su
 export interface OrderLineRow { id: string; product_id: string; product_variant_id: string; title: string; variant_title: string | null; sku: string | null; quantity: number; unit_amount: number; made_to_order_quantity: number; stock_taken: number }
 export interface OrderRecord {
   id: string; organization_id: string; organization_name: string | null; number: number; status: string; conversation_id: string | null; location_id: string; location_title: string
+  /** The location's own clock. */
+  timezone: string
   /** Where a pickup is collected, as the buyer reads it: the location's stored postal address. */
   location_address: string | null
   delivery_method: DeliveryMethod; shipping_details: ShippingDetails | null; shipping_rate_name: string | null; shipping_amount: number
@@ -754,7 +751,7 @@ export function orderRecordQuery(organizationId: string | { sql: string }, where
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { sql: organizationId.sql, params: [] }
   const named = 'open' in where ? null : 'orderId' in where ? where.orderId : where.conversationId
   const selected = named === null ? null : typeof named === 'string' ? { sql: '?', params: [named] } : { sql: named.sql, params: [] }
-  return { query: `SELECT o.*, l.title AS location_title, l.address AS location_address, (SELECT name FROM organization WHERE id = o.organization_id) AS organization_name,
+  return { query: `SELECT o.*, l.title AS location_title, l.timezone, l.address AS location_address, (SELECT name FROM organization WHERE id = o.organization_id) AS organization_name,
       (SELECT json_object('id', p.id, 'amount', p.amount, 'captured_amount', p.captured_amount, 'refunded_amount', p.refunded_amount, 'tax_amount', p.tax_amount,
         'surcharge_amount', p.surcharge_amount, 'receipt_url', p.receipt_url) FROM payments p WHERE p.organization_id = o.organization_id AND p.subject_type = 'order' AND p.subject_id = o.id) AS payment,
       (SELECT json_extract(c.payload_json, '$.guest') FROM conversations c WHERE c.organization_id = o.organization_id AND c.id = o.conversation_id) AS guest,

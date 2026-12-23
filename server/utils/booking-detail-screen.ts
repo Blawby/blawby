@@ -1,3 +1,4 @@
+import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { STAY_PRESENTATION } from '~/utils/product-presentation'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
@@ -324,7 +325,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const booked = managed?.cancellation_policy ? bookedPolicyTerms(managed.cancellation_policy, 'host', locale) : null
   // A timed booking's cancellation line is one of the terms its policy section lists.
   if (booked) add({ id: 'policy', group: 'policy', label: t('cancellation_policy'), value: `${booked.label} · ${booked.summary}` })
-  if (managed?.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: managed.cancellation_reason })
+  if (managed?.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: cancellationReasonText(managed.cancellation_reason, locale) })
   const noted = managed?.private_notes ?? timed?.private_notes
   if (managed && !(managed.status === 'pending' && managed.respond_by) || timed && timed.version !== null) add({ id: 'note', group: 'notes', label: managed ? tx('stay.your_notes') : t('private_note'), icon: 'i-lucide-sticky-note', ...(noted ? { value: noted } : managed ? { value: tx('stay.add_private_note') } : {}), ...link('private-note') })
   if (timed?.notes) add({ id: 'requests', group: 'details', label: t('requests'), value: timed.notes })

@@ -6,7 +6,7 @@ const signerSchema = z.object({ key: z.string(), name: z.string(), role: z.enum(
 const fieldSchema = z.object({ signer_key: z.string(), kind: z.enum(['signature', 'date']), page: z.int().check(z.positive()), x: z.number(), y: z.number(), width: z.number().check(z.positive()), height: z.number().check(z.positive()) })
 export type AgreementPlacedField = z.infer<typeof fieldSchema>
 const agreementSchema = z.object({
-  label: z.string(), document_id: z.string(), source: z.enum(['listing', 'booking']), file_name: z.string(), url: z.string(), signed_url: z.nullable(z.string()),
+  label: z.string(), document_id: z.string(), timezone: z.string(), source: z.enum(['listing', 'booking']), file_name: z.string(), url: z.string(), signed_url: z.nullable(z.string()),
   status: z.enum(['stored', 'signing', 'signed']), completed_at: z.nullable(z.string()),
   signers: z.array(z.extend(signerSchema, { signed_at: z.nullable(z.string()), signed_name: z.nullable(z.string()) })),
   fields: z.array(fieldSchema), viewer_signer_key: z.nullable(z.string()), can_sign: z.boolean(), can_manage: z.boolean(),

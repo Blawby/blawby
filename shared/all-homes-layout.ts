@@ -18,100 +18,264 @@ export type VisibleStay = {
   key: string
   day: { date: string; label: string }
   left: number; right: number; startsHere: boolean; endsHere: boolean
-  /**
-   * The bar's caption, decided once when the window places the stay, by the days of it the window draws (`stayCaption`): a stay with one
-   * column showing reads as its initial, not a clipped name. The first paint and the live grid each pass the columns they draw.
-   */
-  caption: { name: boolean; mark: boolean }
-  /** Its unpaid stretches, striped: grey while not yet due, the accent once owed. Each is labelled with its amount where it begins. */
-  dues?: BarDue[]
+  /** Where the bar is drawn: one part, except where a third stay on the same nights leaves its place to the count. */
+  parts: BarPart[]
+  /** Its unpaid stretches, in the server's order, across the window. */
+  /** Its nights the server says are paid. */
+  paid: { left: number; right: number } | null; dues: BarDue[]
+}
+export type BarPart = { left: number; right: number; top: number; height: number }
+/** `at` is where its nights begin. */
+export type BarCrowd = BarPart & { count: number; at: number }
+export type HomeStays = { bars: VisibleStay[]; crowds: BarCrowd[] }
+type BarDue = { left: number; right: number; owed: boolean; label: string }
+
+/** The row the bar's sizes are written for; a row grown for larger text grows them alike. */
+const ROW_HEIGHT = 64
+const CROWD_WIDTH = 34
+const barKey = (stay: CalendarBarStay) => stay.segment_key ?? stay.booking_id
+
+type Dates = { from: string; to: string }
+export type StayLanes = {
+  /** The lane of each stay that shares a night of its home, by the bar's key. A stay alone on its nights has none. */
+  lanes: Map<string, Array<Dates & { lane: number }>>
+  /** The nights of each home that hold more stays than the two lanes draw, and how many more. */
+  crowds: Map<string, Array<Dates & { count: number }>>
+}
+
+/**
+ * The lanes of stays that hold the same nights of a home, from the stays' own dates, so a bar's lane does not depend on which dates are drawn.
+ * Each stay keeps one lane for its whole length, the holder first. A stay with neither lane free throughout takes one on the nights where at most
+ * two stays coincide, and is counted on the others.
+ */
+export function stayLanes(bookings: Iterable<CalendarBarStay>): StayLanes {
+  const result: StayLanes = { lanes: new Map(), crowds: new Map() }
+  const homes = new Map<string, CalendarBarStay[]>()
+  for (const stay of bookings) {
+    const home = homes.get(stay.product_id)
+    if (home) home.push(stay)
+    else homes.set(stay.product_id, [stay])
+  }
+  for (const [home, stays] of homes) {
+    stays.sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))
+    let group: CalendarBarStay[] = [], end = ''
+    for (const stay of stays) {
+      if (stay.check_in_date >= end) { shareLanes(home, group, result); group = [] }
+      group.push(stay)
+      if (stay.check_out_date > end) end = stay.check_out_date
+    }
+    shareLanes(home, group, result)
+  }
+  return result
+}
+
+function shareLanes(home: string, group: CalendarBarStay[], { lanes, crowds }: StayLanes) {
+  if (group.length < 2) return
+  const order = group.sort((a, b) => Number(Boolean(a.overbooked)) - Number(Boolean(b.overbooked))
+    || a.check_in_date.localeCompare(b.check_in_date) || barKey(a).localeCompare(barKey(b)))
+  const placed: Array<{ stay: CalendarBarStay; lane: number }> = []
+  const waiting: CalendarBarStay[] = []
+  for (const stay of order) {
+    const lane = [0, 1].find(at => !placed.some(other => other.lane === at
+      && other.stay.check_in_date < stay.check_out_date && stay.check_in_date < other.stay.check_out_date))
+    if (lane === undefined) { waiting.push(stay); continue }
+    placed.push({ stay, lane })
+    lanes.set(barKey(stay), [{ from: stay.check_in_date, to: stay.check_out_date, lane }])
+  }
+  if (!waiting.length) return
+  const dates = [...new Set(group.flatMap(stay => [stay.check_in_date, stay.check_out_date]))].sort()
+  const counted: Array<Dates & { count: number }> = []
+  for (let index = 0; index + 1 < dates.length; index++) {
+    const from = dates[index]!, to = dates[index + 1]!
+    const holds = (stay: CalendarBarStay) => stay.check_in_date <= from && stay.check_out_date >= to
+    const taken = placed.filter(({ stay }) => holds(stay)).map(({ lane }) => lane)
+    let count = 0
+    for (const stay of waiting) {
+      if (!holds(stay)) continue
+      const drawn = lanes.get(barKey(stay)) ?? []
+      const last = drawn.at(-1)
+      const before = last?.to === from ? last : undefined
+      const lane = before && !taken.includes(before.lane) ? before.lane : [0, 1].find(at => !taken.includes(at))
+      if (lane === undefined) { count++; continue }
+      taken.push(lane)
+      if (before?.lane === lane) before.to = to
+      else lanes.set(barKey(stay), [...drawn, { from, to, lane }])
+    }
+    const last = counted.at(-1)
+    if (count && last?.to === from && last.count === count) last.to = to
+    else if (count) counted.push({ from, to, count })
+  }
+  // A stay drawn on none of its nights is counted on them all.
+  for (const stay of waiting) if (!lanes.has(barKey(stay))) lanes.set(barKey(stay), [])
+  if (counted.length) crowds.set(home, [...crowds.get(home) ?? [], ...counted])
 }
 
 // Arrivals and departures meet one third of the way through the turnover day.
-export function staysInView(bookings: Iterable<CalendarBarStay>, columns: VisibleStay['day'][], dayWidth: number) {
-  const rows = new Map<string, VisibleStay[]>()
+export function staysInView(bookings: Iterable<CalendarBarStay>, { lanes, crowds }: StayLanes, columns: VisibleStay['day'][], dayWidth: number, rowHeight: number) {
+  const rows = new Map<string, HomeStays>()
   const indices = new Map(columns.map((column, index) => [column.date, index]))
   const first = columns[0]!.date
   const last = columns[columns.length - 1]!.date
+  const trackEnd = columns.length * dayWidth
+  const at = (date: string) => { const index = indices.get(date); return index === undefined ? date < first ? 0 : trackEnd : (index + 1 / 3) * dayWidth }
+  const { height, lane, laneGap } = allHomesVisual.reservation
+  const scale = rowHeight / ROW_HEIGHT
+  const alone = { top: (ROW_HEIGHT - height) / 2 * scale, height: height * scale }
+  const laneTop = (index: number) => ((ROW_HEIGHT - 2 * lane - laneGap) / 2 + index * (lane + laneGap)) * scale
   for (const stay of bookings) {
     if (stay.check_out_date < first || stay.check_in_date > last) continue
     const start = indices.get(stay.check_in_date)
     const end = indices.get(stay.check_out_date)
+    const left = start === undefined ? 0 : at(stay.check_in_date) + 2
+    const right = end === undefined ? trackEnd : at(stay.check_out_date) - 2
+    const between = ({ from, to }: Dates) => ({
+      left: from <= stay.check_in_date ? left : Math.max(left, at(from)),
+      right: to >= stay.check_out_date ? right : Math.min(right, at(to)),
+    })
+    const shared = lanes.get(barKey(stay))
+    const paid = paidNights(stay)
     // A part that goes on at another home has a straight edge there, not a check-in or checkout end.
-    const endsHere = end !== undefined && !stay.continues_to
-    // The caption fits the part drawn: the days of the bar inside the window, so a long stay at the window's edge reads as its initial.
-    const drawn = (end === undefined ? columns.length : end + 1 / 3) - (start === undefined ? 0 : start + 1 / 3)
-    const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere,
-      caption: stayCaption(drawn),
-      left: start === undefined ? 0 : (start + 1 / 3) * dayWidth + 2,
-      right: end === undefined ? columns.length * dayWidth : (end + 1 / 3) * dayWidth - 2 }
-    const dues = duesInView(stay, bar, indices, first, columns.length, dayWidth)
-    if (dues.length) Object.assign(bar, { dues })
-    const existing = rows.get(stay.product_id)
-    if (existing) existing.push(bar)
-    else rows.set(stay.product_id, [bar])
+    const bar: VisibleStay = { stay, key: barKey(stay), day: columns[start ?? 0]!, left, right,
+      startsHere: start !== undefined && !stay.continues_from, endsHere: end !== undefined && !stay.continues_to,
+      parts: (shared ? shared.map(part => ({ ...between(part), top: laneTop(part.lane), height: lane * scale })) : [{ left, right, ...alone }])
+        .filter(part => part.left < part.right),
+      paid: paid && between(paid), dues: (stay.dues ?? []).map(due => ({ ...between(due), owed: due.owed, label: due.label })).filter(due => due.left < due.right) }
+    const row = rows.get(stay.product_id)
+    if (row) row.bars.push(bar)
+    else rows.set(stay.product_id, { bars: [bar], crowds: [] })
+  }
+  for (const [home, counted] of crowds) {
+    const row = rows.get(home)
+    for (const { from, to, count } of counted) {
+      const left = at(from), under = row?.bars.flatMap(bar => bar.parts).find(part => part.top === laneTop(1) && part.left < at(to) && part.right > left)
+      if (!under) continue
+      // The count is at the end of its nights in the second lane; the stay that ends there stops before it.
+      const right = Math.min(at(to), under.right), width = Math.min(CROWD_WIDTH, (right - left) / 2)
+      if (right === under.right) under.right -= width
+      row!.crowds.push({ left: right - width, right, top: under.top, height: under.height, count, at: left })
+    }
   }
   return rows
 }
 
-export type BarDue = { left: number; right: number; owed: boolean; label: string }
-
-function duesInView(stay: CalendarBarStay, bar: { left: number; right: number }, indices: Map<string, number>, first: string, count: number, dayWidth: number): BarDue[] {
-  const at = (date: string) => { const index = indices.get(date); return index === undefined ? date < first ? 0 : count * dayWidth : (index + 1 / 3) * dayWidth }
-  return (stay.dues ?? []).flatMap(due => {
-    const left = due.from <= stay.check_in_date ? bar.left : Math.max(bar.left, at(due.from))
-    const right = due.to >= stay.check_out_date ? bar.right : Math.min(bar.right, at(due.to))
-    return left < right ? [{ left, right, owed: due.owed, label: due.label }] : []
-  })
-}
-
-/** Where a due's amount is written on a part of its bar, if it is: once, in the first part where at least two of its dates show, where its stripes begin there, or after the caption when they begin under it, in the widest part, on a bar of four dates or more. */
-export function dueLabelPlace(due: BarDue, parts: readonly BarPart[], named: BarPart, part: BarPart, cellWidth: number): { left: number } | { right: number } | undefined {
-  const fits = (at: BarPart) => Math.min(due.right, at.right) - Math.max(due.left, at.left) >= 2 * cellWidth
-  if (parts.find(fits) !== part) return undefined
-  const from = Math.max(due.left, part.left)
-  if (part !== named || from !== part.left) return { left: from }
-  // After the caption it stands in for the stay's status, and only where the guest's name still reads beside it.
-  return part.right - part.left >= 4 * cellWidth ? { right: Math.min(due.right, part.right) } : undefined
-}
-
-/** A stretch of a stay's bar: where two stays hold the same nights of a home they share its row's height, the holder above. */
-export type BarPart = { left: number; right: number; top: number; height: number }
-export type BarCrowd = BarPart & { count: number; at: number }
-
-const SHARE_MINIMUM = 16
-const CROWD_WIDTH = 34
+export type BarState = 'unknown' | 'paid' | 'upcoming' | 'overdue'
 
 /**
- * How a home's stays share its row. A stay alone on its nights is the row's height, as ever. Stays on the same nights split the height
- * equally over that stretch, the holder first, each still its own bar to read and open; the row itself is never measured and never grows.
- * When a share would be under 16pt the first two stays are drawn and the rest are counted at the end of the stretch.
+ * The nights the server says are paid: only of a stay that costs something, whose status is paid, and that still holds the money. A stay with a rent
+ * schedule is paid on its billed months; any other, whole, once what was paid and kept covers its total.
  */
-export function barParts(bars: readonly VisibleStay[], height: number) {
-  const parts = new Map<string, BarPart[]>()
-  const crowds: BarCrowd[] = []
-  const edges = [...new Set(bars.flatMap(bar => [bar.left, bar.right]))].sort((a, b) => a - b)
-  const order = [...bars].sort((a, b) => Number(Boolean(a.stay.overbooked)) - Number(Boolean(b.stay.overbooked))
-    || a.stay.check_in_date.localeCompare(b.stay.check_in_date) || a.stay.booking_id.localeCompare(b.stay.booking_id))
-  for (let index = 0; index + 1 < edges.length; index++) {
-    const left = edges[index]!, right = edges[index + 1]!
-    const here = order.filter(bar => bar.left <= left && bar.right >= right)
-    if (!here.length) continue
-    const fits = here.length === 1 || (height - 4 - 2 * (here.length - 1)) / here.length >= SHARE_MINIMUM
-    const drawn = fits ? here : here.slice(0, 2)
-    const share = drawn.length === 1 ? height - 4 : (height - 4 - 2 * (drawn.length - 1)) / drawn.length
-    const counted = fits ? 0 : Math.min(CROWD_WIDTH, (right - left) / 2)
-    drawn.forEach((bar, slot) => {
-      const part = { left, right: slot === drawn.length - 1 ? right - counted : right, top: 2 + slot * (share + 2), height: share }
-      const own = parts.get(bar.key)
-      const before = own?.[own.length - 1]
-      if (before && before.right === part.left && before.top === part.top && before.height === part.height) before.right = part.right
-      else if (own) own.push(part)
-      else parts.set(bar.key, [part])
-    })
-    if (!fits) crowds.push({ left: right - counted, right, top: 2 + share + 2, height: share, count: here.length - 2, at: left })
+function paidNights(stay: PaidStay): Dates | null {
+  const { payment_status: status, total_minor: total = 0, paid_minor: paid = 0 } = stay
+  if ((status !== 'paid' && status !== 'overpaid') || total <= 0) return null
+  return stay.billed_nights ?? (paid >= total ? { from: stay.check_in_date, to: stay.check_out_date } : null)
+}
+type PaidStay = Pick<CalendarStay, 'payment_status' | 'total_minor' | 'paid_minor' | 'billed_nights' | 'check_in_date' | 'check_out_date'>
+
+/**
+ * What a stay's money says in words: its unpaid parts, or, with none, whether it is paid: whole, or through the last night billed. A bar whose first
+ * nights were never billed has no one true date to say.
+ */
+export function stayPaymentWords(stay: PaidStay & Pick<CalendarStay, 'dues'>, labels: HomeCalendarViewport['labels']['payment_states'], day: (date: string) => string): string[] {
+  const dues = stay.dues ?? []
+  if (dues.length) return [...dues.some(due => due.owed) ? [labels.overdue] : [], ...dues.some(due => !due.owed) ? [labels.upcoming] : []]
+  const paid = paidNights(stay)
+  if (!paid || paid.from > stay.check_in_date || paid.to <= stay.check_in_date) return [labels.unknown]
+  return [paid.to >= stay.check_out_date ? labels.paid : labels.paid_through.replace('{value_1}', day(addLocalDays(paid.to, -1)))]
+}
+
+/** What a stretch of a bar shows. `alone` is the one item, centred, of a stretch with no room for two. */
+export type BarAnatomy = { alert: boolean; mark: boolean; name?: 'name' | 'initial'; guests: boolean; status: boolean; amount: boolean; alone: boolean }
+export type BarStretch = { left: number; right: number; state: BarState; amount?: string; anatomy: BarAnatomy
+  /** The width on screen that its status icon, its amount and its guest count each need, beside all that outlasts them. */
+  room: { status: number; amount: number; guests: number }
+  /** How far its status icon moves to take the place of an amount with no room. */
+  amountWidth: number }
+
+/** A character's width in Poppins Medium in hundredths of its size, from the space to the tilde. */
+const POPPINS = '2633338865807718505051722359255265355860656465566464253162785954997063787153527871275764458973796079646157697099666156497249668026686860686234686527275627996564686839543865588350594852335256'
+/** A line of text's width, estimated from its characters, so a bar's layout reads nothing back from the page. */
+export function barTextWidth(text: string, fontSize: number) {
+  let hundredths = 0
+  for (const char of text) {
+    // An accented letter is as wide as its base.
+    const at = (char < '\x7f' ? char : char.normalize('NFD')).charCodeAt(0) - 32
+    hundredths += at < 95 ? Number(POPPINS.slice(at * 2, at * 2 + 2)) : /\p{M}/u.test(char) ? 0
+      : /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u30ff\uff00-\uffef]/u.test(char) ? 100 : /\s/.test(char) ? 26 : 80
   }
-  return { parts, crowds }
+  return hundredths / 100 * fontSize
+}
+
+/** A longer name than this gives up its end before the bar gives up anything else. */
+const NAME_ROOM = 64
+
+type BarContent = { overbooked?: boolean; channel?: boolean; name?: string; guests?: number; amount?: string }
+function barItems(content: BarContent, scale: number) {
+  const { gap, mark, icon, initial, name: nameStyle, figure } = allHomesVisual.reservation
+  const words = (text: string, size: number) => barTextWidth(text, size) * scale
+  const status = content.amount !== undefined
+  return {
+    alert: content.overbooked ? icon : 0, mark: content.channel ? mark : 0,
+    name: content.name === undefined ? 0 : Math.min(words(content.name, nameStyle.fontSize), NAME_ROOM * scale), initial: content.name === undefined ? 0 : initial,
+    guests: content.guests ? icon + gap + words(String(content.guests), figure.fontSize) : 0,
+    status: status ? icon : 0, amount: status ? words(content.amount!, figure.fontSize) : 0,
+  }
+}
+type BarItem = keyof ReturnType<typeof barItems>
+function lineWidth(sizes: Record<BarItem, number>, items: BarItem[]) {
+  const { padding, gap } = allHomesVisual.reservation
+  const shown = items.map(item => sizes[item]).filter(Boolean)
+  return 2 * padding + shown.reduce((sum, size) => sum + size, 0) + gap * Math.max(0, shown.length - 1)
+}
+
+/**
+ * What fits in a stretch of a bar. As it narrows the guest count goes first, then the amount, then the channel's mark, and then the name becomes its
+ * initial. The status icon and the overbooked mark stay to the end; a stretch with no room for two items keeps one, centred.
+ */
+export function barAnatomy(width: number, content: BarContent, scale = 1): BarAnatomy {
+  const sizes = barItems(content, scale)
+  const status = content.amount !== undefined
+  const steps: BarItem[][] = [
+    ['alert', 'mark', 'name', 'guests', 'status', 'amount'], ['alert', 'mark', 'name', 'status', 'amount'],
+    ['alert', 'mark', 'name', 'status'], ['alert', 'name', 'status'], ['alert', 'initial', 'status'],
+    ...content.overbooked && status ? [['alert' as const, 'status' as const]] : [],
+  ]
+  const step = steps.find(items => lineWidth(sizes, items) <= width)
+  const shows = (item: BarItem) => Boolean(step?.includes(item) && sizes[item])
+  if (step) return { alert: shows('alert'), mark: shows('mark'), name: shows('name') ? 'name' : shows('initial') ? 'initial' : undefined, guests: shows('guests'), status, amount: shows('amount'), alone: false }
+  const alert = !status && Boolean(content.overbooked)
+  return { alert, mark: false, name: status || alert || content.name === undefined ? undefined : 'initial', guests: false, status, amount: false, alone: true }
+}
+
+/**
+ * Each part of a bar as its stretches, cut where an unpaid or a paid part of the stay begins or ends. A stretch takes its most urgent amount, owed before upcoming,
+ * and counts the others on the same nights. The guest is named once, on the first stretch with room for the name, or else on the widest.
+ * No stretch shows more than fits in `inView`, the width of the dates on screen.
+ */
+export function barStretches(bar: VisibleStay, scale = 1, inView = Infinity): BarStretch[][] {
+  const { stay } = bar
+  const parts = bar.parts.map(part => {
+    const edges = [...new Set([part.left, part.right, ...[...bar.dues, ...bar.paid ? [bar.paid] : []].flatMap(({ left, right }) => [left, right])])].filter(edge => edge >= part.left && edge <= part.right).sort((a, b) => a - b)
+    return edges.slice(1).map((right, index) => {
+      const left = edges[index]!
+      const dues = bar.dues.filter(due => due.left <= left && due.right >= right)
+      const due = dues.find(entry => entry.owed) ?? dues[0]
+      return { left, right, state: due ? due.owed ? 'overdue' as const : 'upcoming' as const : bar.paid && bar.paid.left <= left && bar.paid.right >= right ? 'paid' as const : 'unknown' as const,
+        ...(due ? { amount: due.label + (dues.length > 1 ? ` +${dues.length - 1}` : '') } : {}) }
+    })
+  })
+  const caption = { overbooked: stay.overbooked, channel: Boolean(stay.channel), name: stay.label, guests: stay.adults + stay.children }
+  const all = parts.flat()
+  const named = all.find(({ left, right, amount }) => barAnatomy(Math.min(right - left, inView), { ...caption, amount }, scale).name === 'name')
+    ?? all.reduce<typeof all[number] | undefined>((widest, stretch) => widest && widest.right - widest.left >= stretch.right - stretch.left ? widest : stretch, undefined)
+  return parts.map(stretches => stretches.map(stretch => {
+    const content = { ...(stretch === named ? caption : {}), amount: stretch.amount }
+    const anatomy = barAnatomy(Math.min(stretch.right - stretch.left, inView), content, scale)
+    const sizes = barItems(content, scale)
+    const kept: BarItem[] = [...(['alert', 'mark', 'status'] as const).filter(item => anatomy[item]), ...anatomy.name ? [anatomy.name] : []]
+    const priced: BarItem[] = anatomy.amount ? [...kept, 'amount'] : kept
+    return { ...stretch, anatomy, amountWidth: anatomy.amount ? allHomesVisual.reservation.gap + sizes.amount : 0,
+      room: { status: lineWidth(sizes, kept), amount: lineWidth(sizes, priced), guests: lineWidth(sizes, anatomy.guests ? [...priced, 'guests'] : priced) } }
+  }))
 }
 
 export const allHomesBreakpoints = { wide: 720, compactFit: 360, compactDays: 4, wideHomeRatio: 0.48 }
@@ -152,13 +316,9 @@ export const allHomesVisual = {
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
   nightMinimum: { fontSize: 11, fontWeight: '600' },
-  reservationCaption: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingRight: 8 },
-  reservationName: { fontSize: 12, fontWeight: '600', flexShrink: 0 },
-  reservationInitial: { fontWeight: 'bold', fontSize: 13 },
-  reservationDue: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 4 },
-  reservationDueLabel: { fontSize: 12, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
-  /** Stripes across an unpaid stretch: 6pt bands every 12pt at 45 degrees, the bar's words at 30% while not yet due, the accent once owed. */
-  dueStripe: { band: 6, gap: 6, upcoming: 0.3, owed: 0.85 },
+  /** One size of each item and one gap between them, at every length of bar: 36pt alone on its nights, 26pt in each of two lanes. */
+  reservation: { height: 36, lane: 26, laneGap: 4, padding: 10, gap: 6, mark: 16, icon: 12, initial: 20,
+    name: { fontSize: 13, fontWeight: '500' }, figure: { fontSize: 12, fontWeight: '500' } },
 } as const
 
 /**
@@ -174,16 +334,6 @@ export function nightAmountFontSize(text: string, width: number): number {
   const ems = [...text].reduce((sum, char) => sum + (/[\s.,'’]/.test(char) ? 0.3 : /\p{L}/u.test(char) ? 0.7 : 0.6), 0)
   // Half pixels, rounded down: a cell draws one of a few sizes.
   return Math.max(fontSize * 0.6, Math.min(fontSize, Math.floor(room / ems * 2) / 2))
-}
-
-/**
- * What a stay's labelled stretch says by the day columns it spans, the same in the first paint and All Homes: fewer than two shows the
- * guest's initial in a circle, two or more the first name (the text control ellipsizes a long one), and three or more the channel's mark beside it.
- * The Month takes the mark from it and names the guest on every week's stretch that holds three characters.
- */
-export function stayCaption(days: number) {
-  const span = Math.round(days * 100) / 100
-  return { name: span >= 2, mark: span >= 3 }
 }
 
 export function reservationCorners(bar: VisibleStay, part: BarPart) {

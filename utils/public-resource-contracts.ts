@@ -2,6 +2,7 @@ import { PRODUCT_KINDS, type ProductKind } from '~/shared/product-details'
 import type { FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import type { Collection, Product, PublicMenuProduct } from '~/server/types/products'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
+import type { PublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import type { SocialImageSource } from '~/utils/social-metadata'
 import type { PublicLocationArea } from '~/types/public-location'
 import type { StayMapSharing } from '~/shared/stay-listing'
@@ -42,7 +43,6 @@ export interface PublicShellPayload {
   organization: PublicShellOrganization
   locations: PublicShellLocation[]
   config: Record<string, string>
-  google_maps: ApiRecord
   sections: Record<PublicSiteSection, boolean>
   platform_messages: Record<string, string> | null
   consultation?: import('~/types/public-site').PublicConsultationSettings | null
@@ -92,10 +92,6 @@ export const isPublicShellPayload = (value: unknown): value is PublicShellPayloa
       && sectionFlags(location.sections, PUBLIC_LOCATION_SECTIONS))) return false
   if (!isRecord(value.config)
     || !Object.values(value.config).every(item => typeof item === 'string')) return false
-  if (!isRecord(value.google_maps)
-    || (value.google_maps.business !== null && !isRecord(value.google_maps.business))
-    || !Array.isArray(value.google_maps.reviews)
-    || !Array.isArray(value.google_maps.media)) return false
   if (value.platform_messages !== null && (!isRecord(value.platform_messages)
     || !Object.values(value.platform_messages).every(message => typeof message === 'string'))) return false
   if (value.consultation !== undefined && value.consultation !== null && (!isRecord(value.consultation) || typeof value.consultation.mode !== 'string')) return false
@@ -112,7 +108,7 @@ export interface PublicPagePayload<T = Product> {
   tenant_page: PublicTenantPage | null
   location_reviews: ApiRecord[]
   global_reviews: ApiRecord[]
-  reviews_aggregate: ApiRecord | null
+  reviews_aggregate: PublicReviewAggregate | null
   reviews_list: ApiRecord[]
   media: ApiRecord[]
   qa_list: ApiRecord[]
@@ -164,6 +160,12 @@ function hasPublicProductCard(value: unknown): value is Record<string, unknown> 
     && (value.image === null || isRecord(value.image))
 }
 
+export function isPublicReviewAggregate(value: unknown): value is PublicReviewAggregate | null {
+  return value === null || (isRecord(value) && typeof value.rating === 'number' && typeof value.review_count === 'number'
+    && Array.isArray(value.distribution)
+    && value.distribution.every(entry => isRecord(entry) && typeof entry.star === 'number' && typeof entry.count === 'number'))
+}
+
 export function isPublicProduct(value: unknown): value is Product {
   return hasPublicProductCard(value) && typeof value.organization_id === 'string'
     && PRODUCT_KINDS.includes(value.kind as ProductKind) && Array.isArray(value.gallery)
@@ -203,7 +205,7 @@ export function isPublicPagePayload<T>(value: unknown, expectedKind?: string | n
   && Array.isArray(value.location_reviews)
   && Array.isArray(value.global_reviews)
   && value.global_reviews.every(item => isRecord(item) && typeof item.rating === 'number')
-  && (value.reviews_aggregate === null || isRecord(value.reviews_aggregate))
+  && isPublicReviewAggregate(value.reviews_aggregate)
   && Array.isArray(value.reviews_list)
   && Array.isArray(value.media)
   && Array.isArray(value.qa_list)

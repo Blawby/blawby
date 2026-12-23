@@ -44,7 +44,6 @@ export type VerticalCopy = {
   seoReservationDescription: (name: string) => string
   findUsKicker: string
   visitLocationCta: string
-  guestReviewsLabel: string
   whatGuestsSayLabel: string
   openNowLabel: string
   closedLabel: string
@@ -88,7 +87,6 @@ const hosted = {
   assigneeNoun: "vertical.host_noun",
   experiencesPageTitle: "site.header.experiences",
   findUsKicker: "site.location.find_us",
-  guestReviewsLabel: "vertical.guest_reviews",
   whatGuestsSayLabel: "vertical.what_guests_say",
   connectGoogleLocationsCta: "vertical.connect_google_locations",
   viewExperienceCta: "site.common.view_experience",
@@ -164,7 +162,6 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     seoReservationDescription: "vertical.service.seo_description",
     findUsKicker: "site.header.contact",
     visitLocationCta: "vertical.service.visit_location",
-    guestReviewsLabel: "vertical.service.client_reviews",
     whatGuestsSayLabel: "vertical.service.what_clients_say",
     connectGoogleLocationsCta: "vertical.service.connect_google_locations",
     viewExperienceCta: "vertical.service.view_practice_area",
@@ -195,7 +192,6 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     seoReservationDescription: "vertical.agency.seo_description",
     findUsKicker: "site.header.contact",
     visitLocationCta: "vertical.agency.visit_location",
-    guestReviewsLabel: "vertical.agency.client_reviews",
     whatGuestsSayLabel: "vertical.agency.what_clients_say",
     connectGoogleLocationsCta: "vertical.agency.connect_google_locations",
     viewExperienceCta: "vertical.agency.view_offering",
@@ -259,7 +255,6 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
     seoReservationDescription: (name: string) => t(keys.seoReservationDescription, { name }),
     findUsKicker: text(keys.findUsKicker),
     visitLocationCta: text(keys.visitLocationCta),
-    guestReviewsLabel: text(keys.guestReviewsLabel),
     whatGuestsSayLabel: text(keys.whatGuestsSayLabel),
     openNowLabel: text(keys.openNowLabel),
     closedLabel: text(keys.closedLabel),

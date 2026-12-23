@@ -135,8 +135,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const same = <T>(pick: (night: (typeof free)[number]['night']) => T): T | undefined => new Set(free.map(entry => pick(entry.night))).size === 1 ? pick(free[0]!.night) : undefined
   const price = same(night => night.price_minor)
   const digits = currencyFractionDigits(currency)
-  const priceLabel = price === undefined ? t('mixed_prices') : price === null ? t('no_price_set')
-    : formatMinorAmount(price, currency, locale, 'compact')
+  const priceText = (minor: number | null | undefined) => minor === undefined ? t('mixed_prices') : minor === null ? t('no_price_set') : formatMinorAmount(minor, currency, locale, 'compact')
   const nightMinimum = same(night => night.min_stay_arrival)
   const minimumLabel = nightMinimum === undefined ? t('mixed') : count(nightMinimum)
   // Each range's `to` is the exclusive end: its last night is the day before it.
@@ -289,8 +288,11 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const heldBy = new Set(chosen.flatMap(({ night }) => !night.connected_calendar && night.sibling_closure?.reason || []))
   if (heldBy.size) availability.summary = [...heldBy].join(' · ')
   // What a guest booking today gets off these nights whatever the length of their stay: the home's early-bird or last-minute discount.
-  const discounts = new Set(free.map(({ home, night }) => stayPricingDiscount(home.calendar_rules?.pricing_rules, 1, (Date.parse(night.date) - Date.parse(today)) / 86_400_000)))
-  const discount = discounts.size === 1 && price ? [...discounts][0]! : 0
+  const guestPrices = new Set(free.map(({ home, night }) => {
+    const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, 1, (Date.parse(night.date) - Date.parse(localDateAt(new Date(), home.timezone))) / 86_400_000)
+    return night.price_minor && discount ? changeNightPrice(night.price_minor, -discount) : night.price_minor
+  }))
+  const guestPrice = guestPrices.size === 1 ? [...guestPrices][0]! : undefined
   return finishCatalogDocument(event, {
     ...page, title: dates, title_to: screen('dates'), lead: undefined, fields: [], back_to: route, compact_sheet: true, row_style: 'tiles',
     // A stay on the nights selected, at their home, when they are all free and follow one another: Add stay opens with both filled in.
@@ -299,7 +301,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     rows: [
       availability,
       // A price describes free nights: a selection of booked nights alone has none.
-      ...(free.length ? [{ id: 'night-price', label: t('price_per_night'), ...(discount ? { value: formatMinorAmount(changeNightPrice(price!, -discount), currency, locale, 'compact'), struck_value: priceLabel } : { value: priceLabel }), ...(prices && editable ? { to: screen('price') } : {}) }] : []),
+      ...(free.length ? [{ id: 'night-price', label: t('price_per_night'), value: priceText(guestPrice), ...(guestPrice !== undefined && price !== undefined && guestPrice !== price ? { struck_value: priceText(price) } : {}), ...(prices && editable ? { to: screen('price') } : {}) }] : []),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), icon: 'i-lucide-plus', to: screen('custom') }] : []),
       ...[...new Set(chosen.flatMap(({ night }) => night.connected_calendar ? [night.connected_calendar.name] : []))].map((name, index) => ({
         id: `connected-calendar:${index}`, label: name ? t('blocked_by_connected_calendar', { value_1: name }) : t('blocked_by_a_connected_calendar'),

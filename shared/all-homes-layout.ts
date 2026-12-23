@@ -371,7 +371,7 @@ export function allHomesColumns(firstDay: string, count: number, format: ReturnT
   })
 }
 
-export function nightWords(night: CalendarNight | undefined, price: string | undefined, minimumNights: number, labels: HomeCalendarViewport['labels']) {
+export function nightWords(night: CalendarNight | undefined, price: string | undefined, minimumNights: number | undefined, labels: HomeCalendarViewport['labels']) {
   const blocked = night?.closed || night?.available === false
   const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== minimumNights
     ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined

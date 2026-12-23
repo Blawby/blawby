@@ -2944,7 +2944,7 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   page.on('request', countRead)
   await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
   const nights = page.locator('#dashboard-panel-stay-nights')
-  const title = formatCalendarRange(night.date, night.date, 'en', today)
+  const title = formatCalendarRange(night.date, night.date, 'en', localDateAt(new Date(), calendar.homes[0]!.home.timezone))
   await expect(nights.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect.poll(() => nightReads.map(url => url.searchParams.get('concern'))).toEqual([null, 'price', 'minimum'])
   page.off('request', countRead)

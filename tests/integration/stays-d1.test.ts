@@ -2766,8 +2766,8 @@ test('standing stay restrictions survive a calendar save and use the home’s we
       `Current guest total before taxes · ${formatMinorAmount(guestQuote.total_minor, 'USD', 'en', 'omit_whole_fraction')}`)
 
     // The selected nights' price is what a guest booking now pays, beside the price its discount lowers.
-    const nightPrice = async () => {
-      const response = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: ORG, product_ids: JSON.stringify([cabin.id]), from: monday, to: tuesday }))
+    const nightPrice = async (to = tuesday) => {
+      const response = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: ORG, product_ids: JSON.stringify([cabin.id]), from: monday, to }))
       assert.equal(response.status, 200, await response.clone().text())
       const { rows } = catalogScreenDocumentSchema.parse(await response.json())
       const { value, struck_value } = rows.find(row => row.id === 'night-price')!
@@ -2778,6 +2778,8 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     assert.deepEqual(await nightPrice(), { value: shown(nightly), struck_value: undefined })
     await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { pricing_rules: [{ rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 3, price_change: 10 }] } })
     assert.deepEqual(await nightPrice(), { value: shown(nightly * 0.9), struck_value: shown(nightly) })
+    // Nights either side of the discount's reach have one saved price and two a guest pays.
+    assert.deepEqual(await nightPrice('2027-08-20'), { value: 'Mixed prices', struck_value: undefined })
     await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { pricing_rules: [] } })
 
     // Add stay fills in the selected nights only where each of them can be stayed: a night already reserved is not offered again.
@@ -2924,6 +2926,19 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.deepEqual(parts(grid.drawn), expected)
     // The window's bookings keep one row per stay, at the home it is at, for the released apps.
     assert.deepEqual(parts(grid.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
+    // A cleaner reads the stay's part at each home they clean, whether or not it is the home the guest is at now, and none at another.
+    await db.prepare("UPDATE member SET role = 'cleaner' WHERE organizationId = ? AND userId = ?").bind(ORG, OUTSIDER).run()
+    const cleans = async (...homes: string[]) => {
+      await db.prepare('DELETE FROM listing_message_members WHERE organization_id = ?').bind(ORG).run()
+      for (const listing of homes) await db.prepare(`INSERT INTO listing_message_members (organization_id, listing_id, member_id, access)
+        SELECT organizationId, ?, id, 'tasks' FROM member WHERE organizationId = ? AND userId = ?`).bind(listing, ORG, OUTSIDER).run()
+      const pages = await Promise.all([{ page: { size: 10 } }, {}].map(page => calendarPage(db, { ...window, productId: null, ...page }, OUTSIDER)))
+      return pages.map(({ drawn }) => parts(drawn))
+    }
+    assert.deepEqual(await cleans(cabin.id), [[expected[0]], [expected[0]]])
+    assert.deepEqual(await cleans(lake.id), [[expected[1]], [expected[1]]])
+    assert.deepEqual(await cleans(cabin.id, lake.id), [expected, expected])
+    assert.deepEqual(await cleans(pond.id), [[], []])
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.
     assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
     // Today, the stay is one card: the guest moves from the cabin to the lake.

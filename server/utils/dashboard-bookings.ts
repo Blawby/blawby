@@ -411,9 +411,9 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
         image_url: ownerPicturesFromRows(input.organizationId, 'product', [record.product_id], JSON.parse(product_pictures) as unknown[], false).get(record.product_id)?.imageUrl ?? null,
         booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
         status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
-        // The web opens the guest's thread for a cleaner, who has no reservation page; the released apps open the turnover.
-        to: input.native ? bookingEditorPath(input.slug, record.id) : record.viewer_can_read_details || !record.viewer_seated ? calendarReservationPath(input.slug, record.id)
-          : bookingConversationOrRecordPath(input.slug, record.id, record.conversation_id),
+        // The web opens the guest's thread for a cleaner, who has no reservation page, and nothing for one outside the thread; the released apps open the turnover.
+        ...(input.native ? { to: bookingEditorPath(input.slug, record.id) } : record.viewer_can_read_details ? { to: calendarReservationPath(input.slug, record.id) }
+          : record.viewer_seated ? { to: bookingConversationOrRecordPath(input.slug, record.id, record.conversation_id) } : {}),
         location_title: record.location_title,
         // A member who looks after a home reads its guest by first name, as its turnover does.
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
@@ -498,7 +498,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
       ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
     const locale = applicationLocale(event)
-    // The released app opens only the native screens these addresses name.
+    // The released app opens only the native screens these addresses name, and its decoder requires each home's and night's minimum.
     const native = releasedApp(event)
     const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
     const homes = calendar.homes.map(({ home, nights, status, website_published, can_edit_nights }) => {
@@ -509,8 +509,9 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams(place)}`
       const to = native ? route + '&month=' + (shown.anchor ?? shown.from).slice(0, 7) : access.manage && !access.operationalOnly ? calendarSettingsLink(slug, place, '/stay').to : undefined
       return {
-        home: prices ? home : { ...home, base_price_minor: null, calendar_rules: null }, ...(prices && (status !== 'listed' || !website_published) ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
-        nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(prices ? night : { ...night, price_minor: null }, locale)), ...(to ? { to } : {}),
+        home: prices ? home : { ...home, base_price_minor: null, calendar_rules: null, ...(native ? {} : { min_nights: undefined }) }, ...(prices && (status !== 'listed' || !website_published) ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
+        nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => prices ? dashboardCalendarNight(night, locale)
+          : { ...dashboardCalendarNight({ ...night, price_minor: null, max_stay: null, minimum_gap: undefined }, locale), ...(native ? {} : { min_stay_arrival: undefined }) }), ...(to ? { to } : {}),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
           to: native ? route : `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,

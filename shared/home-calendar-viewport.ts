@@ -56,7 +56,9 @@ export const homeCalendarViewportSchema = z.object({
 export const homeCalendarBookingSearchSchema = z.object({
   bookings: z.array(z.object({
     booking_id: z.string().check(z.minLength(1)), product_id: z.string().check(z.minLength(1)), unit: z.enum(['nights', 'slot']), guest_name: z.nullable(z.string()),
-    product_name: z.string(), status: z.string(), status_label: z.nullable(z.string()), day: calendarDate, to: path,
+    product_name: z.string(), status: z.string(), status_label: z.nullable(z.string()), day: calendarDate,
+    /** Absent where the viewer may open neither the reservation nor its conversation. */
+    to: z.optional(path),
     /** A stay's checkout day: its card names the nights from `day` to this one. */
     end_day: z.optional(calendarDate),
     /** What was booked's own picture, the home of a stay; null where it has none. */
@@ -67,7 +69,9 @@ export const homeCalendarBookingSearchSchema = z.object({
 
 const calendarHome = z.object({
   product_id: z.string().check(z.minLength(1)), name: z.string(), internal_name: z.string(), timezone: z.string().check(z.minLength(1)),
-  currency: z.string().check(z.regex(/^[A-Z]{3}$/)), base_price_minor: z.nullable(amount), min_nights: positive,
+  currency: z.string().check(z.regex(/^[A-Z]{3}$/)), base_price_minor: z.nullable(amount),
+  /** Absent for a cleaner, who reads no booking rules. */
+  min_nights: z.optional(positive),
   address: z.nullable(z.object({ address: z.string(), city: z.nullable(z.string()) })),
   photos: z.array(z.object({ url: z.string(), alt_text: z.nullable(z.string()) })),
 })
@@ -75,7 +79,7 @@ const calendarHome = z.object({
 const calendarNight = z.object({
   sibling_closure: z.optional(z.nullable(z.object({ product_id: z.nullable(z.string()), internal_name: z.nullable(z.string()), booking_id: z.nullable(z.string()), code: z.enum(['booked', 'blocked']), reason: z.optional(z.string()) }))),
   date: calendarDate, available: z.boolean(), booking_id: z.nullable(z.string()), closed: z.boolean(),
-  price_minor: z.nullable(amount), min_stay_arrival: positive, max_stay: z.nullable(positive),
+  price_minor: z.nullable(amount), min_stay_arrival: z.optional(positive), max_stay: z.nullable(positive),
   closed_to_arrival: z.boolean(), closed_to_departure: z.boolean(), source: z.nullable(z.enum(['host', 'import'])),
   channel: z.nullable(z.object({ state: z.enum(['pending', 'pushed', 'needs_review']), detail: z.nullable(z.string()) })),
   minimum_gap: z.optional(z.object({ from: calendarDate, to: calendarDate, detail: z.string() })),

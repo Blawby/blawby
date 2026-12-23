@@ -215,6 +215,8 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
   expect(calendar.homes.map(({ home }) => home.internal_name)).toEqual(['Cabin 01', 'Cabin 42'])
   expect(calendar.homes.map(({ home, night_editor }) => [home.base_price_minor, night_editor])).toEqual([[null, undefined], [null, undefined]])
   expect([...new Set(calendar.homes.flatMap(({ nights }) => nights.map(night => night.price_minor)))]).toEqual([null])
+  expect(calendar.homes.map(({ home }) => home.min_nights)).toEqual([undefined, undefined])
+  expect(calendar.homes.flatMap(({ nights }) => nights).filter(night => night.min_stay_arrival !== undefined || night.max_stay !== null || night.minimum_gap)).toEqual([])
   expect([grid.add_stay_to, grid.settings_to]).toEqual([undefined, undefined])
   const thread = expect.stringMatching(new RegExp(`^/dashboard/${workspace.slug}/messages/[^/]+$`))
   const leaving = calendar.bookings.filter(stay => stay.check_out_date === turnover), arriving = calendar.bookings.filter(stay => stay.check_in_date === turnover)

@@ -162,7 +162,7 @@ const nightId = (id: string, date: string) => 'night-' + id + '-' + date
 const homeKey = (row: CalendarRow) => row.home.product_id
 
 type NightProps = Pick<RowProps, 'nightsStyle' | 'colors' | 'labels' | 'press' | 'drag' | 'keyDown'> & {
-  homeId: string; homeName: string; minNights: number
+  homeId: string; homeName: string; minNights: number | undefined
   night: ReturnType<CalendarRow['nights']['get']>; covered: boolean
   date: string; label: string; today: boolean; active: boolean
   /** Where the departing stay's bar ends within this cell. */
@@ -926,7 +926,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}
       query={searchQuery} revision={revision} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
       fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
-      open={booking => { void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
+      open={booking => { if (booking.to) void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
     <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
       if (box.width !== layout.width || box.height !== layout.height) {
         setColumn(liveColumn.current)

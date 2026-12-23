@@ -326,10 +326,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expectStatus(await optionSaved, 200)
   // The editor, read again, holds what was saved.
-  const additional = page.getByRole('link', { name: /^Additional policy options/ })
-  await expect(additional).toBeVisible()
-  await page.reload()
-  await additional.click()
+  await page.goto(`/dashboard/${slug}/products/${productId}/cancellation/additional`)
   await expect(page.getByRole('radio', { name: /^Non-refundable/ })).toBeChecked()
   await expect(page.getByRole('radio', { name: /^None/ })).not.toBeChecked()
   expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe(true)

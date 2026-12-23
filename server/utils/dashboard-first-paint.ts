@@ -108,7 +108,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
 
     const documents: Record<string, unknown> = {}
     const read = async (panes: DashboardLevel[]) => {
-      const fresh = panes.filter(level => readsOnArrival(level) && !(level.documentPath in documents))
+      const fresh = panes.filter(level => readsOnArrival(event, level) && !(level.documentPath in documents))
       // Each document's read is a phase of the request's timing, named by its endpoint.
       const values = await readTogether(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
       fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
@@ -190,14 +190,14 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string,
   const desktop = desktopDashboardRequest(event)
   // An account screen drawn over this workspace (its Menu's businesses) rides in the same batch, read for the page's reader.
   const accounts = arrivalLevels(resolveDashboardLevels(url), desktop).flatMap(level => {
-    const pane = readsOnArrival(level) && !memberPaneOf(event, level) ? accountPaneOf(event, level) : undefined
+    const pane = readsOnArrival(event, level) && !memberPaneOf(event, level) ? accountPaneOf(event, level) : undefined
     return pane ? [{ path: level.documentPath, pane, plan: pane.prepare(user) }] : []
   })
   const panesAt = (at: string) => {
     const levels = arrivalLevels(resolveDashboardLevels(at), desktop)
     const opened = levels.at(-1)
     return levels.flatMap(level => {
-      const pane = readsOnArrival(level) || level.org !== null && level.thirdPane ? memberPaneOf(event, level, opened) : undefined
+      const pane = readsOnArrival(event, level) || level.org !== null && level.thirdPane ? memberPaneOf(event, level, opened) : undefined
       return pane && pane.slug === slug ? [{ level, pane }] : []
     })
   }
@@ -262,7 +262,8 @@ export async function readTogether(reads: Array<Promise<unknown>>): Promise<unkn
   if (refused) throw refused.refused
   return outcomes.map(outcome => 'value' in outcome ? outcome.value : undefined)
 }
-const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane) && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
+/** Message times are said in the reader's zone, so Messages is drawn on arrival once the request names it (viewerTimeZone), as the personal agenda is; before that the shell reads it, naming the zone. */
+const readsOnArrival = (event: H3Event, level: DashboardLevel) => !(level.org !== null && level.thirdPane) && (viewerTimeZone(event) !== null || !level.documentPath.startsWith('/api/messages')) && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
 
 /** A screen of the reader's own account whose statements the account page's batch can carry: its settings, calendar, Today and businesses. */
 function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | undefined {
@@ -316,7 +317,7 @@ function readAccountShell(event: H3Event) {
 export function prepareAccountPage(event: H3Event, url: string) {
   const desktop = desktopDashboardRequest(event)
   const panesAt = (at: string) => arrivalLevels(resolveDashboardLevels(at), desktop).flatMap(level => {
-    const pane = readsOnArrival(level) ? accountPaneOf(event, level) : undefined
+    const pane = readsOnArrival(event, level) ? accountPaneOf(event, level) : undefined
     return pane ? [{ path: level.documentPath, pane }] : []
   })
   const drawn = panesAt(url)

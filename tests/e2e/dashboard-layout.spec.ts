@@ -12,7 +12,7 @@ import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../sha
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
-import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
+import { addLocalDays, calendarDayOffset, VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, formatCalendarRange, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
@@ -1011,6 +1011,13 @@ test('Messages keep one row layout for every kind at 375 px', async ({ page, bas
     expect((await row.locator('[data-testid^="inbox-time:"]').boundingBox())!.x).toBeGreaterThan((await title.boundingBox())!.x)
   }
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-messages-375.png') })
+  // A browser's first visit, before its cookie names the reader's zone, says the times every later visit does.
+  const times = () => page.locator('[data-testid^="inbox-time:"]').allTextContents()
+  const first = await times()
+  await expect.poll(async () => (await page.context().cookies()).some(cookie => cookie.name === VIEWER_TIMEZONE_COOKIE)).toBe(true)
+  await page.reload()
+  await expect(rows.first()).toBeVisible()
+  expect(await times()).toEqual(first)
   await rows.first().locator('[data-testid^="inbox-open:"]').click()
   await expect(page.getByTestId('conversation-header')).toBeVisible()
   const bubble = page.locator('[data-testid^="conversation-bubble:"]').first()
@@ -3840,6 +3847,8 @@ test.describe('dashboard pane hierarchy', () => {
     await page.setViewportSize(EVIDENCE_PHONE)
     // Past conversations is a page under Messages: its Back returns to the inbox.
     await open(page, messages)
+    await expect(page.locator('[data-testid^="inbox-open:"]').first()).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('messages-inbox-375.png') })
     await page.getByText('Past conversations', { exact: true }).click()
     await expect(page).toHaveURL(`${messages}/past`)
     // A covered pane stays mounted under the one drawn over it, so each Back is the one of the pane in front.
@@ -3852,7 +3861,7 @@ test.describe('dashboard pane hierarchy', () => {
     const panel = page.getByRole('dialog', { name: 'Messaging settings', exact: true })
     await expect(panel.getByText('Blocked guests', { exact: true })).toBeInViewport({ ratio: 1 })
     await expect(panel.getByText(/^(Manage quick replies|Suggested replies|Past conversations|Sent and upcoming|Blocked guests)$/)).toHaveText(['Manage quick replies', 'Suggested replies', 'Past conversations', 'Sent and upcoming', 'Blocked guests'])
-    await page.screenshot({ path: testInfo.outputPath('messaging-settings-panel-375.png') })
+    await page.screenshot({ path: testInfo.outputPath('messages-settings-375.png') })
     await panel.getByTestId('dashboard-navbar-close').click()
     await expect(page).toHaveURL(messages)
     // The settings keep the inbox's filter behind them and give it back.
@@ -3868,6 +3877,8 @@ test.describe('dashboard pane hierarchy', () => {
       await open(page, `${settings}?unread=1`)
       await panel.getByText(name, { exact: true }).click()
       await expect(page).toHaveURL(`${messages}/${url}`)
+      await expect(back(id)).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: testInfo.outputPath(`messages-from-settings-${id}-375.png`) })
       await back(id).click()
       await expect(page).toHaveURL(`${settings}?unread=1`)
     }
@@ -3880,8 +3891,11 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page).toHaveURL(url => url.pathname.startsWith(second))
     await page.getByLabel('Messaging settings', { exact: true }).click()
     await expect(page).toHaveURL(settings)
+    await expect(page.locator('#dashboard-panel-messaging-settings').getByText('Blocked guests', { exact: true })).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: testInfo.outputPath('messages-settings-1440.png') })
     await page.locator('#dashboard-panel-messaging-settings').getByTestId('dashboard-navbar-close').click()
     await expect(page).toHaveURL(url => url.pathname.startsWith(second))
+    await page.screenshot({ path: testInfo.outputPath('messages-settings-closed-1440.png') })
     await page.setViewportSize(EVIDENCE_PHONE)
     // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
     await open(page, settings)
@@ -3896,13 +3910,14 @@ test.describe('dashboard pane hierarchy', () => {
     // The variables a message can carry read as labels, each capitalised.
     await page.getByRole('button', { name: 'Add details', exact: true }).click()
     const details = page.getByRole('dialog', { name: 'Add details', exact: true })
-    await expect(details.getByRole('button', { name: 'Nights', exact: true })).toBeVisible()
+    await expect(details.getByRole('button', { name: 'Nights', exact: true })).toBeInViewport({ ratio: 1 })
     await expect(details.getByRole('button', { name: 'nights', exact: true })).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath('calendar-row-02-message-variables-375.png') })
     await details.getByRole('button', { name: 'Close', exact: true }).click()
     const title = 'Arrival timing'
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Your {{nights}} nights arrival details are ready.')
+    await page.screenshot({ path: testInfo.outputPath('messages-edit-template-375.png') })
     await page.getByRole('button', { name: 'Next', exact: true }).click()
     const review = (row: string) => page.getByTestId(`review-${row}`)
     const edit = (label: string) => page.getByRole('button', { name: `Edit, ${label}`, exact: true })
@@ -3911,6 +3926,7 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(review('channels')).toContainText('All channels')
     await expect(review('schedule')).toContainText('Not scheduled')
     await expect(edit('Choose homes')).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('messages-review-unscheduled-375.png') })
     await edit('Scheduled for').click()
     await expect(page.getByRole('radio', { name: '5 minutes after a guest books', exact: true })).toBeInViewport()
     await expect(page.getByRole('radio', { name: 'Custom time', exact: true })).toBeInViewport()
@@ -3936,8 +3952,11 @@ test.describe('dashboard pane hierarchy', () => {
     await homes.getByRole('button', { name: 'Select none', exact: true }).click()
     await homes.getByRole('textbox', { name: 'Search homes', exact: true }).fill(offering.label)
     await homes.getByRole('checkbox', { name: offering.label, exact: true }).click()
+    await page.screenshot({ path: testInfo.outputPath('messages-choose-homes-375.png') })
     await homes.getByRole('button', { name: 'Apply', exact: true }).click()
+    await expect(homes).toBeHidden()
     await expect(review('offerings').getByText('1 selected', { exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('messages-review-375.png') })
     await page.getByTestId('catalog-save').click()
     await expect(page).toHaveURL(path)
     const response = await page.request.get(api)
@@ -3957,6 +3976,10 @@ test.describe('dashboard pane hierarchy', () => {
     // Only when it is sent is in the success ink.
     await expect(page.getByTestId(`quick-reply-schedule:${created.id}:when`)).toHaveText('Scheduled · 1 day before check-in at 10:00 AM')
     await expect(page.getByTestId(`quick-reply-schedule:${created.id}:when`)).toHaveCSS('color', 'rgb(21, 128, 61)')
+    await page.setViewportSize(WIDE)
+    await expect(page.getByTestId('quick-reply-new')).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: testInfo.outputPath('messages-quick-replies-1440.png') })
+    await page.setViewportSize(EVIDENCE_PHONE)
     await writeFile(testInfo.outputPath('calendar-saved-message-quick-document.json'), JSON.stringify(quickList))
     const nativePage = await page.request.get(api)
     expect(nativePage.status()).toBe(200)
@@ -4001,6 +4024,7 @@ test.describe('dashboard pane hierarchy', () => {
       // Saved from Messaging settings' list, the editor returns to that list, whose Back is Messaging settings.
       await expect(page).toHaveURL(path)
       await expect(page.getByTestId(`quick-reply-schedule:${created.id}`)).toHaveText(`${offerings.length} homes · Not scheduled`)
+      await page.screenshot({ path: testInfo.outputPath('messages-quick-replies-unscheduled-375.png') })
       await back('quick-replies').click()
       await expect(page).toHaveURL(settings)
       const unscheduled = await page.request.get(api + '&kind=quick_reply')
@@ -4190,6 +4214,7 @@ test.describe('dashboard pane hierarchy', () => {
       await edit('Booking channels').click()
       const channels = page.getByRole('dialog', { name: 'Booking channels', exact: true })
       await channels.getByRole('checkbox', { name: 'Direct', exact: true }).click()
+      await page.screenshot({ path: testInfo.outputPath('messages-booking-channels-390.png') })
       await channels.getByRole('button', { name: 'Apply', exact: true }).click()
       await expect(reviewing.getByTestId('review-channels').getByText('Direct', { exact: true })).toBeVisible()
       await reviewing.getByTestId('catalog-save').click()
@@ -4754,6 +4779,13 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   await page.getByTestId('inbox-filter-team').click()
   await expect(page).toHaveURL(`/dashboard/${tenant.slug}/messages?kind=team`)
   await expect(unread).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('messages-team-375.png') })
+  // A clean's conversation says who is in it, and who can be added.
+  await page.getByTestId('inbox-filter-jobs').click()
+  await unread.click()
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  await expect(page.getByTestId('conversation-details')).toBeInViewport()
+  await page.screenshot({ path: testInfo.outputPath('messages-details-375.png') })
 })
 
 test('a failed check-in send has the same reason in Today and its thread, where the host can refresh it', async ({ page, baseURL }, testInfo) => {

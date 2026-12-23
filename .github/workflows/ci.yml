@@ -128,6 +128,7 @@ jobs:
             test-results/**/account-setup-*-375.png
             test-results/**/website-*-375.png
             test-results/**/inbox-desktop.png
+            test-results/**/messages-*.png
             test-results/**/today-*.png
             test-results/**/calendar-*.png
             test-results/**/calendar-saved-message-*.json

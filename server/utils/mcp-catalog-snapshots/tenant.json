@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b76de9905e1773274376744a09be4134c780c1da6badf980a85d12ed07ac99bb",
-  "documentationFingerprint": "sha256:7ef2121369b8cadf2f01963823573fec76cc0cdbd5e302e0dda9cbb55765dd3e",
+  "fingerprint": "sha256:e61a2224d2bbe6db826825cf2c1d04300627afa105eec0028d22c04436cd5d9a",
+  "documentationFingerprint": "sha256:dfe1c012f63241e7d643f4eab23449b064eb6c4d980b80eef8d5c463288b08e5",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -56108,7 +56108,7 @@
     {
       "name": "get_home_team",
       "title": "Get home team",
-      "description": "Read a home’s team: members, roles, access, cleaners in order, and the host.",
+      "description": "Read a home’s team: members, roles, access, cleaners in order, and the host. product_ids: up to 50 homes, as teams.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -56121,11 +56121,20 @@
           "product_id": {
             "minLength": 1,
             "type": "string"
+          },
+          "product_ids": {
+            "description": "Instead of product_id.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
           }
         },
-        "required": [
-          "product_id"
-        ],
+        "required": [],
         "type": "object"
       },
       "outputSchema": {
@@ -56205,11 +56214,85 @@
               "offer_cleans_on_decline"
             ],
             "type": "object"
+          },
+          "teams": {
+            "items": {
+              "properties": {
+                "cleaner_ids": {
+                  "description": "The home’s cleaners, first first.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "host": {
+                  "properties": {
+                    "member_id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "member_id",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "members": {
+                  "items": {
+                    "properties": {
+                      "access": {
+                        "type": "string"
+                      },
+                      "cleaner": {
+                        "type": "boolean"
+                      },
+                      "member_id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "member_id",
+                      "name",
+                      "role",
+                      "access",
+                      "cleaner"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "offer_cleans_on_decline": {
+                  "type": "boolean"
+                },
+                "offer_cleans_to_all": {
+                  "type": "boolean"
+                },
+                "product_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "product_id",
+                "host",
+                "members",
+                "cleaner_ids",
+                "offer_cleans_to_all",
+                "offer_cleans_on_decline"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
-        "required": [
-          "team"
-        ],
         "type": "object"
       },
       "annotations": {

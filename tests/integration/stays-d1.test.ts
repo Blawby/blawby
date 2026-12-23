@@ -2465,7 +2465,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.deepEqual(await listed(), [['Priya Nair', 'Lodge']])
     // The refund form says how much can go back and what it costs, and asks who paid by name.
     const form = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'refund', { payment: 'family-paid' }))
-    assert.deepEqual([form.lead, form.fields.find(field => field.key === 'note')?.hint], ['Up to $450.00 can be refunded. It comes from your Stripe balance; Blawby Payments fees aren’t returned.', 'Priya Nair will see this'])
+    assert.deepEqual([form.lead, form.fields.find(field => field.key === 'note')?.hint], ['Up to $450.00 can be refunded. It comes from your Stripe balance; Blawby Payments fees aren’t returned.', 'Priya will see this'])
     // Two months of rent on one lease with no last month read as two different payments wherever money is listed or given back.
     const villa = await home(db, env, { name: 'Villa', location: 'lake-site' })
     const [first, second, third, end] = [1, 2, 3, 4].map(ahead => { const day = new Date(`${date(0).slice(0, 7)}-01T00:00:00Z`); day.setUTCMonth(day.getUTCMonth() + ahead); return day.toISOString().slice(0, 10) }) as [string, string, string, string]

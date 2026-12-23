@@ -719,7 +719,8 @@ state.
 
 Read the Airbnb page before drawing anything: open the real screen in the
 owner's logged-in browser and mirror its sections, headings, rows, labels and
-card shapes. Earnings is Performance, Upcoming, Paid, Reports. Payouts is How
+card shapes. Earnings is the Performance month card, Payments to collect, one
+Payouts row and Reports; Stripe's dashboard lists the payouts. Payouts is How
 you get paid, Add payout method and Need help?. When Airbnb has no equivalent,
 say so in a comment and build the smallest honest screen.
 

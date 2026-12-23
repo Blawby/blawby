@@ -1,3 +1,5 @@
+import type { H3Event } from 'nitro'
+
 export const ANDROID_PACKAGE_NAME = 'com.blawby.app'
 
 // The Blawby iOS app's version, as it sends it in X-Blawby-App-Version:
@@ -14,4 +16,10 @@ export function parseAppVersion(value: string): number[] | null {
 export function compareAppVersions(a: number[], b: number[]): number {
   for (let index = 0; index < 6; index++) if (a[index] !== b[index]) return a[index]! - b[index]!
   return 0
+}
+
+/** Older iOS decoders require availability to equal the inverse of occupancy and manual closure. */
+export function calendarShowsBookingWindow(event: H3Event): boolean {
+  const version = event.context.iosAppVersion as number[] | undefined
+  return version === undefined || compareAppVersions(version, [1, 9, 8, 76, 0, 0]) >= 0
 }

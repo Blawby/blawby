@@ -1,3 +1,4 @@
+import { calendarShowsBookingWindow } from '~/server/utils/app-version'
 import { isCurrencyCode } from '~/shared/currencies'
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow } from '~/shared/home-calendar-viewport'
@@ -340,7 +341,7 @@ async function dashboardPlacesCalendar(event: H3Event, window: BookingWindow, or
 async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { coverPhotoOnly: boolean }, orgSlug?: string, includeHomes = false) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null,
+  const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null, showBookingWindow: calendarShowsBookingWindow(event),
     cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights' })
   const context = includeHomes ? prepareStayHomesDocument(plan.homes) : null
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
@@ -520,7 +521,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
       settings_label: locale === 'en' ? calendarPresentation.settings_label : text('settings') },
     labels: {
       previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
-      available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'),
+      available: text('available'), unavailable: text('unavailable'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'),
       cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
       empty: text('nothing_scheduled'), no_price: text('no_price'), select_nights: text('select_nights'),
       search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),

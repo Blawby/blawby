@@ -5,7 +5,7 @@ import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, STAY_STANDARD_FEE_TYPE
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { createStayHome, importStayNights, placeStayHomePhotosFirst, readStayHome, stayHomeInput, syncStayCalendar, updateStayHome, type StayAccess } from '~/server/domain/stays'
+import { AIRBNB_CLOSED_WINDOW_MESSAGE, createStayHome, importStayNights, placeStayHomePhotosFirst, readStayHome, stayHomeInput, syncStayCalendar, updateStayHome, type StayAccess } from '~/server/domain/stays'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
 import { assertRoleAllows, memberAccessPrincipal, resolveOrganizationMembership } from '~/server/utils/member-access'
@@ -850,6 +850,8 @@ export class ChannexConnection {
     if (stage < IMPORT_STAGES.indexOf('draft')) fail(409, 'IMPORT_IN_PROGRESS', 'Finish importing this listing before activating it.')
     await this.requireChannelSync()
     await requireHomeCapacity(this.env, this.db, this.organizationId, productId)
+    const home = await readStayHome(this.db, this.manager(), productId)
+    if (home.calendar_rules?.max_days_notice === 0) fail(422, 'AIRBNB_UNSUPPORTED_VALUE', AIRBNB_CLOSED_WINDOW_MESSAGE, { field: 'calendar_rules.max_days_notice' })
     const result = await execute(this.db, "UPDATE product_airbnb_listings SET import_stage = 'mapping', updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'draft'", [now(), this.organizationId, listingId])
     if (!result.meta.changes) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
     return { product_id: productId, stage: 'mapping', waiting: false }
@@ -1207,17 +1209,6 @@ export class ChannexConnection {
     if (!mapping || mapping.enabled !== 1 || !mapping.property_id) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before importing conversations')
     await installChannexMessages(channexAccount(this.env, mapping.property_id), mapping.property_id)
     return backfillChannexMessages(this.db, this.env, mapping.property_id, this.organizationId)
-  }
-
-  /** Resend a connected home's calendar without changing its Airbnb mapping or Messages installation. */
-  async syncFullCalendar(productId: string): Promise<{ product_id: string; channel_push: SuccessfulChannelPush }> {
-    await this.requireChannelSync()
-    const mapping = await queryFirst<MappingRow>(this.db, "SELECT * FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
-    if (!mapping) fail(404, 'IMPORT_NOT_FOUND', 'Listing import not found')
-    if (mapping.import_stage !== 'complete' || mapping.enabled !== 1) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Finish connecting this home before syncing its full calendar.')
-    for (const field of ['property_id', 'room_type_id', 'rate_plan_id'] as const) string(mapping[field], field)
-    const pushed = await this.deliverCalendar(mapping)
-    return { product_id: productId, channel_push: pushed }
   }
 
   private async listingMapping(listingId: string): Promise<MappingRow> {

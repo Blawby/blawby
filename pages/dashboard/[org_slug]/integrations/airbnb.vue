@@ -88,7 +88,6 @@ import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialo
 import OfferCard from '~/components/dashboard/OfferCard.vue'
 import { integrationDefinition, itemsApplyLabel, itemsCount } from '~/shared/integrations'
 import { IMPORT_STAGES, importStageTitle, isInterruptedStage, type ImportStage } from '~/shared/airbnb-import'
-import { isSuccessfulChannelPush, type SuccessfulChannelPush } from '~/shared/channel-push'
 import { offer } from '~/shared/offers'
 import { getErrorMessage } from '~/utils/errors'
 import { organizationRoles } from '~/utils/organization-access'
@@ -258,10 +257,6 @@ const needsDetails = (listing: AirbnbListing) => {
   return listing.review_required && known !== undefined && !entered.value[listing.id] && known.missing_fields.length > 0
 }
 
-const fullSyncProduct = (listing: AirbnbListing) => entitled.value && canManage.value
-  && listing.import.status === 'imported' && listing.import.stage === 'complete' && listing.import.syncing ? listing.import.product_id : null
-const fullSyncStatus = ref<{ id: string; status: IntegrationLeafItem['status']; note: string } | null>(null)
-
 const rows = computed<IntegrationLeafItem[]>(() => listings.value.map((listing) => {
   const job = jobOf(listing.id)
   const subtitle = [listing.city, listing.country_code].filter(Boolean).join(', ') || null
@@ -271,12 +266,10 @@ const rows = computed<IntegrationLeafItem[]>(() => listings.value.map((listing) 
     return { id: listing.id, title: listing.title, subtitle, status: 'pending', note, to }
   }
   const actions: NonNullable<IntegrationLeafItem['actions']> = []
-  if (fullSyncProduct(listing)) actions.push({ id: 'full_sync', label: t('cms_semantics.sync_full_calendar') })
   if (canManage.value && syncing(listing) && checked.value.includes(listing.id)) actions.push({ id: 'stop_sync', label: t('cms.stop_syncing'), variant: 'outline' })
   if (canManage.value && to && listing.import.status === 'imported' && listing.import.stage === 'draft') {
     actions.push({ id: 'booking_settings', label: t('cms.airbnb_listing_booking_settings'), to: `${to}/publication/availability`, variant: 'outline' })
   }
-  if (actions.some(action => action.id === 'full_sync') && fullSyncStatus.value?.id === listing.id) return { title: listing.title, subtitle, to, actions, ...fullSyncStatus.value }
   if (job?.status === 'failed') return { id: listing.id, title: listing.title, subtitle, status: 'attention', note: job.error!.message, to, actions }
   if (interrupted(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'attention', note: 'Setup didn’t finish · it finishes when you apply', to }
   if (needsDetails(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'not_syncing', note: null, actions: [{ id: 'add_details', label: t('cms.add_details') }] }
@@ -372,24 +365,7 @@ async function actOnListing(id: string, action: string) {
     checked.value = checked.value.filter(value => value !== id)
     return
   }
-  if (action !== 'full_sync') throw new Error(`Unsupported Airbnb listing action: ${action}`)
-  const productId = fullSyncProduct(listing)
-  if (!productId) return
-  applying.value = true
-  failure.value = ''
-  fullSyncStatus.value = { id, status: 'pending', note: 'Sending calendar…' }
-  try {
-    const { channel_push: channel } = await dashboardApi(`${api}/imports/${encodeURIComponent(productId)}/calendar`, {
-      method: 'POST',
-      validate: (value): value is { product_id: string; channel_push: SuccessfulChannelPush } =>
-        isRecord(value) && value.product_id === productId && value.channel_push !== null && isSuccessfulChannelPush(value.channel_push),
-    })
-    fullSyncStatus.value = { id, status: 'syncing', note: channel.state === 'pushed' ? 'Calendar sent to Channex.' : `Calendar sync queued. ${channel.detail}` }
-  } catch (cause) {
-    fullSyncStatus.value = { id, status: 'attention', note: getErrorMessage(cause, t('cms.could_not_sync_this_calendar')) }
-  } finally {
-    applying.value = false
-  }
+  throw new Error(`Unsupported Airbnb listing action: ${action}`)
 }
 
 /** Hands the change to Blawby, then follows its progress until nothing is waiting. */

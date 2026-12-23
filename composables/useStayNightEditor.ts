@@ -89,7 +89,7 @@ export function stayNightSource(api: ReturnType<typeof useDashboardApi>, signal:
   return {
     id: home => home.product_id,
     held: isBookedNight,
-    label: night => night.booking_id ? text('cms_metadata.stay.reserved') : night.closed ? text('cms_metadata.stay.blocked_by_you') : text('cms.available'),
+    label: night => night.booking_id ? text('cms_metadata.stay.reserved') : night.closed ? text('cms_metadata.stay.blocked_by_you') : night.available ? text('cms.available') : text('cms.unavailable'),
     heldExplanation: () => text('cms_metadata.stay.booked_nights_belong_to_their_reservations_open_the_stay_to_manage_it'),
     heldLine: booked => text('cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: booked.length }),
     async write(home, range, weekdays, patch) {

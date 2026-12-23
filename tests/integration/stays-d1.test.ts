@@ -680,6 +680,12 @@ test('the host sets nights apart from the defaults and resets them', { timeout: 
     await assert.rejects(quoteStay(db, ORG, policyHome, { check_in_date: '2026-12-01', check_out_date: '2026-12-06', adults: 1 }), code('STAY_MIN_NIGHTS'))
     assert.equal((await quoteStay(db, ORG, policyHome, { check_in_date: '2026-12-02', check_out_date: '2026-12-07', adults: 1 })).total_minor, 99_000)
     assert.equal((await quoteStay(db, ORG, policyHome, { check_in_date: '2026-12-03', check_out_date: '2026-12-05', adults: 1 })).total_minor, 41_000)
+    const homeWindow = { productId: cabin.id, from: future(30), to: future(32) }
+    await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { ...rules, max_days_notice: 30 } })
+    assert.deepEqual((await readHomeCalendar(db, manager, homeWindow)).nights.map(night => [night.available, night.closed]), [[true, false], [false, false]])
+    await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { ...rules, max_days_notice: 0 } })
+    assert.deepEqual((await readHomeCalendar(db, manager, homeWindow)).nights.map(night => [night.available, night.closed]), [[false, false], [false, false]])
+    await updateStayHome(env, db, manager, cabin.id, { calendar_rules: rules })
     const futureWeek = await readHomeCalendar(db, manager, { productId: cabin.id, from: future(501), to: future(508) })
     assert.equal(futureWeek.nights[0]!.date, future(501))
     assert.deepEqual(futureWeek.nights.map(night => [night.date, night.min_stay_arrival, night.price_minor]), Array.from({ length: 7 }, (_, offset) => {

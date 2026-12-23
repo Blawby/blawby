@@ -1482,7 +1482,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(page.getByTestId('catalog-readiness')).toBeVisible()
 
   // The cleaner's Done asks for towels for the guests arriving that day, not the home's baseline of four. Today's own arrival
-  // came at 01:00 and lapsed its clean, so the job opened here is a later stay whose next guests check in the day it ends.
+  // came at 00:00 and lapsed its clean, so the job opened here is a later stay whose next guests check in the day it ends.
   const empty = await call<{ checklist: { revision: string } }>('get_home_turnover_checklist', { product_id: productId })
   expect(empty.error).toBeNull()
   const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,

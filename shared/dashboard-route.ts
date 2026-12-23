@@ -10,6 +10,7 @@ import {
 } from './catalog-routes'
 import {
   inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, quickRepliesLink, quickReplyFormReference, scheduledMessagesLink,
+  conversationListEndpoint,
 } from './inbox-screen'
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
@@ -31,6 +32,8 @@ export interface RouteContext {
    * batch is planned from the URL alone, before the business is read. */
   /** The path of the whole URL this screen is a level of. */
   open?: string
+  /** The list each open conversation was opened from, by the conversation's path. */
+  lists?: ReadonlyMap<string, string>
 }
 
 const named = (template: string, params: RouteContext['params']) => template.replace(/:(\w+)/g, (_, name: string) => String(params[name]))
@@ -190,16 +193,25 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'website/inquiry-form/:question_id': { id: 'form-question', index: false },
 }
 
+/** A mailbox's list: beside a conversation, the one it was opened from, or, when it was opened by its address, the one that holds it. */
+function conversationList(context: RouteContext, slug: string, mailbox?: 'past'): DashboardRoute {
+  const filters = inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>), mailbox)
+  const segment = context.open?.startsWith(context.path + '/') ? context.open.slice(context.path.length + 1).split('/')[0]! : ''
+  const conversation = segment && match(organization, `/messages/${mailbox ? mailbox + '/' : ''}${segment}`)
+  if (!conversation || !conversation.entry.special || !('id' in conversation.entry.flags) || conversation.entry.flags.id !== CONVERSATION_LEVEL_ID) return layout(inboxScreenLink(slug, filters).document.endpoint, slug)
+  return layout(context.lists?.get(`${context.path}/${segment}`) ?? conversationListEndpoint(slug, conversation.params.conversation_id!, filters), slug)
+}
+
 /** The business routes whose documents come from a shared link builder rather than the screen table. */
 const SPECIAL = ([
   ['', (context, slug) => ({ screen: 'today', org: slug, documentPath: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today', org: slug }) })],
-  ['messages', (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
+  ['messages', (context, slug) => conversationList(context, slug)],
   ['messages/settings', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
   ['messages/settings/suggested-replies', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>)), 'suggested-replies').document.endpoint, slug)],
   ['messages/settings/quick-replies', (context, slug) => layout(quickRepliesLink(slug, { offset: Number(context.query.offset ?? 0), inbox: inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>)) }).document.endpoint, slug)],
   ['messages/settings/quick-replies/:template_id', (context, slug) => catalog(quickReplyFormReference(slug, context.params.template_id!, { fromSettings: inboxFilterQuery(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))) }).endpoint, slug)],
-  ...(['past', 'blocked'] as const).map(mailbox =>
-    [`messages/${mailbox}`, (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>), mailbox)).document.endpoint, slug)] satisfies [string, Special]),
+  ['messages/past', (context, slug) => conversationList(context, slug, 'past')],
+  ['messages/blocked', (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>), 'blocked')).document.endpoint, slug)],
   ...CONVERSATION_ROOTS.flatMap(([root, mailbox]) => {
     const under = (context: RouteContext) => ({ conversationId: context.params.conversation_id!, ...mailbox && { mailbox } })
     return [
@@ -356,13 +368,13 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
 }
 
 /** One URL's own screen, with how it is a pane. */
-function resolveScreen(url: string, open?: string): Resolved | undefined {
+function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']): Resolved | undefined {
   const target = new URL(url, 'https://dashboard.local')
   const [, scope, ...segments] = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   if (!scope || target.pathname.split('/')[1] !== 'dashboard') return undefined
   const rest = '/' + segments.join('/')
   const context: RouteContext = {
-    params: {}, query: Object.fromEntries(target.searchParams), path: target.pathname.replace(/\/+$/, ''), fullPath: target.pathname.replace(/\/+$/, '') + target.search, open,
+    params: {}, query: Object.fromEntries(target.searchParams), path: target.pathname.replace(/\/+$/, ''), fullPath: target.pathname.replace(/\/+$/, '') + target.search, open, lists,
   }
   // Website setup creates the organization and choosing one enters it, so neither has a workspace's tabs; both are account screens (shared/account-screen.ts).
   if (scope === 'onboarding' && rest === '/') return { route: { screen: 'catalog', org: null, documentPath: '/api/account/screen?' + new URLSearchParams({ path: '/dashboard/account/onboarding', ...context.query.returnTo ? { returnTo: context.query.returnTo } : {} }) }, flags: { id: 'website-onboarding', index: false, tabs: false } }
@@ -430,23 +442,23 @@ export interface DashboardLevel extends DashboardRoute, LevelFlags {
 /**
  * The one resolver of a dashboard URL to the chain of panes the dashboard draws, outermost first: every URL prefix that is a screen is a level, as the
  * nested route records were, and the URL itself is the last. The Expo renderer draws the levels on web and in the native apps, so a route the dashboard
- * reaches is a route the app reaches. Empty for a URL that is no dashboard screen.
+ * reaches is a route the app reaches. Empty for a URL that is no dashboard screen. `lists` keeps beside a conversation the list it was opened from.
  */
-export function resolveDashboardLevels(url: string): DashboardLevel[] {
-  try { return dashboardLevels(url) } catch (error) {
+export function resolveDashboardLevels(url: string, lists?: RouteContext['lists']): DashboardLevel[] {
+  try { return dashboardLevels(url, lists) } catch (error) {
     if (error instanceof URIError) return []
     throw error
   }
 }
 
-function dashboardLevels(url: string): DashboardLevel[] {
+function dashboardLevels(url: string, lists?: RouteContext['lists']): DashboardLevel[] {
   const target = new URL(url, 'https://dashboard.local')
   const segments = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   const levels: DashboardLevel[] = []
   // The scope's own root is a level only when it is the URL: Today is beside the other tabs, not above them.
   for (let length = segments.length; length >= Math.min(3, segments.length); length--) {
     const path = '/' + segments.slice(0, length).join('/')
-    const resolved = resolveScreen(path + target.search, target.pathname.replace(/\/+$/, ''))
+    const resolved = resolveScreen(path + target.search, target.pathname.replace(/\/+$/, ''), lists)
     if (!resolved) {
       if (length === segments.length) return []
       continue

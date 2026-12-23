@@ -12,7 +12,7 @@ import { messagePreview } from './attachments'
 import { conversationGuestName } from './inbox'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
-import type { GuestThreadSubmissionType, InboxRow, ListGuestThreadsOptions } from './types'
+import type { GuestThreadSubmissionType, InboxFilterKind, InboxRow, ListGuestThreadsOptions } from './types'
 import { messageTimes } from '~/shared/message-times'
 import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, jobNotice, jobTitle, type JobFacts, messageDayWords, providerInstant, stayWhen } from './presentation'
 import { formatCalendarRange } from '~/utils/timezone'
@@ -20,7 +20,8 @@ import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
 import { foldedTextSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { jobPostMatchSql, taskScopeSql, taskStatusLabelKey, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
-import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
 
 const REPLY_CHANNEL_SQL = "COALESCE((SELECT CASE ct.provider WHEN 'channex' THEN 'airbnb' ELSE ct.provider END FROM channel_threads ct WHERE ct.conversation_id = gt.id AND ct.organization_id = gt.organization_id), CASE WHEN EXISTS (SELECT 1 FROM bookings st WHERE st.id = gt.booking_id AND st.organization_id = gt.organization_id AND st.owner = 'channel') THEN 'airbnb' ELSE 'email' END)"
@@ -226,10 +227,20 @@ function renamedRepairWords(query: string, organizationId: string | { sql: strin
 }
 
 /** The list kinds: a guest's conversation, a support case, a job's, the team's own about anything else, or all the staff's, both of those. */
-function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {
+function kindWhere(kind: InboxFilterKind): string {
   if (kind === 'staff') return " AND gt.kind = 'team'"
   if (kind === 'team' || kind === 'job') return ` AND gt.kind = 'team' AND ${kind === 'job' ? '' : 'NOT '}${jobConversationSql('gt')}`
   return ` AND gt.kind IN ('contact', 'booking', 'session') AND ${kind === 'support' ? '' : 'NOT '}${SUPPORT_CONVERSATION_SQL('gt')}`
+}
+
+/** The filter of a workspace's list nobody has filtered: Guests for its owners and admins, All for everyone else. */
+export const defaultInboxFilter = (role: string) => isOrganizationWideRole(role) ? 'guests' : 'all'
+/** That filter in the reader's batch, or that of the conversation the list is beside, so the open conversation is in its list. */
+export function openingFilterQuery(conversationId?: string): BatchQuery {
+  const own = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role, workspaceManagementRoles)} THEN 'guests' ELSE 'all' END`
+  if (!conversationId) return { query: `SELECT ${own} AS filter` }
+  return { query: `SELECT COALESCE((SELECT CASE WHEN open.kind = 'team' THEN iif(${jobConversationSql('open')}, 'jobs', 'team') WHEN ${SUPPORT_CONVERSATION_SQL('open')} THEN 'support' ELSE 'guests' END
+    FROM conversations open WHERE open.id = ? AND open.organization_id = ${BATCH_VIEWER.organization}), ${own}) AS filter`, params: [conversationId] }
 }
 
 /**
@@ -255,7 +266,12 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   if (opts.locationId) { where += ' AND gt.location_id = ?'; params.push(opts.locationId) }
   if (opts.assignedMemberId) { where += ' AND EXISTS (SELECT 1 FROM product_booking_configs config WHERE config.organization_id = gt.organization_id AND config.product_id = op.product_id AND config.assigned_member_id = ?)' ; params.push(opts.assignedMemberId) }
   if (opts.type) where += threadTypeWhere(opts.type)
-  if (opts.kind) where += kindWhere(opts.kind)
+  if (typeof opts.kind === 'string') where += kindWhere(opts.kind)
+  else if (opts.kind) {
+    const kinds = [['guests', 'guest'], ['support', 'support'], ['team', 'team'], ['jobs', 'job']] as const
+    where += ` AND CASE (${opts.kind.filter.query}) WHEN 'all' THEN 1 ${kinds.map(([filter, kind]) => `WHEN '${filter}' THEN (1${kindWhere(kind)})`).join(' ')} END`
+    params.push(...(opts.kind.filter.params ?? []) as string[])
+  }
   // Search covers Current and Past (#2103): the mailbox narrows only a list nobody is searching. Blocked stays out of search.
   const searchUser = typeof opts.userId === 'string' ? `'${opts.userId.replaceAll("'", "''")}'` : opts.userId.sql
   const titled = opts.q && !opts.buyerAudience ? cleanTitleWords(opts.q, opts.locale ?? 'en', searchUser) : null

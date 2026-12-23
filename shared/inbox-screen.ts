@@ -60,6 +60,12 @@ export function inboxScreenLink(slug: string | null, values: InboxScreenQuery = 
   return { to: mailboxPath(slug) + mailbox + (query.size ? '?' + query : ''), document: { kind: 'layout', endpoint: '/api/messages?' + endpoint } }
 }
 
+/** The list beside a conversation whose address names no filter: the server chooses the conversation's own kind, so the open conversation is in it. */
+export function conversationListEndpoint(slug: string, conversationId: string, filters: InboxScreenQuery): string {
+  const { endpoint } = inboxScreenLink(slug, filters).document
+  return INBOX_FILTER_KEYS.some(key => key !== 'from_settings' && filters[key] !== undefined) ? endpoint : endpoint + '&' + new URLSearchParams({ conversation_id: conversationId })
+}
+
 /** A workspace's Messaging settings, or one of them, a panel over Messages: its address keeps the inbox's filters, so the list behind it and its Close do too. */
 export function messagingSettingsLink(slug: string, inbox: InboxScreenQuery = {}, setting?: 'suggested-replies'): DashboardDocumentLink {
   const filters = inboxFilterQuery(slug, inbox)

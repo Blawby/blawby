@@ -1,4 +1,4 @@
-import type { createDocuments } from './documents'
+import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { readRefused, useMessage } from '../catalog/ink'
@@ -177,6 +177,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
+    openRoute: action => { openingFrom(level, action.to); return host.openRoute(action) },
     formCommit: setFormCommit,
     formExit: setFormExit,
     heldDocument: store.held,
@@ -253,6 +254,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     if (target.split('?')[0] === level.path || !create && !opensBeside(target)) return
     const beside = resolveDashboardRoute(target)
     if (beside?.thirdPane) store.openBeside(beside.documentPath)
+    openingFrom(level, target)
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
   }, [target, mode])
   // Focus goes only to a pane on screen: the width decides which panes those are.

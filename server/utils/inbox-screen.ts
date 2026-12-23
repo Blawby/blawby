@@ -17,7 +17,7 @@ import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices, scheduleWords } from '~/server/utils/message-schedule-presentation'
 import { stayAccessFor } from '~/server/domain/stays'
-import { prepareInboxRead } from '~/server/domain/guest-threads/repository'
+import { defaultInboxFilter, openingFilterQuery, prepareInboxRead } from '~/server/domain/guest-threads/repository'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 import { type BatchQuery, executeBatch, withCte } from '~/server/db'
@@ -38,7 +38,7 @@ const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: 
 function decoded(segment: string, reason: string): string {
   try { return decodeURIComponent(segment) } catch (cause) { if (cause instanceof URIError) throw bad(reason); throw cause }
 }
-type Scope = { slug: string; vertical: string | null; /** Airbnb Support writes about stays; Blawby's own workspace is sent its help page's cases. */ has_support: boolean }
+type Scope = { slug: string; vertical: string | null; /** Airbnb Support writes about stays; Blawby's own workspace is sent its help page's cases. */ has_support: boolean; /** The filter chosen while the address names none. */ filter: string }
 type Link = Extract<Action, { kind: 'route' }>
 const link = (to: string, native: string, presentation: Link['presentation'] = 'page'): Link => ({ kind: 'route', to, native, presentation })
 const label = (id: string, text: string, style = 'text'): Node => ({ id, kind: 'text', text, style })
@@ -81,14 +81,14 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
       throw bad(error instanceof Error ? error.message : 'Invalid inbox link')
     }
   }
-  const { view: _view, org, search, settings, from_settings, ...params } = filters
+  const { view: _view, org, search, settings, from_settings, conversation_id, ...params } = filters
   if (org !== undefined && (typeof org !== 'string' || !org.trim())) throw bad('Choose a workspace')
   if (search !== undefined && search !== '1') throw bad('Invalid search mode')
   if (from_settings !== undefined && (typeof from_settings !== 'string' || params.mailbox !== 'past' && params.mailbox !== 'blocked' || org === undefined)) throw bad('Only a workspace’s Past conversations and blocked guests open from its settings')
   const allowed = ['mailbox', 'q', 'kind', 'unread', 'location_id', 'limit', 'offset']
   if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
-  // A workspace's Messages opens on its guests: its address with no filter is Guests, and All names itself.
-  const parsed = parseGuestThreadListQuery({ limit: '15', ...org !== undefined && params.mailbox !== 'blocked' && { kind: 'guests' }, ...params })
+  if (conversation_id !== undefined && (typeof conversation_id !== 'string' || !conversation_id || org === undefined || params.kind !== undefined || params.mailbox === 'blocked')) throw bad('Only a workspace’s own list opens beside a conversation')
+  const parsed = parseGuestThreadListQuery({ limit: '15', ...params })
   if (settings !== undefined) {
     if (settings !== '1' && settings !== 'suggested-replies' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => ({
@@ -101,16 +101,22 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   const values = Object.fromEntries(Object.entries({ ...params, search, from_settings }).filter(([,value]) => value !== undefined)) as InboxScreenQuery
   if (parsed.unreadOnly) values.unread = '1'
   else delete values.unread
-  if (org === undefined || values.kind === 'guests') delete values.kind
+  if (org === undefined) delete values.kind
   if (parsed.q) values.q = parsed.q
   const options = { ...parsed, locale: applicationLocale(event), includeSentAt: true, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
   if (typeof org !== 'string') return { pane: undefined, parsed, values, options }
+  // A filter narrows the list; a search looks through every conversation the reader can see. An address that names no filter opens on the reader's own.
+  const filter = values.kind === undefined && values.mailbox !== 'blocked' ? openingFilterQuery(conversation_id as string | undefined) : undefined
+  if (parsed.q) Object.assign(options, { kind: null, unreadOnly: false })
+  else if (filter) Object.assign(options, { kind: { filter } })
   const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user }, requestNow(event))
-  const pane: MemberPane<InboxDocument> = { slug: org, statements: [...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],
+  const pane: MemberPane<InboxDocument> = { slug: org, statements: [...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }), ...conversation_id && filter ? [filter] : []],
     read: async ({ rows, userId, organization, session }) => {
       const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
       const page = guestThreadListPage(plan.read(rows, userId), parsed)
-      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, has_support: features.includes('stays') || isPlatformSite({ themeId: organization.theme_id }) }, values, page, applicationLocale(event)), has_unread: page.has_unread, session_id: session.session.id }
+      const own = defaultInboxFilter(organization.role)
+      const chosen = conversation_id ? (rows[plan.queries.length + 1]!.results[0] as { filter: string }).filter : values.kind
+      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, filter: own, has_support: features.includes('stays') || isPlatformSite({ themeId: organization.theme_id }) }, { ...values, kind: chosen === own ? undefined : chosen }, page, applicationLocale(event)), has_unread: page.has_unread, session_id: session.session.id }
     },
     // The first conversation opens beside the list, and what it opens beside it: each reads the list's first row, as the CTE `opened`, in the
     // list's batch.
@@ -249,11 +255,10 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   if (scope && !blocked) {
     const kinds = [{ label: t('all'), value: 'all' }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
       ...(scope.has_support ? [{ label: t('support'), value: 'support' }] : []), { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
-    // Guests is chosen until another kind is. Choosing All clears Unread too; a kind keeps Unread beside it.
-    const open = values.kind ?? 'guests'
+    // Choosing All clears Unread too; a kind keeps Unread beside it.
     const filter = ({value, label: name}: typeof kinds[number]) => {
-      const chosen = value === open && (value !== 'all' || values.unread !== '1')
-      return { ...label('inbox-filter-' + value, name, chosen ? 'selected' : 'action'), selected: chosen, action: target(value === 'all' ? { kind: value, unread: undefined } : { kind: value === 'guests' ? undefined : value }) }
+      const chosen = value === (values.kind ?? scope.filter) && (value !== 'all' || values.unread !== '1')
+      return { ...label('inbox-filter-' + value, name, chosen ? 'selected' : 'action'), selected: chosen, action: target({ kind: value === scope.filter ? undefined : value, ...value === 'all' && { unread: undefined } }) }
     }
     header.push(group('row', 'inbox-filters', 'filters', [
       ...kinds.slice(0, 1).map(filter),
@@ -314,7 +319,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   })
   const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]
   if (!threads.length) {
-    const kind = values.kind === 'all' ? undefined : values.kind
+    const kind = ['support', 'jobs', 'team'].find(value => value === values.kind)
     const filtered = Boolean(values.q || kind || values.unread === '1')
     // A chosen filter names itself when it holds nothing, as Airbnb's Messages: Unread, then the kind.
     const kindLabel = kind ? t(kind === 'support' ? 'support' : kind === 'jobs' ? 'jobs' : 'team') : null

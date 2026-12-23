@@ -1,4 +1,5 @@
 import type { GuestRequest } from '~/server/domain/requests'
+import type { BatchQuery } from '~/server/db'
 import type { TodayIcon } from '~/shared/dashboard-today'
 import type { GuestThreadMailbox } from './mailbox'
 import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind } from '../../../shared/messages-contract'
@@ -105,7 +106,7 @@ export interface ListGuestThreadsOptions {
   /** Current or Past, as `resolveGuestThreadMailbox` defines them. Null lists both. */
   mailbox?: GuestThreadMailbox | null
   /** The inbox's kind filter; null lists every kind. */
-  kind?: InboxFilterKind | null
+  kind?: InboxFilterKind | null | { /** The filter the batch reads: a workspace's own, or that of the conversation the list is beside. */ filter: BatchQuery }
   /** Matches the guest's name, the home and the conversation's words. */
   q?: string | null
   limit?: number

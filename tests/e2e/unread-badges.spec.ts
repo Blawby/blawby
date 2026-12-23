@@ -49,7 +49,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     const page = await browser.newPage({ baseURL: origin, storageState: await reader.storageState(), viewport: { width: 1280, height: 900 } })
     try {
       await page.setViewportSize({ width: 375, height: 812 })
-      await page.goto(`/dashboard/${slug}/messages?kind=all&unread=1`)
+      await page.goto(`/dashboard/${slug}/messages?unread=1`)
       await expect(page.getByTestId(`inbox-open:${conversationId}`)).toContainText(message)
       await page.getByTestId(`inbox-open:${conversationId}`).click()
       await expect(page.getByText(message, { exact: true }).last()).toBeVisible()
@@ -58,14 +58,16 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
         expect(result.status()).toBe(200)
         return (await result.json()).threads
       }).toEqual([])
-      await page.goto(`/dashboard/${slug}/messages?kind=all`)
+      await page.goto(`/dashboard/${slug}/messages`)
+      // A member who is no owner or admin opens on every conversation.
+      await expect(page.getByTestId('inbox-filter-all')).toHaveAttribute('aria-selected', 'true')
       await page.getByTestId('inbox-unread').click()
       await expect(page.getByText('No unread messages', { exact: true })).toBeVisible()
       await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(0)
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-empty-375.png') })
       await page.setViewportSize({ width: 1280, height: 900 })
       const socketReady = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
-      expect((await page.goto(`${origin}/dashboard/${slug}/messages/${conversationId}?kind=all`))?.status()).toBe(200)
+      expect((await page.goto(`${origin}/dashboard/${slug}/messages/${conversationId}`))?.status()).toBe(200)
       const socket = await socketReady
       await socket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 })
       const listRow = page.getByTestId(`inbox-open:${conversationId}`)
@@ -153,10 +155,12 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     const ownerPage = await browser.newPage({ baseURL: origin, storageState: await owner.storageState() })
     try {
       const connected = ownerPage.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
-      await ownerPage.goto(`/dashboard/${slug}/messages/${conversationId}?kind=all`)
+      await ownerPage.goto(`/dashboard/${slug}/messages/${conversationId}`)
       const ownerSocket = await connected
       const ownerRow = ownerPage.getByTestId(`inbox-open:${conversationId}`)
       await expect(ownerRow).toContainText(missedMessage)
+      // Opened by its address, the conversation is in the list beside it, under its own kind.
+      await expect(ownerPage.getByTestId('inbox-filter-team')).toHaveAttribute('aria-selected', 'true')
       const disconnected = ownerSocket.waitForEvent('close')
       const deleted = await owner.post('/api/auth/organization/delete', { headers, data: { organizationId } })
       expect(deleted.status(), await deleted.text()).toBe(200)

@@ -1,7 +1,7 @@
 import { resolveDashboardLevels } from '../../shared/dashboard-route.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDocuments } from '../../apps/dashboard/src/shell/documents.ts'
+import { createDocuments, openingFrom, shownDashboardLevels } from '../../apps/dashboard/src/shell/documents.ts'
 import { affectedDocument, writeDocuments } from '../../shared/dashboard-document-change.ts'
 import { businessCalendarLink } from '../../shared/business-calendar.ts'
 
@@ -296,4 +296,21 @@ test('the calendar Fees list is an index level that opens each fee as a leaf', (
     ['calendar-stay-fees', true, settings('/fees')],
     ['calendar-stay-fee', false, settings('/fees/pet')],
   ])
+})
+
+test('a conversation keeps the list it was opened from, and opened by its address reads the list that holds it', () => {
+  const list = (url: string) => shownDashboardLevels(url).find(level => level.id === 'organization-messages')!
+  const messages = '/dashboard/fixture/messages'
+  const read = '/api/messages?view=screen&mailbox=current&org=fixture'
+  assert.equal(list(messages).documentPath, read)
+  openingFrom(list(messages), messages + '/one')
+  assert.equal(list(messages + '/one').documentPath, read)
+  assert.equal(list(messages + '/one/reservation/stay').documentPath, read)
+  assert.equal(list(messages + '/two').documentPath, read + '&conversation_id=two')
+  const unread = list(messages + '?unread=1')
+  openingFrom(unread, messages + '/one?unread=1')
+  assert.equal(list(messages + '/one/reservation/stay').documentPath, unread.documentPath)
+  // Leaving Messages forgets it: the conversation's next address reads the list that holds it.
+  shownDashboardLevels('/dashboard/fixture')
+  assert.equal(list(messages + '/one').documentPath, read + '&conversation_id=one')
 })

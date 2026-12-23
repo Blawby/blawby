@@ -125,11 +125,13 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     // an index's first row beside it on a desktop.
     const opened: string[] = []
     let at = url
+    const lists = new Map<string, string>()
     for (let hop = 0; hop < OPENING_HOPS && panes.length; hop++) {
       const deepest = panes.at(-1)!
       const next = openedFrom(deepest, documents[deepest.documentPath], at, desktop)
       if (!next) break
-      panes = paintedLevels(resolve(next), desktop)
+      lists.set(next.split('?')[0]!, deepest.documentPath)
+      panes = paintedLevels(resolve(next, lists), desktop)
       await read(panes)
       opened.push(next)
       at = next

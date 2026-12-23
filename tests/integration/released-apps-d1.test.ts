@@ -558,6 +558,27 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   assert.deepEqual([await found('clean cabin 7 after omar checks out'), await found('omar’s'), await found('mar’s group'), await found('clean up'), await found('7’s group'), await found('omar’s group of 2')], [[title], [title], [title], [title], [], []])
   // A keyboard's straight apostrophe is the title's. A title's word counts in full, or from three letters while it is the one being typed.
   assert.deepEqual([await found("omar's group"), await found('up group'), await found('up gro'), await found('gr'), await found('roup'), await found('gro up')], [[title], [title], [title], [], [], []])
+  // The dashboard's list opens an owner's on Guests and everyone else's on All, beside a conversation on that conversation's own kind; a search looks past the chosen filter.
+  const inbox = async (query: Record<string, string> = {}) => {
+    const { screen } = await call('GET', `/api/messages?${new URLSearchParams({ view: 'screen', org: ORG, ...query })}`, undefined, 200, 'dashboard')
+    const rows = screen.layout.body.children.find((node: { id: string }) => node.id === 'inbox-list').children
+    return [[...screen.layout.header.children, ...screen.layout.body.children].find((node: { id: string }) => node.id === 'inbox-filters').children.filter((node: { selected: boolean }) => node.selected).map((node: { text: string }) => node.text),
+      rows.map((node: { children: { accessibility_label: string }[] }) => node.children[0]!.accessibility_label.replace(': unread', '')).sort()]
+  }
+  const clean = (await call('GET', `/api/messages?organization_id=${ORG}&kind=jobs`, undefined, 200, 'dashboard')).threads[0].id
+  const guest = (await call('GET', `/api/messages?organization_id=${ORG}&kind=guests`, undefined, 200, 'dashboard')).threads.map((thread: { title: string }) => thread.title)
+  assert.equal(guest.length, 1)
+  const both = [title, ...guest].sort()
+  assert.deepEqual(await inbox(), [['Guests'], guest])
+  assert.deepEqual(await inbox({ kind: 'all' }), [['All'], both])
+  assert.deepEqual(await inbox({ conversation_id: clean }), [['Jobs'], [title]])
+  assert.deepEqual(await inbox({ q: 'omar' }), [['Guests'], both])
+  assert.deepEqual(await inbox({ q: 'omar', kind: 'support', unread: '1' }), [['Unread', 'Support'], both])
+  assert.deepEqual(await inbox({ mailbox: 'past' }), [['Guests'], []])
+  await db.prepare("UPDATE member SET role = 'member' WHERE organizationId = ? AND userId = ?").bind(ORG, OWNER).run()
+  assert.deepEqual(await inbox(), [['All'], both])
+  assert.deepEqual(await inbox({ mailbox: 'past' }), [['All'], []])
+  assert.deepEqual(await inbox({ conversation_id: clean }), [['Jobs'], [title]])
 })
 
 test('Swift InboxRowView and ConversationHeader: a help-page case is its sender’s, in the words of Blawby’s own workspace', { timeout: 120_000 }, async (t) => {

@@ -108,15 +108,23 @@ async function postMediaQueries(db: DbClient, input: PlacementAuthInput): Promis
   return await postMediaMutationQueries(db, { organizationId: input.organizationId, ownerType: input.placement.owner_type, ownerId: input.placement.owner_id, slot: input.placement.slot })
 }
 
-async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput): Promise<string | null> {
+async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput, adding = false): Promise<string | null> {
   const locationId = await requirePlacementOwner(db, input)
   if (input.placement.owner_type === 'content_document' || input.placement.owner_type === 'content_block') {
-    const document = await queryFirst<{ kind: string; product_id: string | null }>(db,
+    const document = await queryFirst<{ kind: string; product_id: string | null; root_id: string | null }>(db,
       input.placement.owner_type === 'content_document'
-        ? 'SELECT d.kind, root.product_id FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE d.id = ?'
-        : 'SELECT d.kind, NULL AS product_id FROM content_blocks b JOIN content_documents d ON d.id = b.document_id WHERE b.id = ?',
+        ? "SELECT d.kind, root.product_id, CASE WHEN d.row_role = 'representation' THEN d.root_id END AS root_id FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE d.id = ?"
+        : 'SELECT d.kind, NULL AS product_id, NULL AS root_id FROM content_blocks b JOIN content_documents d ON d.id = b.document_id WHERE b.id = ?',
       [input.placement.owner_id])
     if (document?.kind === 'qa') throw new HTTPError({ statusCode: 403, statusMessage: 'Q&A is read-only' })
+    // A translation shows its source's cover (content/cover.ts).
+    if (adding && document?.root_id && input.placement.slot === 'cover') {
+      throw new HTTPError({ statusCode: 409, message: `A translation shows its source's cover. Set the cover on ${document.root_id}.`, data: { code: 'TRANSLATION_COVER_IS_THE_SOURCE', field: 'owner_id', root_id: document.root_id } })
+    }
+    // An article's pictures are its cover and its blocks; nothing reads a gallery on the article itself.
+    if (adding && input.placement.owner_type === 'content_document' && document?.kind === 'article' && input.placement.slot === 'gallery') {
+      throw new HTTPError({ statusCode: 409, message: 'An article has no gallery of its own. Set its cover with cover_asset_id on update_blog_post, and put other pictures in image or gallery blocks.', data: { code: 'ARTICLE_GALLERY_IS_A_BLOCK', field: 'slot' } })
+    }
     // An offering's page shows the offering's own photos: one owner, the product's image and gallery.
     if (document?.product_id && (input.placement.slot === 'cover' || input.placement.slot === 'gallery')) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'This page shows its offering’s photos. Set them on the offering as its image and gallery.', data: { code: 'OFFERING_PAGE_PHOTOS', field: 'slot', product_id: document.product_id } })
@@ -175,7 +183,7 @@ export async function setSingleMediaPlacement(db: DbClient, input: {
   /** A logo placement's shape and focal point. */
   presentation?: LogoPresentation | null
 }) {
-  const locationId = await authorizePlacementWrite(db, input)
+  const locationId = await authorizePlacementWrite(db, input, input.assetId !== null)
   const postQueries = await postMediaQueries(db, input)
   const refs: MediaAssetRefInput[] = input.assetId ? [{ asset_id: input.assetId }] : []
   const media = await hydrateMediaAssetRefs(db, {
@@ -240,7 +248,7 @@ export async function attachMediaPlacement(db: DbClient, input: {
   if (isSingleMediaPlacement(input.placement)) {
     throw new HTTPError({ statusCode: 400, statusMessage: 'This placement is single-valued; use setSingleMediaPlacement instead' })
   }
-  const locationId = await authorizePlacementWrite(db, input)
+  const locationId = await authorizePlacementWrite(db, input, true)
   const postQueries = await postMediaQueries(db, input)
   const [asset] = await hydrateMediaAssetRefs(db, {
     organizationId: input.organizationId,

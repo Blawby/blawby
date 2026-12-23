@@ -345,7 +345,9 @@ export async function whyRefused(value: unknown, root: JsonSchema, fits: Fits): 
         const missing = [...new Set([...(resolved.required ?? []) as string[], ...(block?.required ?? []) as string[]])].filter(name => fields[name] === undefined)
         const line = blocks ? '' : takes()
         const small = Boolean(line) && line.length <= 600
-        if (!unknown.length && small) return [line]
+        // A field left out is named with what it takes, not left to be found in the whole shape.
+        const required = missing.map(name => `${at(path, name)} is required: ${schemaLine(known[name]!, root)}`)
+        if (!unknown.length && small) return required.length ? required : [line]
         const inner = small ? [] : (await Promise.all(Object.entries(known).filter(([name]) => fields[name] !== undefined && !(blocks && name === 'type'))
           .map(([name, field]) => walk(fields[name], field, at(path, name), block && name === 'data' ? `${fields.type} data` : (field.description ?? resolveSchema(field, root).description) as string | undefined)))).flat()
         // Names guessed for one field are answered together.
@@ -358,7 +360,7 @@ export async function whyRefused(value: unknown, root: JsonSchema, fits: Fits): 
           ...(blocks && !block ? [`${at(path, 'type')}: a type append_content_block lists`] : []),
           ...[...byMeant].map(([where, names]) => `${names.join(', ')} ${names.length > 1 ? 'are not fields' : 'is not a field'}${where ? `; use ${where}` : ''}`),
           ...(unknown.length ? [small ? line : `${path || 'The call'} takes ${Object.keys(known).join(', ')}`] : []),
-          ...missing.map(name => `${at(path, name)} is required`),
+          ...required,
           ...inner,
         ]
       }

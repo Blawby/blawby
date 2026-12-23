@@ -710,7 +710,7 @@ test('each calendar setting of a home opens from its settings list', async ({ pa
   const editors = {
     'minimum-nights': ['spinbutton', 'Minimum nights'], 'maximum-nights': ['spinbutton', 'Maximum nights'], 'advance-notice': ['radiogroup', 'Advance notice'],
     'preparation-time': ['radiogroup', 'Preparation time'], 'availability-window': ['radiogroup', 'Availability window'], 'gap-nights': ['spinbutton', 'Gap nights'],
-    'last-minute-window': ['spinbutton', 'Last-minute window'], 'last-minute-minimum': ['spinbutton', 'Last-minute minimum'], 'check-in-day': ['spinbutton', 'Monday'],
+    'last-minute-window': ['spinbutton', 'Last-minute window (days)'], 'last-minute-minimum': ['spinbutton', 'Last-minute minimum'], 'check-in-day': ['spinbutton', 'Monday'],
     'restricted-check-in-checkout': ['group', 'Restricted check-in'], 'non-refundable': ['radiogroup', 'Additional policy options'],
   } as const
   for (const [name, section, category, control] of [

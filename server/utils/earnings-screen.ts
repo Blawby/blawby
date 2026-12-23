@@ -145,8 +145,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       // Under the month: the payments still to collect, a few and Show all, then payouts (Stripe's) and the reports. With nothing owed, or for someone who may not see who owes, the group is absent.
       groups: [...toCollect.length ? [{ id: 'to-collect', label: t('cms.payments_to_collect') }] : [], { id: 'payouts', label: '' }, { id: 'reports', label: t('cms.reports') }],
       rows: [
-        ...toCollect.slice(0, 3).map(row => ({ id: `to-collect-${row.booking_id}`, group: 'to-collect', label: row.guest_name ?? t('cms.no_name_recorded'), icon: 'i-lucide-calendar-clock', image_size: 48,
-          summary: `${row.product_name} · ${t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: formatCalendarDate(row.owed_since, locale, { month: 'short', day: 'numeric' }) })}`,
+        ...toCollect.slice(0, 3).map(row => ({ id: `to-collect-${row.booking_id}`, group: 'to-collect', label: row.guest_name ?? t('cms.no_name_recorded'), label_lines: 1, summary_lines: 1,
+          summary: t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: shortDate(row.owed_since) }),
           value_align: 'end' as const, value: money(row.owed_minor, row.currency), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
         ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.show_all'), to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts', label: t('cms.payouts') }]
@@ -316,25 +316,16 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       ] },
     ],
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
-    // The list, its Show more, the whole period's total per currency, then the export of every line.
-    groups: ['transactions', 'more', 'total', 'export'].map(id => ({ id, label: '' })),
+    groups: ['transactions', 'more'].map(id => ({ id, label: '' })),
     rows: [
-      // As Airbnb's Paid: what happened and its day, then who paid and what for; the figure is what the payment brought, with what went back under it.
-      ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
-        label: `${transactionStateLabel(row, locale)} ${shortDate(row.day)}`, summary: row.buyer_name ?? subject(row.title, row.paid_for),
-        lines: [...(row.buyer_name ? [subject(row.title, row.paid_for)] : []),
-          ...(row.capture_balance ? [
-            `${t('cms.payment_fees_deducted')} · ${money(row.capture_balance.deducted_fee_amount, row.capture_balance.currency)}`,
-            `${t('cms.payment_net_credited')} · ${money(row.capture_balance.net, row.capture_balance.currency)}`,
-          ] : []),
-          ...(row.separately_billed_costs?.map(cost => `${t('cms.processing_fees_billed_separately')} · ${money(cost.amount, cost.currency)}`) ?? []),
-          ...(row.fee_credits?.map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`) ?? []),
-        ],
-        value: money(row.captured_amount - row.refunded_amount, row.currency), value_detail: [...(row.kind === 'payment' && row.refunded_amount ? [t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) })] : []), row.currency].join('\n'), to: row.to })),
+      // As Airbnb's Paid: the day, then in one line what happened and who paid, and what was kept at the end. What it was for and its fees are on the payment.
+      ...data.payments.map(row => ({ id: row.id, group: 'transactions', label: row.day.startsWith(current.slice(0, 4)) ? shortDate(row.day) : date(row.day), label_lines: 1, summary_lines: 1, value_align: 'end' as const,
+        summary: [row.kind === 'payment' && row.refunded_amount ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : transactionStateLabel(row, locale), row.buyer_name].filter(Boolean).join(' · '),
+        value: money(row.captured_amount - row.refunded_amount, row.currency), to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
-      ...data.totals.map(total => ({ id: `total-${total.currency}`, group: 'total', label: t('cms.total_paid'), value_align: 'end' as const, value: money(total.net, total.currency), value_detail: total.currency })),
-      ...(data.payments.length ? [{ id: 'export', group: 'export', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
-        path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } }] : []),
-    ] })
+    ],
+    // Kept at the foot of the list, as Airbnb's: what the whole period kept in each currency, and the export of every line.
+    ...(data.payments.length ? { footer_action: { id: 'export', label: t('cms.export_csv'), lines: data.totals.map(total => { const kept = money(total.net, total.currency); return kept.includes(total.currency) ? kept : `${kept} ${total.currency}` }), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
+      path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } } } : {}) })
 }

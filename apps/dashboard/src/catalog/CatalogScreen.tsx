@@ -23,6 +23,7 @@ import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
 import { EmptyState, FooterAction, ViewBar } from './Chrome'
 import { Button } from '../agreement/ui'
+import { SheetFooter } from './SheetFooter'
 import { DateGrid } from './DateGrid'
 import { nightSheetPreview } from '../calendar/data'
 import { formatCalendarDate } from '../../../../utils/timezone'
@@ -487,6 +488,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
     </View> : null}
     {footer}
+    {!doc.save_label && doc.footer_action ? <SheetFooter ink={ink} save={<Button testID={`catalog-${doc.footer_action.id}`} ink={ink} primary disabled={busy} label={doc.footer_action.label} onPress={() => press(doc.footer_action!)} />}>
+      <View>{doc.footer_action.lines?.map(line => <Text key={line} style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{line}</Text>)}</View>
+    </SheetFooter> : null}
     {doc.floating_action && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>

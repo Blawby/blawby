@@ -154,7 +154,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     assert.equal(earnings.status, 200)
     const page = earnings.body as { groups: Array<{ id: string; label: string }>; rows: Array<{ id: string; group?: string; value?: string; to?: string }> }
     assert.deepEqual(page.groups.find(group => group.id === 'to-collect'), { id: 'to-collect', label: 'Payments to collect' })
-    assert.deepEqual(page.rows.filter(row => row.group === 'to-collect').map(row => [row.id, row.value, row.to]), [['to-collect-owed-stay', '$450.00', '/dashboard/org-a/bookings/owed-stay']])
+    assert.deepEqual(page.rows.filter(row => row.group === 'to-collect').map(row => [row.id, row.summary, row.value, row.to]), [['to-collect-owed-stay', `Balance · since ${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(began))}`, '$450.00', '/dashboard/org-a/bookings/owed-stay']])
     assert.equal((await read(catalog('view=earnings&leaf=index'), await bearer('cleaner@proof.example'))).status, 403)
     // What the owner is answered is the page itself: its title and a line it shows, or its empty state.
     for (const [path, body] of Object.entries(shown)) {

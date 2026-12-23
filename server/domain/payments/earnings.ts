@@ -12,7 +12,6 @@ import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
-import { rentPeriodEnd } from '~/shared/stay-installments'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { authorizePayments, ONGOING_RENT_SQL, PAYER_NAME_SQL, PAYMENT_GUEST_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
@@ -26,10 +25,10 @@ import { authorizePayments, ONGOING_RENT_SQL, PAYER_NAME_SQL, PAYMENT_GUEST_SQL,
 
 interface PaymentPicture {
   title: string; image_url: string | null; name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null
-  booking_id: string | null; buyer_name: string | null; paid_for: PaidFor
+  booking_id: string | null; buyer_name: string | null
 }
 
-type PaymentSubject = Omit<PaymentPicture, 'title' | 'image_url' | 'paid_for'> & PaidFor & { id: string; product_id: string | null }
+type PaymentSubject = Omit<PaymentPicture, 'title' | 'image_url'> & { id: string; product_id: string | null }
 const paymentProductSql = "COALESCE(b.product_id, json_extract(p.price_snapshot_json, '$.product_id'), json_extract(p.price_snapshot_json, '$.membership.product_id'))"
 const paymentBookingJoin = "LEFT JOIN bookings b ON p.subject_type = 'booking' AND b.id = p.subject_id AND b.organization_id = p.organization_id"
 
@@ -40,13 +39,11 @@ const paymentBookingJoin = "LEFT JOIN bookings b ON p.subject_type = 'booking' A
 const paidPeriodSql = (key: string) => `COALESCE(json_extract(p.price_snapshot_json, '$.installment.${key}'), json_extract(p.price_snapshot_json, '$.installments[0].${key}')) AS ${key}`
 const BOOKED_NAME_SQL = `(SELECT CASE booked.kind WHEN 'table' THEN (SELECT l.title FROM business_locations l WHERE l.organization_id = b.organization_id AND l.id = b.location_id) ELSE booked.name END
   FROM products booked WHERE booked.organization_id = b.organization_id AND booked.id = b.product_id) AS booked_name`
-const BOOKED_FOR_SQL = `${BOOKED_NAME_SQL},
-  b.starts_at AS booked_from, CASE WHEN NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone`
 // The booked product's own name, which a booking always has: what a recorded payment is called when its booking names no place.
 const BOOKED_PRODUCT_SQL = '(SELECT product.name FROM products product WHERE product.organization_id = b.organization_id AND product.id = b.product_id) AS title'
-export const PAID_FOR_SQL = `${BOOKED_FOR_SQL},
+export const PAID_FOR_SQL = `${BOOKED_NAME_SQL},
+  b.starts_at AS booked_from, CASE WHEN NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone,
   ${paidPeriodSql('period_start')}, ${paidPeriodSql('period_end')}`
-export const paidForFrom = ({ booked_name, booked_from, booked_until, timezone, period_start, period_end }: PaidFor): PaidFor => ({ booked_name, booked_from, booked_until, timezone, period_start, period_end })
 
 function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {
   const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
@@ -58,7 +55,7 @@ function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {
 function preparePaymentPictures(organizationId: string | { sql: string }, selection: { sql: string; params: unknown[] }, includeBuyer: boolean) {
   const subjects: BatchQuery = {
     query: `
-    SELECT p.id, b.id AS booking_id, ${paymentProductSql} AS product_id, pr.name, b.starts_at, b.ends_at, ${PAID_FOR_SQL},
+    SELECT p.id, b.id AS booking_id, ${paymentProductSql} AS product_id, pr.name, b.starts_at, b.ends_at, b.timezone,
       ${includeBuyer ? PAYER_NAME_SQL : 'NULL'} AS buyer_name
       FROM payments p
       ${paymentBookingJoin}
@@ -90,7 +87,7 @@ function preparePaymentPictures(organizationId: string | { sql: string }, select
       return new Map(entries.map(({ id, title, subject, locationId }) => {
         const { product_id, booking_id, buyer_name, name, starts_at, ends_at, timezone } = subject
         const image = product_id ? products.get(product_id) : locationId ? locations.get(locationId) : null
-        return [id, { title, image_url: image?.imageUrl ?? null, booking_id, buyer_name, name, starts_at, ends_at, timezone, paid_for: paidForFrom(subject) }]
+        return [id, { title, image_url: image?.imageUrl ?? null, booking_id, buyer_name, name, starts_at, ends_at, timezone }]
       }))
     }
   }
@@ -352,9 +349,11 @@ export async function paymentTransactionDestination(db: DbClient, organizationId
   return paymentDestinationFrom(await queryFirst(db, plan.query, plan.params), organizationSlug, paymentId)
 }
 
-/** The booking a payment paid for, if it paid for one, with who it is for and when; `organization` is the business's id, or SQL naming it for a caller's batch. */
+/** The booking a payment paid for, if it paid for one, with who it is for and when, and the fees taken from the payment; `organization` is the business's id, or SQL naming it for a caller's batch. */
 export function paymentDestinationQuery(organization: string | { sql: string }, paymentId: string): BatchQuery {
-  return { query: `SELECT b.id AS booking_id, ${PAYMENT_GUEST_SQL('name')} AS guest_name, ${PAID_FOR_SQL} FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
+  return { query: `SELECT b.id AS booking_id, ${PAYMENT_GUEST_SQL('name')} AS guest_name, ${PAID_FOR_SQL}, p.capture_balance_json, p.fee_returns_json,
+      (SELECT json_group_array(json_object('currency', currency, 'amount', amount)) FROM (SELECT c.currency, SUM(c.amount) AS amount FROM payment_cost_snapshots c WHERE c.payment_id = p.id AND c.billing_basis_json IS NOT NULL GROUP BY c.currency)) AS billed_costs_json
+      FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
     params: [...(typeof organization === 'string' ? [organization] : []), paymentId] }
 }
 
@@ -363,7 +362,7 @@ export function paymentDestinationFrom(row: unknown, organizationSlug: string, p
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return { to: paymentTransactionPath(organizationSlug, paymentId, (row as PaymentDestinationRow).booking_id) }
 }
-export type PaymentDestinationRow = PaidFor & { booking_id: string | null; guest_name: string | null }
+export type PaymentDestinationRow = PaidFor & { booking_id: string | null; guest_name: string | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */
 export async function paymentTransactions(db: DbClient, principal: FinancialPrincipal, organizationSlug: string, page: { payments: VisiblePayment[]; next_cursor: string | null }) {
@@ -430,9 +429,10 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const totals: BatchQuery = { query: `SELECT currency, at, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (SELECT currency, paid, refunded,
       CASE WHEN source = 'payment' AND (sort_at < ? OR sort_at >= ?) THEN ${quarterHourSql('sort_at')} END AS at FROM (${entries.query})) GROUP BY 1, 2`,
   params: [olderEnd, newerStart, ...entries.params!] }
-  const costs = { query: `SELECT payment_id,currency,SUM(amount) AS amount FROM payment_cost_snapshots
+  // What was billed apart from a payment is a column of the export; a listed payment says it on its own screen.
+  const costs = !input.all ? null : { query: `SELECT payment_id,currency,SUM(amount) AS amount FROM payment_cost_snapshots
     WHERE payment_id IN (${cards.sql}) AND billing_basis_json IS NOT NULL GROUP BY payment_id,currency`, params: cards.params }
-  const queries = [...shown, ...pictures.queries, ...offline.queries, costs, totals]
+  const queries = [...shown, ...pictures.queries, ...offline.queries, ...costs ? [costs] : [], totals]
   return { queries, read(rows: D1Result[], organizationId: string, organizationSlug: string, days: { timezone: string; from: string; through: string }) {
     const { timezone } = days
     if (days.from < input.from || days.from > fromLatest || days.through < throughEarliest || days.through > input.through) throw new Error('The days read are not a period the statements cover')
@@ -455,7 +455,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
       const sum = sums.get(row.currency) ?? { paid: 0, refunded: 0 }
       sums.set(row.currency, { paid: sum.paid + Number(row.paid), refunded: sum.refunded + Number(row.refunded) })
     }
-    const costRows = rows.at(-2)!.results as Array<{ payment_id: string; currency: CurrencyCode; amount: number }>
+    const costRows = (costs ? rows.at(-2)!.results : []) as Array<{ payment_id: string; currency: CurrencyCode; amount: number }>
     const billedCosts = Map.groupBy(costRows, row => row.payment_id)
     return {
       next_cursor, timezone,
@@ -468,7 +468,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
           capture_balance: entry.capture_balance_json ? JSON.parse(entry.capture_balance_json) : null,
           separately_billed_costs: billedCosts.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),
           fee_credits: readFeeReturns(entry.fee_returns_json),
-          title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name, starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone, paid_for: picture.paid_for,
+          title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name, starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone,
           to: paymentTransactionPath(organizationSlug, entry.id, picture.booking_id) }
       }),
     }
@@ -481,13 +481,13 @@ function prepareOfflinePictures(organization: string | { sql: string }, selectio
   const orgParams = typeof organization === 'string' ? [organization] : []
   const selected = `FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
     WHERE op.organization_id = ${org} AND op.id IN (${selection.sql})`
-  const subjects: BatchQuery = { query: `SELECT op.id, b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, b.starts_at, b.ends_at, ${BOOKED_FOR_SQL}, op.period_start, json_extract(b.rent_settings_json, '$.rent_schedule.second_due_day') AS second_due_day,
+  const subjects: BatchQuery = { query: `SELECT op.id, b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, b.starts_at, b.ends_at, b.timezone, ${BOOKED_NAME_SQL},
       (SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking') AS buyer_name
       ${selected}`, params: [...orgParams, ...selection.params] }
   const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product', includeOrganizationFallback: false,
     owners: { sql: `SELECT b.product_id ${selected}`, params: [...orgParams, ...selection.params] } })
   return { queries: [subjects, media], read(ids: string[], [subjectRows, productMedia]: D1Result[], organizationId: string) {
-    const rows = subjectRows!.results as Array<{ id: string; booking_id: string; product_id: string; title: string; booked_name: string | null; starts_at: string; ends_at: string; timezone: string; buyer_name: string | null; booked_from: string; booked_until: string | null; period_start: string | null; second_due_day: number | null }>
+    const rows = subjectRows!.results as Array<{ id: string; booking_id: string; product_id: string; title: string; booked_name: string | null; starts_at: string; ends_at: string; timezone: string; buyer_name: string | null }>
     const products = ownerPicturesFromRows(organizationId, 'product', rows.map(row => row.product_id), productMedia!.results, false)
     const byId = new Map(rows.map(row => [row.id, row]))
     return new Map(ids.map(id => {
@@ -495,8 +495,7 @@ function prepareOfflinePictures(organization: string | { sql: string }, selectio
       if (!row) throw new Error(`Recorded payment ${id} is missing from its business`)
       const title = row.booked_name ?? row.title
       return [id, { title, image_url: products.get(row.product_id)?.imageUrl ?? null, booking_id: row.booking_id, buyer_name: row.buyer_name, name: title,
-        starts_at: row.starts_at, ends_at: row.ends_at, timezone: row.timezone,
-        paid_for: paidForFrom({ ...row, period_end: row.period_start && rentPeriodEnd(row.period_start, row.booked_until && bookingDay(row.ends_at, row.timezone), row.second_due_day) }) } satisfies PaymentPicture]
+        starts_at: row.starts_at, ends_at: row.ends_at, timezone: row.timezone } satisfies PaymentPicture]
     }))
   } }
 }

@@ -658,6 +658,7 @@ const catalogScreenSchema = z.object({
   palette: z.optional(z.object({ title: z.string(), placeholder: z.string(), results_path: z.optional(z.string()), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() })),
   rows: z.array(catalogRowSchema), cards: z.optional(z.array(catalogRowSchema)), fields: z.array(catalogFieldSchema),
   /** The pane header's actions, last the primary: a picture alone is a round button (its `menu` opens choices), a label alone a text button. */
+  /** Kept at the pane's foot: beside a form's Save, a quiet step; on a list, its one filled action with the row's `lines` at the start, as a total and its export. */
   footer_action: z.optional(catalogRowSchema),
   header_actions: z.optional(z.array(catalogRowSchema)), insights: z.optional(z.nullable(insightsIndexSchema)),
   permissions: z.optional(z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() })),

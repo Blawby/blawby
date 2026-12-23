@@ -2456,13 +2456,13 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       assert.equal(record.rows.find(row => row.id === 'party')?.label, '3 guests')
     }
     // A payment names the home the guest was moved to, whatever it was made for.
-    await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, price_snapshot_json, created_at, updated_at)
-      VALUES ('family-paid', ?, 'acct_seller', 0, 'booking', ?, 'USD', 45000, 45000, '{"title":"Cabin"}', ?, ?)`).bind(ORG, family.id, NOW, NOW).run()
+    await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, capture_balance_json, price_snapshot_json, created_at, updated_at)
+      VALUES ('family-paid', ?, 'acct_seller', 0, 'booking', ?, 'USD', 45000, 45000, '{"currency":"USD","amount":45000,"deducted_fee_amount":1335,"net":43665}', '{"title":"Cabin"}', ?, ?)`).bind(ORG, family.id, NOW, NOW).run()
     const paidToday = { from: addLocalDays(NOW.slice(0, 10), -1), through: NOW.slice(0, 10) }
-    const listed = async () => (await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))).rows.filter(row => row.id === 'family-paid').map(row => [row.summary, row.lines![0]!.split(' · ')[0]])
-    assert.deepEqual(await listed(), [['Priya Nair', 'Cabin']])
     await moveStay(db, env, manager, family.id, { version: family.version, product_id: lodge.id }, 'en')
-    assert.deepEqual(await listed(), [['Priya Nair', 'Lodge']])
+    const detail = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'detail'))
+    assert.equal(detail.rows.find(row => row.id === 'booking')?.summary, `Priya Nair · ${formatCalendarRange(date(40), date(42), 'en')}`)
+    assert.deepEqual(detail.rows.filter(row => row.id.startsWith('fee-')).map(row => [row.label, row.value]), [['Fees deducted at capture', '$13.35'], ['Net credited at capture', '$436.65']])
     // The refund form says how much can go back and what it costs, and asks who paid by name.
     const form = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'refund', { payment: 'family-paid' }))
     assert.deepEqual([form.lead, form.fields.find(field => field.key === 'note')?.hint], ['Up to $450.00 can be refunded. It comes from your Stripe balance; Blawby Payments fees aren’t returned.', 'Priya will see this'])
@@ -2480,20 +2480,18 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     }
     await recordStayPayment(db, env, manager, lease.id, { idempotency_key: 'rent-first', amount_minor: 180_000, period_start: first, method: 'cash', paid_on: NOW.slice(0, 10) })
     for (const action of ['refund', 'cancel_booking']) await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES (?, ?, ?, 'rent-second', ?, NULL, '2999-01-01T00:00:00.000Z')").bind(`approve-${action}`, ORG, OWNER, action).run()
-    const rent = async (leaf: 'refunds' | 'transactions', dates = {}, payer = 'Grace Becker') => (await screen(earningsScreenEndpoint(ORG, leaf, dates))).rows.filter(row => [row.label, row.summary].includes(payer)).map(row => leaf === 'refunds' ? row.summary : row.lines![0]).sort()
-    assert.deepEqual(await rent('refunds'), [month(second, third), month(third, end)].sort())
-    assert.deepEqual(await rent('transactions', paidToday), [month(first, second), month(second, third), month(third, end)].sort())
-    // Transactions says what happened and when, who paid and what for, and what each payment brought; the total is the lines'. Two months of rent are one home's earnings.
+    assert.deepEqual((await screen(earningsScreenEndpoint(ORG, 'refunds'))).rows.filter(row => row.label === 'Grace Becker').map(row => row.summary).sort(), [month(second, third), month(third, end)].sort())
+    // Transactions gives each payment its day, what happened and who paid in one line, and what was kept; the foot holds their total and the export. Two months of rent are one home's earnings.
     const paidOn = { year: NOW.slice(0, 4), month: NOW.slice(0, 7) }
     const transactions = await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))
     // Midnight on 14 October in UTC is the evening of the 13th in the business's clock; the host recorded the cash on its own 14th.
-    assert.deepEqual(transactions.rows.filter(row => ['transactions', 'total'].includes(row.group!)).map(row => [row.label, row.summary, row.lines, row.value, row.value_detail]), [
-      ['Cash Oct 14', 'Grace Becker', [month(first, second)], '$1,800.00', 'USD'],
-      ['Partially refunded Oct 13', 'Grace Becker', [month(third, end)], '$1,750.00', 'Refunded $50.00\nUSD'],
-      ['Partially refunded Oct 13', 'Grace Becker', [month(second, third)], '$1,750.00', 'Refunded $50.00\nUSD'],
-      ['Paid Oct 13', 'Priya Nair', [`Lodge · ${formatCalendarRange(date(40), date(42), 'en')}`], '$450.00', 'USD'],
-      ['Total paid', undefined, undefined, '$5,750.00', 'USD'],
+    assert.deepEqual(transactions.rows.filter(row => row.group === 'transactions').map(row => [row.label, row.summary, row.value, row.image, row.lines, row.value_detail]), [
+      ['Oct 14', 'Cash · Grace Becker', '$1,800.00', undefined, undefined, undefined],
+      ['Oct 13', 'Refunded $50.00 · Grace Becker', '$1,750.00', undefined, undefined, undefined],
+      ['Oct 13', 'Refunded $50.00 · Grace Becker', '$1,750.00', undefined, undefined, undefined],
+      ['Oct 13', 'Paid · Priya Nair', '$450.00', undefined, undefined, undefined],
     ])
+    assert.deepEqual([transactions.footer_action?.label, transactions.footer_action?.lines, transactions.footer_action?.action?.kind], ['Export CSV', ['$5,750.00 USD'], 'download'])
     // The landing draws the year's months, each opening itself, and the chosen one's money in and out; it lists no payments.
     const landing = await screen(earningsScreenEndpoint(ORG, 'index', paidOn))
     const [card] = landing.cards!
@@ -2522,25 +2520,6 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.deepEqual(netted.rows.filter(row => row.group === 'items').map(row => [row.label, row.value, row.value_detail]),
       [['Villa', '$5,300.00', '96.4%'], ['Cabin', '$200.00', '3.6%'], ['Lodge', '-$1,350.00', undefined]])
     assert.deepEqual(netted.cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$4,150.00'], ['Total', '$4,150.00']])
-    // A month recorded as paid is still that month after the stay is shortened to end before it, and ends at a checkout inside it. The host's own name for the home is not the one shown.
-    const annex = await home(db, env, { name: 'Annex', location: 'lake-site' })
-    await db.prepare("UPDATE product_stay_configs SET internal_name = 'Unit 7' WHERE product_id = ?").bind(annex.id).run()
-    const middle = addLocalDays(second, 14)
-    const shortened = await createStay(db, env, manager, { product_id: annex.id, idempotency_key: 'shortened', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Hana Sato', total_minor: 540_000 })
-    let recorded = shortened
-    for (const [key, period_start] of [['shortened-second', second], ['shortened-third', third]] as const) {
-      ({ stay: recorded } = await recordStayPayment(db, env, manager, shortened.id, { idempotency_key: key, amount_minor: 180_000, period_start, method: 'cash', paid_on: NOW.slice(0, 10) }))
-    }
-    await updateStay(db, env, manager, shortened.id, { version: recorded.version, check_out_date: middle }, 'en')
-    // Rent due twice a month is two payments, each to the day before the next is due.
-    const loft = await home(db, env, { name: 'Loft', location: 'lake-site' })
-    const halves = await createStay(db, env, manager, { product_id: loft.id, idempotency_key: 'halves', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Ivo Novak' })
-    await updateStay(db, env, manager, halves.id, { version: halves.version, monthly_rate_minor: 180_000, rent_due_day: 1, rent_full_installments: true, rent_ongoing: true, rent_first_due_on: first, rent_second_due_day: 15, rent_second_amount_minor: 90_000 }, 'en')
-    const half = addLocalDays(first, 14)
-    for (const period_start of [first, half]) await recordStayPayment(db, env, manager, halves.id, { idempotency_key: `half-${period_start}`, amount_minor: 90_000, period_start, method: 'cash', paid_on: NOW.slice(0, 10) })
-    const named = (homeName: string, from: string, next: string) => month(from, next).replace('Villa', homeName)
-    assert.deepEqual(await rent('transactions', paidToday, 'Hana Sato'), [named('Annex', second, middle), named('Annex', third, end)].sort())
-    assert.deepEqual(await rent('transactions', paidToday, 'Ivo Novak'), [named('Loft', first, half), named('Loft', half, second)].sort())
     const approvalFor = async (action: string) => (await screen(earningsScreenEndpoint(ORG, 'refund-approval', { id: `approve-${action}` }))).rows.find(row => row.id === 'subject')?.value
     assert.equal(await approvalFor('refund'), month(second, third))
     // Cancelling gives back every month, so it names the lease: the day it began and no checkout.

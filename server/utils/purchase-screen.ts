@@ -11,11 +11,13 @@ import { refundScreen } from '~/server/utils/booking-leaf-screen'
 import { bookedDays, DISPUTE_STATUS } from '~/server/utils/earnings-screen'
 import { stripeDashboardRow } from '~/server/utils/payments-screen'
 import { paymentDestinationFrom, paymentDestinationQuery, type PaymentDestinationRow } from '~/server/domain/payments/earnings'
+import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
+import type { CaptureBalance, PaymentFeeCredit } from '~/shared/earnings-display'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
 import { formatCalendarDate, formatTimestamp, isValidCalendarDate, localDateAt } from '~/utils/timezone'
@@ -156,8 +158,14 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     }
   }
 
+  // What Stripe and Blawby took for the payment, under what was paid.
+  const fee = (id: string, label: string, { amount, currency }: { amount: number; currency: string }): CatalogRow => ({ id: `fee-${id}`, group: 'payments', label: t(label), value: paymentMoney(amount, currency, locale), value_align: 'end' })
+  const balance = booked.capture_balance_json ? JSON.parse(booked.capture_balance_json) as CaptureBalance : null
+  const fees = [...balance ? [fee('deducted', 'payment_fees_deducted', { amount: balance.deducted_fee_amount, currency: balance.currency }), fee('net', 'payment_net_credited', { amount: balance.net, currency: balance.currency })] : [],
+    ...(JSON.parse(booked.billed_costs_json) as PaymentFeeCredit[]).map(cost => fee(`billed-${cost.currency}`, 'processing_fees_billed_separately', cost)),
+    ...(readFeeReturns(booked.fee_returns_json) ?? []).map(credit => fee(`returned-${credit.currency}`, 'blawby_payment_fee_returned', credit))]
   for (const entry of purchase.payments ?? []) {
-    rows.push(...paymentRows(entry, locale, purchase.timezone))
+    rows.push(...paymentRows(entry, locale, purchase.timezone), ...fees)
     if (entry.payment.captured_amount > entry.payment.refunded_amount) add({ id: `${entry.payment.id}-refund`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: entry.payment.id }) })
   }
 

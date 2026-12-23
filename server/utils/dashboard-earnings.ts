@@ -18,7 +18,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 
 /** A period's payments as a spreadsheet, every one of them, with the screen's columns in the reader's language. A buyer writes their own name, so text a spreadsheet would run as a formula is kept as text. */
-function transactionsCsv(rows: Omit<TransactionRow, 'paid_for'>[], locale: string) {
+function transactionsCsv(rows: TransactionRow[], locale: string) {
   const t = (key: string) => platformText(locale, key)
   const cell = (value: string | number) => `"${(typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !/^-\d+(?:\.\d+)?$/.test(value) ? `'${value}` : String(value)).replace(/"/g, '""')}"`
   return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id'), t('cms.payment_fees_deducted'), t('cms.payment_net_credited'), t('cms.settlement_currency'), t('cms.processing_fees_billed_separately'), t('cms.blawby_payment_fee_returned')],
@@ -110,8 +110,7 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const plan = prepareDashboardTransactions(event, query)
-  const { payments, ...page } = await plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
-  return { ...page, payments: payments.map(({ paid_for: _paidFor, ...payment }) => payment) }
+  return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
 }
 
 /**

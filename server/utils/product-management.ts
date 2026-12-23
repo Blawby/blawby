@@ -1,4 +1,4 @@
-import { isLodgingConfirmationMode, stayConfirmationMode, stayRequestExceptionOffered } from '~/shared/lodging-booking'
+import { isLodgingConfirmationMode, stayConfirmationMode, stayRequestRules } from '~/shared/lodging-booking'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, stayPropertyTypeGroupsOf, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
@@ -55,8 +55,8 @@ import { preparePublicTenantOrigin } from '~/server/utils/public-base'
 import { FormQuestionDefinitionError, formQuestionsRevision, normalizeFormQuestionsInput, parseStoredFormQuestions } from '~/shared/form-questions'
 
 
-export function readStayCalendarRules(value: unknown, weekendAdjustment: unknown) {
-  const rules = parseStayCalendarRules(value === null ? null : JSON.parse(String(value)))
+export function readStayCalendarRules(value: unknown, weekendAdjustment: unknown, confirmationMode: unknown) {
+  const rules = stayRequestRules(stayConfirmationMode(confirmationMode), parseStayCalendarRules(value === null ? null : JSON.parse(String(value))))
   if (weekendAdjustment === null) return rules
   if (typeof weekendAdjustment !== 'number') throw new Error('Expected a stored weekend adjustment')
   return parseStayCalendarRules({ ...rules, weekend_adjustment_percent: weekendAdjustment }, weekendAdjustment)
@@ -397,7 +397,7 @@ function hydrateProductRows(
       unit_id: row.unit_id as string | null, internal_name: requireTrimmedProductString(row.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name),
       location_id: String(row.location_id), check_in_time: row.check_in_time === null ? null : String(row.check_in_time),
       check_in_end_time: row.check_in_end_time === null ? null : String(row.check_in_end_time), check_out_time: row.check_out_time === null ? null : String(row.check_out_time),
-      max_guests: Number(row.max_guests), confirmation_mode: stayConfirmationMode(row.confirmation_mode), min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent),
+      max_guests: Number(row.max_guests), confirmation_mode: stayConfirmationMode(row.confirmation_mode), min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent, row.confirmation_mode),
       ...readStayRestrictedWeekdays(row),
       deposit_minor: row.deposit_minor === null ? null : Number(row.deposit_minor),
       ...storedStayListing(row),
@@ -1133,11 +1133,7 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     if (!(error instanceof StayCalendarRuleError)) throw error
     invalidStayField(error.field, error.readerMessage(locale))
   }
-  const withdrawn = STAY_REQUEST_EXCEPTION_FIELDS.filter(field => !stayRequestExceptionOffered({ confirmation_mode: confirmationMode }, field))
-  if (withdrawn.length && (stored?.confirmation_mode === 'review' || withdrawn.some(field => calendarRules?.[field] || stored?.calendar_rules?.[field]))) {
-    calendarRules = { ...calendarRules }
-    for (const field of withdrawn) calendarRules[field] = false
-  }
+  calendarRules = stayRequestRules(confirmationMode, calendarRules)
   const location = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, locationId])
   if (!location) notFound('That location is not in this organization')
   // An edit names the responsibility it changes; the stored target it keeps is carried, not re-checked.

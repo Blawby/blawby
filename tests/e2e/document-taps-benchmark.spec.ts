@@ -2,6 +2,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 import { calendarHomesOperation } from '../../shared/dashboard-first-paint'
+import { addLocalDays } from '../../shared/calendar-date'
 import { resolveDashboardRoute } from '../../shared/dashboard-route'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
 import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout'
@@ -98,7 +99,7 @@ function actions(node: DashboardLayoutNode): { to: string; id: string; native?: 
   return [...(node.action?.kind === 'route' ? [{ to: node.action.to, id: node.id, native: node.action.native }] : []), ...(node.children ?? []).flatMap(actions)]
 }
 
-test('fourteen dashboard taps across a fresh read, a held read and a revisit', async ({ browser, request, baseURL }, info) => {
+test('ten dashboard taps across a fresh read, a held read and a revisit', async ({ browser, request, baseURL }, info) => {
   const pair = info.repeatEachIndex
   test.setTimeout(650_000)
   const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
@@ -126,15 +127,9 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const inventory = calendarHomesOperation(catalogScreenDocumentSchema.parse(await read(all)))?.scope
   if (!inventory) throw new Error('The fixture needs All Homes')
   const cabin = inventory.all_homes_window.homes[0]!
-  const stay = inventory.all_homes_window.bookings.find(item => item.product_id === cabin.home.product_id)
-  if (!stay) throw new Error('The opening home needs a reservation')
-  const month = cabin.to
-  const monthDoc = catalogScreenDocumentSchema.parse(await read(month))
-  const bar = monthDoc.date_grid?.stays?.find(item => item.id === stay.booking_id || item.to?.includes(stay.booking_id))
-  const next = monthDoc.toolbar?.find(item => item.id === 'next')
-  const nextMonth = next?.to && new URL(next.to, baseURL).searchParams.get('month')
-  const night = monthDoc.date_grid?.months.flatMap(item => item.days).find(item => item.in_month && item.selectable && item.to?.includes('/calendar/nights') && !item.entries.length && !item.unavailable)
-  if (!bar?.to || !next?.to || !nextMonth || !night?.to) throw new Error('The fixture needs a reservation, an editable night and next month')
+  const night = cabin.nights.find(item => item.available && !item.closed && !item.booking_id)
+  if (!night) throw new Error('The opening home needs an open night')
+  const nights = `${all}/nights?${new URLSearchParams({ view: 'homes', product_ids: JSON.stringify([cabin.home.product_id]), from: night.date, to: addLocalDays(night.date, 1) })}`
   const inboxDoc = layoutDocumentSchema.parse(await read(inbox))
   const automaticThread = inboxDoc.screen.auto_open
   const automaticThreadDoc = automaticThread ? catalogScreenDocumentSchema.parse(await read(automaticThread)) : undefined
@@ -163,8 +158,9 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const threadOnly = new URL(thread, baseURL)
   threadOnly.searchParams.set('editMode', 'translations')
   const threadSource = threadOnly.pathname + threadOnly.search
-  const nightDoc = catalogScreenDocumentSchema.parse(await read(night.to))
-  const nightly = nightDoc.cards?.find(row => row.id === 'night-price')?.to
+  const nightDoc = catalogScreenDocumentSchema.parse(await read(nights))
+  // Staging's build draws the price as a card, this branch as a row.
+  const nightly = [...nightDoc.rows, ...nightDoc.cards ?? []].find(row => row.id === 'night-price')?.to
   if (!nightly) throw new Error('The night needs a price editor')
   const listing = `${root}/products/${cabin.home.product_id}`
   const price = listing + '/price'
@@ -188,11 +184,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: '#dashboard-panel-product-agreement-template :is(textarea, [role="textbox"])[aria-label="Write your template"]', editable: ':is(textarea:not([disabled]):not([readonly]), [role="textbox"][contenteditable="true"])[aria-label="Write your template"]' },
     { name: 'inbox-thread', from: inbox + '?editMode=translations', to: threads[0], control: link(threads[0]), marker: '[aria-label^="Write a message"]' },
     { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: showReservation, marker: reservationHeading },
-    { name: 'calendar-reservation', from: month, to: bar.to, control: link(bar.to), marker: reservationHeading },
-    { name: 'next-month', from: month, to: next.to, control: page => page.getByLabel('Next month', { exact: true }).first(), marker: id('month-' + nextMonth), back: async page => { await page.getByLabel('Previous month', { exact: true }).first().click() } },
-    { name: 'home-month', from: all, to: month, control: page => page.getByRole('button', { name: cabin.home.internal_name, exact: true }).filter({ visible: true }).first(), marker: id('month-' + monthDoc.business_calendar?.month) },
-    { name: 'night-editor', from: month, to: night.to, control: link(night.to), marker: '#dashboard-panel-stay-nights ' + id('dashboard-menu-night-price') + ':is(a,[role="link"])' },
-    { name: 'nightly-price', from: night.to, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
+    { name: 'nightly-price', from: nights, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
     // The same conversation's Today card can change kind at local midnight.
     { name: 'today-thread', from: root, to: todayThread,
       control: page => page.locator(`#root a[data-testid^="today-item:"][href=${JSON.stringify(todayThread)}]`).filter({ visible: true }).first(), marker: '[aria-label^="Write a message"]',

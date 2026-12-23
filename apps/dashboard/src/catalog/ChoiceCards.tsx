@@ -26,8 +26,8 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
   const compact = field.choice_layout === 'compact'
   if (field.choice_layout === 'switch') {
     const precise = choices[1]!
-    return <View style={{ padding: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}>
-      <ToggleRow label={precise.label} hint={precise.description} value={value === precise.value} setValue={on => choose(choices[on ? 1 : 0]!.value)} disabled={disabled} last ink={ink} />
+    return <View style={{ paddingHorizontal: 16, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}>
+      <ToggleRow compact label={precise.label} hint={precise.description} value={value === precise.value} setValue={on => choose(choices[on ? 1 : 0]!.value)} disabled={disabled} last ink={ink} />
     </View>
   }
   return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} aria-required={!field.optional} {...problemProps(problem, field.hint)} style={{ gap: 12 }}

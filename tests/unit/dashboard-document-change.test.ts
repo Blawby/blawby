@@ -278,7 +278,7 @@ test('workspace writers expire their dependent panes and preserve unrelated reco
   const agreementWrite = writeDocuments(agreement.at(-1)!, agreement.slice(0, -1), 'org-key')
   assert.equal(affectedDocument(agreementWrite, '/api/editor/organizations/org-key/products/home/agreement-template'), true)
   assert.equal(affectedDocument(agreementWrite, '/api/editor/organizations/org-key/products/other/agreement-template'), false)
-  check('/calendar/settings/stay/nightly?product_id=home', ['/calendar?product_id=home', '/products/home', '/products/home/price', '/products/home/availability'], ['/products/other/price'])
+  check('/calendar/settings/stay/nightly?product_id=home', ['/calendar?view=homes&product_id=home', '/products/home', '/products/home/price', '/products/home/availability'], ['/products/other/price'])
   check('/bookings/booking/refund', ['/menu', '/payments/unpaid', '/earnings/booking-value', '/insights', '/insights/rates/nightly-rate?kind=stay'], ['/products/home'])
   check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/products/home', '/website'], ['/earnings', '/messages'])
   check('/website/preferences/status', ['/website', '/website/preferences'], ['/locations', '/messages'])

@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
-import { type ScrollView, ActivityIndicator, Dimensions, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { type ScrollView, ActivityIndicator, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
@@ -25,14 +25,13 @@ import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirm
 import { EmptyState, FooterAction, ViewBar } from './Chrome'
 import { Button } from '../agreement/ui'
 import { DateGrid } from './DateGrid'
-import { nightSheetPreview } from '../calendar/data'
-import { formatCalendarDate } from '../../../../utils/timezone'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
+import { RowTiles } from './RowTiles'
 import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
 import { BulkEdit } from './BulkEdit'
 import { Schedule } from './Schedule'
@@ -173,16 +172,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (!into || !scroll) return
     target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }))
   }, [])
-  /** Scrolls a range of the screen into the space above the sheet over it: centred there when it fits, its first part at the top when it does not. */
-  const revealAbove = useCallback((first: React.ComponentRef<typeof View>, last: React.ComponentRef<typeof View>, cover: number) => {
-    const into = scrolled.current, scroll = scroller.current
-    if (!into || !scroll) return
-    scroll.measureInWindow((_x, top, _width, height) => first.measureLayout(into, (_firstX, start) => last.measureLayout(into, (_lastX, end, _w, lastHeight) => {
-      const space = Math.min(height, Dimensions.get('window').height - cover - top)
-      const span = end + lastHeight - start
-      scroll.scrollTo({ y: Math.max(0, span > space ? start : start - (space - span) / 2), animated: true })
-    })))
-  }, [])
 
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
@@ -206,7 +195,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useEffect(() => { if (!box.open) setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
-  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
+  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
     in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label), steps_beside: Boolean(doc.steps_beside) && lg,
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc, lg])
@@ -256,10 +245,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (activeAction.current) queued.current = action
     else void host.openRoute(action).catch(cause => setFailure(say(cause)))
   }, [host, say])
-  // A home's night opens as the sheet its document will fill, already at its height, so the month above it stays in view while the nights are read.
-  const nightSheet = doc?.business_calendar?.night_selection?.sheet
-  const goDay = useCallback((to: string, day?: string) => go(to, undefined, day && to.includes('/calendar/nights?')
-    ? nightSheetPreview(nightSheet, [doc!.title, formatCalendarDate(day, doc!.business_calendar!.header!.locale, { month: 'short', day: 'numeric' })].join(' · ')) : undefined), [go, nightSheet, doc?.title])
   const goAfterSave = (to: string, replace?: boolean) => {
     queued.current = undefined
     void host.openRoute(destination(to, replace)).catch(cause => setFailure(say(cause)))
@@ -413,21 +398,18 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       else { const unhandled: never = action; return unhandled }
     })
   }
-  const selectedFrom = search.get('from')
-  const selectedTo = search.get('to')
-  const selectedNights = search.has('product_ids') && selectedFrom && selectedTo ? { from: selectedFrom, to: selectedTo } : undefined
   const phone = useWindowDimensions().width < 768
   const footerGroups = phone ? doc?.groups?.filter(group => group.phone_footer) : undefined
   const scrollGroups = phone || host.titled ? doc?.groups?.filter(group => !group.phone_footer) : doc?.groups
+  const rowGroups = (doc: CatalogScreenDocument, ink: CatalogInk, groups: CatalogScreenDocument['groups']) => <RowGroups doc={{ ...doc, groups }} ink={ink} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
+    anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />
+  const leadingGroups = scrollGroups?.filter(group => group.before_fields)
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
       {stored.result && stored.failure ? <ReadFailure message={stored.failure} retry={stored.retry} color={ink.accent} label={raw?.values_from?.retry_label} /> : null}
       {failedRead ? <ReadFailure {...failedRead} disabled={busy} color={ink.accent} /> : null}
       {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
-      {doc.date_chip && !doc.compact_sheet ? <View style={{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: ink.muted }}>
-        <Text style={{ color: ink.text }}>{doc.date_chip}</Text>
-      </View> : null}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} press={row => void press(row)} headless={headless} />}
@@ -436,7 +418,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
       <Gallery doc={doc} ink={ink} />
       <Artwork doc={doc} />
-      {!((doc.date_grid || doc.year_grid) && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />}
+      <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />
       {searching ? <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} close={() => { setQuery(''); setBox(current => ({ ...current, open: false })); void leaveMode('search').catch(cause => setFailure(say(cause))) }} /> : null}
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
@@ -447,10 +429,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
       <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
-      {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={goDay} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} reveal={revealAbove} hideTitle={Boolean(doc.business_calendar?.header)}
-        aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} /> : undefined} />}
+      {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} hideTitle={Boolean(doc.business_calendar?.header)} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
+      {leadingGroups?.length ? rowGroups(doc, ink, leadingGroups) : null}
       {doc.link_cards_before_fields && <LinkCards doc={doc} host={host} ink={ink} />}
       {form}
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
@@ -458,8 +440,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
       {provided.failure && unreadable ? <CatalogReadPlaceholder unread={unreadable.title} unreadable={unreadable}
         retry={provided.retry} scheme={scheme} origin={host.apiBaseUrl} /> : <RowsFromState state={provided} ink={ink} />}
-      {!doc.selection && <RowGroups doc={{ ...doc, groups: scrollGroups }} ink={ink} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
-        anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />}
+      {doc.row_style === 'tiles' ? <RowTiles doc={doc} ink={ink} busy={busy} press={press} /> : !doc.selection && rowGroups(doc, ink, scrollGroups?.filter(group => !group.before_fields))}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}

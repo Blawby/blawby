@@ -743,6 +743,19 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     await connection.refreshContent(LISTING)
     assert.deepEqual([pricingPuts(), (await readStayHome(db, manager, productId)).calendar_rules], [putsBefore, rulesBefore])
     channex.standardFees = []
+    // A home imported before the switch for requests inside the notice was read takes Airbnb's at its next sync, and one it holds goes back out.
+    const noticeSwitch = 'allow_rtb_below_booking_lead_time'
+    const readRules = channex.availabilityRules
+    channex.availabilityRules = { ...readRules, booking_lead_time: 24, [noticeSwitch]: true }
+    await db.prepare(`UPDATE product_booking_configs SET calendar_rules = json_remove(calendar_rules, '$.booking_lead_time', '$.${noticeSwitch}') WHERE product_id = ?`).bind(productId).run()
+    await connection.refreshContent(LISTING)
+    const synced = (await readStayHome(db, manager, productId)).calendar_rules!
+    assert.deepEqual([synced.booking_lead_time, synced[noticeSwitch]], [24, true])
+    channex.availabilityRules = { ...channex.availabilityRules, [noticeSwitch]: false }
+    channex.listingSettings.delete(channex.seen.filter(request => request.path.endsWith('/availability_settings')).at(-1)!.path)
+    await updateStayHome(env, db, manager, productId, { calendar_rules: { ...synced, default_max_nights: 90 } }, 'en')
+    assert.equal([...channex.listingSettings].find(([path]) => path.endsWith('/availability_settings'))?.[1][noticeSwitch], true)
+    channex.availabilityRules = readRules
     // A factor other than Airbnb's own 10% less cannot be offered here: the refresh reports it and the home keeps its option.
     channex.booking = { ...channex.booking, cancellation_policy_settings: { ...channex.booking.cancellation_policy_settings as Record<string, unknown>, non_refundable_price_factor: 0.8 } }
     channex.settings = []

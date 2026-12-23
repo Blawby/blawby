@@ -6,33 +6,31 @@ import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
-import { ArrowLeft, ChevronRight, Plus, Search, X } from '../Glyphs'
-import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, SlidersHorizontal, TriangleAlert } from '../ScreenGlyphs'
-import type { BusinessCalendarScreen as CalendarDocument } from '../../../../shared/catalog-screen'
+import { ChevronRight, Plus, Search, X } from '../Glyphs'
+import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, TriangleAlert } from '../ScreenGlyphs'
 import { homeCalendarToday, homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
-import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
-import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
-import { markedToday } from '../../../../shared/year-calendar'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { pullControl } from '../pull'
-import { SearchField, SelectField } from '../FormControls'
+import { SearchField } from '../FormControls'
 import { AnchoredMenu } from '../MenuPopover'
 import { EmptyPanel, RoundButton } from '../catalog/Chrome'
+import { useLink } from '../catalog/link'
 import { FailureCard } from '../FailureCard'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { inkOf } from '../ink'
+import { formatCalendarRange } from '../../../../utils/timezone'
 import { Button } from '../agreement/ui'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type HomeCalendarScope = ReturnType<typeof homeCalendarScopeSchema.parse>
-type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
 type Colors = Document['presentation']['theme']['light']
 type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark'; route?: string; unreadable?: DashboardProps['unreadable']
   /** The scope already validated by the enclosing Calendar document. */
@@ -41,9 +39,10 @@ type Props = { host: DashboardHost; documentPath: string; initialDocument?: unkn
   failure?: { message: string; retry: () => void }
   /** Reads that document again, for a pull on the grid. */
   reload?: () => Promise<void>
-  /** The calendar document's views, each the calendar at another route, with the one shown; a native host without that document switches its own modes. */
-  filters?: { label: string; location?: CalendarDocument['location_filter'] }
-  views?: { choices: { value: string; label: string; icon?: string; to?: string }[]; active?: string } }
+  /** The calendar document's other views, each the calendar at another route, with the one shown: a business that takes more than stays. */
+  views?: { choices: { value: string; label: string; icon?: string; to?: string }[]; active?: string }
+  /** What the calendar document adds beside a stay. */
+  actions?: { id: string; label: string; icon?: string; to?: string }[] }
 type RowPosition = { home: string; fraction: number; atEnd: boolean }
 type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
@@ -53,10 +52,10 @@ const picks = (selected: Pick<Selected, 'start' | 'end' | 'ranges'>, date: strin
 const sameDates = (a: Selected, b: Selected) => JSON.stringify(a.ranges ?? [[a.start, a.end]]) === JSON.stringify(b.ranges ?? [[b.start, b.end]])
 type Column = { date: string; weekday: string; day: string; label: string; today: boolean }
 // Only the originating session, workspace, and route can restore the pending Back destination.
-let returnTo: { scope: string; documentPath: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
+let returnTo: { scope: string; documentPath: string; openAt?: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
 
 function descriptor(scope: HomeCalendarScope) {
-  return { value: scope.all_homes, capabilities: scope.calendar, session_id: scope.session_id, first: scope.all_homes_window }
+  return { value: scope.all_homes, session_id: scope.session_id, first: scope.all_homes_window }
 }
 
 export function AllHomesScreen(props: Props) {
@@ -64,13 +63,13 @@ export function AllHomesScreen(props: Props) {
 }
 
 /** The grid inside the calendar's document: each read of that document is a new scope and its first dates. */
-function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, filters, views, reload }: Props & { scope: HomeCalendarScope }) {
+function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, views, actions, reload }: Props & { scope: HomeCalendarScope }) {
   const calendar = useMemo(() => descriptor(scope), [scope])
   const [reads, setReads] = useState({ scope, revision: 0 })
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
   const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
-  return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value} capabilities={calendar.capabilities}
-    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} filters={filters} views={views} reload={reload} />
+  return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value}
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} views={views} actions={actions} reload={reload} />
 }
 
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route, unreadable }: Props) {
@@ -109,7 +108,7 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route,
   }
   const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint])
   const webRoute = Platform.OS === 'web' ? route : undefined
-  return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities}
+  return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value}
     first={document.first} revision={document.revision}
     refreshing={document.revision !== attempt && !error} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} route={route} />
 }
@@ -150,9 +149,11 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
 }
 
 type RowProps = {
-  row: CalendarRow; columns: Column[]; stays: StayParts; bars?: HomeStays
+  row: CalendarRow; to?: string; columns: Column[]; stays: StayParts; bars?: HomeStays
   left: number; homeWidth: number; bodyWidth: number; scale: number; cellWidth: number; rowHeight: number; trackWidth: number
   today: string; compact: boolean; dayLabel: (date: string) => string; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
+  /** Whether nights are selected at any home, so a home's name adds or removes that home. */
+  selecting: boolean
   press: (home: string, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', home: string, day: string) => void
   keyDown: (event: GridKeyEvent, home: string, day: string, stay?: CalendarStay) => void
@@ -163,7 +164,7 @@ const nightId = (id: string, date: string) => 'night-' + id + '-' + date
 const homeKey = (row: CalendarRow) => row.home.product_id
 
 type NightProps = Pick<RowProps, 'nightsStyle' | 'colors' | 'labels' | 'press' | 'drag' | 'keyDown'> & {
-  homeId: string; homeName: string; minNights: number
+  homeId: string; homeName: string; minNights: number | undefined
   night: ReturnType<CalendarRow['nights']['get']>; covered: boolean
   date: string; label: string; today: boolean; active: boolean
   /** Where the departing stay's bar ends within this cell. */
@@ -222,9 +223,31 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   </Pressable>
 })
 
-const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+/** More stays than the row can show on these nights: the count lists the stays it stands for. */
+function Crowd({ crowd, testID, label, open, colors }: {
+  crowd: HomeStays['crowds'][number]; testID: string; label: string; open: (stay: CalendarStay) => void; colors: Colors
+}) {
+  const anchor = useRef<React.ComponentRef<typeof View>>(null)
+  const [listed, setListed] = useState(false)
+  return <>
+    <Pressable ref={anchor} testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: listed }} onPress={() => setListed(true)}
+      style={{ position: 'absolute', left: crowd.left, width: crowd.right - crowd.left, top: crowd.top, height: crowd.height, alignItems: 'center', justifyContent: 'center', borderRadius: 5, backgroundColor: colors.secondary }}>
+      <Text style={{ color: colors.background, fontSize: 12, fontWeight: '600' }}>+{crowd.count}</Text>
+    </Pressable>
+    <AnchoredMenu anchor={anchor} open={listed} close={() => setListed(false)} ink={colors} testID={testID + '-stays'}
+      choices={crowd.stays.map(stay => ({ id: stay.booking_id, label: stay.label, to: stay.to, ...(stay.to ? {} : { disabled: true as const }) }))}
+      choose={choice => { setListed(false); open(crowd.stays.find(stay => stay.booking_id === choice.id)!) }} />
+  </>
+}
+
+const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, selecting, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
+  const link = useLink()
+  // A home's name adds it to the selected nights or opens its settings; where the viewer can do neither it is only its name.
+  const Name = (selecting ? row.night_editor : to) ? Pressable : View
+  const named = Name === View ? {} : { accessibilityLabel: home.internal_name, ...selecting ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
+    : link(to, () => press(home.product_id)) }
   const compactStatus = compact && Boolean(row.status_label)
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
   const cells = columns.map((column, index) => {
@@ -243,18 +266,13 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
       home={home.internal_name} labels={labels} dayLabel={dayLabel} colors={colors}
       open={() => press(home.product_id, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, home.product_id, bar.day.date, bar.stay)}
       onBlur={() => blurStay(bar.stay.booking_id)} /> : null)}{bars?.crowds.map((crowd) => {
-      // More stays than the row can show on these nights: the count opens the home on that held date, as the night under it does.
       const column = columns[Math.min(columns.length - 1, Math.floor(crowd.at / cellWidth))]!
-      return <Pressable key={crowd.left} testID={`stays-more-${home.product_id}-${column.date}`} accessibilityRole="button"
-        accessibilityLabel={[home.internal_name, column.label, `+${crowd.count}`].join(', ')} onPress={() => press(home.product_id, column.date)}
-        style={{ position: 'absolute', left: crowd.left, width: crowd.right - crowd.left, top: crowd.top, height: crowd.height, alignItems: 'center', justifyContent: 'center', borderRadius: 5, backgroundColor: colors.secondary }}>
-        <Text style={{ color: colors.background, fontSize: 12, fontWeight: '600' }}>+{crowd.count}</Text>
-      </Pressable>
+      return <Crowd key={crowd.left} crowd={crowd} testID={`stays-more-${home.product_id}-${column.date}`} label={[home.internal_name, column.label, `+${crowd.count}`].join(', ')}
+        open={stay => press(home.product_id, column.date, stay)} colors={colors} />
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
-      <Pressable testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityRole="button" accessibilityLabel={home.internal_name}
-        accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(home.product_id)}>
+      <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} {...named}>
         <View style={[styles.cover, compact && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
@@ -263,16 +281,16 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
           {/* Every title wraps to the same two lines; on a phone a status takes the minimum's line, which stays in the hint. */}
           <Text numberOfLines={2} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
           {row.status_label ? <Text numberOfLines={compactStatus ? 2 : 1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
-          {compactStatus ? null : <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>}
+          {compactStatus || !homeMinimum ? null : <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>}
         </View>
-      </Pressable>
+      </Name>
     </Animated.View>
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, filters, views, reload }: {
-  host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; filters?: Props['filters']; views?: Props['views']; reload?: Props['reload']
+function Calendar({ host, document, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, views, actions, reload }: {
+  host: DashboardHost; document: Document; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
+  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; views?: Props['views']; actions?: Props['actions']; reload?: Props['reload']
 }) {
   const say = useMessage(undefined, host)
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
@@ -281,7 +299,10 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const colors = inkOf(p.theme, theme)
   const routeSearch = webRoute === undefined ? undefined : new URL(webRoute, host.apiBaseUrl).searchParams.get('q') ?? ''
   const documentDay = webRoute === undefined ? undefined : new URL(documentPath, host.apiBaseUrl).searchParams.get('from')
-  const [restored] = useState(() => returnTo?.scope === scope
+  const address = route === undefined ? undefined : new URL(route, host.apiBaseUrl)
+  // The home a link opens the calendar at.
+  const openAt = address?.searchParams.get('product_id') ?? undefined
+  const [restored] = useState(() => returnTo?.scope === scope && returnTo.openAt === openAt
     && (returnTo.documentPath === documentPath || returnTo.reveal && returnTo.reveal === documentDay)
     && (returnTo.reveal || routeSearch === returnTo.routeSearch || routeSearch === returnTo.search.trim()) ? returnTo : undefined)
   const mounted = useRef(false)
@@ -297,15 +318,14 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const [showSearch, setShowSearch] = useState(false)
   // A query keeps its field: the host sees, edits and clears what they searched for, including after the calendar is read again.
   const searchOpen = showSearch || search.length > 0
-  const [showFilters, setShowFilters] = useState(false)
   const openingResult = useRef(false)
   const committedSearch = useRef<{ to: string } | undefined>(undefined)
   const observedSearch = useRef({ route: webRoute, query: routeSearch })
-  const [picker, setPicker] = useState<'month' | 'view'>()
+  const [picker, setPicker] = useState(false)
+  const [viewsOpen, setViewsOpen] = useState(false)
   const viewAnchor = useRef<React.ComponentRef<typeof View>>(null)
-  const [pickerYear, setPickerYear] = useState(() => Number(markedToday(document.today).slice(0, 4)))
+  const [pickerYear, setPickerYear] = useState(() => Number(document.today.slice(0, 4)))
   // The nights the panel beside the grid edits are its address's: a link or a reload draws them, and closing the panel leaves them drawn as they were before it opened.
-  const address = route === undefined ? undefined : new URL(route, host.apiBaseUrl)
   const editing = address?.pathname.includes('/calendar/nights') === true
   const routed = useMemo(() => {
     const ids = editing ? JSON.parse(address!.searchParams.get('product_ids') ?? 'null') as unknown : null
@@ -396,7 +416,10 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     scroll.current = next
   }, [])
   const pendingRow = useRef(restored?.position.row)
+  const opened = useRef(restored?.openAt)
   const listSize = useRef({ viewport: 0, content: 0 })
+  /** The list became shorter, or was measured for the first time, and the edited home has not been brought into it yet. */
+  const revealEdited = useRef(false)
   const dragStart = useRef<GridPosition | null>(null)
   const dragged = useRef(false)
   const setList = useCallback((next: FlatList<CalendarRow> | null) => {
@@ -476,7 +499,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     return [(ranges ?? [[start, end]]).map(([first, last]) => first === last ? day(first) : `${day(first)} – ${day(last)}`).join(', '), scope, count].filter(Boolean).join(' · ')
   }
   // The header marks the document's today, or the reader's device date when the page was read without their zone.
-  const today = useMemo(() => markedToday(document.today), [document.today])
+  const { today } = document
   const columns = useMemo(() => allHomesColumns(firstDay, count, format, today), [firstDay, count, format, today])
   const left = homeWidth + first * cellWidth
   // A stay moved partway through is drawn as its parts on each home it was at; every other stay as itself.
@@ -564,17 +587,33 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     rememberRow(y, maxOffset)
   }, [data.hasMore, rememberRow, rows, rowHeight])
   useEffect(() => {
+    if (opened.current !== openAt) {
+      opened.current = openAt
+      if (openAt) pendingRow.current = { home: openAt, fraction: 0, atEnd: false }
+    }
     const pending = pendingRow.current
     if (pending && data.hasMore && !rows.some(row => row.home.product_id === pending.home)) data.more()
     else restoreRow()
-  }, [data.hasMore, data.more, restoreRow, rows])
+  }, [data.hasMore, data.more, openAt, restoreRow, rows])
   const resizeRows = useCallback((axis: 'viewport' | 'content', size: number) => {
     const measurement = listSize.current
     if (size <= 0 || measurement[axis] === size) return
     if (axis === 'viewport' && measurement.viewport > 0 && !pendingRow.current) pendingRow.current = rowPosition.current
+    if (axis === 'viewport' && (!measurement.viewport || size < measurement.viewport)) revealEdited.current = editing
     measurement[axis] = size
     restoreRow()
-  }, [restoreRow])
+    // On a phone the sheet over the grid takes its height from it, so the home whose nights it edits is brought back above it, once: homes read later leave the list where the host scrolled it.
+    const index = editing && selected ? rows.findIndex(row => row.home.product_id === selected.ids[0]) : -1
+    const { viewport, content } = measurement
+    if (!revealEdited.current || index < 0 || pendingRow.current || viewport <= 0 || content + 1 < rows.length * rowHeight) return
+    revealEdited.current = false
+    const at = rowPosition.current
+    const y = at ? (rows.findIndex(row => row.home.product_id === at.home) + at.fraction) * rowHeight : 0
+    const shownAt = Math.max((index + 1) * rowHeight - viewport, Math.min(y, index * rowHeight))
+    if (shownAt === y) return
+    list.current!.scrollToOffset({ offset: shownAt, animated: false })
+    rememberRow(shownAt, Math.max(0, content - viewport))
+  }, [editing, rememberRow, restoreRow, rowHeight, rows, selected])
   const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: GridPosition, pendingDocument?: HostRoute['pendingDocument']) => {
     if (reveal && openingResult.current) return
     if (reveal) openingResult.current = true
@@ -584,7 +623,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     } : {
       firstDay: addLocalDays(trackOrigin.current, index), dayFraction: liveColumn.current - index, row: pendingRow.current ?? rowPosition.current,
     }
-    const saved = { scope, documentPath, position, selected: reveal ? null : selection.current, search: reveal ? '' : search, routeSearch, reveal: reveal?.date }
+    const saved = { scope, documentPath, openAt, position, selected: reveal ? null : selection.current, search: reveal ? '' : search, routeSearch, reveal: reveal?.date }
     returnTo = saved
     setActionError('')
     try {
@@ -620,10 +659,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     } finally {
       if (reveal) openingResult.current = false
     }
-  }, [documentPath, host, jump, routeSearch, scope, search, webRoute])
+  }, [documentPath, host, jump, openAt, routeSearch, scope, search, webRoute])
   // Opening a sheet changes the route. Keep the grid's cell handlers stable as it opens.
-  const gridRoutes = useRef({ open, calendarTo, dismiss: host.dismiss, say })
-  useLayoutEffect(() => { gridRoutes.current = { open, calendarTo, dismiss: host.dismiss, say } }, [open, calendarTo, host.dismiss, say])
+  // On the web a home's settings keep the calendar's dates, as Settings does, so closing them returns to the same nights.
+  const homeTo = useCallback((row: CalendarRow) => row.to && webRoute ? calendarHomeTo(row.to, document.settings_to) : row.to, [webRoute, document.settings_to])
+  const gridRoutes = useRef({ open, homeTo, calendarTo, dismiss: host.dismiss, say })
+  useLayoutEffect(() => { gridRoutes.current = { open, homeTo, calendarTo, dismiss: host.dismiss, say } }, [open, homeTo, calendarTo, host.dismiss, say])
   const selectRange = useCallback((anchor: GridPosition, target: GridPosition) => {
     const { rows } = displayed.current
     const first = rows.findIndex(row => row.home.product_id === anchor.home)
@@ -655,27 +696,25 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     } else select({ ids: [id], start: day, end: day })
   }, [])
   const press = useCallback((id: string, day?: string, stay?: CalendarStay) => {
-    const { open } = gridRoutes.current
+    const { open, homeTo } = gridRoutes.current
     selectionAnchor.current = undefined
     const row = displayed.current.rows.find(row => row.home.product_id === id)
     if (!row) return
     const selected = selection.current
     if (!day) {
-      if (!selected || !row.night_editor) { void open(row.to); return }
+      if (!selected) { const to = homeTo(row); if (to) void open(to); return }
+      if (!row.night_editor) return
       const ids = selected.ids.includes(id) ? selected.ids.filter(entry => entry !== id) : [...selected.ids, id]
       select(ids.length ? { ...selected, ids } : null)
       return
     }
     if (stay) {
       if (stay.to) void open(stay.to)
-      else void open(row.to, { date: day })
       return
     }
     if (dragged.current) { dragged.current = false; return }
     const night = row.nights.get(day)
-    if (!night) return
-    if (!calendarNightSelects(night, Boolean(row.night_editor))) { void open(row.to, { date: day }); return }
-    selectNight(id, day)
+    if (night && calendarNightSelects(night, Boolean(row.night_editor))) selectNight(id, day)
   }, [selectNight])
   useLayoutEffect(() => {
     if (Platform.OS !== 'web' || !hasGridFrame) return
@@ -772,29 +811,22 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }, [resizeRows, focusCell])
   const dayLabel = useCallback((date: string) => format.bookingDay.format(Date.parse(date)), [format])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
-    <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
+    <HomeRow row={item} to={homeTo(item)} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} bodyWidth={bodyWidth} scale={Math.max(1, fontScale)} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-      today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} dayLabel={dayLabel} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
+      today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} dayLabel={dayLabel} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null} selecting={selected !== null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
+  ), [homeTo, columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
-  const modes: Array<{ id: ModeID; label: string }> = [
-    ...capabilities.modes,
-    ...(Platform.OS === 'android' && capabilities.has_places ? [{ id: 'places' as const, label: labels.places }] : []),
-  ]
-  // The calendar document's views are the routes Vue's view menu offered; without that document, a native host switches its own modes.
-  const routes = views?.choices.flatMap(choice => choice.to ? [{ ...choice, to: choice.to }] : [])
-  // A view opens at the month the grid has scrolled to, keeping the document's other choices; the places grid starts on its first day.
-  const atVisibleMonth = (to: string) => {
-    const [path, query = ''] = to.split('?')
-    const search = new URLSearchParams(query)
-    search.set('month', firstDay.slice(0, 7))
-    if (search.has('from')) search.set('from', firstDay)
-    return `${path}?${search.toString()}`
-  }
-  const hasViewPicker = routes ? routes.length > 1 : Boolean(host.selectCalendarMode && modes.length > 1)
   const addStay = !refreshing && document.add_stay_to
+  // Another view opens at the month the grid has scrolled to.
+  const viewChoices = views?.choices.map(view => {
+    if (!view.to || view.value === views.active) return { id: view.value, label: view.label, icon: view.icon }
+    const to = new URL(view.to, host.apiBaseUrl)
+    to.searchParams.set('month', firstDay.slice(0, 7))
+    if (to.searchParams.has('from')) to.searchParams.set('from', firstDay)
+    return { id: view.value, label: view.label, icon: view.icon, to: to.pathname + to.search }
+  })
   // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
   const searchingBookings = Boolean(searchQuery)
   const bookingOnly = searchingBookings && !refreshing && !data.loading && !data.error && !rows.length
@@ -811,16 +843,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     rowPosition.current = pendingRow.current = undefined
     list.current?.scrollToOffset({ offset: 0, animated: false })
   }, [search])
-  const location = filters?.location
-  const filterPanel = <View style={styles.filters}>
-    {location && location.choices.length > 1 ? <View style={{ minWidth: 140, maxWidth: 240 }}>
-      <SelectField label={location.label} value={location.value} choices={location.choices} ink={colors} pill setValue={value => {
-        const choice = location.choices.find(option => option.value === value)
-        if (choice) { setShowFilters(false); void open(atVisibleMonth(choice.to)) }
-      }} />
-    </View> : null}
-  </View>
-  const dismissPicker = () => setPicker(undefined)
+  const dismissPicker = () => setPicker(false)
   function pickDate(day: string) {
     dismissPicker()
     if (paged && day !== firstDay) {
@@ -829,16 +852,6 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       data.start()
     }
     jump(day)
-  }
-  async function pickMode(mode: ModeID) {
-    dismissPicker()
-    if (refreshing || mode === 'all_homes' || !host.selectCalendarMode) return
-    setActionError('')
-    try {
-      await host.selectCalendarMode(mode, firstDay)
-    } catch (cause) {
-      if (mounted.current) setActionError(say(cause))
-    }
   }
   const monthPickerStart = String(pickerYear).padStart(4, '0')
   const dateControls = <View style={styles.dateControls}>
@@ -852,7 +865,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const gridFrom = !editing ? address?.searchParams.get('from') : null
     if (gridFrom && !calendar.date) calendar.date = gridFrom
     const dates: Record<string, string> = nights.ranges ? { ranges: JSON.stringify(nights.ranges.map(([start, end]) => [start, addLocalDays(end, 1)])) } : { from: nights.start, to: addLocalDays(nights.end, 1) }
-    const pending = to === selectedRows[0]?.night_editor?.to ? nightSheetPreview(labels.night_sheet, selectionLabel(nights)) : undefined
+    const pending = to === selectedRows[0]?.night_editor?.to ? nightSheetPreview(
+      (nights.ranges ?? [[nights.start, nights.end]]).map(([start, end]) => formatCalendarRange(start!, end!, document.locale, today)).join(', ')) : undefined
     void open(to, { ...calendar, ...dates, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) }, undefined, pending)
   }
 
@@ -862,11 +876,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     <View style={styles.header}>
       <View style={styles.headerLine}>
           <View style={styles.period}>
-            {document.back_to && labels.back ? <RoundButton label={labels.back} icon={ArrowLeft} ink={colors} onPress={() => { void open(document.back_to!) }} /> : null}
-            {document.back_to && data.rows.length === 1 ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.month, { color: colors.text, flexShrink: 1 }]}>{data.rows[0]!.home.internal_name}</Text> : null}
             <Pressable accessibilityRole="button" accessibilityLabel={format.month.format(monthDate)}
-              accessibilityState={{ expanded: picker === 'month' }} style={[styles.monthButton, { minHeight: controlSize }]}
-              onPress={() => { setPickerYear(monthDate.getUTCFullYear()); setPicker('month') }}>
+              accessibilityState={{ expanded: picker }} style={[styles.monthButton, { minHeight: controlSize }]}
+              onPress={() => { setPickerYear(monthDate.getUTCFullYear()); setPicker(true) }}>
               <Text numberOfLines={1} style={[styles.month, { color: colors.text }]}>
                 {(wide ? format.month : format.compactMonth).format(monthDate)}
               </Text>
@@ -875,34 +887,27 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
             {wide && dateControls}
           </View>
           <View style={styles.headerActions}>
-            {/* The calendar's actions are the same set in the same order in every view: view, add, settings, search, filters. */}
-            {hasViewPicker && <View ref={viewAnchor}><RoundButton label={labels.view} icon={List} ink={colors}
-              disabled={refreshing} selected={picker === 'view'} onPress={() => setPicker('view')} /></View>}
+            {/* The calendar's actions are the same set in the same order in every view: view, add, settings, search. */}
+            {viewChoices ? <View ref={viewAnchor}><RoundButton label={labels.view} icon={List} ink={colors} disabled={refreshing} selected={viewsOpen} onPress={() => setViewsOpen(true)} /></View> : null}
             {addStay && <RoundButton label={labels.add_stay} icon={Plus} ink={colors} onPress={() => { void open(addStay) }} />}
+            {actions?.map(({ id, label, icon, to }) => to && icon ? <RoundButton key={id} testID={`catalog-${id}`} label={label} icon={icon} ink={colors} onPress={() => { void open(to) }} /> : null)}
             {!refreshing && document.settings_to && <RoundButton label={p.settings_label} icon={Settings} ink={colors} onPress={() => { void open(document.settings_to!) }} />}
             <RoundButton label={bookingSearch.label} icon={Search} ink={colors} selected={searchOpen} onPress={() => {
               if (searchOpen) updateSearch('')
               setShowSearch(!searchOpen)
             }} />
-            {location && location.choices.length > 1 && <RoundButton label={filters!.label} icon={SlidersHorizontal} ink={colors} selected={showFilters} onPress={() => setShowFilters(value => !value)} />}
           </View>
       </View>
       {!wide && <View style={styles.compactDates}>{dateControls}</View>}
-      {showFilters && filterPanel}
-      <AnchoredMenu anchor={viewAnchor} open={picker === 'view' && !refreshing} close={dismissPicker} ink={colors} testID="calendar-view-menu"
-        choices={routes ? routes.map(view => ({ id: view.value, label: view.label, icon: view.icon, to: view.value === views!.active ? undefined : atVisibleMonth(view.to) }))
-          : modes.map(mode => ({ id: mode.id, label: mode.label }))}
-        choose={choice => {
-          dismissPicker()
-          const view = routes?.find(entry => entry.value === choice.id)
-          if (view) { if (view.value !== views!.active) void host.openRoute({ to: atVisibleMonth(view.to), presentation: 'page', replace: true }) }
-          else void pickMode(choice.id as ModeID)
-        }} />
+      {viewChoices ? <AnchoredMenu anchor={viewAnchor} open={viewsOpen} close={() => setViewsOpen(false)} ink={colors} testID="calendar-view-menu" choices={viewChoices} choose={choice => {
+        setViewsOpen(false)
+        if (choice.to) void host.openRoute({ to: choice.to, presentation: 'page', replace: true })
+      }} /> : null}
       {searchOpen && <View style={styles.search}><SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} maxLength={200} autoFocus
       close={search.length > 0 ? { label: labels.close, action: () => updateSearch('') } : undefined} /></View>}
     </View>
-    <Modal visible={picker === 'month'} transparent animationType="fade" presentationStyle="overFullScreen"
-      accessibilityLabel={labels.month} onRequestClose={dismissPicker}>{picker === 'month' ? <>
+    <Modal visible={picker} transparent animationType="fade" presentationStyle="overFullScreen"
+      accessibilityLabel={labels.month} onRequestClose={dismissPicker}>{picker ? <>
       <View style={styles.pickerBackdrop}>
         <Backdrop onPress={dismissPicker} color={colors.scrim} />
         <View accessibilityViewIsModal onAccessibilityEscape={dismissPicker} style={[styles.picker, { backgroundColor: colors.card }]}>
@@ -939,7 +944,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}
       query={searchQuery} revision={revision} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
       fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
-      open={booking => { void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
+      open={booking => { if (booking.to) void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
     <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
       if (box.width !== layout.width || box.height !== layout.height) {
         setColumn(liveColumn.current)
@@ -1036,7 +1041,6 @@ const styles = StyleSheet.create({
   controlLabel: allHomesVisual.controlLabel,
   monthButton: allHomesVisual.monthButton,
   month: allHomesVisual.month,
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
   search: { width: '100%', maxWidth: 320 },
   dateHeader: { borderBottomWidth: StyleSheet.hairlineWidth },
   dateColumns: { alignItems: 'stretch' },

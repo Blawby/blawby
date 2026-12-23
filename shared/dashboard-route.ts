@@ -164,7 +164,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   calendar: { id: 'org-calendar', index: true, tab: 'calendar', query: BUSINESS_CALENDAR_QUERY },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
   'calendar/nights': { id: 'stay-nights', index: false, aside: true, query: NIGHTS_SELECTION },
-  // A setting of the selection replaces its summary in the panel beside the grid.
+  // A setting of the selection takes its summary's place, in the panel beside the grid.
   'calendar/nights/:concern': { id: 'stay-night-setting', index: false, aside: true, query: NIGHTS_SELECTION, under: 'calendar' },
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
   'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },

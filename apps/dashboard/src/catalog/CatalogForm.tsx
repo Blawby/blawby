@@ -532,7 +532,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
   // A line of a joined box also shows while it is filled, as an address's third line, or a neighbourhood a search found: what is saved is what is on screen.
   const shown = (field: CatalogField, values = draft, choices = lists) => Boolean(field.joined && values[field.key]?.trim()) || (field.visible_when?.every(rule => 'min_count' in rule ? (choices[rule.field] ?? []).length >= rule.min_count
     : 'filled' in rule ? Boolean(values[rule.field]?.trim())
-      : (choices[rule.field] ?? [values[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true)
+      : [rule, ...rule.or ? [rule.or] : []].some(either => (choices[either.field] ?? [values[either.field] ?? '']).some(value => either.values.includes(value)))) ?? true)
   // An address's fields wait for its search: they open on a result, on entering it manually, or where one already holds something. They are
   // still the form's fields while they wait, so a required one keeps the form from being sent.
   const addressOpen = (search: CatalogField) => opened.includes(search.key) || formFields.some(field => field.joined && search.place!.fields!.includes(field.key) && Boolean(draft[field.key]?.trim()))
@@ -1051,8 +1051,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     setLists(current => ({ ...current, [field.key]: next }))
   }
   const stepShell = step && doc.setup_progress_label
-  const singleField = !step && !toggles.length && fields.length === 1
-  const focusedFigure = singleField && fields[0]!.figure
+  const main = fields.filter(field => field.choice_layout !== 'switch')
+  const singleField = !step && !toggles.length && main.length === 1
+  const focusedFigure = singleField && main[0]!.figure
   const review = step?.review
   const footAction = step?.footer_action ?? doc.footer_action
   const met = (rules: { field: string; values: string[] }[]) => rules.every(rule => rule.values.includes(draft[rule.field] ?? ''))
@@ -1286,7 +1287,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     </Pressable> : null
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   const form = render(<View style={{ gap: 24, flexGrow: focusedFigure || doc.save_label && !doc.rows.length ? 1 : 0,
-    ...(focusedFigure ? { justifyContent: 'center', paddingBottom: 40 } : {}),
+    ...(focusedFigure ? { justifyContent: 'center', paddingBottom: main.length < fields.length ? 16 : 40 } : {}),
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
     {doc.save_status ? <View style={{ gap: 8 }}>
       {failure && !conflict ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
@@ -1303,7 +1304,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     </View> : null}
     {!introduction && toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
-    <GroupedFields fields={introduction || beside ? [] : written.filter(field => field !== canvasTitle && !waits(field))} ink={ink} render={renderField} />
+    {focusedFigure && main.length < fields.length ? <><View style={{ flexGrow: 1, justifyContent: 'center' }}><GroupedFields fields={main} ink={ink} render={renderField} /></View><GroupedFields fields={fields.filter(field => !main.includes(field))} ink={ink} render={renderField} /></>
+      : <GroupedFields fields={introduction || beside ? [] : written.filter(field => field !== canvasTitle && !waits(field))} ink={ink} render={renderField} />}
     {review ? <View style={{ gap: 16 }}>{reviewRows.map(row => {
       const sheetFields = fields.filter(field => row.sheet?.fields.includes(field.key))
       return <View key={row.id} testID={`review-${row.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, borderWidth: 1, borderRadius: 12, borderColor: ink.border }}>

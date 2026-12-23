@@ -29,9 +29,23 @@ const exceptionLabels = {
   max_days_notice: 'cms.allow_requests_beyond_availability_window',
 } as const
 
-/** Whether a home takes a request for a stay its rule would refuse. Requests for longer stays are offered on every home, as Airbnb's; the others only on a home that reviews each reservation. */
+/** Whether a home takes a request for a stay its rule would refuse. Requests for longer stays and inside the advance notice are offered on every home, as Airbnb's; beyond the availability window only on a home that reviews each reservation. */
 export function stayRequestExceptionOffered(home: { confirmation_mode: LodgingConfirmationMode }, field: typeof STAY_REQUEST_EXCEPTION_FIELDS[number]): boolean {
-  return field === 'allow_rtb_above_max_nights' || home.confirmation_mode === 'review'
+  return field !== 'allow_rtb_beyond_max_days_notice' || home.confirmation_mode === 'review'
+}
+
+/**
+ * A home's rules with each request exception as it applies, for the direct site, the editor, MCP and Airbnb alike. One that cannot turn a refused
+ * stay into a request reads false, as requests inside an advance notice of zero do. A home with no advance notice of its own keeps its switch: Airbnb's notice still stands there.
+ */
+export function stayRequestRules(confirmationMode: LodgingConfirmationMode, rules: StayCalendarRules | null): StayCalendarRules | null {
+  if (!rules) return null
+  const applied = { ...rules }
+  for (const field of Object.values(requestExceptions)) {
+    if (rules[field] && (!stayRequestExceptionOffered({ confirmation_mode: confirmationMode }, field)
+      || (field === 'allow_rtb_below_booking_lead_time' && rules.booking_lead_time === 0))) applied[field] = false
+  }
+  return applied
 }
 
 export function stayRequestExceptionField(home: { confirmation_mode: LodgingConfirmationMode; calendar_rules: StayCalendarRules | null },
@@ -39,10 +53,11 @@ export function stayRequestExceptionField(home: { confirmation_mode: LodgingConf
   const setting = field.key.split('.').at(-1)! as keyof typeof requestExceptions
   if (!Object.hasOwn(requestExceptions, setting) || !stayRequestExceptionOffered(home, requestExceptions[setting])) return []
   const key = requestExceptions[setting]
+  const label = platformText(locale, exceptionLabels[setting])
   return [{
-    kind: 'toggle', inline_toggle: true, key: field.key.replace(/[^.]+$/u, key),
-    label: platformText(locale, exceptionLabels[setting]), value: String(home.calendar_rules?.[key] === true),
-    hint: platformText(locale, setting === 'default_max_nights' ? 'cms.longer_requests_minimum_maximum' : 'cms.review_each_reservation_request'),
+    kind: 'select', choice_layout: 'switch', hide_label: true, key: field.key.replace(/[^.]+$/u, key), label, value: String(home.calendar_rules?.[key] === true),
+    choices: [{ value: 'false', label, body: { [key]: false } }, { value: 'true', label, body: { [key]: true },
+      description: platformText(locale, setting === 'default_max_nights' ? 'cms.longer_requests_minimum_maximum' : 'cms.review_each_reservation_request') }],
   }]
 }
 
@@ -59,5 +74,5 @@ export function stayAvailabilityWindowLabel(days: number, locale: string): strin
   if (days < 0) return platformText(locale, 'cms.calendar_settings_all_dates')
   if (days === 0) return platformText(locale, 'cms.calendar_settings_dates_closed')
   const months = days === 365 ? 12 : days === 730 ? 24 : days > 0 && days <= 330 && days % 30 === 0 ? days / 30 : undefined
-  return new Intl.NumberFormat(locale, { style: 'unit', unit: months ? 'month' : 'day', unitDisplay: 'long' }).format(months ?? days)
+  return platformText(locale, 'cms.value_1_in_advance', { value_1: new Intl.NumberFormat(locale, { style: 'unit', unit: months ? 'month' : 'day', unitDisplay: 'long' }).format(months ?? days) })
 }

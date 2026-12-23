@@ -215,7 +215,7 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
     non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
     prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
     min_nights: row.min_nights === null ? null : Number(row.min_nights),
-    calendar_rules: readStayCalendarRules(row.calendar_rules, null),
+    calendar_rules: readStayCalendarRules(row.calendar_rules, null, row.confirmation_mode),
     questions, questions_revision: formQuestionsRevision(questions),
   }
 }

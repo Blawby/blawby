@@ -2,7 +2,7 @@ import type { H3Event } from 'nitro'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { HTTPError } from 'nitro'
 import { placesPresenceSql } from '~/server/domain/places'
-import { stayHomeMemberScope } from '~/server/domain/stays'
+import { homeCalendarMemberScope } from '~/server/domain/stays'
 import { roleMatchesSql, rolesAllowing, workspaceCalendarRoles } from '~/utils/organization-access'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { calendarPresentation } from '~/shared/dashboard-presentation'
@@ -38,7 +38,7 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
   const opens = roleMatchesSql('membership.role', workspaceCalendarRoles)
   const catalog = roleMatchesSql('membership.role', [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })])
   const hasHomes = `EXISTS (SELECT 1 FROM product_stay_configs home WHERE home.organization_id = workspace.id
-    AND (${manages} OR ${stayHomeMemberScope('home', 'membership.id', 'membership.role')}))`
+    AND (${manages} OR ${homeCalendarMemberScope('home', 'membership.id', 'membership.role')}))`
   const defaultsToHomes = `(${opens} AND (${hasHomes} OR (workspace.vertical = 'lodging' AND ${manages})))`
   const scope = `FROM organization workspace JOIN member membership ON membership.organizationId = workspace.id AND membership.userId = ${user.sql}
     WHERE workspace.id = ${organization.query}`

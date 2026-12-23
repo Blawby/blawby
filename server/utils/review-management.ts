@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { bound, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
+import { bound, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
 import { conversationAccessSql } from '~/server/domain/conversations'
 import { channexAccount, channexRequest, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
 import { resource } from '~/server/integrations/channex/data'

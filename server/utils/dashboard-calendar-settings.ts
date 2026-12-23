@@ -349,14 +349,14 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         discountCard('trip-length', 'STAYED_AT_LEAST_X_DAYS'),
       ],
       availability: () => [
-        { id: 'availability-heading', label: text('availability'), summary: text('these_settings_apply_to_all_nights_unless_you_customize_them_by_date'), heading: true },
+        { id: 'availability-heading', label: text('availability'), summary: text('these_settings_apply_to_all_nights_unless_you_customize_them_by_date'), heading: true as const },
         setting('minimum-nights', true), setting('maximum-nights', true),
         setting('advance-notice'), setting('preparation-time'), setting('availability-window'),
         setting('gap-nights'), setting('last-minute-window'), setting('last-minute-minimum'),
         card(restrictionsId, restrictionsTitle, { summary: restrictedGroups.flatMap(({ key, summary }) => home[key].length
           ? [text(summary, { value_1: new Intl.ListFormat(locale).format(weekdays.filter(day => home[key].includes(day)).map(day => weekday(day, 'short'))) })]
           : []).join(' · ') || text('none') }),
-        { id: 'connect-calendars-heading', label: text('connect_calendars'), summary: text('sync_all_of_your_hosting_calendars'), heading: true },
+        { id: 'connect-calendars-heading', label: text('connect_calendars'), summary: text('sync_all_of_your_hosting_calendars'), heading: true as const },
         card('connected-calendars', text('connect_to_another_website')),
       ],
       cancellations: () => stayCancellationRows(slug, home.product_id, locale, home, inCalendar),

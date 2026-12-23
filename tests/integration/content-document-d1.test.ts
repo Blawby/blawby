@@ -10,7 +10,6 @@ import {
   createContentDocumentWithBlocks, getContentBlocksForDocument, getContentDocumentById, listBlocksForDocument,
   prepareContentDocumentUpdate, prepareContentDocumentDeletion, updateContentDocument,
 } from '../../server/utils/content/documents.ts'
-import { createBlogPost } from '../../server/utils/content/publishing.ts'
 import { applySchema } from './support/schema.ts'
 import Ajv from 'ajv'
 import { BLOG_TOOLS, handleBlogTools } from '../../server/utils/mcp-tools/blog.ts'

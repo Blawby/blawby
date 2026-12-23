@@ -171,7 +171,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.deepEqual([delivery?.action, delivery?.to], [{ title: 'Open conversation', detail: '', icon: 'i-lucide-messages-square' }, guestConversationPath('org', eve.conversation_id)])
     assert.ok(!today.cards.some(card => card.headline === 'Welcome to Dee didn’t send'))
     const contact = today.cards.find(card => card.headline === 'Add Dee’s email')
-    assert.deepEqual([contact?.action, contact?.to], [{ title: 'Add email', detail: 'Welcome' }, `${bookingEditorPath('org', dee.id)}/guest?${new URLSearchParams({ back: '/dashboard/org' })}`])
+    assert.deepEqual([contact?.action, contact?.to], [{ title: 'Add email', detail: 'Welcome', icon: 'i-lucide-pencil' }, `${bookingEditorPath('org', dee.id)}/guest?${new URLSearchParams({ back: '/dashboard/org' })}`])
     const { sections } = await listTasks(db, owner, parseTaskListQuery({ kind: 'message_delivery' }), new Date(later))
     const contactTask = sections.flatMap(section => section.tasks).find(task => task.booking_id === dee.id)
     assert.deepEqual([contactTask?.title, contactTask?.detail], ['Add Dee’s email', 'Welcome'])

@@ -3,14 +3,14 @@ import { Platform, Pressable, ScrollView, type TextStyle, type ViewStyle } from 
 import { Text } from './Typography'
 import { dashboardFilterChip as filter, type DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { documentFont } from './fonts'
+import { Picture } from './Picture'
 
 type Ink = DashboardPresentation['light']
 
-/** A filter chip, the one every screen draws: an outlined pill, filled in the text colour when it is the chosen one. */
+/** A filter chip, the one every screen draws: a grey pill with no edge, filled in the text colour when it is the chosen one. */
 export function chipStyle(ink: Ink, selected: boolean): { box: ViewStyle; label: TextStyle } {
   return {
-    box: { minHeight: filter.min_height, paddingHorizontal: filter.padding_x, borderRadius: filter.radius, borderWidth: filter.border_width, alignItems: 'center', justifyContent: 'center',
-      borderColor: selected ? ink.text : ink.border, backgroundColor: selected ? ink.text : ink.background },
+    box: { minHeight: filter.min_height, paddingHorizontal: filter.padding_x, borderRadius: filter.radius, alignItems: 'center', justifyContent: 'center', backgroundColor: selected ? ink.text : ink.border },
     label: { color: selected ? ink.background : ink.text, fontSize: filter.font_size, lineHeight: filter.line_height, textAlign: 'center', ...documentFont(filter) },
   }
 }
@@ -31,8 +31,9 @@ export function ChipRow({ children, gap = 8, style, ...rest }: React.ComponentPr
     style={[{ flexGrow: 0, flexShrink: 1, maxWidth: '100%' }, style]} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap }}>{children}</ScrollView></ChosenChip>
 }
 
-export function Chip({ label, selected, ink, onPress, ...rest }: { label: string; selected: boolean; ink: Ink; onPress(): void } & Omit<React.ComponentProps<typeof Pressable>, 'style' | 'children' | 'onPress'>) {
+/** `icon` is drawn in place of the label, which then names the chip for assistive technology. */
+export function Chip({ label, icon, selected, ink, onPress, ...rest }: { label: string; icon?: string; selected: boolean; ink: Ink; onPress(): void } & Omit<React.ComponentProps<typeof Pressable>, 'style' | 'children' | 'onPress'>) {
   const chip = chipStyle(ink, selected)
   const choose = useContext(ChosenChip)
-  return <Pressable {...rest} onLayout={selected && choose ? event => choose(event.nativeEvent.layout) : undefined} onPress={onPress} style={[chip.box, Platform.OS === 'web' && { cursor: 'pointer' }]}><Text style={chip.label}>{label}</Text></Pressable>
+  return <Pressable {...(icon ? { accessibilityLabel: label } : {})} {...rest} onLayout={selected && choose ? event => choose(event.nativeEvent.layout) : undefined} onPress={onPress} style={[chip.box, Platform.OS === 'web' && { cursor: 'pointer' }]}>{icon ? <Picture name={icon} required size={18} color={selected ? ink.background : ink.text} /> : <Text style={chip.label}>{label}</Text>}</Pressable>
 }

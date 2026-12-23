@@ -1,7 +1,7 @@
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type APIResponse } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
-import { dismissPreviewToolbar, openTenantPage, embeddedDashboardDocument } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, openTenantPage, embeddedDashboardDocument } from './helpers'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededSiteHeaders } from './test-env'
 import { seededTenant } from './seed/manifest'
@@ -223,7 +223,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(detail.getByText('Assigned attorney', { exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveCount(0)
     await memberPage.setViewportSize({ width: 375, height: 812 })
-    await memberPage.screenshot({ animations: 'disabled', path: testInfo.outputPath('menu-parity-consultation-record-375.png') })
+    await captureWholePage(memberPage, testInfo.outputPath('menu-parity-consultation-record-375.png'))
     await memberPage.setViewportSize({ width: 390, height: 844 })
     await dismissPreviewToolbar(page)
     await page.setViewportSize({ width: 390, height: 844 })

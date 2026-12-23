@@ -11,8 +11,8 @@ export const channelReservationLabelKey = (channel: StayChannel) => channel === 
 /** Payments and refunds by payment month, and stored channel reservation amounts by arrival month. */
 export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; upcoming:number; total:number; channel_reservations:ChannelReservation[] }
 
-/** The step of the business's accent assigned to each source. */
-const earningsTints = { paid: 100, direct: 75, airbnb: 55, booking_com: 35, vrbo: 20 } satisfies Record<'paid' | StayChannel, number>
+/** The step of the business's accent assigned to each source: what was paid here is solid, what a channel collects is pale, and what is still to come palest. */
+const earningsTints = { paid: 100, direct: 75, vrbo: 55, booking_com: 40, airbnb: 25, upcoming: 10 } satisfies Record<'paid' | 'upcoming' | StayChannel, number>
 export const earningsSourceTint = (key:string) => Object.hasOwn(earningsTints, key) ? earningsTints[key as keyof typeof earningsTints] : null
 /** A month's bar parts: payments kept (received less refunded) and each channel's reservations, those whose guests have arrived; `future` adds what guests arriving later bring. */
 export function earningsParts(row:EarningsMonth, future = false):Array<{key:string;amount:number}> {

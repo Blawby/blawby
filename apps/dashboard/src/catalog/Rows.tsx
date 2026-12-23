@@ -50,6 +50,19 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </DocumentSheet>
     </>
   }
+  if (row.card_style === 'money') return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, row.eyebrow, row.value, row.summary].filter(Boolean).join(' ')} disabled={busy} {...link(row.to!, () => press(row))}
+    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: doc.presentation.card_padding, marginTop: 12, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card,
+      shadowColor: ink.shadow, shadowOpacity: doc.presentation.shadow_opacity, shadowRadius: doc.presentation.shadow_radius, shadowOffset: { width: 0, height: doc.presentation.shadow_offset_y }, elevation: 3 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+      <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{row.eyebrow}</Text>
+      <Text style={{ color: ink.text, fontSize: 20, lineHeight: 28, fontWeight: '600' as const }}>{row.value}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {row.status ? <View aria-hidden style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
+        <Text style={{ ...bodyText, flexShrink: 1 }}>{row.summary}</Text>
+      </View>
+    </View>
+    <Avatar image={row.image} label={row.label} size={44} ink={ink} />
+  </Pressable>
   if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} card={card} />
   // A record about a person leads with them: their picture, the rest of the party raised beside it, then the group's name, all centred.
   if (row.heading && row.portrait) {
@@ -131,10 +144,13 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <PrimaryButton testID={`catalog-${row.id}`} label={row.label} disabled={busy || waiting || Boolean(row.disabled)} ink={ink} pressable={nav} />
     {shown ? <Text style={bodyText}>{shown}</Text> : null}
   </View>
+  if (row.button === 'quiet' && !editing) return <View style={{ marginTop: 16, marginBottom: 8 }}><QuietButton testID={`catalog-${row.id}`} label={row.label} ink={ink} pressable={nav} /></View>
   if (row.paragraph) return <View testID={`catalog-${row.id}`} style={{ gap: 12, paddingVertical: 20 }}>
     <Clamped text={row.label} lines={row.clamp?.lines ?? 4} open={expanded} measured={setClipped} style={bodyText} />
     {row.clamp && clipped && !expanded ? <Pressable accessibilityRole="button" onPress={() => setExpanded(true)}><Text style={{ color: ink.text, textDecorationLine: 'underline', fontWeight: '600' }}>{row.clamp.more}</Text></Pressable> : null}
   </View>
+  // An amount sits on its row's first line when a second one follows, as Airbnb's payments; beside a picture it is centred with it.
+  const topped = endValue !== undefined && !card && !row.image && !row.avatar && (shown || row.lines?.length) ? { alignSelf: 'flex-start' as const } : undefined
   const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.accessible_label ? [row.accessible_label, waiting && shown].filter(Boolean).join(' ') : (row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' '))}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
@@ -174,7 +190,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
           style={{ width: 96, height: 96, borderRadius: 8, backgroundColor: ink.muted }} />)}</View> : null}
     </View>}
-    {endValue !== undefined || row.value_detail && !valueCard ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
+    {endValue !== undefined || row.value_detail && !valueCard ? <View style={{ alignItems: 'flex-end', flexShrink: 0, ...topped }}>
       {endValue !== undefined ? <Text style={valueCard ? { ...valueCardFigure, color: ink.text } : { color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], fontWeight: '600' as const }}>{endValue}</Text> : null}
       {row.value_detail ? <Text style={{ ...bodyText, textAlign: 'right' }}>{row.value_detail}</Text> : null}
     </View> : null}
@@ -183,7 +199,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {row.badge && (wide || row.hero || valueCard || card) ? <Badge badge={row.badge} ink={ink} /> : null}
     {row.avatar && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
     {leaves && (!card || row.status) ? <Picture name="i-lucide-arrow-up-right" size={20} color={ink.secondary} />
-      : opens && (!card || row.status) && !valueCard && <ChevronRight size={20} color={ink.secondary} />}
+      : opens && (!card || row.status) && !valueCard && <View style={topped && { ...topped, marginTop: 3 }}><ChevronRight size={20} color={ink.secondary} /></View>}
   </Pressable>
   // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
   if (cut) return <View style={line}>{body}
@@ -217,6 +233,13 @@ export function PrimaryButton({ label, disabled, ink, testID, pressable }: {
   return <Pressable testID={testID} accessibilityRole="button" aria-disabled={disabled} disabled={disabled} {...pressable}
     style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: disabled ? ink.disabled_fill : ink.text }}>
     <Text style={{ color: disabled ? ink.disabled : ink.background, fontWeight: '600' as const }}>{label}</Text>
+  </Pressable>
+}
+
+/** The full-width grey button under a card's or a list's part, as Airbnb's View all details. */
+export function QuietButton({ label, ink, testID, pressable }: { label: string; ink: CatalogInk; testID?: string; pressable: Partial<React.ComponentProps<typeof Pressable>> }) {
+  return <Pressable testID={testID} {...pressable} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: ink.border }}>
+    <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{label}</Text>
   </Pressable>
 }
 

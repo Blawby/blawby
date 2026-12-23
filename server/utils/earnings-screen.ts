@@ -3,7 +3,7 @@ import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
-import { comparisonChart, earningsSourceColor, monthsChart, shiftMonth } from '~/server/utils/earnings-chart'
+import { comparisonChart, earningsSourceColor, monthChart, monthsChart, shiftMonth } from '~/server/utils/earnings-chart'
 import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
 import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
@@ -59,7 +59,9 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
     const owed = leaf === 'index' ? [unpaidQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ settings: ['update'] }))} THEN ${BATCH_VIEWER.organization} END` })] : []
     return { slug, statements: [...plan.queries, ...owed], read: async resources => {
       const performance = await plan.read({ ...resources, rows: resources.rows.slice(0, plan.queries.length) })
-      const toCollect = owed.length ? unpaidBookings(resources.rows.at(-1)!.results as UnpaidRow[], now) : []
+      const owing = owed.length ? resources.rows.at(-1)!.results as UnpaidRow[] : []
+      const pictures = new Map(owing.map(row => [row.id, row.guest_image_url]))
+      const toCollect = unpaidBookings(owing, now).map(row => ({ ...row, guest_image_url: pictures.get(row.booking_id)! }))
       return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month: performance.month, performance, payouts: null } satisfies EarningsOverview : performance, now, resources.organization, toCollect)
     } }
   }
@@ -91,11 +93,11 @@ const refused = (slug: string, error: unknown): MemberPane<CatalogScreenDocument
 
 /** The period, place and kind the transactions screen shows, from its query: the business's days `from` through `through`, its last 12 months unless they are chosen. */
 function transactionsPeriod(event: H3Event) {
-  const locationId = query(event, 'location_id'), type = query(event, 'earnings_type'), after = query(event, 'after')
+  const locationId = query(event, 'location_id'), type = query(event, 'earnings_type'), after = query(event, 'after'), q = query(event, 'q')
   const from = query(event, 'from'), through = query(event, 'through')
   if (from !== undefined && !isValidCalendarDate(from) || through !== undefined && !isValidCalendarDate(through) || from && through && from > through) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.choose_a_valid_period') })
-  const view = Object.fromEntries(Object.entries({ view: 'transactions', from, through, location_id: locationId, earnings_type: type, after }).filter(entry => entry[1] !== undefined)) as Record<string, string>
-  return { locationId, type, from, through, view }
+  const view = Object.fromEntries(Object.entries({ view: 'transactions', from, through, location_id: locationId, earnings_type: type, q, after }).filter(entry => entry[1] !== undefined)) as Record<string, string>
+  return { locationId, type, from, through, q, view }
 }
 
 /** The days a booking runs, in its own clock: a boundary is a calendar date or an instant, as the booking stores it. */
@@ -111,7 +113,7 @@ export const paidDays = (row: PaidFor, locale: string) => row.period_start && ro
 export const paidSubject = (title: string, paid: PaidFor, locale: string, days = paidDays) => [paid.booked_name ?? title, days(paid, locale)].filter(Boolean).join(' · ')
 
 /** `views` answers the screen's one view, from the rows its pane read in the page's batch. */
-async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views: () => Promise<unknown>, now: Date, organization: MemberResources['organization'], toCollect: UnpaidBooking[] = []): Promise<CatalogScreenDocument> {
+async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views: () => Promise<unknown>, now: Date, organization: MemberResources['organization'], toCollect: Array<UnpaidBooking & { guest_image_url: string | null }> = []): Promise<CatalogScreenDocument> {
   // The business's month now, in its own clock.
   const current = businessMonth(now, organization.timezone)
   const locale = applicationLocale(event)
@@ -131,6 +133,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   /** A month by source, as both screens name it: what was paid and kept, each channel's stays that have arrived, and with `future` what is still to come. */
   const sources = (row: EarningsMonth, future = false) => [{ key: 'paid', amount: row.paid - row.refunded }, ...earningsParts(row).filter(part => part.key !== 'paid'), ...(future ? [{ key: 'upcoming', amount: row.upcoming }] : [])]
     .map(part => ({ ...part, label: part.key === 'paid' || part.key === 'upcoming' ? t(`cms.${part.key}`) : t(channelReservationLabelKey(part.key as StayChannel)) }))
+  const longDate = (day: string) => formatCalendarDate(day, locale, { month: 'long', day: 'numeric', ...(day.startsWith(current.slice(0, 4)) ? {} : { year: 'numeric' }) })
   const shortDate = (day: string) => formatCalendarDate(day, locale, { month: 'short', day: 'numeric' })
   const subject = (title: string, paid: PaidFor, days?: typeof paidDays) => paidSubject(title, paid, locale, days)
 
@@ -139,20 +142,20 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     // The landing has no future earnings choice: it shows a month as Performance does without it, the money that has arrived, and a month still to come as not reported.
     const selected = performance.months.find(row => row.month === month)!
     const shown = shownEarnings(selected, current)
+    const chart = shown === null ? undefined : monthChart(earningsParts(selected))
     return withHelp({ title: t('cms.earnings'),
       cards: [{ id: 'performance', label: t('cms.performance'), value: shown === null ? t('cms.not_yet_reported') : money(shown, performance.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: performance.currency }),
-        // Vue's month surface over the year's bars: a bar opens its month here, each source the month holds is named beside its amount, and the button opens the month's details.
-        card_style: 'summary', open_label: t('cms.view_all_details'), ...route('performance', { month }),
-        chart: monthsChart(performance.months.map(row => ({ month: row.month, parts: row.month > current ? null : earningsParts(row) })), { locale, current, currency: performance.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'),
-          previous_label: t('cms.previous_month'), next_label: t('cms.next_month'), open: next => route('index', { month: next }) }),
+        // The month as Airbnb's Earnings: its sources drawn beside each other, each named beside its amount, and the button opens Performance, where the other months are.
+        card_style: 'summary', open_label: t('cms.view_all_details'), ...route('performance', { month }), ...(chart ? { chart } : {}),
         columns: sources(selected).map(source => ({ label: source.label, value: shown === null ? t('cms.not_yet_reported') : money(source.amount, performance.currency), ...earningsSourceColor(source.key) })) }],
-      // Under the month: the payments still to collect, a few and Show all, then payouts (Stripe's) and the reports. With nothing owed, or for someone who may not see who owes, the group is absent.
+      // Under the month: the payments still to collect, three and View all, then payouts (Stripe's) and the reports. With nothing owed, or for someone who may not see who owes, the group is absent.
       groups: [...toCollect.length ? [{ id: 'to-collect', label: t('cms.payments_to_collect') }] : [], { id: 'payouts', label: '' }, { id: 'reports', label: t('cms.reports') }],
       rows: [
-        ...toCollect.slice(0, 3).map(row => ({ id: `to-collect-${row.booking_id}`, group: 'to-collect', label: row.guest_name ?? t('cms.no_name_recorded'), label_lines: 1, summary_lines: 1,
-          summary: t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: shortDate(row.owed_since) }),
-          value_align: 'end' as const, value: money(row.owed_minor, row.currency), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
-        ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.show_all'), to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
+        // Each as Airbnb's upcoming payout: the day it fell due, how much, what it is for, and whose it is.
+        ...toCollect.slice(0, 3).map(row => ({ id: `to-collect-${row.booking_id}`, group: 'to-collect', card_style: 'money' as const, label: row.guest_name ?? t('cms.no_name_recorded'), image: row.guest_image_url,
+          eyebrow: longDate(row.owed_since), value: money(row.owed_minor, row.currency), status: 'warning' as const, summary: t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: shortDate(row.owed_since) }),
+          to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
+        ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.view_all'), button: 'quiet' as const, to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts', label: t('cms.payouts') }]
           : performance.payouts_connected === false ? [{ id: 'payments', group: 'payouts', label: t('cms.payouts'), icon: 'i-lucide-credit-card', to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),
         ...organization.vertical === 'agency' ? [] : [{ id: 'booking-value', group: 'reports', label: performance.booking_value_title, ...route('booking-value') }],
@@ -231,7 +234,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         return { id: `chart-${report.currency}`, label: `${data.title} · ${report.currency}`, card_style: 'report' as const,
           value: selected && visible(selected) ? money(selected.total_minor, report.currency) : t('cms.future_value_hidden'),
           summary: selected && visible(selected) ? `${monthTitle(month)} · ${selected.bookings} ${data.bookings_label}` : monthTitle(month),
-          chart: monthsChart(report.months.map(row => ({ month: row.month, parts: visible(row) ? [{ key: 'paid', amount: row.total_minor }] : null })),
+          chart: monthsChart(report.months.map(row => ({ month: row.month, parts: visible(row) ? [{ key: row.month > current ? 'upcoming' : 'paid', amount: row.total_minor }] : null })),
             { locale, current, currency: report.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
               open: next => route('booking-value', { year: next.slice(0, 4), month: next, future: future ? 'true' : undefined }) }) }
       }),
@@ -283,11 +286,11 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       save_label: t(button), save_destructive: true, cancel_label: t('cms.cancel'), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }
 
-  const { locationId, type, from, through, view: period } = transactionsPeriod(event)
+  const { locationId, type, from, through, q, view: period } = transactionsPeriod(event)
   const { after: _page, ...whole } = period
   const data = await view<TransactionsScreen>()
   const months = Array.from({ length: 12 }, (_, offset) => shiftMonth(current, -offset))
-  const filters = { from, through, location_id: locationId, earnings_type: type }
+  const filters = { from, through, location_id: locationId, earnings_type: type, q }
   const monthChoices = months.map(month => ({
     value: `${month}-01`,
     label: formatCalendarDate(`${month}-01`, locale, { month: 'long', year: 'numeric' }),
@@ -296,6 +299,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   const periodChoice = monthChoices.find(choice => choice.to === route('transactions', filters).to)
   const date = (value: string) => formatCalendarDate(value, locale, { dateStyle: 'medium' })
   return { presentation: dashboardPresentation, fields: [], title: t('cms.transactions'),
+    filter_search: { label: t('cms.search_by_guest_or_confirmation_code'), close_label: t('cms.close'), value: q ?? '', to: route('transactions', { ...filters, q: undefined }).to },
     filter_menus: [
       { id: 'month', label: t('cms.dates'), value: periodChoice?.value ?? (from || through ? 'range' : ''), choices: [
         { value: '', label: t('cms.last_12_months'), ...route('transactions', { ...filters, from: undefined, through: undefined }) },

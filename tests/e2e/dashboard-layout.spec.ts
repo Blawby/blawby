@@ -2,7 +2,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -1063,7 +1063,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expect.poll(cleaningLine).toBe('Not cleaned yet · E2E confirmed')
   await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet · no cleaner confirmed')
   await line.scrollIntoViewIfNeeded()
-  await shot('upcoming-375')
+  await captureWholePage(page, testInfo.outputPath('stay-host-parity-upcoming-375.png'))
   await unaccepted.scrollIntoViewIfNeeded()
   await shot('upcoming-unaccepted-375')
 
@@ -1087,7 +1087,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const nights = calendarDayOffset(stay.check_in_date, stay.check_out_date)
   await record.getByTestId('catalog-total').scrollIntoViewIfNeeded()
   await expect(record.getByTestId('catalog-total')).toContainText(`Total for ${nights} nights`)
-  await shot('booking-total-375')
+  await captureWholePage(page, testInfo.outputPath('stay-host-parity-booking-total-375.png'))
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
@@ -1137,7 +1137,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
     await expectDashboardFont(staying.getByText('All day', { exact: true }))
     await staying.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
+    await captureWholePage(page, testInfo.outputPath(`stay-host-parity-today-${width}.png`))
     const thread = await staying.getAttribute('href')
     expect(thread).toMatch(new RegExp(`^${root}/messages/[^/?]+$`))
     const journeyRequests: string[] = []
@@ -1242,7 +1242,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.goto(reservationPath)
     if (width === 375) {
       await record.getByText('Currently hosting · 2 days left', { exact: true }).scrollIntoViewIfNeeded()
-      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-top-375.png') })
+      await captureWholePage(page, testInfo.outputPath('stay-host-parity-reservation-top-375.png'))
       await record.getByTestId('catalog-manage').scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-actions-375.png') })
     }
@@ -1593,6 +1593,8 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.0')
     const averages = page.getByTestId('insights-category-averages')
     await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.0')
+    await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
+    await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
     const imported = page.getByTestId(`insights-review-${id}`)
     await expect(imported).toContainText('Sample Guest')
     await expect(imported).toContainText('★★★★')
@@ -1607,9 +1609,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/insights/recent-issues` && url.searchParams.get('days') === '365')
     await page.reload()
     await expect(page.getByTestId('insights-recent-issues')).toContainText('Sample Guest')
-    await page.screenshot({ path: testInfo.outputPath('menu-parity-recent-issues-375.png'), fullPage: true })
-    await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
-    await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
+    await captureWholePage(page, testInfo.outputPath('menu-parity-recent-issues-375.png'))
     const reviewList = `/dashboard/${tenant.slug}/website/reviews`
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 820 })
     await guest.setViewportSize({ ...EVIDENCE_PHONE, height: 920 })

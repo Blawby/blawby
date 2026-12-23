@@ -46,16 +46,21 @@ function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Cha
   })) } }
 }
 
-/** A source's step of the accent, as its part of a bar draws it, and what is still to come in the comparison accent; none for a source the bars don't show. */
-export function earningsSourceColor(key: string): { light: string; dark: string } | undefined {
-  if (key === 'upcoming') return { light: light.comparison_accent, dark: dark.comparison_accent }
+/** A source's step of the accent, as its part of a bar and its line in the legend draw it, outlined while it is still to come; none for a source the bars don't show. */
+export function earningsSourceColor(key: string): { light: string; dark: string; outlined?: true } | undefined {
   const percent = earningsSourceTint(key)
-  return percent === null ? undefined : { light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }
+  return percent === null ? undefined : { light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent), ...(key === 'upcoming' ? { outlined: true as const } : {}) }
+}
+
+/** One month as Airbnb's Earnings draws it: a bar for each source beside the next, under the month's total; none for a month with nothing to draw. */
+export function monthChart(parts: NonNullable<Period['parts']>): Chart | undefined {
+  const { drawn } = bars(parts.map(part => ({ month: '', parts: [part] })))
+  return parts.length ? { height: 112, gap: 4, ...drawn } : undefined
 }
 
 /**
- * The months as Vue's earnings chart: each month's bar over its short name, the chosen month's name filled, months still to come faded, and the axis in compact money
- * down the right edge. Each bar opens its month.
+ * The months as Airbnb's Performance: each month's bar over its short name, the chosen month's name filled, what is still to come pale and outlined, and the axis in
+ * compact money down the right edge. Each bar opens its month.
  */
 export function monthsChart(periods: Period[], { locale, currency, current, selected, label, hidden, previous_label, next_label, open }: {
   /** The business's month now, after which months are still to come. */
@@ -72,18 +77,20 @@ export function monthsChart(periods: Period[], { locale, currency, current, sele
       const name = formatCalendarDate(date, locale, { month: 'short' })
       const amount = period.parts === null ? hidden : paymentMoney(net(period), currency, locale)
       return { ...bar, label: name, spoken: `${name} ${amount}`,
-        ...(period.month === selected ? { selected: true as const } : {}), ...(period.month > current ? { muted: true as const } : {}), ...open(period.month) }
+        ...(period.month === selected ? { selected: true as const } : {}), ...open(period.month) }
     }) }
 }
 
 /**
  * Two years of monthly earnings as Vue's earnings comparison: this year in the accent and last year in the comparison accent, each a line over the months'
- * names, from the lower of zero and the least to the most either year earned; a month whose total is `null` (still to come and not shown) is left out of its line. Each month opens its month.
+ * names, from the lower of zero and the least to the most either year earned; only a month with money in its year is on its line,
+ * and this year's line is dashed from the business's month now on. Each month opens its month.
  */
 export function comparisonChart(current: { label: string; months: Array<{ month: string; total: number | null }> }, previous: { label: string; months: Array<{ month: string; total: number | null }> }, { locale, currency, current: now, selected, label, previous_label, next_label, open }: {
   locale: string; currency: string; current: string; selected: string; label: string; previous_label: string; next_label: string; open(month: string): { to: string; document: DashboardDocumentReference }
 }): Chart {
-  const these = current.months.map(row => row.total), those = previous.months.map(row => row.total)
+  const earned = (months: Array<{ total: number | null }>) => months.map(row => row.total || null)
+  const these = earned(current.months), those = earned(previous.months)
   const values = [...these, ...those].filter((value): value is number => value !== null)
   const top = Math.max(1, ...values), bottom = Math.min(0, ...values), range = top - bottom
   const percent = (value: number | null) => value === null ? null : (value - bottom) / range * 100
@@ -92,10 +99,10 @@ export function comparisonChart(current: { label: string; months: Array<{ month:
   return { height: 224, gap: 8, label, previous_label, next_label, ...steps(selected, now, open), ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact),
     bars: current.months.map(row => {
       const name = formatCalendarDate(`${row.month}-01`, locale, { month: 'short' })
-      return { height: 0, segments: [], label: name, spoken: name, ...(row.month === selected ? { selected: true as const } : {}), ...(row.month > now ? { muted: true as const } : {}), ...open(row.month) }
+      return { height: 0, segments: [], label: name, spoken: name, ...(row.month === selected ? { selected: true as const } : {}), ...open(row.month) }
     }),
     lines: [
       { label: previous.label, points: those.map(percent), light: light.comparison_accent, dark: dark.comparison_accent },
-      { label: current.label, points: these.map(percent), light: light.accent, dark: dark.accent },
+      { label: current.label, points: these.map(percent), light: light.accent, dark: dark.accent, ...(current.months.some((row, index) => row.month > now && these[index] !== null) ? { dashed_from: Math.max(0, current.months.findLastIndex(row => row.month <= now)) } : {}) },
     ] }
 }

@@ -146,13 +146,13 @@ function agendaStyles(): DashboardLayout['styles'] {
     shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } }
   const type = (size: number, weight: number, lineHeight: number, family: 'Poppins' | 'Jost' = 'Poppins'): DashboardLayoutStyle =>
     ({ font_family: family, font_size: size, font_weight: weight, line_height: lineHeight, foreground: 'text' })
-  const chip: DashboardLayoutStyle = { ...dashboardFilterChip, border_color: 'border', background: 'background', foreground: 'text', align: 'center', justify: 'center', text_align: 'center' }
+  const chip: DashboardLayoutStyle = { ...dashboardFilterChip, background: 'border', foreground: 'text', align: 'center', justify: 'center', text_align: 'center' }
   const button = dashboardButton
   const buttonStyle: DashboardLayoutStyle = { ...type(button.label_size, 600, 20), align: 'center', justify: 'center', text_align: 'center',
     min_height: button.min_height, padding_x: button.horizontal_padding, radius: button.corner_radius }
   const styles: DashboardLayout['styles'] = {
     header: { fill_width: true, max_width: 1200, padding_x: p.card_padding, padding_y: p.gap, gap: p.gap, align: 'center', justify: 'between' },
-    filters: { gap: p.gap, align: 'center' }, filter: chip, filter_on: { ...chip, background: 'text', foreground: 'background', border_color: 'text' },
+    filters: { gap: p.gap, align: 'center' }, filter: chip, filter_on: { ...chip, background: 'text', foreground: 'background' },
     launcher: { width: 44, height: 44, radius: 22, background: 'card', foreground: 'text', border_width: 1, border_color: 'border', justify: 'center', align: 'center' },
     icon: { width: 20, height: 20, foreground: 'text', image_fit: 'contain' },
     body: { fill_width: true, max_width: 1200, align: 'center', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },

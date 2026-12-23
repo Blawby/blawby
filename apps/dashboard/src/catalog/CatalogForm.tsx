@@ -14,6 +14,7 @@ import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
 import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
+import { Chip, ChipRow } from '../Chips'
 import { slugifyTitle } from '../../../../shared/slug'
 import { youTubeVideoId } from '../../../../shared/youtube-video'
 import { isSiteLink, isInternalRoute } from '../../../../shared/site-link'
@@ -155,11 +156,9 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
       <TextInput accessibilityLabel={field.placeholder} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery}
         onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} style={[{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 12 }, Platform.OS === 'web' && { outlineColor: 'transparent' }]} />
     </View> : null}
-    {pills.length && !needle ? <ScrollView horizontal showsHorizontalScrollIndicator={false} role="radiogroup" aria-label={field.label} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
-      {pills.map(pill => <Pressable key={pill.value} role="radio" aria-checked={only === pill.value} accessibilityLabel={pill.label} onPress={() => setOnly(pill.value)}
-        style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: only === pill.value ? ink.text : ink.border, backgroundColor: only === pill.value ? ink.muted : undefined }}>
-        <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{pill.label}</Text></Pressable>)}
-    </ScrollView> : null}
+    {pills.length && !needle ? <ChipRow role="radiogroup" aria-label={field.label} style={{ marginBottom: 8 }}>
+      {pills.map(pill => <Chip key={pill.value} role="radio" aria-checked={only === pill.value} label={pill.label} selected={only === pill.value} ink={ink} onPress={() => setOnly(pill.value)} />)}
+    </ChipRow> : null}
     {!shown.length && field.empty_label ? <Text testID="choice-picker-empty" style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center', paddingVertical: 32 }}>{field.empty_label}</Text> : null}
     {groups.map(group => <View key={group}>
       {group ? <Text accessibilityRole="header" aria-level={3} style={{ color: ink.secondary, fontSize: 14, fontWeight: '600', paddingTop: 16 }}>{group}</Text> : null}

@@ -5,6 +5,7 @@ import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
+import { captureWholePage } from './helpers'
 import { localSql } from './test-env'
 
 test.use({ viewport: { width: 375, height: 900 } })
@@ -13,6 +14,8 @@ const account = '/dashboard/account/profile'
 const visibleRow = (page: Page, id: string) => page.getByTestId(`catalog-${id}`).filter({ visible: true })
 const picture = (page: Page, info: TestInfo, name: string) =>
   page.screenshot({ animations: 'disabled', path: info.outputPath(`menu-parity-${name}-375.png`) })
+/** A screen a pull request shows for approval, all of it. */
+const wholePicture = (page: Page, info: TestInfo, name: string) => captureWholePage(page, info.outputPath(`menu-parity-${name}-375.png`))
 const readSql = (baseURL: string, command: string) => JSON.parse(localSql(baseURL, command).toString())[0].results
 
 test('account rows open their own notification editors in a workspace session', async ({ page, baseURL }, info) => {
@@ -525,7 +528,7 @@ test('Transactions displays complete filter labels at phone width', async ({ pag
     await expect(chip).toBeInViewport()
     expect(await chip.evaluate(node => node.scrollWidth <= Math.ceil(node.getBoundingClientRect().width))).toBe(true)
   }
-  await picture(page, info, 'transactions')
+  await wholePicture(page, info, 'transactions')
 })
 
 test('new authoring screens show one destination label and the article’s Publish and Author controls', async ({ page, baseURL }, info) => {
@@ -723,11 +726,10 @@ test('earnings performance expands the selected month and preserves the future e
     await page.reload()
     await expect(future).toBeChecked()
     await expect(card.getByText('Upcoming', { exact: true })).toBeVisible()
-    await page.getByTestId('dashboard-menu-comparison').scrollIntoViewIfNeeded()
-    await picture(page, info, `earnings-${vertical}-comparison`)
+    await wholePicture(page, info, `earnings-${vertical}-comparison`)
     await page.goto(`/dashboard/${tenant.slug}/earnings/transactions`)
     await expect(page.getByText('Last 12 months', { exact: true }).filter({ visible: true })).toBeVisible()
-    await picture(page, info, `transactions-${vertical}`)
+    await wholePicture(page, info, `transactions-${vertical}`)
     // contract/1.9.6-74: MenuInsights.swift uses this exact performance query.
     const native = await page.request.get(`/api/dashboard/payments?org=${tenant.slug}&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`)
     expect(native.status()).toBe(200)
@@ -793,10 +795,12 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
       VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 123400, 0, '${paidAt}', '${paidAt}'),
         ('${fixture}-abandoned', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 0, 0, '${paidAt}', '${paidAt}')`)
-    // A card payment for a seeded stay, so its payment and refund form name the guest, the home and the days.
-    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
-      SELECT '${fixture}-stay', organization_id, 'acct_menu_parity', 0, 'booking', id, currency, total_minor, '{"title":"Cove Cabin 25"}', total_minor, 0, '${paidAt}', '${paidAt}'
-        FROM bookings WHERE organization_id = '${tenant.organizationId}' AND product_id = '${tenant.products['cabin-25']!.id}'`)
+    // A card payment for a seeded stay, holding the nights its checkout priced and what Stripe took for it, so its payment and refund form name the guest, the home, the days and the money.
+    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, price_snapshot_json, capture_balance_json, captured_amount, refunded_amount, created_at, updated_at)
+      SELECT '${fixture}-stay', organization_id, 'acct_menu_parity', 0, 'booking', id, currency, total_minor,
+        json_object('title', 'Cove Cabin 25', 'stay', json_object('nightly', (SELECT json_group_array(json_object('date', n.date, 'price_minor', b.total_minor / (SELECT COUNT(*) FROM stay_nights c WHERE c.booking_id = b.id))) FROM stay_nights n WHERE n.booking_id = b.id))),
+        json_object('currency', currency, 'amount', total_minor, 'deducted_fee_amount', total_minor / 25, 'net', total_minor - total_minor / 25), total_minor, 0, '${paidAt}', '${paidAt}'
+        FROM bookings b WHERE organization_id = '${tenant.organizationId}' AND product_id = '${tenant.products['cabin-25']!.id}'`)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.goto(`/dashboard/${tenant.slug}/earnings/performance?month=${month}`)
     await page.getByRole('button', { name: 'Paid breakdown' }).click()
@@ -809,13 +813,25 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     // A checkout that charged nothing and never became a booking (no subject) is not a transaction.
     await expect(page.getByTestId(`catalog-${fixture}-abandoned`)).toHaveCount(0)
     await picture(page, info, 'row-07-transactions-local-day')
+    // The search finds a payment by its reservation's confirmation code, and closing it lists the month again.
+    const [{ subject_id: booking }] = readSql(baseURL!, `SELECT subject_id FROM payments WHERE id = '${fixture}-stay'`) as [{ subject_id: string }]
+    const search = page.getByRole('textbox', { name: 'Search by guest or confirmation code', exact: true })
+    await page.getByRole('button', { name: 'Search by guest or confirmation code', exact: true }).click()
+    await search.fill(booking.slice(0, 8).toUpperCase())
+    await search.press('Enter')
+    await expect(visibleRow(page, fixture)).toHaveCount(0)
+    await expect(visibleRow(page, `${fixture}-stay`)).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).filter({ visible: true }).click()
+    await expect(visibleRow(page, fixture)).toBeVisible()
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
     const refund = visibleRow(page, `${fixture}-stay-refund`)
     await expect(refund).toBeVisible()
-    await picture(page, info, 'payment')
+    await expect(page.getByText(/^\d+ nights x /)).toBeVisible()
+    await expect(page.getByText('Service fee', { exact: true })).toBeVisible()
+    await wholePicture(page, info, 'payment')
     await refund.click()
     await expect(page.getByText(/can be refunded/)).toBeVisible()
-    await picture(page, info, 'refund-form')
+    await wholePicture(page, info, 'refund-form')
   } finally {
     try { sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`) } finally { await release() }
   }

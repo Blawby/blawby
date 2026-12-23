@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { addLocalDays } from '../../shared/calendar-date'
 import { seededTenant } from './seed/manifest'
+import { captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
@@ -119,17 +120,14 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
     // The month these reservations arrived in, as Earnings and Performance show it beside what the host was paid directly.
     await page.setViewportSize({ width: 375, height: 812 })
     const month = addLocalDays(now, -4).slice(0, 7)
-    const picture = (name: string) => page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`menu-parity-channel-${name}-375.png`) })
+    const picture = (name: string) => captureWholePage(page, testInfo.outputPath(`menu-parity-channel-${name}-375.png`))
     await page.goto(`${todayPath}/earnings?month=${month}`)
     await expect(page.getByTestId('dashboard-menu-performance')).toBeVisible()
     await picture('earnings')
     await page.goto(`${todayPath}/earnings/performance?month=${month}`)
     await expect(page.getByTestId('dashboard-menu-year')).toBeVisible()
+    await expect(page.getByText('Earnings by listing', { exact: true })).toBeVisible()
     await picture('performance')
-    for (const [name, part] of [['month', page.getByTestId('dashboard-menu-selected-month')], ['comparison', page.getByTestId('dashboard-menu-comparison')], ['by-listing', page.getByText('Earnings by listing', { exact: true })]] as const) {
-      await part.evaluate(element => element.scrollIntoView({ block: 'start' }))
-      await picture(name)
-    }
   } finally {
     try {
       if (ids.length) sql(`

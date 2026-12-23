@@ -11,6 +11,7 @@ import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stri
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
+import type { ProductKind } from '~/shared/product-details'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -132,7 +133,7 @@ export function preparePaymentPerformance(
   imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL UNION SELECT b.product_id ${recorded}`, [...periodParams, ...recordedParams]),
   imagesFor('business_location', `SELECT p.location_id ${period} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`),
   {
-    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, op.amount_minor AS paid ${recorded} ORDER BY op.created_at, op.id`, params: recordedParams
+    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, op.amount_minor AS paid ${recorded} ORDER BY op.created_at, op.amount_minor < 0, op.id`, params: recordedParams
   },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]
@@ -189,21 +190,20 @@ export function preparePaymentPerformance(
       const entry = byTitle.get(title) ?? { title, image_url: products.get(product_id)?.imageUrl ?? null, paid: 0, count: 0 }
       entry.paid += booking.reduce((sum, row) => sum + row.paid, 0)
       byTitle.set(title, entry)
-      // A recorded refund is its own row and names no receipt. One naming a month of rent is taken from what this month received for it, one naming
-      // none from what is left of the booking's; more than that was received before this month, so this month's receipts stand.
-      const less = (received: number, rows: typeof booking) => rows.reduce((left, row) => row.paid < 0 && -row.paid <= left ? left + row.paid : left, received)
-      let receipts = 0, received = 0
-      for (const [period, rows] of Map.groupBy(booking, row => row.period_start)) {
-        const paid = rows.filter(row => row.paid > 0)
-        const left = less(paid.reduce((sum, row) => sum + row.paid, 0), period === null ? [] : rows)
-        if (left > 0) receipts += paid.length
-        received += left
+      // A recorded refund is its own row and names no receipt, so it gives back the latest received before it: for the month of rent it names, or for the booking
+      // when it names none. More than that was received before this month, so this month's receipts stand.
+      let receipts: Array<{ period: string | null; left: number }> = []
+      for (const row of booking) {
+        if (row.paid > 0) { receipts.push({ period: row.period_start, left: row.paid }); continue }
+        const returned = receipts.filter(receipt => row.period_start === null || receipt.period === row.period_start)
+        let back = -row.paid
+        if (back > returned.reduce((sum, receipt) => sum + receipt.left, 0)) continue
+        for (const receipt of returned.reverse()) { const taken = Math.min(back, receipt.left); receipt.left -= taken; back -= taken }
+        receipts = receipts.filter(receipt => receipt.left > 0)
       }
-      const net = less(received, booking.filter(row => row.period_start === null))
-      if (net <= 0) continue
-      entry.count += receipts
-      count += receipts
-      counted += net
+      entry.count += receipts.length
+      count += receipts.length
+      counted += receipts.reduce((sum, receipt) => sum + receipt.left, 0)
     }
     const items = [...byTitle.values()].filter(item => item.paid !== 0).sort((a, b) => b.paid - a.paid)
     const currency = currencies[0] ?? account.default_currency
@@ -357,9 +357,10 @@ export async function paymentTransactionDestination(db: DbClient, organizationId
   return paymentDestinationFrom(await queryFirst(db, plan.query, plan.params), organizationSlug, paymentId)
 }
 
-/** The booking a payment paid for, if it paid for one, with who it is for and when, and the fees taken from the payment; `organization` is the business's id, or SQL naming it for a caller's batch. */
+/** The booking a payment paid for, if it paid for one, with who it is for and when, its confirmation code, the nights its checkout priced, and the fees taken from the payment; `organization` is the business's id, or SQL naming it for a caller's batch. */
 export function paymentDestinationQuery(organization: string | { sql: string }, paymentId: string): BatchQuery {
-  return { query: `SELECT b.id AS booking_id, ${PAYMENT_GUEST_SQL('name')} AS guest_name, ${PAID_FOR_SQL}, p.capture_balance_json, p.fee_returns_json,
+  return { query: `SELECT b.id AS booking_id, ${PAYMENT_GUEST_SQL('name')} AS guest_name, ${PAID_FOR_SQL}, b.channel_booking_id, json_extract(p.price_snapshot_json, '$.stay.nightly') AS nightly_json,
+      (SELECT k.kind FROM products k WHERE k.organization_id = b.organization_id AND k.id = b.product_id) AS booked_kind, p.capture_balance_json, p.fee_returns_json,
       (SELECT json_group_array(json_object('currency', currency, 'amount', amount)) FROM (SELECT c.currency, SUM(c.amount) AS amount FROM payment_cost_snapshots c WHERE c.payment_id = p.id AND c.billing_basis_json IS NOT NULL GROUP BY c.currency)) AS billed_costs_json
       FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
     params: [...(typeof organization === 'string' ? [organization] : []), paymentId] }
@@ -370,7 +371,7 @@ export function paymentDestinationFrom(row: unknown, organizationSlug: string, p
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return { to: paymentTransactionPath(organizationSlug, paymentId, (row as PaymentDestinationRow).booking_id) }
 }
-export type PaymentDestinationRow = PaidFor & { booking_id: string | null; guest_name: string | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string }
+export type PaymentDestinationRow = PaidFor & { booking_id: string | null; guest_name: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */
 export async function paymentTransactions(db: DbClient, principal: FinancialPrincipal, organizationSlug: string, page: { payments: VisiblePayment[]; next_cursor: string | null }) {
@@ -396,9 +397,9 @@ type TransactionEntry = { source: 'payment' | 'offline'; id: string; sort_at: st
  * The newer band is read whole on the first page and kept by the business's clock; the pages after it are full until the older band ends the period.
  * A period that depends on the clock (the last 12 months) names the days it can start on (`from` to `from_latest`) and end on (`through_earliest`
  * to `through`); the bands cover them all and `read` takes the one the clock decides.
- * `blawby_only` leaves out the payments a host recorded.
+ * `blawby_only` leaves out the payments a host recorded. `q` keeps the lines of a guest whose name holds it, or of the booking with that confirmation code.
  */
-export function preparePaymentTransactions(organization: string | { sql: string }, input: { from: string; from_latest?: string; through: string; through_earliest?: string; after?: string; limit?: number; all?: true; location_id?: string; earnings_type?: 'paid' | 'refunded'; blawby_only?: boolean }) {
+export function preparePaymentTransactions(organization: string | { sql: string }, input: { from: string; from_latest?: string; through: string; through_earliest?: string; after?: string; limit?: number; all?: true; location_id?: string; earnings_type?: 'paid' | 'refunded'; q?: string; blawby_only?: boolean }) {
   const fromLatest = input.from_latest ?? input.from, throughEarliest = input.through_earliest ?? input.through
   if (![input.from, fromLatest, input.through, throughEarliest].every(isValidCalendarDate) || input.from > fromLatest || throughEarliest > input.through || fromLatest > throughEarliest) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a valid period', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'from' } })
   const limit = Math.min(input.limit ?? 50, 100)
@@ -411,16 +412,19 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const olderStart = shiftInstant(input.from, -14), olderEnd = shiftInstant(fromLatest, 12)
   const newerStart = shiftInstant(addLocalDays(throughEarliest, 1), -14), newerEnd = shiftInstant(addLocalDays(input.through, 1), 12)
   const location = input.location_id ?? null, type = input.earnings_type ?? null
+  const q = input.q?.trim()
+  const found = (name: string, booking: string) => q ? ` AND (instr(lower(${name}), lower(?)) > 0 OR lower(substr(${booking}, 1, 8)) = lower(?))` : ''
+  const words = q ? [q, q] : []
   // A payment that charged nothing is not a transaction when it is an order's or never became a booking or order; a booking's is listed in any state.
   const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json
-      FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
-        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))${input.blawby_only ? '' : `
+      FROM payments p WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
+        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))${found(PAYER_NAME_SQL, 'p.subject_id')}${input.blawby_only ? '' : `
     UNION ALL
     SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL, NULL, NULL
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
       WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on <= ?
-        AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))`}`,
-  params: [...orgParams, olderStart, newerEnd, location, location, type, type, ...input.blawby_only ? [] : [...orgParams, input.from, input.through, location, location, type, type]] }
+        AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))${found(`(SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking')`, 'b.id')}`}`,
+  params: [...orgParams, olderStart, newerEnd, location, location, type, type, ...words, ...input.blawby_only ? [] : [...orgParams, input.from, input.through, location, location, type, type, ...words]] }
   const order = 'ORDER BY sort_at DESC, id DESC'
   // The newer band, whole, on the first page; the rest a page at a time below it (and below the cursor), with one more to say whether a page follows.
   const newer: BatchQuery | null = after || input.all ? null : { query: `SELECT * FROM (${entries.query}) WHERE sort_at >= ? ${order}`, params: [...entries.params!, newerStart] }

@@ -118,7 +118,7 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
  * are the business's own days; without them the period is its last 12 months, this one included, read in its clock once the batch has read it.
  */
 export function prepareDashboardTransactions(event: H3Event, query: Record<string, unknown>) {
-  for (const key of ['from', 'through', 'to', 'after', 'location_id'] as const) {
+  for (const key of ['from', 'through', 'to', 'after', 'location_id', 'q'] as const) {
     if (query[key] !== undefined && (typeof query[key] !== 'string' || !query[key].trim())) throw new HTTPError({ statusCode: 400, message: `A valid ${key} is required`, data: { code: 'INVALID_QUERY', field: key } })
   }
   if (query.earnings_type !== undefined && query.earnings_type !== 'paid' && query.earnings_type !== 'refunded') throw new HTTPError({ statusCode: 400, message: 'Choose a valid earnings type', data: { code: 'INVALID_QUERY', field: 'earnings_type' } })
@@ -134,7 +134,7 @@ export function prepareDashboardTransactions(event: H3Event, query: Record<strin
   const plan = preparePaymentTransactions({ sql: BATCH_VIEWER.organization }, {
     from: asked.from ?? `${shiftMonth(months[0]!, -11)}-01`, through: asked.through ?? localDateAt(now, 'Etc/GMT-14'),
     ...asked.from ? {} : { from_latest: `${shiftMonth(months.at(-1)!, -11)}-01` }, ...asked.through ? {} : { through_earliest: localDateAt(now, 'Etc/GMT+12') },
-    after: query.after as string | undefined, limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
+    after: query.after as string | undefined, limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined, q: query.q as string | undefined,
     ...query.view === 'transactions_export' ? { all: true as const } : {}, blawby_only: query.to !== undefined,
   })
   const locations = prepareDashboardLocationsResource({ sql: BATCH_VIEWER.organization })

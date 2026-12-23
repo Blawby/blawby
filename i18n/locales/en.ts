@@ -2501,6 +2501,9 @@ export default {
   "cms": {
     "payment_fees_deducted": "Fees deducted at capture",
     "payment_net_credited": "Net credited at capture",
+    "service_fee": "Service fee",
+    "view_all": "View all",
+    "search_by_guest_or_confirmation_code": "Search by guest or confirmation code",
     "settlement_currency": "Settlement currency",
     "processing_fees_billed_separately": "Processing fees billed separately",
     "open_stripe_dashboard": "Open Stripe Dashboard",

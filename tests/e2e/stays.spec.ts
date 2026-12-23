@@ -1246,6 +1246,9 @@ test('homes that share availability close each other\'s nights in both calendars
   await expect(page).toHaveURL(editor)
   await expect(page.getByTestId('catalog-unit')).toContainText('Home A')
   await expect(page.getByTestId('catalog-unit')).toContainText('A night taken on a home that shares availability with this one is closed here too.')
+  // The home it shares with opens from there.
+  await page.goto(`${editor}/unit`)
+  await expect(page.getByTestId(`catalog-peer-${a}`)).toHaveAttribute('href', `/dashboard/${slug}/products/${a}`)
   const reservation = await call<{ booking_id: string; version: number }>('create_product_booking', { product_id: a, idempotency_key: `${slug}-unit-stay`, check_in_date: localDay(2), check_out_date: localDay(4), adults: 1, guest_name: 'Guest', total_minor: 20000 })
   expect(reservation.error).toBeNull()
   const calendar = await call<{ nights: Array<{ available: boolean; sibling_closure: { booking_id: string; code: string } | null }> }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })

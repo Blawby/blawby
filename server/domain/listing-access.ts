@@ -79,7 +79,7 @@ const levels = {
 } as const
 const roles = { cleaning_calendar: cleaningCalendarRoles, calendar: listingCalendarRoles, details: listingCalendarRoles, reply: listingMessagingRoles, update: listingOperationsRoles }
 
-export function listingLevelSql(alias: string, action: keyof typeof levels, role?: string) {
+export function listingLevelSql(alias: string, action: keyof typeof levels, role?: string): string {
   const access = `${alias}.access IN (${levels[action].map(value => `'${value}'`).join(', ')})`
   if (action !== 'reply' || !role) return access
   return `(${access} OR (${roleMatchesSql(role, cleaningCalendarRoles)} AND ${listingLevelSql(alias, 'task')}))`

@@ -1440,7 +1440,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         return {
           metrics: [
             { key: 'page_views', label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count', value: total, ...day.sum(current, row => String(row.date), row => num(row.views)) },
-            { key: 'pages_viewed', label: platformText(context.reader.locale, 'cms.insights_pages_viewed'), format: 'count', value: pages.length, ...day.sum(current, row => String(row.date), () => 1) },
+            { key: 'pages_viewed', label: platformText(context.reader.locale, 'cms.insights_pages_viewed'), format: 'count', value: pages.length, ...day.aggregate(current, row => String(row.date), group => new Set(group.map(row => row.key)).size) },
             { key: 'most_viewed', label: platformText(context.reader.locale, 'cms.insights_most_viewed'), format: 'text', value: top?.views ?? null, text: top?.key ?? null },
           ],
           list: { kind: 'rows', heading: platformText(context.reader.locale, 'cms.page'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count' }], rows: pages.slice(0, 100).map(page => ({ key: page.key, label: page.key, values: [page.views] })) },

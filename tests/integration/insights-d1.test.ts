@@ -200,6 +200,11 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     const top = await read('conversion/top-pages')
     assert.deepEqual(metrics(top), { page_views: '4', pages_viewed: '3', most_viewed: '/' })
     assert.deepEqual(rows(top), [['/', '2'], ['/reservations/loc-beach', '1'], ['/reservations/loc-town', '1']])
+    // Four weeks from Monday, January 1, 2024: a page viewed on two days of one week is one page viewed that week.
+    await db.batch(['2024-01-01', '2024-01-02'].map(date => db.prepare(`INSERT INTO analytics_summaries (id, organization_id, kind, date, key, payload_json)
+      VALUES (?, 'org-tables', 'page_day', ?, '/', '{"page_views":1}')`).bind(`home-${date}`, date)))
+    const weekly = await read('conversion/top-pages', { start_date: '2024-01-01', end_date: '2024-01-28' })
+    assert.deepEqual(['page_views', 'pages_viewed'].map(key => weekly.series.charts[key]!.points.map(item => item.value)), [[2, 0, 0, 0], [1, 0, 0, 0]])
     const sources = await read('conversion/sources')
     assert.deepEqual(metrics(sources), { visits: '2', website_bookings: '2', search_bookings: '0' })
     // A booking someone added is not a website visitor's: Sources lists only where visitors came from.

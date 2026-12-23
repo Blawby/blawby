@@ -509,7 +509,7 @@ function ReviewCard({ review, title, readMore, privateFeedback, marked, target, 
   return <View ref={target} testID={`insights-review-${review.id}`}
     style={[styles.reviewCard, { width: two ? '48.5%' : '100%', borderColor: colors.border }, marked && { backgroundColor: colors.muted }]}>
     <View style={styles.reviewer}>
-      <Avatar image={review.image_url ? image(review.image_url).uri : null} label={review.author} size={44} ink={colors} />
+      <Avatar image={review.image_url ? image(review.image_url).uri : null} label={review.author} size={44} ink={marked ? { ...colors, muted: colors.background } : colors} />
       <View style={{ flex: 1, minWidth: 0 }}>
         {review.author ? <Text style={{ color: colors.text, ...strongText }}>{review.author}</Text> : null}
         <Text style={{ color: colors.secondary }}>{review.line}</Text>

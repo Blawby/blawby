@@ -506,9 +506,12 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   assert.deepEqual(cleared.data, { code: 'MESSAGE_DETAIL_IN_USE', field: 'wifi_network', links: [{ label: 'Wifi', to: `/dashboard/${ORG}/messages/settings/quick-replies/${wifi.template.id}` }] })
   assert.equal((await db.prepare('SELECT wifi_network FROM product_stay_configs WHERE product_id = ?').bind(cabin.id).first<{ wifi_network: string }>())!.wifi_network, 'Cabin Guest')
   await call('PATCH', homePath, { wifi_network: 'Cabin Guest 2' })
+  const held = () => db.prepare("SELECT c.wifi_network, p.details_json ->> '$.house_rules' AS house_rules FROM product_stay_configs c JOIN products p ON p.id = c.product_id WHERE c.product_id = ?").bind(cabin.id).first()
+  assert.deepEqual(await held(), { wifi_network: 'Cabin Guest 2', house_rules: 'Shoes off inside' })
   // The product's own fields are held the same way.
   await call('POST', templates, { title: 'Rooms', body: 'It has {{bedrooms}} bedrooms. {{house_rules}}', schedule }, 201)
   await assert.rejects(updateProduct(db, { env, organizationId: ORG, productId: cabin.id, patch: { details_mode: 'merge', details: { house_rules: null } }, actor: { actorId: OWNER } }), { statusCode: 422, message: '“Rooms” sends “House rules”. Take it out of that message before you clear it.' })
+  assert.deepEqual(await held(), { wifi_network: 'Cabin Guest 2', house_rules: 'Shoes off inside' })
   const form = await call('GET', `/api/dashboard/message-templates/new?org=${ORG}&view=form`, undefined, 200, 'dashboard')
   const details = form.fields.find((field: { key: string }) => field.key === 'body').insertions.groups.flatMap((group: { choices: { value: string; note?: string }[] }) => group.choices)
   assert.deepEqual(['wifi_network', 'house_manual'].map(key => details.find((choice: { value: string }) => choice.value === `{{${key}}}`).note), [undefined, 'Not set for 1 home'])

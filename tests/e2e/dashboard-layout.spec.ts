@@ -4076,6 +4076,11 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page.getByTestId('catalog-remedies').getByText(`House manual · ${offering.label}`, { exact: true })).toBeVisible()
     await captureWholePage(page, testInfo.outputPath('messages-detail-unset-1280.png'))
     expect((await (await page.request.get(api)).json()).templates.find((entry: { id: string }) => entry.id === created.id).body).toBe(created.body)
+    // Changing the message takes the refusal away; the same message is refused again.
+    await text.fill('Read this first.')
+    await expect(page.getByTestId('catalog-remedies')).toHaveCount(0)
+    await text.fill('Read this first: {{house_manual}}')
+    await save.click()
     await page.getByTestId('catalog-remedies').getByText(`House manual · ${offering.label}`, { exact: true }).click()
     await expect(page).toHaveURL(`/dashboard/${tenant.slug}/products/${home.id}/house-manual`)
     await open(page, `${path}/${created.id}`)

@@ -334,9 +334,10 @@ function fillGuestMessage(body: string, guestName: string | null, booking: Guest
     from = token.index + token[0].length
     const value = replacements[index]
     if (value?.trim()) { filled += value; continue }
-    if (/\([^\S\n]*$/.test(filled) && body[from] === ')') {
+    const closing = /^[^\S\n]*\)/.exec(body.slice(from))
+    if (closing && /\([^\S\n]*$/.test(filled)) {
       filled = filled.replace(/\([^\S\n]*$/, '')
-      from++
+      from += closing[0].length
     }
     const opens = /(?:^|[\n.!?:;,(])[^\S\n]*$/.test(filled), closes = /^(?:[.!?:;)\n]|$)/.test(body.slice(from))
     if (opens && !closes) from += /^,? ?/.exec(body.slice(from))![0].length

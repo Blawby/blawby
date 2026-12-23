@@ -41,6 +41,7 @@ test('a name nobody gave is left out with its space, and only a message of nothi
     ['Thanks, {{guest_first_name}}, see you soon', 'Thanks, see you soon'],
     ['Your booking ({{guest_last_name}}) is ready', 'Your booking is ready'],
     ['Your booking ({{guest_first_name}} {{guest_last_name}}), as asked', 'Your booking, as asked'],
+    ['Your booking ( {{guest_last_name}} ) is ready', 'Your booking is ready'],
     ['({{guest_last_name}}) Welcome', 'Welcome'],
     ['We hope {{guest_first_name}} enjoys it', 'We hope enjoys it'],
   ] as const) assert.equal(renderGuestMessage(body, noName, 'en-US'), sent)

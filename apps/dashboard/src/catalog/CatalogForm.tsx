@@ -461,7 +461,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const pendingPhotos = photoDraft && photoDraft.path === photoPath ? photoDraft.photos : []
   const activePhotoPath = useRef(photoPath)
   activePhotoPath.current = photoPath
-  const [remedies, setRemedies] = useState<{ failure: string; links: { label: string; to: string }[] }>()
+  /** A refusal that says where each thing it lacks is put right, with the values it refused: shown until one of them changes. */
+  const [remediable, setRemedies] = useState<{ message: string; links: { label: string; to: string }[]; sent: string } | null>(null)
   /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
   const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
   // The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
@@ -543,6 +544,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const valid = hasContent(doc.require_one_of) && checkoutReady && !Object.keys(broken).length && formFields.filter(here).every(field => fieldValid(field))
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : field.slug_preview ? slugifyTitle(draft[field.key] ?? '') : draft[field.key] ?? ''
   const submission = () => JSON.stringify(doc.fields.filter(field => shown(field)).map(field => [field.key, current(field)]))
+  const remedies = remediable?.sent === submission() ? remediable : null
   const override = commit && overridable && overridable.sent === submission() ? overridable : null
   useEffect(() => {
     const view = refusalView.current
@@ -658,6 +660,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     setBusy(true)
     setFailure('')
     setOverride(null)
+    setRemedies(null)
     const editedDraft = draft, editedLists = lists
     const savedForm: typeof saved = change => {
       touched.current.clear()
@@ -859,9 +862,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       }
       // A refusal that names where to put it right is said with a link to each place.
       if (refused && Array.isArray(refused.data.links)) {
-        const said = say(cause)
-        setRemedies({ failure: said, links: refused.data.links.flatMap(entry => isRecord(entry) && typeof entry.label === 'string' && typeof entry.to === 'string' ? [{ label: entry.label, to: entry.to }] : []) })
-        setFailure(said)
+        setRemedies({ message: say(cause), sent: submission(), links: refused.data.links.flatMap(entry => isRecord(entry) && typeof entry.label === 'string' && typeof entry.to === 'string' ? [{ label: entry.label, to: entry.to }] : []) })
         return false
       }
       const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
@@ -1208,7 +1209,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       <OutlineButton icon={Plus} ink={ink} label={photoParts.add_label} disabled={busy || pendingPhotos.length >= photoParts.max_files} onPress={() => void pickPhotos()} />
     </> : null}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-    {remedies && remedies.failure === failure ? <View testID="catalog-remedies" style={{ gap: 8 }}>{remedies.links.map(remedy => <Pressable key={remedy.to + remedy.label} {...link(remedy.to, () => go(remedy.to))} style={{ alignSelf: 'flex-start' }}>
+    {remedies ? <View testID="catalog-remedies" style={{ gap: 8 }}>
+      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{remedies.message}</Text>
+      {remedies.links.map(remedy => <Pressable key={remedy.to + remedy.label} {...link(remedy.to, () => go(remedy.to))} style={{ alignSelf: 'flex-start' }}>
       <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, textDecorationLine: 'underline' }}>{remedy.label}</Text></Pressable>)}</View> : null}
     {override && commit.kind === 'submit_request' && commit.override ? <View ref={refusalView} testID="catalog-override" accessibilityRole="alert" tabIndex={-1} style={{ gap: 6 }}>
       <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>

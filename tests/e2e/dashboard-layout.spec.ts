@@ -629,16 +629,23 @@ test('each calendar setting of a home opens from its settings list', async ({ pa
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize({ width: 375, height: 812 })
   const settings = (path: string, category: string) => `/dashboard/${tenant.slug}/calendar/settings/stay${path}?product_id=${home.id}&category=${category}`
-  for (const [name, path, category, control] of [
+  for (const [name, section, category, control] of [
     ['pricing', '', 'pricing', 'catalog-nightly'], ['availability', '', 'availability', 'catalog-connected-calendars'], ['cancellations', '', 'cancellations', 'catalog-additional'],
     ...['minimum-nights', 'maximum-nights', 'advance-notice', 'preparation-time', 'availability-window', 'gap-nights', 'last-minute-window', 'last-minute-minimum', 'check-in-day', 'restricted-check-in-checkout']
       .map(id => [id, `/${id}`, 'availability', 'catalog-save'] as const),
-    ['non-refundable', '/cancellation-additional', 'cancellations', 'catalog-save'],
+    ['non-refundable', '/cancellation-additional', 'cancellations', 'catalog-save'], ['discounts', '', 'discounts', 'catalog-trip-length'],
   ] as const) {
-    await open(page, settings(path, category))
+    await open(page, settings(section, category))
     await expect(page.getByTestId(control)).toBeVisible()
-    await captureWholePage(page, testInfo.outputPath(`calendar-settings-${name}-375.png`))
+    // A sheet that fits the phone is whole at its height; only what scrolls needs a taller window.
+    const path = testInfo.outputPath(`calendar-settings-${name}-375.png`)
+    if (section && name !== 'availability-window') await page.screenshot({ path })
+    else await captureWholePage(page, path)
   }
+  // The listing draws the same policy cards.
+  await open(page, `/dashboard/${tenant.slug}/products/${home.id}/cancellation`)
+  await expect(page.getByTestId('catalog-additional')).toBeVisible()
+  await captureWholePage(page, testInfo.outputPath('calendar-listing-cancellation-policy-375.png'))
 })
 
 test('All Homes and selected-night pricing render from the calendar at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
@@ -2939,7 +2946,12 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   await expect(nights.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect(page).toHaveURL(url => url.pathname === `${path}/nights` && url.searchParams.get('from') === night.date && url.searchParams.get('to') === addLocalDays(night.date, 1))
   // The sheet's + adds a stay at that home on those nights, both already filled in.
-  await nights.getByRole('link', { name: 'Add stay', exact: true }).click()
+  const addStay = nights.getByRole('link', { name: 'Add stay', exact: true })
+  await page.setViewportSize(WIDE)
+  await expect(addStay).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: testInfo.outputPath('calendar-selected-night-wide.png') })
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await addStay.click()
   await expect(page).toHaveURL(url => url.pathname === `${path}/stays/new`)
   const stay = page.locator('#dashboard-panel-new-stay')
   await expect(stay.getByRole('heading', { name: 'New stay', exact: true })).toBeVisible()
@@ -4162,7 +4174,7 @@ test.describe('dashboard pane hierarchy', () => {
       await page.setViewportSize({ width: 375, height: 812 })
       await open(page, settings)
       const row = page.getByTestId('catalog-restricted-check-in-checkout')
-      await expect(row).toContainText('None')
+      await expect(row).toContainText('Restrict check-in and checkout days')
       await row.click()
 
       const arrival = page.getByRole('group', { name: 'Restricted check-in', exact: true })
@@ -4177,7 +4189,6 @@ test.describe('dashboard pane hierarchy', () => {
       const result = await response
       expect(result.status(), await result.text()).toBe(200)
       saved = true
-      await expect(row).toContainText('No check-in Sun · No checkout Sat')
       await row.click()
       await expect(arrival.getByRole('checkbox', { name: 'Sunday', exact: true })).toBeChecked()
       await expect(departure.getByRole('checkbox', { name: 'Saturday', exact: true })).toBeChecked()

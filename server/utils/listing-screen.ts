@@ -198,7 +198,7 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     const minimum = id === 'minimum-nights'
     return form(field.label, settings, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: { ...rules } } } : {}, {
       allow_unchanged: false, ...(!field.figure && field.hint ? { lead: field.hint } : minimum && !calendar ? { lead: t('per_stay') } : {}),
-      rows: minimum ? [{ ...open('check-in-day', t('customize_by_check_in_day'), days.filter(day => day.summary).map(day => t('value_1_dot_value_2', { value_1: day.weekday, value_2: day.summary })).join('\n'), 'check-in-day') }] : rows,
+      rows: minimum ? [{ ...open('check-in-day', t('customize_by_check_in_day'), days.filter(day => day.summary).map(day => t('value_1_dot_value_2', { value_1: day.weekday, value_2: day.summary })).join('\n'), 'check-in-day'), outlined: true }] : rows,
       ...inCalendar, back_to: settings,
     })
 }

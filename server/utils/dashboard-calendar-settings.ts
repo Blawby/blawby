@@ -288,18 +288,18 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const restrictionsTitle = text('restricted_checkin_and_checkout')
     const restrictionsId = 'restricted-check-in-checkout'
     const restrictedGroups = [
-      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', help: 'restricted_checkin_help', summary: 'no_checkin_on' },
-      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', help: 'restricted_checkout_help', summary: 'no_checkout_on' },
+      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', help: 'restricted_checkin_help' },
+      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', help: 'restricted_checkout_help' },
     ] as const
     const sunday = new CalendarDate(2024, 1, 7)
     const weekdays = Array.from({ length: 7 }, (_, index) => (index + 7 - getDayOfWeek(sunday, locale)) % 7)
-    const weekday = (day: number, width: 'long' | 'short') => formatCalendarDate(addLocalDays(sunday.toString(), day), locale, { weekday: width })
+    const weekday = (day: number) => formatCalendarDate(addLocalDays(sunday.toString(), day), locale, { weekday: 'long' })
     if (field === restrictionsId && category === 'availability') {
       const fields = restrictedGroups.map(({ key, label, help }): CatalogField => ({
         key, label: text(label), section_heading: text(label), hide_label: true, hint: text(help),
         kind: 'tags', choice_style: 'chips', optional: true, value: '',
         values: weekdays.filter(day => home[key].includes(day)).map(String),
-        choices: weekdays.map(day => ({ value: String(day), label: weekday(day, 'long') })),
+        choices: weekdays.map(day => ({ value: String(day), label: weekday(day) })),
         submit: { key, format: 'integer_list' },
       }))
       const document = stayHomeForm(slug, product, access, text)(restrictionsTitle, index.to, fields, {
@@ -319,7 +319,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       const rule = pricingRules.find(entry => entry.rule_type === 'STAYED_AT_LEAST_X_DAYS' && entry.threshold_one === nights)
       const base = home.base_price_minor
       return card(id, text(title), { summary: text('for_value_1_nights_or_more', { value_1: number.format(nights) }), ...rule ? {
-        value: percent.format(rule.price_change / 100),
+        value: percent.format(rule.price_change / 100), value_style: 'figure' as const,
         ...base !== null && base > 0 ? { value_detail: text('stay_setup_discount_estimate', { value_1: amount(changeNightPrice(base, -rule.price_change) * nights), value_2: nights }) } : {},
       } : {} })
     })
@@ -333,14 +333,14 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const availability = stayAvailabilitySettings(home, locale, mapped).entries
     const setting = (id: string, large = false) => {
       const entry = availability.find(candidate => candidate.id === id)!
-      return card(id, entry.field.label, { summary: entry.summary, ...large && entry.field.value !== '' && { summary: number.format(Number(entry.field.value)), summary_style: 'title' as const } })
+      return card(id, entry.field.label, large && entry.field.value !== '' ? { value: number.format(Number(entry.field.value)), value_style: 'figure' } : { value: entry.summary })
     }
     const fields = {
       pricing: () => [
-        card('nightly', text('per_night'), home.base_price_minor === null ? { summary: text('not_set') } : { value: amount(home.base_price_minor), value_align: 'end' as const }),
-        card('weekend', text('stay_setup_weekend_adjustment'), weekend === undefined || weekendPrice === null ? { summary: stayWeekendSummary(home, locale, text) }
+        card('nightly', text('per_night'), home.base_price_minor === null ? { value: text('not_set') } : { value: amount(home.base_price_minor), value_align: 'end' as const }),
+        card('weekend', text('stay_setup_weekend_adjustment'), weekend === undefined || weekendPrice === null ? { value: stayWeekendSummary(home, locale, text) }
           : { value: new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'exceptZero' }).format(weekend / 100), value_align: 'end', summary: text('weekend_price_for_friday_and_saturday', { amount: amount(weekendPrice) }) }),
-        card('fees', text('fees'), { summary: text('fees_summary') }),
+        card('fees', text('fees'), { summary: text('fees_summary'), icon: 'i-lucide-chevron-right' }),
       ],
       discounts: () => [
         ...duration,
@@ -349,15 +349,12 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         discountCard('trip-length', 'STAYED_AT_LEAST_X_DAYS'),
       ],
       availability: () => [
-        { id: 'availability-heading', label: text('availability'), summary: text('these_settings_apply_to_all_nights_unless_you_customize_them_by_date'), heading: true as const },
         setting('minimum-nights', true), setting('maximum-nights', true),
         setting('advance-notice'), setting('preparation-time'), setting('availability-window'),
         setting('gap-nights'), setting('last-minute-window'), setting('last-minute-minimum'),
-        card(restrictionsId, restrictionsTitle, { summary: restrictedGroups.flatMap(({ key, summary }) => home[key].length
-          ? [text(summary, { value_1: new Intl.ListFormat(locale).format(weekdays.filter(day => home[key].includes(day)).map(day => weekday(day, 'short'))) })]
-          : []).join(' · ') || text('none') }),
+        card(restrictionsId, text('more_availability_settings'), { summary: text('restrict_checkin_and_checkout_days'), icon: 'i-lucide-chevron-right' }),
         { id: 'connect-calendars-heading', label: text('connect_calendars'), summary: text('sync_all_of_your_hosting_calendars'), heading: true as const },
-        card('connected-calendars', text('connect_to_another_website')),
+        card('connected-calendars', text('connect_to_another_website'), { icon: 'i-lucide-chevron-right' }),
       ],
       cancellations: () => stayCancellationRows(slug, home.product_id, locale, home, inCalendar),
     }

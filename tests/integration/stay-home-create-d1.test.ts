@@ -379,9 +379,9 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
       return response.status
     }
     const stored = await readSettings()
-    assert.deepEqual(stored.rows.slice(-9).map(row => [row.id, row.summary]), [
+    assert.deepEqual(stored.rows.slice(-9).map(row => [row.id, row.value ?? row.summary]), [
       ['advance-notice', 'At least 36 hours'], ['preparation-time', '3 nights before and after'], ['availability-window', '45 days in advance'],
-      ['gap-nights', 'Not set'], ['last-minute-window', 'Not set'], ['last-minute-minimum', 'Not set'], ['restricted-check-in-checkout', 'None'],
+      ['gap-nights', 'Not set'], ['last-minute-window', 'Not set'], ['last-minute-minimum', 'Not set'], ['restricted-check-in-checkout', 'Restrict check-in and checkout days'],
       ['connect-calendars-heading', 'Sync all of your hosting calendars so they automatically stay up to date.'], ['connected-calendars', undefined],
     ])
     const connect = stored.rows.at(-1)!
@@ -404,13 +404,13 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const body = preparation.fields[0]?.choices?.find(option => option.value === '1')?.body
     assert.deepEqual(body, { turnover_days: 1 })
     assert.equal(await choose(preparation, '1'), 200)
-    assert.equal((await readSettings()).rows.find(row => row.id === 'preparation-time')?.summary, '1 night before and after')
+    assert.equal((await readSettings()).rows.find(row => row.id === 'preparation-time')?.value, '1 night before and after')
     const window = await readSettings('/availability-window')
     assert.equal(window.commit?.kind, 'submit_request')
     const twoYears = window.fields[0]?.choices?.find(option => option.label === '24 months in advance')
     assert.deepEqual(twoYears?.body, { max_days_notice: 730 })
     assert.equal(await choose(window, twoYears!.value), 200)
-    assert.equal((await readSettings()).rows.find(row => row.id === 'availability-window')?.summary, '24 months in advance')
+    assert.equal((await readSettings()).rows.find(row => row.id === 'availability-window')?.value, '24 months in advance')
     assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules,
       { ...legacy, turnover_days: 1, max_days_notice: 730 })
 

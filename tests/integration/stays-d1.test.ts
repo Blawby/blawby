@@ -2703,9 +2703,8 @@ test('standing stay restrictions survive a calendar save and use the home’s we
       return catalogScreenDocumentSchema.parse(await response.json())
     }
     const index = `${settings}?${new URLSearchParams({ product_id: cabin.id, category: 'availability' })}`
-    const restrictionRow = async () => (await document(index)).rows.find(row => row.id === 'restricted-check-in-checkout')!
-    const before = await restrictionRow()
-    assert.equal(before.summary, 'None')
+    const before = (await document(index)).rows.find(row => row.id === 'restricted-check-in-checkout')!
+    assert.deepEqual([before.label, before.summary], ['More availability settings', 'Restrict check-in and checkout days'])
     const editor = await document(before.to!)
     assert.deepEqual(editor.fields.map(field => [field.key, field.choices?.length, field.values]), [
       ['restricted_checkin_weekdays', 7, []], ['restricted_checkout_weekdays', 7, []],
@@ -2723,7 +2722,6 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     const selected = editor.fields.map((field, index) => [field.key, [field.choices!.find(choice => choice.label === (index === 0 ? 'Sunday' : 'Wednesday'))!.value]] as const)
     const saved = await saveDocument(editor, {}, Object.fromEntries(selected))
     assert.equal(saved.status, 200, await saved.clone().text())
-    assert.equal((await restrictionRow()).summary, 'No check-in Sun · No checkout Wed')
     assert.deepEqual((await document(before.to!)).fields.map(field => field.values), [['0'], ['3']])
     const product = await getProduct(db, ORG, cabin.id)
     assert.partialDeepStrictEqual(product.stay, { restricted_checkin_weekdays: [0], restricted_checkout_weekdays: [3] })

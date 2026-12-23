@@ -2763,6 +2763,20 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     assert.equal(priceEditor.fields.find(field => field.key === 'price_minor')?.hint?.split('\n')[0],
       `Current guest total before taxes · ${formatMinorAmount(guestQuote.total_minor, 'USD', 'en', 'omit_whole_fraction')}`)
 
+    // The selected nights' price is what a guest booking now pays, beside the price its discount lowers.
+    const nightPrice = async () => {
+      const response = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: ORG, product_ids: JSON.stringify([cabin.id]), from: monday, to: tuesday }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const { rows } = catalogScreenDocumentSchema.parse(await response.json())
+      const { value, struck_value } = rows.find(row => row.id === 'night-price')!
+      return { value, struck_value }
+    }
+    const nightly = guestQuote.total_minor / 3
+    const shown = (minor: number) => formatMinorAmount(minor, 'USD', 'en', 'compact')
+    assert.deepEqual(await nightPrice(), { value: shown(nightly), struck_value: undefined })
+    await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { pricing_rules: [{ rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 3, price_change: 10 }] } })
+    assert.deepEqual(await nightPrice(), { value: shown(nightly * 0.9), struck_value: shown(nightly) })
+    await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { pricing_rules: [] } })
 
     const nightSettings = async (to: string) => {
       const response = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({

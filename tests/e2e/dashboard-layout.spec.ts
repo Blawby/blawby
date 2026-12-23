@@ -882,9 +882,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const price = selected.getByTestId('catalog-night-price')
   await edit.click()
   await expect(selected.getByRole('heading', { name: formatCalendarRange(night.date, night.date, 'en', today), exact: true })).toBeVisible()
-  await expect(selected.getByText('Cabin 01', { exact: false }).first()).toBeVisible()
-  // While the nights are read the sheet names the home and the date; Close is its only control, so the read takes none away.
-  await expect(selected.locator('[data-testid^="dashboard-menu-"], [role="link"]:not([data-testid="dashboard-navbar-close"]), [role="switch"]')).toHaveCount(0)
+  // While the nights are read the sheet names their date; Close is its only control, so the read takes none away.
+  await expect(selected.locator('[data-testid^="dashboard-menu-"], [role="link"]:not([data-testid="dashboard-navbar-close"]), [role="radio"]')).toHaveCount(0)
   expect(responseReleased).toBe(false)
   const selectedRead = await requested
   expect(selectedRead.status()).toBe(200)
@@ -2881,7 +2880,7 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   await expect(page.getByTestId('calendar-home-' + home.id)).toBeInViewport({ ratio: 1 })
   await expect(page.getByTestId(`night-${home.id}-${month}-01`)).toBeInViewport()
 
-  // The night opens as the sheet its document fills, titled by its date over the home's name, with one read of it and the screens it reads ahead.
+  // The night opens as the sheet its document fills, titled by its date, with one read of it and the screens it reads ahead.
   await open(page, `${path}?${new URLSearchParams({ view: 'homes', product_id: home.id, date: night.date })}`)
   await page.getByTestId(`night-${home.id}-${night.date}`).click()
   const nightReads: URL[] = []
@@ -2894,12 +2893,17 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   const nights = page.locator('#dashboard-panel-stay-nights')
   const title = formatCalendarRange(night.date, night.date, 'en', today)
   await expect(nights.getByRole('heading', { name: title, exact: true })).toBeVisible()
-  await expect(nights.getByText('Cabin 60', { exact: true })).toBeVisible()
   await expect.poll(() => nightReads.map(url => url.searchParams.get('concern'))).toEqual([null, 'price', 'minimum'])
   page.off('request', countRead)
   expect(nightReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual(Array(3).fill([night.date, addLocalDays(night.date, 1)]))
-  await expect(nights.getByRole('switch', { name: 'Available', exact: true })).toBeChecked()
-  await expect(nights.locator('[data-testid^="catalog-"]:is([role="link"], a)')).toHaveText([/^Price per night/, /^Custom settings$/, /^Add stay$/])
+  await expect(nights.getByRole('radio', { name: 'Available', exact: true })).toBeChecked()
+  await expect(nights.getByRole('radio', { name: 'Unavailable', exact: true })).not.toBeChecked()
+  await expect(nights.locator('[data-testid^="catalog-"]:is([role="link"], a)')).toHaveText([/^Price per night/, /^Custom settings$/])
+  // The home, the last of the list, is whole above the sheet that edits its nights.
+  await expect.poll(async () => {
+    const [row, sheet] = await Promise.all([page.getByTestId('calendar-home-' + home.id).boundingBox(), nights.boundingBox()])
+    return row!.y + row!.height <= sheet!.y
+  }).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('calendar-selected-night-375.png') })
   // Cancel on the price returns to the same nights.
   await nights.getByTestId('catalog-night-price').click()
@@ -2908,6 +2912,15 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   await setting.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(nights.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect(page).toHaveURL(url => url.pathname === `${path}/nights` && url.searchParams.get('from') === night.date && url.searchParams.get('to') === addLocalDays(night.date, 1))
+  // The sheet's + adds a stay at that home on those nights, both already filled in.
+  await nights.getByRole('link', { name: 'Add stay', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === `${path}/stays/new`)
+  const stay = page.locator('#dashboard-panel-new-stay')
+  await expect(stay.getByRole('heading', { name: 'New stay', exact: true })).toBeVisible()
+  await expect(stay.getByRole('textbox', { name: 'Home', exact: true })).toHaveValue('Cabin 60')
+  const day = (date: string) => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
+  await expect(stay.getByRole('button', { name: 'Check-in', exact: true })).toHaveText(day(night.date))
+  await expect(stay.getByRole('button', { name: 'Checkout', exact: true })).toHaveText(day(addLocalDays(night.date, 1)))
 })
 
 test('All Homes opens two homes\' selected nights as a summary whose price, minimum and reset screens each write both homes in one request', async ({ page, baseURL }, testInfo) => {
@@ -2943,7 +2956,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await start.press('Shift+ArrowDown')
     await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights` && url.searchParams.get('product_ids') === JSON.stringify(ids) && url.searchParams.get('from') === night.date)
-    // The nights open in a panel beside the grid, which keeps the calendar's own query and stays on screen.
+    // The nights open in a panel under the grid, which keeps the calendar's own query and stays on screen.
     await expect(page).toHaveURL(url => url.searchParams.get('date') === night.date)
     const summary = page.locator('#dashboard-panel-stay-nights')
     await expect(summary.getByRole('heading', { name: selectedTitle, exact: true })).toBeVisible()
@@ -2956,8 +2969,16 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(page.getByRole('button', { name: 'Edit selected nights', exact: true })).toBeVisible()
     await page.goForward()
     await expect(summary.getByRole('heading', { name: selectedTitle, exact: true })).toBeVisible()
-    await expect(summary.getByRole('switch', { name: 'Available', exact: true })).toBeChecked()
-    // The price row opens its own screen; a save writes both homes and returns to the summary.
+    // ✕ and ✓ each close or open both homes' nights in one write.
+    const available = async () => (await read(window)).map(row => row.nights[0]!.available)
+    await expect(summary.getByRole('radio', { name: 'Available', exact: true })).toBeChecked()
+    await summary.getByRole('radio', { name: 'Unavailable', exact: true }).click()
+    await expect(summary.getByRole('radio', { name: 'Unavailable', exact: true })).toBeChecked()
+    expect(await available()).toEqual([false, false])
+    await summary.getByRole('radio', { name: 'Available', exact: true }).click()
+    await expect(summary.getByRole('radio', { name: 'Available', exact: true })).toBeChecked()
+    expect(await available()).toEqual([true, true])
+    // The price card opens its own screen; a save writes both homes and returns to the summary.
     await summary.getByTestId('catalog-night-price').click()
     const setting = page.locator('#dashboard-panel-stay-night-setting')
     await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
@@ -3050,7 +3071,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))
     await expect(start).toHaveAttribute('aria-selected', 'true')
     await expect(start).toBeFocused()
-    // A link to the selected nights draws them in the grid beside the panel.
+    // A link to the selected nights draws them in the grid over the panel.
     await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ date: night.date, from: night.date, to: window.to, product_ids: JSON.stringify(ids) })}`)
     await expect(summary.getByRole('heading', { name: selectedTitle, exact: true })).toBeVisible()
     await expect(start).toHaveAttribute('aria-selected', 'true')

@@ -12,8 +12,7 @@ The Cancellations "before" is this branch as first shown, with the paragraph the
 | all-homes-one-home | A workspace with one home: All Homes with one row. |
 | all-homes-desktop | The same at 1280 px. |
 | all-homes-opened-at-a-home | After only: opened from a home's Calendar link, the grid starts at that home. |
-| selected-nights, selected-nights-light, selected-nights-desktop | The dates are the title and open the dates; the home's name; Available, Price per night, Custom settings and Add stay as plain rows; no Done. |
-| selected-nights-mixed, selected-nights-booked, selected-nights-view-only | The same panel for nights partly open, booked, or seen by a person who cannot change them. |
+| selected-nights, -unavailable, -several, -booked, -discounted, -mixed, -view-only, -light; each also as `-desktop` at 1280 px | Airbnb's panel of cards: the date as a pill beside Add stay (+) and Close, the Available card with ✕ and ✓, the price card, and Custom settings with +. One column at 375 px, two at 1280 px. The -unavailable, -several and -discounted names, and every `-desktop` but the first, are after only. The booked panel stands over sample nights that are not booked in the grid. |
 | pricing, pricing-light | Weekend adjustment shows its percentage at the right, like Per night. |
 | maximum-nights | The number stands centred and the longer-stays switch is a card under it. |
 | advance-notice-instant-book, advance-notice-same-day-cutoff | An Instant Book home has "Allow requests inside the advance notice period". |

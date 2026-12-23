@@ -94,8 +94,8 @@ export interface LevelFlags {
   /** The level takes the whole frame: the level above it steps aside. */
   frame?: true
   /** The level is a panel of fixed width beside the screen that opened it, which keeps its place and what is chosen in it: the selected nights beside
-   * the calendar grid, as Airbnb's. Below the pane width it is a sheet over that screen. */
-  aside?: true
+   * the calendar grid, as Airbnb's. At the `foot` it is as wide as that screen and under it. Below the pane width it is a sheet over that screen. */
+  aside?: true | 'foot'
   /** The query the level's own address carries: a screen it opens returns with these keys alone, and leaving the level leaves them behind. */
   query?: readonly string[]
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
@@ -160,8 +160,8 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   ] satisfies Array<[string, SpecialFlags]>)),
   calendar: { id: 'org-calendar', index: true, tab: 'calendar', query: BUSINESS_CALENDAR_QUERY },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
-  'calendar/nights': { id: 'stay-nights', index: false, aside: true, query: NIGHTS_SELECTION },
-  // A setting of the selection replaces its summary in the panel beside the grid.
+  'calendar/nights': { id: 'stay-nights', index: false, aside: 'foot', query: NIGHTS_SELECTION },
+  // A setting of the selection takes its summary's place, in the panel beside the grid.
   'calendar/nights/:concern': { id: 'stay-night-setting', index: false, aside: true, query: NIGHTS_SELECTION, under: 'calendar' },
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
   'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },

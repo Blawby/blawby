@@ -568,7 +568,17 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     if (axis === 'viewport' && measurement.viewport > 0 && !pendingRow.current) pendingRow.current = rowPosition.current
     measurement[axis] = size
     restoreRow()
-  }, [restoreRow])
+    // The panel under the grid takes its height from it, so the home whose nights it edits is brought back above it.
+    const index = editing && selected ? rows.findIndex(row => row.home.product_id === selected.ids[0]) : -1
+    const { viewport, content } = measurement
+    if (index < 0 || pendingRow.current || viewport <= 0 || content + 1 < rows.length * rowHeight) return
+    const at = rowPosition.current
+    const y = at ? (rows.findIndex(row => row.home.product_id === at.home) + at.fraction) * rowHeight : 0
+    const shownAt = Math.max((index + 1) * rowHeight - viewport, Math.min(y, index * rowHeight))
+    if (shownAt === y) return
+    list.current!.scrollToOffset({ offset: shownAt, animated: false })
+    rememberRow(shownAt, Math.max(0, content - viewport))
+  }, [editing, rememberRow, restoreRow, rowHeight, rows, selected])
   const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: GridPosition, pendingDocument?: HostRoute['pendingDocument']) => {
     if (reveal && openingResult.current) return
     if (reveal) openingResult.current = true
@@ -810,8 +820,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     if (gridFrom && !calendar.date) calendar.date = gridFrom
     const dates: Record<string, string> = nights.ranges ? { ranges: JSON.stringify(nights.ranges.map(([start, end]) => [start, addLocalDays(end, 1)])) } : { from: nights.start, to: addLocalDays(nights.end, 1) }
     const pending = to === selectedRows[0]?.night_editor?.to ? nightSheetPreview(
-      (nights.ranges ?? [[nights.start, nights.end]]).map(([start, end]) => formatCalendarRange(start!, end!, document.locale, today)).join(', '),
-      selectedRows.length === 1 ? selectedRows[0]!.home.internal_name : undefined) : undefined
+      (nights.ranges ?? [[nights.start, nights.end]]).map(([start, end]) => formatCalendarRange(start!, end!, document.locale, today)).join(', ')) : undefined
     void open(to, { ...calendar, ...dates, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) }, undefined, pending)
   }
 

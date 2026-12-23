@@ -4874,7 +4874,6 @@
   "cms_metadata.stay.consultation": "法律諮詢",
   "cms_metadata.stay.consultations": "法律諮詢",
   "cms_metadata.stay.consultations_noun": "法律諮詢",
-  "cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out": "已預訂的{count}晚不在修改範圍內。 | 已預訂的{count}晚不在修改範圍內。",
   "cms_metadata.stay.date": "日期",
   "cms_metadata.stay.dates": "日期",
   "cms_metadata.stay.full_refund_at_least_1_day_before_check_in": "入住至少1天前取消可獲全額退款",

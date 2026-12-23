@@ -4907,7 +4907,6 @@
   "cms_metadata.stay.consultation": "การปรึกษากฎหมาย",
   "cms_metadata.stay.consultations": "การปรึกษากฎหมาย",
   "cms_metadata.stay.consultations_noun": "การปรึกษากฎหมาย",
-  "cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out": "ไม่รวม {count} คืนที่จองแล้ว | ไม่รวม {count} คืนที่จองแล้ว",
   "cms_metadata.stay.date": "วัน",
   "cms_metadata.stay.dates": "วัน",
   "cms_metadata.stay.full_refund_at_least_1_day_before_check_in": "คืนเงินเต็มจำนวนเมื่อยกเลิกก่อนเช็คอินอย่างน้อย 1 วัน",

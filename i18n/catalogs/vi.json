@@ -4907,7 +4907,6 @@
   "cms_metadata.stay.consultation": "Buổi tư vấn",
   "cms_metadata.stay.consultations": "Buổi tư vấn",
   "cms_metadata.stay.consultations_noun": "các buổi tư vấn",
-  "cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out": "Loại trừ {count} đêm đã đặt. | Loại trừ {count} đêm đã đặt.",
   "cms_metadata.stay.date": "ngày",
   "cms_metadata.stay.dates": "ngày",
   "cms_metadata.stay.full_refund_at_least_1_day_before_check_in": "Hoàn tiền đầy đủ nếu hủy ít nhất 1 ngày trước khi nhận phòng",

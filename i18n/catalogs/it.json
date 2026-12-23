@@ -4874,7 +4874,6 @@
   "cms_metadata.stay.consultation": "Consulenza",
   "cms_metadata.stay.consultations": "Consulenze",
   "cms_metadata.stay.consultations_noun": "consulenze",
-  "cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out": "{count} notte prenotata è esclusa. | {count} notti prenotate sono escluse.",
   "cms_metadata.stay.date": "data",
   "cms_metadata.stay.dates": "date",
   "cms_metadata.stay.full_refund_at_least_1_day_before_check_in": "Rimborso completo almeno 1 giorno prima del check-in",

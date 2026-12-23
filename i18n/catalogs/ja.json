@@ -4907,7 +4907,6 @@
   "cms_metadata.stay.consultation": "法律相談",
   "cms_metadata.stay.consultations": "法律相談",
   "cms_metadata.stay.consultations_noun": "法律相談",
-  "cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out": "予約済みの{count}泊は除外されます。 | 予約済みの{count}泊は除外されます。",
   "cms_metadata.stay.date": "日付",
   "cms_metadata.stay.dates": "日付",
   "cms_metadata.stay.full_refund_at_least_1_day_before_check_in": "チェックインの1日以上前は全額返金",

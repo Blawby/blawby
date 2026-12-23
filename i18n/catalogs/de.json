@@ -4874,7 +4874,6 @@
   "cms_metadata.stay.consultation": "Beratung",
   "cms_metadata.stay.consultations": "Beratungen",
   "cms_metadata.stay.consultations_noun": "Beratungen",
-  "cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out": "{count} gebuchte Nacht wird ausgelassen. | {count} gebuchte Nächte werden ausgelassen.",
   "cms_metadata.stay.date": "Tag",
   "cms_metadata.stay.dates": "Tage",
   "cms_metadata.stay.full_refund_at_least_1_day_before_check_in": "Volle Erstattung bis mindestens 1 Tag vor dem Check-in",

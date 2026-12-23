@@ -4874,7 +4874,6 @@
   "cms_metadata.stay.consultation": "상담",
   "cms_metadata.stay.consultations": "상담",
   "cms_metadata.stay.consultations_noun": "상담",
-  "cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out": "예약된 {count}박은 제외됩니다. | 예약된 {count}박은 제외됩니다.",
   "cms_metadata.stay.date": "날짜",
   "cms_metadata.stay.dates": "날짜",
   "cms_metadata.stay.full_refund_at_least_1_day_before_check_in": "체크인 최소 1일 전 취소 시 전액 환불",

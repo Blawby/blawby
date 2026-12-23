@@ -17,8 +17,8 @@ export type {
 } from '../../../../shared/home-calendar-viewport'
 
 /** The night sheet while its nights are read: only what is already certain, never a control the read could take away. */
-export function nightSheetPreview(title: string, lead: string | undefined): CatalogScreenDocument {
-  return { title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [], rows: [] }
+export function nightSheetPreview(title: string): CatalogScreenDocument {
+  return { title, presentation: dashboardPresentation, compact_sheet: true, fields: [], rows: [] }
 }
 
 type DisplayNight = CalendarNight & { priceLabel: CalendarPriceLabel | null }

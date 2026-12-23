@@ -2087,7 +2087,6 @@ export default {
       "not_on_the_channel_yet_detail": "Not on the channel yet. {detail}",
       "waiting_to_be_sent": "Waiting to be sent.",
       "reserved": "Reserved",
-      "count_booked_night_is_left_out_count_booked_nights_are_left_out": "{count} booked night is left out. | {count} booked nights are left out.",
       "booked": "Booked",
       "inactive": "Inactive",
       "outside_opening_hours": "Outside opening hours",

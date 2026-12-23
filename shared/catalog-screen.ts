@@ -197,7 +197,6 @@ const catalogRowSchema = z.object({
   eyebrow: z.optional(z.string()), icon: z.optional(z.string()), symbol: z.optional(z.string()),
   optional_detail: z.optional(z.boolean()), image: z.optional(z.nullable(z.string())), image_fit: z.optional(z.enum(['contain', 'cover'])),
   external_url: z.optional(z.nullable(z.string())), copy_value: z.optional(z.string()), to: z.optional(z.string()),
-  /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
   /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer'])), image_size: z.optional(z.number().check(z.positive())),
   details: z.optional(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })) })),
@@ -241,6 +240,10 @@ const catalogRowSchema = z.object({
   menu_label: z.optional(z.string()),
   /** The row's name as a screen reader says it, where its place among others is not drawn, as a block's moves among an article's blocks. */
   accessible_label: z.optional(z.string()),
+  /** On a tile: the choice between off (✕) and on (✓), neither selected where the records the tile stands for differ. */
+  segments: z.optional(z.array(z.object({ id: z.enum(['off', 'on']), label: z.string(), selected: z.optional(z.literal(true)), action: catalogScreenActionSchema }))),
+  /** The value before what lowered it, struck through beside it. */
+  struck_value: z.optional(z.string()),
   outlined: z.optional(z.literal(true)), inline_action: z.optional(catalogScreenActionSchema),
   screen: z.optional(z.literal(true)), document: z.optional(dashboardDocumentReferenceSchema), action: z.optional(catalogScreenActionSchema),
   remove_action: z.optional(deleteCatalogSectionSchema),
@@ -597,7 +600,7 @@ export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1
 const catalogScreenSchema = z.object({
   compact_sheet: z.optional(z.literal(true)),
   /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
-  fit_sheet: z.optional(z.literal(true)), /** Where the title itself leads: a selection's dates open the form that changes them. */ title_to: z.optional(z.string()),
+  fit_sheet: z.optional(z.literal(true)), /** Where a compact sheet's title leads: a selection's dates open the form that changes them. */ title_to: z.optional(z.string()),
   date_grid: z.optional(dateGridSchema), year_grid: z.optional(yearGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
   title: z.string(), availability_context: z.optional(z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
@@ -683,7 +686,8 @@ const catalogScreenSchema = z.object({
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.optional(z.string()),
   filter_label: z.optional(z.string()), active_filter: z.optional(z.string()), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
-  row_style: z.optional(z.enum(['cards', 'grid'])), filter_style: z.optional(z.literal('segmented')),
+  /** `tiles`: the first row a card beside the others stacked, and over them below the tablet width, as Airbnb's selected nights. */
+  row_style: z.optional(z.enum(['cards', 'grid', 'tiles'])), filter_style: z.optional(z.literal('segmented')),
   revision: z.optional(z.string()), save_in_header: z.optional(z.literal(true)),
   /** A single-value editor that closes with its X, as Airbnb's: no Cancel, and its Save spans the footer. */
   save_full_width: z.optional(z.literal(true)), save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), close_on_save: z.optional(z.boolean()),

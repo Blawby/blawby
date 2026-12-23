@@ -402,7 +402,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual([occupancy.list.heading, occupancy.list.change_label, occupancy.list.rate_label, occupancy.list.rows[0]!.change], ['Home', 'Change', 'Rate', '+27.8 points'])
     assert.match(occupancy.list.rows[0]!.image_url!, /-photo-0\.jpg$/)
     assert.deepEqual(metrics(await read('rates/length-of-stay')), { average_nights: '2.5 nights', longest: '3 nights' })
-    assert.deepEqual(metrics(await read('rates/nightly-rate')), { nightly_rate: '$120.00', income: '$600.00' })
+    assert.deepEqual(metrics(await read('rates/nightly-rate')), { nightly_rate: '$120', income: '$600' })
     assert.equal(occupancy.series.empty, undefined)
     const quiet = async (page: string) => (await readInsightsPage(db as never, reader, page, { start_date: addLocalDays(today, 30), end_date: addLocalDays(today, 32) }, env)).series
     const unbooked = await quiet('rates/occupancy-rate')

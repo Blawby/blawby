@@ -135,7 +135,7 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
     || booking && !['guest', 'private-note', 'guest-review'].includes(leaf ?? '')
   const related = booking ? ['', '/calendar', '/messages']
     : view === 'tasks' ? ['', '/tasks'] : change?.kind === 'order' ? ['', '/messages']
-      : target.pathname.startsWith('/api/messages') ? ['/messages'] : products ? ['/products', '/products/menu'] : team ? ['/team', ''] : []
+      : target.pathname.startsWith('/api/messages') ? ['/messages'] : products ? ['/products', '/products/menu', '/locations'] : team ? ['/team', ''] : []
   if (view === 'product_create' || view === 'stay_setup') related.push('/calendar')
   if (location) related.push('/locations', '/calendar', '/products', '/products/menu', '/website')
   if (website) related.push('/website')

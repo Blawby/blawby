@@ -237,6 +237,10 @@ Catalog is Airbnb's Your listings. It navigates rather than edits: kind pills
 business has one) over one grid of photo cards. A menu belongs to a location,
 so the Menu appears as one card per location. Every other offering opens the
 one Product editor at `O/products/:productId`. Catalog has no location filter.
+A lodging business's Catalog is titled Your listings under every pill. Add,
+Search and the settings cog are the header's round actions; where a business
+adds homes and other offerings, the one Add asks which. Search opens its box
+at `?search=1`, and closing it clears what was typed.
 
 Cards show real sections, price and locations, or No photo and No price set.
 Online comes from the booking configuration; no location assignment does not
@@ -645,7 +649,9 @@ the website's inquiry form and a home. Nothing else is listed twice.
 
 Creation presents the whole task. `Add` opens `new` in the record's own slot. A
 Post opens its composer, an Article its canvas, and a dish asks for photo,
-name, description and amount on one screen. Context supplied by the entrance
+name, description and amount on one screen. A practice area is named on a step
+of its own, then its photo, description and price follow; the form keeps both
+steps and Create saves them once. Context supplied by the entrance
 (kind, section, location) is not asked again. Practice areas need no photos.
 An empty lodging Catalog offers manual creation and Airbnb import side by side.
 

@@ -5,13 +5,13 @@ import { stayAccessFor } from '~/server/domain/stays'
 import { dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
-import { prepareStayHomeSetup, removeUnfinishedListing, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
+import { prepareStayHomeSetup, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { STAY_SETUP_DESCRIPTION_LIMIT } from '~/shared/stay-home-setup'
-import { listPhoneCountries } from '~/utils/phone'
+import { addressFields } from '~/server/utils/address-fields'
 import { MAP_STYLE } from '~/utils/location-map'
 import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
 
@@ -21,18 +21,19 @@ export async function readStayHomeSetupFlow(event: H3Event) {
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug: dashboardOrgQueryParam(event) ?? (() => { throw dashboardOrganizationRequired() })() }, plan.queries)
   const principal = memberAccessPrincipal(organization, { env, event })
   if (!(await stayAccessFor(principal)).manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
-  return { flow: plan.read(rows), organization }
+  return { ...plan.read(rows), organization }
 }
 
 
 /** The home setup guide as one form in steps: the answers go under `answers`, each step is checked by the server before the next opens. */
 export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogScreenDocument> {
-  const { flow, organization } = await readStayHomeSetupFlow(event)
+  const { flow, address, organization } = await readStayHomeSetupFlow(event)
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const draft = flow.draft
   const currency = flow.steps.find(step => step.id === 'pricing')!.currency
-  const answers: Record<string, string | number> = { ...(draft?.answers ?? flow.defaults) }
+  const defaults = { ...flow.defaults, ...address, timezone: flow.defaults.timezone! }
+  const answers: Record<string, string | number> = { ...(draft?.answers ?? defaults) }
   const key = (name: string) => `answers.${name}`
   const text = (name: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'text', value: String(answers[name] ?? ''), trim: true, ...extra })
   const number = (name: string, label: string, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'number', value: String(answers[name] ?? min), min, max, ...extra })
@@ -42,26 +43,26 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   const pin = (interactive: boolean, extra: Partial<NonNullable<CatalogField['pin']>> = {}): CatalogField['pin'] => ({ target: 'answers', interactive, city_key: key('city'), region_key: key('state'), country_key: key('country'), style_url: MAP_STYLE,
     move_label: t('map_move_it_to_place_the_pin'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town'), ...extra })
   const pinValue = typeof answers.latitude === 'number' && typeof answers.longitude === 'number' ? JSON.stringify({ latitude: answers.latitude, longitude: answers.longitude }) : ''
-  const clears = [key('latitude'), key('longitude'), key('timezone')]
   const fields: CatalogField[] = []
   const steps: NonNullable<CatalogScreenDocument['steps']> = []
   const stages = ['property', 'amenities', 'booking']
-  for (const step of flow.steps) {
+  // The released apps search for the address on one step and confirm it on the next; here one step holds both, as Airbnb's.
+  const shown = flow.steps.flatMap(step => step.id === 'address-search' ? [] : [step.id === 'address' ? { ...step, title: t('address') } : step])
+  for (const step of shown) {
     const stage = stages.indexOf(step.id)
     const own: CatalogField[] = []
     switch (step.id) {
-      case 'address-search':
-        own.push({ key: key('address_query'), label: step.title, kind: 'place', value: String(answers.address_query ?? ''), optional: true, placeholder: step.search_placeholder,
-          place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details', current_location: { label: t('use_my_current_location'), denied: t('location_access_refused'), selected: t('location_pin_selected'), failed: t('location_lookup_failed'), pin_field: 'pin' },
-            purpose: 'address', min_length: 3, attribution: 'Google Maps', manual_label: step.manual_label,
-            empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
-            search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again'),
-            targets: { pin: 'pin', country: key('country'), address: key('address'), city: key('city'), state: key('state'), zip_code: key('zip_code'), timezone: key('timezone') } } })
-        break
       case 'address':
-        own.push({ key: key('country'), label: step.fields[0]!.label, kind: 'select', joined: true, value: String(answers.country ?? ''), clears, choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },
-          ...step.fields.slice(1, 5).map(field => text(field.key, field.label, { ...(field.required ? {} : { optional: true }), joined: true, clears })),
-          { key: key('timezone'), label: step.fields[5]!.label, kind: 'select', value: String(answers.timezone ?? ''), choices: [...new Set([String(answers.timezone ?? ''), ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) })
+        own.push(...addressFields(locale, {
+          keys: { country: key('country'), line: at => key(at ? 'address_line_2' : 'address'), sublocality: key('sublocality'), city: key('city'), region: key('state'), postal_code: key('zip_code') },
+          value: { country: String(answers.country ?? ''), lines: [String(answers.address ?? ''), String(answers.address_line_2 ?? '')], sublocality: answers.sublocality === undefined ? null : String(answers.sublocality),
+            city: String(answers.city ?? ''), region: String(answers.state ?? ''), postal_code: String(answers.zip_code ?? '') },
+          required: ['street_address', 'city'], confirm: true, targets: { pin: 'pin', timezone: key('timezone') },
+          clears: part => part === 'address_line_2' ? [] : ['pin', ...(part === 'country' || part === 'region' ? [key('timezone')] : [])],
+          search: { key: key('address_query'), value: String(answers.address_query ?? ''), display_only: undefined },
+          followed_by: [{ key: key('timezone'), label: t('time_zone'), kind: 'select', value: String(answers.timezone ?? ''),
+            choices: [...new Set([String(answers.timezone ?? ''), ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) }],
+        }))
         break
       case 'property':
         own.push({ key: key('property_type'), label: step.title, kind: 'radio', choice_layout: 'tiles', value: String(answers.property_type ?? ''), choices: step.choices.map(choice => ({ value: choice.value, label: choice.label, icon: choice.icon })) })
@@ -131,7 +132,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
         break
     }
     fields.push(...own)
-    steps.push({ id: step.id, title: step.title, progress: t('step_value_1_of_value_2', { value_1: steps.length + 1, value_2: flow.steps.length }), ...('detail' in step && step.detail ? { detail: step.detail } : {}), next_label: step.action, fields: own.map(field => field.key),
+    steps.push({ id: step.id, title: step.title, progress: t('step_value_1_of_value_2', { value_1: steps.length + 1, value_2: shown.length }), ...('detail' in step && step.detail ? { detail: step.detail } : {}), next_label: step.action, fields: own.map(field => field.key),
       ...(stage >= 0 ? { introduction: { progress: { label: t('step_value_1_of_value_2', { value_1: stage + 1, value_2: stages.length }), position: stage, total: stages.length, segmented: true }, title: t(`setup_stage_${step.id}`), detail: t(`setup_stage_${step.id}_detail`), image: `/images/empty-states/${step.id === 'property' ? 'homes' : step.id === 'amenities' ? 'photos' : 'tasks'}.webp` } } : {}),
       ...(step.id === 'highlights' ? { apply: { response_key: 'suggested_description', field: key('description') } } : {}) })
   }
@@ -140,11 +141,9 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   if (requestedReturn !== null && !destination) throw new HTTPError({ statusCode: 400, message: 'Choose a return destination in this business' })
   const returnTo = destination ?? firstHomeSetupPath(organization.slug)
   const base = { return_to: returnTo, ...(draft ? { revision: draft.revision, idempotency_key: draft.idempotency_key } : {}) }
-  return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step } : {}),
+  return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step === 'address-search' ? 'address' : draft.step } : {}),
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
     back_to: returnTo,
-    // A saved draft can be removed from inside its setup, beside Save & exit.
-    ...(draft ? { footer_action: { id: 'remove-listing', label: t('remove_listing'), action: removeUnfinishedListing(locale, organization.slug, returnTo) } } : {}),
     commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/setup?org=${encodeURIComponent(organization.slug)}`, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', next_failed_label: t('the_server_did_not_return_a_setup_destination'), ...(draft ? {} : { idempotency_key: 'idempotency_key' }),
-      base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...flow.defaults } } } } }
+      base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...defaults } } } } }
 }

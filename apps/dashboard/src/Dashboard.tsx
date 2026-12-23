@@ -4,13 +4,14 @@ import { InkScheme } from './catalog/ink'
 import type { DashboardProps } from './host'
 import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, InsightsScreen, PreviewScreen, Screen, SearchScreen } from './screens'
 
-// Calendar filters and report periods keep the current screen's interactions while its document changes.
+// Calendar filters, report periods and the Catalog's filters keep the current screen's interactions while its document changes.
 function catalogKey(documentPath: string) {
   if (documentPath.startsWith('/api/dashboard/bookings/calendar?')) return '/api/dashboard/bookings/calendar'
   const [path, search] = documentPath.split('?')
   if (path !== '/api/dashboard/catalog') return documentPath
   const query = new URLSearchParams(search)
   const leaf = query.get('leaf')
+  if (query.get('pagination') === 'grid') return `${path}:${query.get('org')}:grid`
   if (query.get('view') === 'earnings' && (leaf === 'performance' || leaf === 'booking-value')) {
     return `${path}:${query.get('org')}:${leaf}`
   }

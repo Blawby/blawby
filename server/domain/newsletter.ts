@@ -21,12 +21,13 @@ export interface NewsletterOrganization {
   id: string
   name: string
   public_url: string | null
+  subdomain: string | null
   newsletter_json: unknown
   theme_id: string
 }
 
 export function newsletterOrganizationQuery(organizationId: string | { sql: string }) {
-  return { query: `SELECT id, name, theme_id, json_extract(settings_json, '$.newsletter') AS newsletter_json
+  return { query: `SELECT id, name, theme_id, subdomain, json_extract(settings_json, '$.newsletter') AS newsletter_json
     FROM organization WHERE id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}`,
   params: typeof organizationId === 'string' ? [organizationId] : [] }
 }
@@ -212,8 +213,10 @@ export async function requestNewsletterSubscription(event: H3Event, env: Cloudfl
     organizationName: organization.name, title: 'Confirm your subscription', preheader: `Receive ${organization.name}’s newsletter`, hero: null, facts: [],
     intro: `Confirm that you want to receive ${organization.name}’s newsletter.`, primaryAction: { label: 'Confirm subscription', url: url.toString() }, finePrint: 'This link expires in 24 hours. If you did not request this newsletter, ignore this email.',
   }, { platformDomain: getPlatformDomain(env) })
-  const delivery = await sendEmail({ ...env, EMAIL_FROM: `${organization.name.replace(/[<>\r\n]/g, '')} <${settings.from_email}>` }, { to: email, subject: `Confirm your subscription to ${organization.name}`, html: message.html, text: message.text, emailPurpose: 'transactional', idempotencyKey: `newsletter-confirm:${token}` })
+  const demo = isDemoOrganization(organization)
+  const delivery = await sendEmail({ ...env, ...(demo && { EMAIL_DELIVERY_MODE: 'log_only' }), EMAIL_FROM: `${organization.name.replace(/[<>\r\n]/g, '')} <${settings.from_email}>` }, { to: email, subject: `Confirm your subscription to ${organization.name}`, html: message.html, text: message.text, emailPurpose: 'transactional', idempotencyKey: `newsletter-confirm:${token}` })
   if (delivery.status === 'failed') throw new HTTPError({ statusCode: 502, message: delivery.error, data: { code: delivery.code } })
+  if (demo) console.info('email_delivery_log_only', { organizationId: organization.id, template: 'newsletter_confirmation', providerMessageId: delivery.messageId })
   return { confirmation_required: true }
 }
 

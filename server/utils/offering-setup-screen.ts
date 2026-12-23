@@ -1,6 +1,7 @@
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
+import { addressFields } from '~/server/utils/address-fields'
 import { runOfferingSetup } from '~/server/utils/offering-setup-flow'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
@@ -26,7 +27,6 @@ export async function readOfferingSetupScreen(event: H3Event, query: Record<stri
     ...(source.optional ? { optional: true } : {}), ...(source.max_length ? { max_length: source.max_length } : {}),
     ...(source.placeholder ? { placeholder: source.placeholder } : {}),
     ...(textOnly ? { text_editor: {} } : {}),
-    ...(address && source.kind !== 'timezone' && (source.kind === 'text' || source.kind === 'country') ? { joined: true } : {}),
     ...(source.kind === 'money' ? { suffix: organization.default_currency, placeholder: t('not_set'), min: source.min, figure: { money: { locale, currency: organization.default_currency } } }
       : source.kind === 'number' ? { figure: {} } : {}),
     ...(source.choices ? { choices: source.choices.map(choice => ({ value: choice.value, label: choice.label, ...(choice.detail ? { description: choice.detail } : {}) })) } : {}),
@@ -35,7 +35,12 @@ export async function readOfferingSetupScreen(event: H3Event, query: Record<stri
     ...(source.kind === 'date' ? { today: source.min_date } : {}),
   })
   const scope = Object.fromEntries(Object.entries(query).filter(([key, value]) => ['org', 'location_id', 'product_id', 'return_to'].includes(key) && typeof value === 'string'))
-  const fields = step.fields.map(field)
+  const answer = (name: string) => step.fields.find(source => source.key === name)?.value
+  const fields = address ? addressFields(locale, {
+    keys: { country: 'values.country', line: at => at ? 'values.address_line_2' : 'values.street_address', sublocality: 'values.sublocality', city: 'values.city', region: 'values.region', postal_code: 'values.postal_code' },
+    value: { country: answer('country'), lines: [answer('street_address') ?? '', answer('address_line_2') ?? ''], sublocality: answer('sublocality'), city: answer('city'), region: answer('region'), postal_code: answer('postal_code') },
+    required: ['street_address', 'city'], confirm: true,
+  }) : step.fields.map(field)
   return { ...empty, title: step.title, fields, setup_progress_label: t('setup_progress'),
     setup_step: { id: step.id, title: step.title, detail: step.detail, position: step.position, total: step.total,
       progress: t('step_value_1_of_value_2', { value_1: step.position, value_2: step.total }), fields: fields.map(item => item.key) },

@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, ScrollView, View } from 'react-native'
-import { Figure, Text, TextInput } from '../Typography'
+import { Figure, Text } from '../Typography'
 import { dialogSurface, Modal } from '../Dialog'
 import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Avatar } from './Rows'
-import { ToggleRow } from '../FormControls'
+import { SearchField, ToggleRow } from '../FormControls'
 import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, Ellipsis, ImagePlus } from '../ScreenGlyphs'
@@ -104,11 +104,11 @@ export function Intro({ doc, ink, go, press }: { doc: CatalogScreenDocument; ink
   </View>
 }
 
-/** The document's search box. The query narrows the tiles; the document keeps the cards it filters. */
-export function SearchBox({ doc, ink, query, setQuery }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; setQuery(value: string): void }) {
+/** The document's search box, focused where the reader opened it. The query narrows the tiles; the document keeps the cards it filters. */
+export function SearchBox({ doc, ink, query, setQuery, close }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; setQuery(value: string): void; close(): void }) {
   if (!doc.search) return null
-  return <TextInput accessibilityLabel={doc.search.label} placeholder={doc.search.label} value={query} onChangeText={setQuery} inputMode="search"
-    style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+  const { label, close_label } = doc.search
+  return <SearchField label={label} value={query} setValue={setQuery} ink={ink} autoFocus={Boolean(close_label)} close={close_label ? { label: close_label, action: close } : undefined} />
 }
 
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */

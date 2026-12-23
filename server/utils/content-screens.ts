@@ -92,8 +92,7 @@ function qaPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Record<s
         empty_title: locationId ? t('no_q_a_yet') : t('no_site_q_a_yet'), empty_illustration: '/images/empty-states/questions.webp',
         header_actions: [{ id: 'add', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'qa-record', { qa_id: 'new' }) }],
         rows: read.qa.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.question, summary: row.answer || t('no_answer_yet'),
-          badge: { label: row.status === 'published' ? t('published') : t('draft'), tone: row.status === 'published' ? 'success' : 'neutral' },
-          lines: [row.source === 'import' ? t('from_google') : '', row.upvote_count ? t('value_1_upvotes', { value_1: row.upvote_count }) : ''].filter(Boolean),
+          lines: [[t(row.status === 'published' ? 'published' : 'draft'), row.source === 'import' ? t('from_google') : '', row.upvote_count ? t('value_1_upvotes', { value_1: row.upvote_count }) : ''].filter(Boolean).join(' · ')],
           ...link(`${base}/${encodeURIComponent(row.id)}${tail}`, 'qa-record', { qa_id: row.id }) })) }
     }
 
@@ -148,7 +147,6 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const base = `/dashboard/${encodeURIComponent(slug)}/website/reviews`
     const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
     const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)
-    const tone = (status: ReviewRow['status']) => status === 'approved' ? 'success' as const : status === 'pending' ? 'warning' as const : 'neutral' as const
     const unnamed = platformText(locale, unnamedReviewerKey(organization.vertical))
     const stars = (row: ReviewRow) => t('value_1_stars', { value_1: row.rating })
 
@@ -164,8 +162,7 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
         empty_title: t('no_reviews_yet'), empty_detail: t('reviews_empty_detail'), empty_illustration: '/images/empty-states/reviews.webp',
         rows: reviews.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.author_name?.trim() || unnamed,
           summary: [row.title, row.content ?? (row.private_feedback ? t('private_feedback') : t('rating_only'))].filter(Boolean).join(' · '),
-          badge: { label: statusLabel(row.status), tone: tone(row.status) },
-          lines: [[stars(row), row.collection_method && row.collection_method !== 'migration' ? t(row.collection_method) : ''].filter(Boolean).join(' · ')],
+          lines: [[stars(row), statusLabel(row.status), row.collection_method && row.collection_method !== 'migration' ? t(row.collection_method) : ''].filter(Boolean).join(' · ')],
           to: `${base}/${encodeURIComponent(row.id)}${tail}`,
           document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'review', { ...(locationId ? { location_id: locationId } : {}), review_id: row.id }) } })) }
     }
@@ -220,8 +217,7 @@ function careersPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
       return { title: t('careers'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
         empty_title: t('no_jobs_yet'), empty_illustration: '/images/empty-states/pages.webp',
         header_actions: [{ id: 'add', label: t('add_a_job'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'career', { job_id: 'new' }) }],
-        rows: jobs.map((job): CatalogRow => ({ id: job.id, group: 'main', label: job.title, summary: `${job.location || workplace[job.workplace_type]} · ${employment[job.employment_type]}`,
-          badge: { label: statusLabel(job.status), tone: job.status === 'published' ? 'success' : 'neutral' }, ...link(`${base}/${encodeURIComponent(job.id)}`, 'career', { job_id: job.id }) })) }
+        rows: jobs.map((job): CatalogRow => ({ id: job.id, group: 'main', label: job.title, summary: `${job.location || workplace[job.workplace_type]} · ${employment[job.employment_type]} · ${statusLabel(job.status)}`, ...link(`${base}/${encodeURIComponent(job.id)}`, 'career', { job_id: job.id }) })) }
     }
 
     const job = creating ? null : (rows[0]!.results[0] as CareerJob | undefined) ?? null
@@ -352,9 +348,8 @@ function postsPane(event: H3Event, slug: string, query: Record<string, unknown>)
           const cover = post.media.find(entry => entry.slot === 'cover')?.thumbnail_url ?? null
           const live = post.publications.filter(item => item.state === 'published').map(item => channelName(item.channel))
           return { id: post.id, group: 'main', label: post.title?.trim() || t('no_headline'), ...(cover ? { image: cover } : {}),
-            summary: post.status === 'published' ? post.published_at ? t('live_since_value_1', { value_1: date(post.published_at) }) : t('live') : t('draft_edited_value_1', { value_1: date(post.updated_at) }),
+            summary: post.status === 'published' ? [post.published_at ? t('live_since_value_1', { value_1: date(post.published_at) }) : t('live'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')].join(' · ') : t('draft_edited_value_1', { value_1: date(post.updated_at) }),
             lines: [post.author_name ? t('by_value_1', { value_1: post.author_name }) : '', live.length ? t('published_on_value_1', { value_1: live.join(', ') }) : ''].filter(Boolean),
-            badge: post.status === 'draft' ? { label: t('draft'), tone: 'neutral' } : { label: t(post.visibility === 'unlisted' ? 'unlisted' : 'listed'), tone: post.visibility === 'unlisted' ? 'neutral' : 'success' },
             to: `${base}/${encodeURIComponent(post.id)}${tail()}` }
         }),
         ...(page.page_info.next_cursor ? [{ id: 'more', group: 'main', label: t('load_more_posts'), to: `${base}${tail({ ...(status ? { status } : {}), cursor: page.page_info.next_cursor })}`,

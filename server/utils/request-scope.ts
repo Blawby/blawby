@@ -1,4 +1,4 @@
-import { isValidTimezone } from '~/utils/timezone'
+import { formatTimestamp, formatTimestampWithZone, isValidTimezone, localDateAt } from '~/utils/timezone'
 import type { H3Event } from 'nitro'
 import { getCookie, getEventContext, type HTTPEvent } from 'nitro/h3'
 import { VIEWER_TIMEZONE_COOKIE } from '~/shared/calendar-date'
@@ -51,4 +51,20 @@ export function requestNow(event: H3Event | HTTPEvent): Date {
 export function viewerTimeZone(event: H3Event): string | null {
   // Each is checked on its own, so an invalid header does not hide a valid cookie.
   return [event.req.headers.get('x-blawby-timezone'), getCookie(event, VIEWER_TIMEZONE_COOKIE)].find(isValidTimezone) ?? null
+}
+
+/**
+ * A time as the reader sees it: on the clock of the place it happens, its zone named, as people say it, to a reader whose own clock reads
+ * differently. An API read that does not say the reader's zone (the released iOS app sends none) names the place's. The HTML page, which
+ * cannot carry it, does not, and work with no request has no reader.
+ */
+export function viewerClock(event: H3Event | null | undefined, locale: string): (instant: string, timezone: string) => string {
+  const viewerZone = event ? viewerTimeZone(event) : null
+  const namesZone = !viewerZone && Boolean(event?.url.pathname.startsWith('/api/'))
+  return (instant, timezone) => {
+    const options = { hour: 'numeric', minute: '2-digit' } as const, at = new Date(instant)
+    const local = formatTimestamp(instant, locale, timezone, options)
+    const sameClock = viewerZone ? formatTimestamp(instant, locale, viewerZone, options) === local && localDateAt(at, viewerZone) === localDateAt(at, timezone) : !namesZone
+    return sameClock ? local : formatTimestampWithZone(instant, locale, timezone, options)
+  }
 }

@@ -14,7 +14,7 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
     const tool = toolFor(owner, tenant)
     const location = await seedLocation(tool, tenant, 'cove', {
       title: 'Cove Cabins', email: 'host@cove-cabins.example', phone: '+61491570006', hours: alwaysOpen(),
-      address: { regionCode: 'TH', addressLines: ['16 Cove Road'], locality: 'Krabi', administrativeArea: 'Krabi', postalCode: '81000' },
+      address: { regionCode: 'TH', addressLines: ['16 Cove Road'], languageCode: 'en', locality: 'Krabi', administrativeArea: 'Krabi', postalCode: '81000' },
     }, location_id)
     const memberId = tenant.memberIds[E2E_ADMIN_ID]
     if (!memberId) throw new Error('The Cove Cabins owner is not a member')
@@ -78,7 +78,7 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
   const reservations = [
     { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },
     { cabin: '01', arrival: 8, nights: 2, guest: 'Iris Tan' },
-    { cabin: '05', arrival: -1, nights: 3, guest: 'Demo Guest', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
+    { cabin: '05', arrival: -1, nights: 3, guest: 'Eva Novak', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
     { cabin: '02', arrival: 2, nights: 4, guest: 'Niran Chai' },
     { cabin: '04', arrival: 4, nights: 2, guest: 'Anya Rao' },
     { cabin: '04', arrival: 18, nights: 5, guest: 'Mina Lee' },

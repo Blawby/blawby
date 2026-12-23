@@ -231,10 +231,11 @@ export async function readLoginMethods(event: H3Event, current: string, timezone
         .map(item => {
           const at = new Date(item.updatedAt).toISOString()
           return { id: item.id, label: describeDevice(item.userAgent, locale),
-            // Released iPhone builds, which send their time zone, show the summary and no badge.
+            // Released iPhone builds, which send their time zone, show the summary; the web says which session is this one on its own line.
             ...(timezone ? { summary: item.current ? platformText(locale, 'cms.current_session') : formatTimestamp(at, locale, timezone) } : { local_timestamp: { at, locale } }),
-            lines: timezone && item.current ? [[item.ipAddress, formatTimestamp(at, locale, timezone)].filter(Boolean).join(' · ')] : item.ipAddress ? [item.ipAddress] : [],
-            ...(item.current ? { badge: { label: platformText(locale, 'cms.current_session'), tone: 'neutral' as const } } : { query: { token: item.token } }) }
+            lines: timezone && item.current ? [[item.ipAddress, formatTimestamp(at, locale, timezone)].filter(Boolean).join(' · ')]
+              : [item.ipAddress, !timezone && item.current ? platformText(locale, 'cms.current_session') : null].filter((line): line is string => Boolean(line)),
+            ...(item.current ? {} : { query: { token: item.token } }) }
         }),
     }
     return { linked_accounts, devices }
@@ -254,8 +255,7 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
   const { email, emailVerified } = session.user
   const groups = [{ id: 'login', label: t('login') }, { id: 'devices', label: t('device_history') }, { id: 'delete', label: t('delete_account') }]
   const rows: CatalogRow[] = [
-    { id: 'email', group: 'login', label: t('email'), summary: email,
-      badge: { label: emailVerified ? t('verified') : t('not_verified'), tone: emailVerified ? 'success' : 'warning' } },
+    { id: 'email', group: 'login', label: t('email'), summary: email, lines: [emailVerified ? t('verified') : t('not_verified')] },
     { id: 'password', group: 'login', label: t('password'), summary: t('sent_to_your_email_as_a_reset_link'),
       action: { kind: 'request_password_reset', label: t('update'), to: '/forgot-password', email, notice: t('account_password_reset_check_email') } },
   ]
@@ -315,10 +315,9 @@ function accountActivityScreen(activities: AccountActivityItem[], range: Account
       refunded_amount: item.status === 'refunded' ? 1 : 0,
     }, locale) : undefined
     return {
-      id: `${item.kind}-${item.id}`, group, label: item.title, ...(date === null ? { local_timestamp: { at: item.created_at, locale } } : {}), lines: [date, item.organization_name].filter((line): line is string => Boolean(line)),
+      id: `${item.kind}-${item.id}`, group, label: item.title, ...(date === null ? { local_timestamp: { at: item.created_at, locale } } : {}), lines: [date, item.organization_name, range === 'cancelled' ? platformText(locale, 'cms.cancelled') : status].filter((line): line is string => Boolean(line)),
       image: item.image_url, image_fit: 'cover', icon: item.kind === 'payment' ? 'i-lucide-receipt' : 'i-lucide-calendar-days',
       symbol: item.kind === 'payment' ? 'receipt' : 'calendar',
-      ...(range === 'cancelled' ? { badge: { label: platformText(locale, 'cms.cancelled'), tone: 'error' } } : status ? { badge: { label: status, tone: 'neutral' } } : {}),
       to: accountActivityPath(item.kind, item.id), native: 'account-record',
       query: item.kind === 'payment' ? { payment_id: item.id } : item.conversation_id
         ? { conversation_id: item.conversation_id } : { booking_id: item.booking_id! },

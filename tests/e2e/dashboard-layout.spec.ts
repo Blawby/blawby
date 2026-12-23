@@ -1,8 +1,8 @@
-import { access, writeFile } from 'node:fs/promises'
+import { access, readFile, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -12,7 +12,7 @@ import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../sha
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
-import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
+import { addLocalDays, calendarDayOffset, VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
@@ -24,6 +24,7 @@ import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
+import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 import { resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -379,7 +380,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await expect(page.getByRole('heading', { name: 'Your listings', exact: true })).toBeVisible()
 
   await open(page, `${listing}/location/pin`)
-  await expect(page.getByRole('textbox', { name: 'Search for an address' })).toBeVisible()
+  await expect(page.getByRole('searchbox', { name: 'Enter your address' })).toBeVisible()
   await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-pin-placed', 'false')
   await expect(page.getByTestId('catalog-save')).toBeDisabled()
   await picture('pin')
@@ -513,7 +514,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await open(page, `${listing}/location`)
     await page.getByTestId('catalog-address').click()
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location/address/${place.slug}`)
-    const pinNote = page.getByText('Saving this change removes the exact map pin. Guests then see a map of the town or area in this address instead. Search for the address below to place the pin again.', { exact: true })
+    const pinNote = page.getByText('Saving this change removes the exact map pin. Guests then see a map of the town or area in this address instead. Search for the address to place the pin again.', { exact: true })
     const unit = page.getByRole('textbox', { name: 'Apt, suite, unit', exact: true })
     const unitLine = 'Unit 2'
     await unit.fill(unitLine)
@@ -523,7 +524,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     expect(streetAddress).toBeTruthy()
     await street.fill(`${streetAddress} East`)
     await expect(pinNote).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Search for an address' })).toBeVisible()
+    await expect(page.getByRole('searchbox', { name: 'Enter your address' })).toBeVisible()
     await picture('manual-address')
     // The saved street typed back is no change to it: the note goes, and saving the unit keeps the pin.
     await street.fill(streetAddress)
@@ -542,13 +543,40 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location/address/${place.slug}`)
     await street.fill(`${streetAddress} East`)
     await expect(pinNote).toBeVisible()
+    // A line written under the unit stays, and is saved, once the unit is cleared.
+    const building = page.getByRole('textbox', { name: 'Address line 3', exact: true })
+    const buildingLine = 'East building'
+    await building.fill(buildingLine)
+    await unit.fill('')
+    await expect(building).toHaveValue(buildingLine)
+    // Emptied to be typed again, it stays while it is being typed in.
+    await building.fill('')
+    await expect(building).toBeFocused()
+    await building.fill(buildingLine)
+    // A neighbourhood written for Thailand leaves with it: another country hides the line, and it comes back empty.
+    const neighbourhood = page.getByRole('textbox', { name: 'Neighbourhood', exact: true })
+    const country = async (label: string) => {
+      await page.getByRole('combobox', { name: 'Country / region', exact: true }).click()
+      await page.getByRole('option', { name: label, exact: true }).click()
+    }
+    await neighbourhood.fill('Ao Nang')
+    const postal = (label: string) => page.getByRole('textbox', { name: label, exact: true })
+    await expect(postal('Postal code')).toBeVisible()
+    await country('United States')
+    await expect(neighbourhood).toHaveCount(0)
+    for (const label of ['Apt, suite, unit (if applicable)', 'City / town', 'State / territory', 'ZIP code']) await expect(postal(label)).toBeVisible()
+    await expect(postal('Postal code')).toHaveCount(0)
+    await country('Thailand')
+    await expect(postal('Postal code')).toBeVisible()
+    await expect(neighbourhood).toHaveValue('')
     const addressSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
     await page.getByTestId('catalog-save').click()
     expect((await addressSaved).status()).toBe(200)
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location`)
     const savedLocation = await page.request.get(locationApi, { params })
     expect(savedLocation.status()).toBe(200)
-    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null })
+    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null, address: { addressLines: [`${streetAddress} East`, buildingLine], languageCode: 'en' } })
+    expect((await (await page.request.get(locationApi, { params })).json()).location.address.sublocality).toBeUndefined()
     // The same editor opened while creating a home returns to the creation screen.
     await open(page, `${dashboard}/products/new/address/${place.slug}?kind=stay`)
     await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveValue(`${streetAddress} East`)
@@ -557,8 +585,57 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await expect(page).toHaveURL(url => url.pathname === `${dashboard}/products/new` && url.searchParams.get('kind') === 'stay')
     const moved = await page.request.get(homeApi, { params })
     expect(moved.status()).toBe(200)
-    // A home's address is its location's postal lines joined, the unit saved above included.
-    expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East, ${unitLine}` }, latitude: null, longitude: null })
+    // A home's address is its location's postal lines joined, the building line saved above included.
+    expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East, ${buildingLine}` }, latitude: null, longitude: null })
+    // An address chosen in the search replaces the whole of the saved one: its language comes with it, and the old building line goes.
+    const replacement = { regionCode: 'TH', languageCode: 'th', addressLines: ['88 ถนนมหาราช'], sublocality: 'ปากน้ำ', locality: 'เมืองกระบี่', administrativeArea: 'กระบี่', postalCode: '81000' }
+    await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'maharat-88', name: '88 ถนนมหาราช', address_label: 'กระบี่' }] } }))
+    await open(page, `${listing}/location/address/${place.slug}`)
+    const addressSearch = page.getByRole('searchbox', { name: 'Enter your address' })
+    const found = page.getByRole('button', { name: '88 ถนนมหาราช กระบี่', exact: true })
+    // A search left without choosing a result changes nothing: the saved address is still on the form, and is what a save keeps.
+    await addressSearch.fill('ถนนมหาราช')
+    await expect(found).toBeVisible()
+    await addressSearch.fill('')
+    await expect(street).toHaveValue(`${streetAddress} East`)
+    await expect(unit).toHaveValue(buildingLine)
+    await unit.fill('Unit 3')
+    await building.fill(buildingLine)
+    const abandoned = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
+    await page.getByTestId('catalog-save').click()
+    expect((await abandoned).status()).toBe(200)
+    const keptLocation = await page.request.get(locationApi, { params })
+    expect(keptLocation.status()).toBe(200)
+    expect((await keptLocation.json()).location.address).toEqual({ ...address, addressLines: [`${streetAddress} East`, 'Unit 3', buildingLine] })
+    // It is saved whole, its neighbourhood included where the country's form does not ask for one.
+    const borough = { regionCode: 'US', languageCode: 'en', addressLines: ['120 Atlantic Avenue'], sublocality: 'Brooklyn', locality: 'New York', administrativeArea: 'NY', postalCode: '11201' }
+    for (const chosen of [borough, replacement]) {
+      const [line] = chosen.addressLines
+      await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'chosen', name: line, address_label: chosen.locality }] } }))
+      await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: chosen } }))
+      await open(page, `${listing}/location/address/${place.slug}`)
+      // Search leads the sheet, above the fields it fills, and Clear address ends it.
+      const sheet = page.getByRole('dialog', { name: 'Address', exact: true })
+      await expect(addressSearch).toBeVisible()
+      expect(await sheet.locator('input, [role="combobox"], [data-testid="catalog-clear"]').evaluateAll(controls => controls.map(control =>
+        control.getAttribute('data-testid') === 'catalog-clear' ? 'Clear address' : control.getAttribute('aria-label')))).toEqual(chosen === borough
+        ? ['Enter your address', 'Country / region', 'Street address', 'Apt, suite, unit', 'Address line 3', 'Address line 4', 'Neighbourhood', 'City or town', 'Province or region', 'Postal code', 'Clear address']
+        : ['Enter your address', 'Country / region', 'Street address', 'Apt, suite, unit (if applicable)', 'Neighbourhood', 'City / town', 'State / territory', 'ZIP code', 'Clear address'])
+      if (chosen === replacement) await captureWholePage(page, testInfo.outputPath('listing-editor-address-us-375.png'))
+      await addressSearch.fill(line!)
+      await page.getByRole('button', { name: `${line} ${chosen.locality}`, exact: true }).click()
+      await expect(street).toHaveValue(line!)
+      await expect(neighbourhood).toHaveValue(chosen.sublocality)
+      const replaced = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
+      await page.getByTestId('catalog-save').click()
+      expect((await replaced).status()).toBe(200)
+      const replacedLocation = await page.request.get(locationApi, { params })
+      expect(replacedLocation.status()).toBe(200)
+      expect((await replacedLocation.json()).location.address).toEqual(chosen)
+    }
+    await open(page, `${listing}/location/address/${place.slug}`)
+    await expect(neighbourhood).toHaveValue(replacement.sublocality)
+    await captureWholePage(page, testInfo.outputPath('listing-editor-address-thailand-375.png'))
 
     originalBeds = previous.beds
     expect(previous.beds).toBeNull()
@@ -1044,26 +1121,17 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await open(page, root + '?range=upcoming')
   await expect(page.getByText(/upcoming reservations/)).toBeVisible()
   const upcoming = bookings.filter(entry => entry.product_id === home.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))
-  const first = upcoming[0]!
   const next = upcoming[1]!
   const other = bookings.filter(entry => entry.product_id === otherHome.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))[1]!
   const line = page.getByTestId(`line:booking:${next.booking_id}`)
-  const cleaningLine = async (card = line) => (await card.textContent())?.split(' · ').slice(1, 3).join(' · ')
-  await expect.poll(cleaningLine).toBe('Not cleaned yet · no cleaner confirmed')
-  const endpoint = `/api/organizations/${tenant.organizationId}/tasks`
-  const jobs = await page.request.get(endpoint, { params: { range: 'upcoming', kind: 'turnover' } })
-  expect(jobs.status(), await jobs.text()).toBe(200)
-  const { sections } = await jobs.json() as { sections: Array<{ tasks: Array<{ id: string; booking_id: string; version: number }> }> }
-  const turnover = sections.flatMap(section => section.tasks).find(task => task.booking_id === first.booking_id)
-  if (!turnover) throw new Error('The first seeded stay must have an open turnover')
-  const accepted = await page.request.post(`${endpoint}/${turnover.id}/accept`, { headers: authRequestHeaders(baseURL!), data: { version: turnover.version } })
-  expect(accepted.status(), await accepted.text()).toBe(200)
-  await page.reload()
+  const cleaningLine = async (card = line) => (await card.textContent())?.split(' · ')[1]
+  // These homes have no cleaner: their cleans are the host's own, with nobody to confirm.
+  await expect.poll(cleaningLine).toBe('Not cleaned yet')
   const unaccepted = page.getByTestId(`line:booking:${other.booking_id}`)
-  await expect.poll(cleaningLine).toBe('Not cleaned yet · E2E confirmed')
-  await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet · no cleaner confirmed')
+  await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet')
+  for (const card of [line, unaccepted]) await expect(card).not.toContainText('no cleaner confirmed')
   await line.scrollIntoViewIfNeeded()
-  await shot('upcoming-375')
+  await captureWholePage(page, testInfo.outputPath('stay-host-parity-upcoming-375.png'))
   await unaccepted.scrollIntoViewIfNeeded()
   await shot('upcoming-unaccepted-375')
 
@@ -1087,7 +1155,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const nights = calendarDayOffset(stay.check_in_date, stay.check_out_date)
   await record.getByTestId('catalog-total').scrollIntoViewIfNeeded()
   await expect(record.getByTestId('catalog-total')).toContainText(`Total for ${nights} nights`)
-  await shot('booking-total-375')
+  await captureWholePage(page, testInfo.outputPath('stay-host-parity-booking-total-375.png'))
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
@@ -1117,6 +1185,18 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   const root = `/dashboard/${tenant.slug}`
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  // The guest of Cabin 05 has a photo on their account; the others have none.
+  const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  await loginAs(guest.request, baseURL!, 'user-e2e-lodging-invitee')
+  const origin = new URL(baseURL!).origin
+  const uploaded = await page.request.post(`/api/editor/organizations/${tenant.organizationId}/media/upload`, { headers: { origin }, multipart: {
+    image: { name: 'portrait.avif', mimeType: 'image/avif', buffer: await readFile(new URL('./seed/media/portrait.avif', import.meta.url)) } } })
+  expect(uploaded.status(), await uploaded.text()).toBe(200)
+  const picture = async (image: string | null) => {
+    const updated = await guest.request.post(`${baseURL}/api/auth/update-user`, { headers: { origin }, data: { image } })
+    expect(updated.status(), await updated.text()).toBe(200)
+  }
+  await picture((await uploaded.json() as { public_url: string }).public_url)
   const offer = page.getByTestId('notification-offer')
   await page.addLocatorHandler(offer, () => offer.getByTestId('notification-dismiss').click())
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
@@ -1132,12 +1212,16 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 05', { exact: true }) })
     await expect(staying).toContainText('All day')
     await expect(staying).toContainText('stays for 2 more days')
+    // A card shows its guest: their photo, or the initial of their name.
+    await expect(staying.locator('[data-testid^="guest-letter:"]')).toHaveCount(0)
+    const arriving = page.locator('[data-testid^="today-item:arrival:"]').filter({ has: page.getByText('Cabin 28', { exact: true }) })
+    await expect(arriving.locator('[data-testid^="guest-letter:"]')).toHaveText('M')
     const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid^="today-section:"])')
       .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
     expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
     await expectDashboardFont(staying.getByText('All day', { exact: true }))
     await staying.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
+    await captureWholePage(page, testInfo.outputPath(`stay-host-parity-today-${width}.png`))
     const thread = await staying.getAttribute('href')
     expect(thread).toMatch(new RegExp(`^${root}/messages/[^/?]+$`))
     const journeyRequests: string[] = []
@@ -1168,8 +1252,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       expect(reservationResponse.status()).toBe(200)
       const reservationAhead = catalogScreenDocumentSchema.parse(await reservationResponse.json()).read_ahead ?? []
       expect(reservationAhead.map(to => to.split('?')[0]!.slice(declared[0]!.length)).sort()).toEqual(['/dates', '/manage'])
-      // On a wide screen the reservation already sits beside the thread, so the screens it declares are background reads too.
-      const ahead = [...declared, ...width === 375 ? [] : reservationAhead].map(to => resolveDashboardRoute(to)!.documentPath)
+      // On a wide screen the Messages list and the reservation sit beside the thread, so the screens they declare are background reads too.
+      const listResponse = await page.request.get(resolveDashboardLevels(`${root}/messages`).at(-1)!.documentPath)
+      expect(listResponse.status()).toBe(200)
+      const { screen: list } = layoutDocumentSchema.parse(await listResponse.json())
+      const ahead = [...declared, ...width === 375 ? [] : [...reservationAhead, ...list.read_ahead ?? []]].map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
@@ -1273,7 +1360,6 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
 
-  const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
   try {
     const trip = await guest.newPage()
     await trip.exposeFunction('captureItinerary', (body: string) => { printedItinerary = body })
@@ -1281,12 +1367,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       window.print = () => { void (window as unknown as { captureItinerary(body: string): Promise<void> }).captureItinerary(document.body.innerText) }
     })
     await dismissPreviewToolbar(trip)
-    await loginAs(trip.request, baseURL!, 'user-e2e-lodging-invitee')
     await open(trip, `/dashboard/account/activity/stay/${conversation}`)
     await expect(trip.getByRole('heading', { name: 'Getting there', exact: true })).toBeVisible()
     await expect(trip.getByText('Directions from your host', { exact: true })).toBeVisible()
     await expect(trip.getByText('House manual', { exact: true })).toBeVisible()
-    // The address and directions are the guest's: the address copies, and Get directions opens the home's Google Maps search.
+    // The address and directions are the guest's: the address copies, and Get directions opens Google Maps at that address.
     await guest.grantPermissions(['clipboard-read', 'clipboard-write'])
     const address = trip.getByTestId('catalog-address')
     const addressText = await address.innerText()
@@ -1295,14 +1380,14 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(copied.length).toBeGreaterThan(0)
     expect(addressText).toContain(copied)
     const directions = trip.getByTestId('catalog-directions_link')
-    const directionsHref = new URL((await directions.getAttribute('href'))!, trip.url())
+    const directionsHref = (await directions.getAttribute('href'))!
+    expect(directionsHref).toBe(`https://maps.google.com/maps?${new URLSearchParams({ q: copied })}`)
+    // What the tap opens is the app's; where Google then sends it, or whether it answers a CI runner, is Google's.
     const maps = guest.waitForEvent('page')
+    const asked = guest.waitForEvent('request', request => request.isNavigationRequest() && request.url() === directionsHref)
     await directions.click()
+    await asked
     const destination = await maps
-    await destination.waitForURL(/^https:\/\/www\.google\.com\/maps\?/, { waitUntil: 'domcontentloaded' })
-    const opened = new URL(destination.url())
-    expect(opened.origin + opened.pathname).toBe('https://www.google.com/maps')
-    expect([...opened.searchParams]).toEqual([...directionsHref.searchParams])
     await destination.close()
     await trip.bringToFront()
     // The guest's own trip keeps its travel itinerary.
@@ -1310,7 +1395,10 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect.poll(() => printedItinerary).toContain('Travel itinerary')
     expect(printedItinerary).toContain('Cabin 05')
     await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-guest-trip-375.png') })
-  } finally { await guest.close() }
+  } finally {
+    await picture(null)
+    await guest.close()
+  }
 })
 
 test('Upcoming opens the guest composer with the complete editable welcome draft', async ({ page, baseURL }, testInfo) => {
@@ -2280,6 +2368,10 @@ test('All Homes draws its first dates from the calendar document and returns to 
   }) : undefined
   if (trace && cdp) await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,disabled-by-default-v8.cpu_profiler' })
   try {
+    // The grid opens on its reader's today. The page and the documents read back below name one zone, as a returning reader's do:
+    // a first visit names none and opens on the business's day, which is a different date for part of every day.
+    const readerZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+    await page.context().addCookies([{ name: VIEWER_TIMEZONE_COOKIE, value: encodeURIComponent(readerZone), url: baseURL! }])
     await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
     // The page request read the grid's first dates, so the browser reads none on arrival.
@@ -2661,13 +2753,17 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
       const url = new URL(response.url())
       return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'
     })
-    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('ESTATE PLANNING')
+    await page.getByRole('link', { name: 'Search practice areas', exact: true }).click()
+    await page.getByRole('searchbox', { name: 'Search practice areas', exact: true }).fill('ESTATE PLANNING')
     const matching = await lookup
     expect(matching.status(), await matching.text()).toBe(200)
     expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
     await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
-    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('Pineapple')
-    await expect(page.getByText('No offerings match your search.', { exact: true })).toBeVisible()
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await captureWholePage(page, testInfo.outputPath('menu-parity-catalog-search-375.png'))
+    await page.setViewportSize(WIDE)
+    await page.getByRole('searchbox', { name: 'Search practice areas', exact: true }).fill('Pineapple')
+    await expect(page.getByText('No practice areas or consultations match your search.', { exact: true })).toBeVisible()
     await expect(page.getByText('Éstate Planning', { exact: true })).toHaveCount(0)
   } finally {
     try {
@@ -3321,13 +3417,18 @@ test.describe('dashboard pane hierarchy', () => {
         await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
         const roleRow = page.getByTestId('catalog-role').filter({ visible: true })
         await expect(roleRow.getByText('Role', { exact: true })).toBeVisible()
+        if (add.source === '^Admin') {
+          await page.setViewportSize(EVIDENCE_PHONE)
+          await captureWholePage(page, testInfo.outputPath('menu-parity-team-member-375.png'))
+          await page.setViewportSize(WIDE)
+        }
         await roleRow.click()
         const save = page.getByTestId('catalog-save')
         await expect(save).toBeDisabled()
         if (add.source === '^Admin') {
           await page.setViewportSize(EVIDENCE_PHONE)
           await expect(page.getByRole('checkbox', { name: remove })).toBeVisible()
-          await page.screenshot({ path: testInfo.outputPath('menu-parity-team-role-375.png') })
+          await captureWholePage(page, testInfo.outputPath('menu-parity-team-role-375.png'))
           await page.setViewportSize(WIDE)
         }
         await page.getByRole('checkbox', { name: add }).click()
@@ -4095,7 +4196,7 @@ test.describe('dashboard pane hierarchy', () => {
       await page.getByRole('option', { name: '10 days after', exact: true }).click()
       await form.getByRole('button', { name: 'Preview', exact: true }).click()
       await expect(form.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue('Hey Niran')
-      await page.screenshot({ path: testInfo.outputPath('automatic-message-preview.png') })
+      await captureWholePage(page, testInfo.outputPath('automatic-message-preview.png'))
       await form.getByRole('button', { name: 'Create automatic message', exact: true }).click()
       await expect(form).toBeHidden()
       await page.setViewportSize(EVIDENCE_PHONE)
@@ -4303,21 +4404,55 @@ test.describe('dashboard pane hierarchy', () => {
       await expectPanes(page, ['catalog'])
       expect(initialReads).toEqual([])
       page.off('request', watchInitialRead)
-      await page.locator('#dashboard-panel-catalog').getByTestId('catalog-add').click()
+      await page.locator('#dashboard-panel-catalog').getByTestId('dashboard-action-add').click()
       // A law firm adds only practice areas, so Add opens that form with no kind to choose.
       await expect(page).toHaveURL(`${services}/products/new?kind=service`)
       const kind = page.locator('#dashboard-panel-product')
-      // The name and introduction are written together before the one commit.
+      // The name has a step of its own; the introduction follows it, and one commit writes both.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
       const createPracticeArea = kind.getByRole('button', { name: 'Create practice area', exact: true })
-      await expect(createPracticeArea).toBeDisabled()
+      const next = kind.getByRole('button', { name: 'Next', exact: true })
+      await expect(next).toBeDisabled()
+      await expect(createPracticeArea).toHaveCount(0)
+      // The step holds the count and the name, with no sentence and no box around it.
+      const nameField = kind.getByRole('textbox', { name: 'Name', exact: true })
+      await expect(kind.getByText('240/240 available', { exact: true })).toBeVisible()
+      await expect(kind.getByText(/clients will recognize/)).toHaveCount(0)
+      await expect(nameField).toHaveAttribute('placeholder', 'Name')
+      await expect(nameField).toHaveCSS('border-top-width', '0px')
+      await expect(nameField).toHaveCSS('border-left-width', '0px')
+      await expect(kind.getByRole('textbox', { name: 'Short description', exact: true })).toHaveCount(0)
       await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
       await page.setViewportSize({ width: 375, height: 844 })
-      await page.screenshot({ path: info.outputPath('menu-parity-practice-area-pristine-375.png'), animations: 'disabled' })
+      await captureWholePage(page, info.outputPath('menu-parity-practice-area-pristine-375.png'))
       await page.setViewportSize(WIDE)
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
+      // A double tap on Next only opens the next step, and one on its Back only returns: neither creates the practice area nor leaves the form.
+      // The header's Close is what leaves it, from any step, and creates nothing.
+      await next.dblclick()
+      const introduction = kind.getByRole('textbox', { name: 'Short description', exact: true })
+      await expect(introduction).toBeVisible()
+      // The photo, the description and the price can each be left out, and each says so.
+      await expect(kind.getByText('Optional', { exact: true })).toHaveCount(3)
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await captureWholePage(page, info.outputPath('menu-parity-practice-area-details-375.png'))
+      await page.setViewportSize(WIDE)
+      await kind.getByRole('button', { name: 'Back', exact: true }).dblclick()
+      await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(name)
+      await next.dblclick()
+      await expect(introduction).toBeVisible()
+      await expect(createPracticeArea).toBeEnabled()
+      await kind.getByRole('link', { name: 'Close', exact: true }).click()
+      await expect(page).toHaveURL(`${services}/products`)
+      await expect(kind).toHaveCount(0)
+      const untouched = await page.request.get(`/api/dashboard/catalog?${new URLSearchParams({ org: legal.slug, document: 'true', pagination: 'grid', kind: 'service', q: name })}`)
+      expect(untouched.status()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await untouched.json()).cards).toEqual([])
+      await page.locator('#dashboard-panel-catalog').getByTestId('dashboard-action-add').click()
+      await page.getByRole('textbox', { name: 'Name' }).fill(name)
+      await next.click()
       await kind.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
       const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products` && response.request().method() === 'POST')
       await expect(createPracticeArea).toBeEnabled()
@@ -4462,6 +4597,9 @@ test.describe('dashboard pane hierarchy', () => {
         await page.getByRole('button', { name: monthName(at + (target - at >= 12 ? 12 : 1)), exact: true }).click()
       }
       await page.getByTestId('date-2031-01-15').click()
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await captureWholePage(page, info.outputPath('menu-parity-closure-375.png'))
+      await page.setViewportSize(WIDE)
       await closureScreen.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)
       expect(await storedExceptions()).toEqual([...exceptionsBefore, { kind: 'closure', starts_on: '2031-01-15', ends_on: null, note: null }])
@@ -4614,7 +4752,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   }
   const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
   expect(loaded.length).toBeGreaterThan(15)
-  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Demo Guest')
+  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Eva Novak')
   await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
   const pane = page.locator('#dashboard-panel-organization-messages')
   const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))
@@ -4643,7 +4781,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   expect(await page.evaluate(() => (window as unknown as { inboxSpinnerSeen: boolean }).inboxSpinnerSeen)).toBe(false)
 })
 
-test('a failed check-in send has the same reason in Today and its thread, where the host can refresh it', async ({ page, baseURL }, testInfo) => {
+test('a stay with no guest email asks for it in Today, and its check-in instructions go once it is added', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
@@ -4652,6 +4790,7 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     await dismissPreviewToolbar(page)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.setViewportSize({ width: 375, height: 812 })
+    await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
     await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
     const now = new Date()
     const today = localDateAt(now, tenant.timezone)
@@ -4659,7 +4798,7 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     const arrival = addLocalDays(today, localPartsAt(now, tenant.timezone).hour >= 10 ? 1 : 0)
     const home = tenant.products['cabin-02']!
     const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
-      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Delivery Guest', adults: 1, children: 0, infants: 0,
+      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Clara Weiss', adults: 1, children: 0, infants: 0,
       total_minor: 10_000, idempotency_key: crypto.randomUUID(),
     } })
     expect(created.status(), await created.text()).toBe(201)
@@ -4668,31 +4807,34 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     expect(saved.status()).toBe(200)
     const conversationId = (await saved.json()).booking.conversation_id as string
     expect(conversationId).toBeTruthy()
-    await expect.poll(async () => {
-      const outbox = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
-      expect(outbox.status(), await outbox.text()).toBe(200)
-      const { messages } = await outbox.json() as { messages: Array<{ booking_id: string; status: string; error_code: string | null }> }
-      const message = messages.find(item => item.booking_id === bookingId)
-      return message && { status: message.status, error_code: message.error_code }
-    }, { timeout: 30_000 }).toEqual({ status: 'failed', error_code: 'GUEST_UNREACHABLE' })
-    const history = await page.request.get(`/api/messages/${conversationId}`)
-    expect(history.status()).toBe(200)
-    const { failed_sends: failures } = await history.json() as { failed_sends: Array<{ title: string; reason: string }> }
-    expect(failures).toHaveLength(1)
-    const reason = failures[0]!.reason
-    expect(reason).toBeTruthy()
-    await page.goto(`/dashboard/${tenant.slug}`)
-    await expect(page.getByText(reason, { exact: true })).toBeVisible()
+    const outbox = async () => {
+      const response = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
+      expect(response.status(), await response.text()).toBe(200)
+      const { messages } = await response.json() as { messages: Array<{ booking_id: string; template_title: string; status: string }> }
+      return messages.filter(item => item.booking_id === bookingId).map(({ template_title, status }) => ({ template_title, status }))
+    }
+    const card = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: 'Add Clara’s email' })
+    await expect(async () => {
+      await page.goto(`/dashboard/${tenant.slug}`)
+      await expect(card).toBeVisible({ timeout: 5_000 })
+    }).toPass({ timeout: 30_000 })
+    await expect(card).toContainText('Add email')
+    await expect(card).toContainText('Check-in instructions')
+    expect(await outbox()).toEqual([])
+    await card.scrollIntoViewIfNeeded()
+    await captureWholePage(page, testInfo.outputPath('today-add-email-375.png'))
+    await card.getByText('Add email', { exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/bookings/${bookingId}/guest`))
+    await page.getByLabel(/^Email/).fill('clara.weiss@playwright.example')
+    await page.getByTestId('catalog-save').click()
+    // Saving returns to Today, where the card was opened.
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}`)
+    await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ template_title: 'Check-in instructions', status: 'sent' }])
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
-    const bubble = page.getByTestId('conversation-failed-send')
-    await expect(bubble).toContainText('Check-in instructions')
-    await expect(bubble).toContainText(reason)
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === `/api/messages/${conversationId}` && response.request().method() === 'GET')
-    await bubble.getByRole('button', { name: 'Refresh status', exact: true }).click()
-    expect((await refreshed).status()).toBe(200)
-    await expect(bubble).toContainText(reason)
-    await expect(bubble.getByRole('button', { name: 'Open booking', exact: true })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('stay-host-parity-failed-send-375.png') })
+    await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(page.locator('[data-testid^="today-item:"]').first()).toBeVisible()
+    await expect(card).toHaveCount(0)
   } finally {
     try {
       if (bookingId) {

@@ -5,8 +5,6 @@ import { HTTPError } from 'nitro'
 import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole } from '~/shared/messages-contract'
 import { taskReportAction } from '~/server/utils/task-form'
-import { SCHEDULED_FAILURE_REASONS, isScheduledFailureCode, scheduledFailureFix, scheduledFailureRemedy, scheduledTemplateChangedSql } from './guest-message-schedule'
-import { SCHEDULED_MESSAGE_CONVERSATION_SQL } from './guest-messaging'
 import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, scheduledGuestMessageText, type GuestMessageBooking } from './guest-message-variables'
 import { sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { scheduledMessagesLink } from '~/shared/inbox-screen'
@@ -28,7 +26,7 @@ import { conversationHistorySql, conversationMessage, groupConversationEntries, 
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, parseGuestRequest, participantLabel } from './requests'
-import { jobAssigneeSql, jobBookingIdSql, jobPostMatchSql, taskScopeSql } from './tasks'
+import { hostHoldsCleanSql, jobBookingIdSql, jobPostMatchSql, jobReminderText, taskScopeSql, type JobReminder } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
@@ -169,7 +167,7 @@ function presentEntries(
     const unshownFiles = Math.max(links - photos, 0) + (Array.isArray(payload.unshownFiles) ? payload.unshownFiles.length : 0)
     const body = message.event_name === SUBMISSION_EVENT && contactAnswers.length
       ? [entryText(message.body), ...contactAnswers].filter(Boolean).join('\n\n') || null
-      : message.body
+      : payload.reminder ? jobReminderText(payload.reminder as JobReminder, locale) : message.body
     if (!entryText(body) && !photos && !history.files.get(message.id)?.length && !unshownFiles) continue
     const sentAt = mirrored && typeof payload.provider_inserted_at === 'string' ? providerInstant(payload.provider_inserted_at) : message.occurred_at
     const projected = presentMessage(message, history, { author, viewerRole: role, guestName, authorUserId, side, sentAt, body,
@@ -260,9 +258,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
                   AND home.organization_id = t.organization_id AND json_array_length(home.turnover_checklist) > 0
               ) AS has_checklist,
               -- A clean given to someone answers Accept or Can't do it; the home's host holds his own and only closes it.
-              t.kind = 'turnover' AND t.assigned_member_id = c.member_id AND t.accepted_member_id IS NOT c.member_id
-                AND c.member_id IS NOT (SELECT ${jobAssigneeSql('b.organization_id', 'b.assigned_member_id')} FROM product_booking_configs b
-                  WHERE b.organization_id = t.organization_id AND b.product_id = t.product_id) AS respond,
+              t.kind = 'turnover' AND t.claim_role IS NULL AND t.assigned_member_id = c.member_id AND t.accepted_member_id IS NOT c.member_id
+                AND NOT ${hostHoldsCleanSql('t')} AS respond,
               CASE WHEN c.kind = 'team' AND EXISTS (
               SELECT 1 FROM conversation_participants seat JOIN member assigned
                 ON assigned.id = t.assigned_member_id AND assigned.organizationId = seat.organization_id AND assigned.userId = seat.user_id
@@ -293,11 +290,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
               ORDER BY m.sequence DESC LIMIT 1) END
         ) END` : 'NULL'} AS reservation,
         -- The newest scheduled messages here that failed before reaching the thread, one more than shown so the rest link to the outbox: a manager's automatic ones, and the viewer's own send-later replies.
-        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'error_code', f.error_code,
-            'started_at', f.started_at, 'conversation_id', f.conversation_id, 'template_changed', f.template_changed, 'template_id', f.template_id, 'product_id', f.product_id, 'booking_id', f.booking_id, 'at', f.at,
-            'booking', json(f.booking)))
-          FROM (SELECT m.id, m.template_title, m.body, m.error_code, m.started_at, ${SCHEDULED_MESSAGE_CONVERSATION_SQL} AS conversation_id, ${scheduledTemplateChangedSql('m')} AS template_changed,
-              m.template_id, m.product_id, m.booking_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
+        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'author_user_id', f.author_user_id, 'at', f.at, 'booking', json(f.booking)))
+          FROM (SELECT m.id, m.template_title, m.body, m.author_user_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
               LEFT JOIN bookings fb ON fb.organization_id = m.organization_id AND fb.id = m.booking_id ${guestMessageBookingJoinsSql('fb')}
             WHERE m.organization_id = c.organization_id AND m.status = 'failed' AND m.message_id IS NULL AND m.task_id IS NULL
               AND (m.conversation_id = c.id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND m.booking_id = c.booking_id))
@@ -371,19 +365,13 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       membership && conversation.booking_id ? bookingOperationsScope(membership) : null,
       membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
     ])
-    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; error_code: string | null; started_at: string | null; conversation_id: string | null; template_changed: 0 | 1; template_id: string | null; product_id: string | null; booking_id: string | null; at: string; booking: GuestMessageBooking | null }[]
+    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; author_user_id: string | null; at: string; booking: GuestMessageBooking | null }[]
     const sourceLocale = () => sourceLocaleFromRows(conversation.organization_id, JSON.parse(context.source_locales!) as unknown[]).locale
     // Read newest first so the limit keeps the latest; the thread places them oldest first.
     const failedSends = failedRows.slice(0, FAILED_SENDS_SHOWN).reverse().map(row => {
-      if (!isScheduledFailureCode(row.error_code)) throw new Error(`Scheduled message ${row.id} failed with no known failure code`)
-      // A send-later reply's guest is the conversation's booking's.
-      const target = { template_id: row.template_id, product_id: row.product_id, booking_id: row.booking_id ?? conversation.booking_id }
-      const remedy = scheduledFailureRemedy({ started_at: row.started_at, conversation_id: row.conversation_id, error_code: row.error_code, template_changed: row.template_changed === 1, ...target })
-      const fix = scheduledFailureFix(locale, context.organization_slug, remedy, target)
-      // The message as its guest would have received it; none when the send could not fill it, as its reason says.
+      // The message as its guest would have received it; none when its booking cannot fill it.
       const body = scheduledGuestMessageText({ ...row, status: 'failed', sent_body: null }, sourceLocale())
-      return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), ...(body === null ? {} : { body }), reason: platformText(locale, `cms.${SCHEDULED_FAILURE_REASONS[row.error_code]}`), sent_at: row.at,
-        remedy: remedy === 'resend' ? 'resend' as const : 'fix' as const, ...(fix ? { fix } : {}) }
+      return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), ...(body === null ? {} : { body }), reason: platformText(locale, 'cms.scheduled_failure_delivery'), sent_at: row.at }
     })
     const canReadBooking = activityPath !== null || bookingScope === 'manage' || (bookingScope === 'assigned' && context.booking_assigned === 1)
     // A team chat keeps the name it was given; a guest conversation is headed by its listing, as Airbnb's are.

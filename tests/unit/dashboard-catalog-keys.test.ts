@@ -10,7 +10,6 @@ import { PLATFORM_LOCALES, platformText } from '../../shared/platform-locales.ts
 import { WEEKDAYS } from '../../shared/reservation-hours.ts'
 import { REVIEW_CATEGORY_KEYS } from '../../shared/review-categories.ts'
 import { SITE_PALETTE_MODES, SITE_PALETTE_ROLES, STARTER_PALETTES } from '../../shared/site-palette.ts'
-import { SCHEDULED_FAILURE_REASONS } from '../../server/domain/guest-message-schedule.ts'
 import { SIGN_LABELS } from '../../server/utils/booking-agreement-screen.ts'
 import { REDIRECT_STATUS_CODES } from '../../server/utils/content/redirects.ts'
 import { guestReviewCategories } from '../../server/utils/review-management.ts'
@@ -44,7 +43,6 @@ test('every computed dashboard catalog key resolves in every supported language'
     ...INSIGHTS_COMPARISONS.map(value => `cms.insights_compare_${value}`),
     ...['year', 'period'].flatMap(period => ['same', 'from_zero', 'up', 'down'].map(change => `cms.insights_${period}_${change}`)),
     ...REVIEW_CATEGORY_KEYS.filter(category => category !== 'location' && category !== 'value').map(category => `cms.insights_review_category_${category}`),
-    ...Object.values(SCHEDULED_FAILURE_REASONS).map(reason => `cms.${reason}`),
     ...Object.values(publicationInstructions).map(key => `cms.${key}`),
     ...SETTINGS_CURRENCIES.map(code => `cms.${settingsCurrencySymbolKey(code)}`),
     'site.experience_detail.share',

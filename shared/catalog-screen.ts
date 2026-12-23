@@ -313,10 +313,10 @@ const catalogFieldSchema = z.object({
     price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.optional(z.record(z.string(), z.string())) }))),
-  /** Each rule another field must meet for this one to show: one of `values` chosen there, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
-  visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) })]))),
-  /** The body key the value is sent under, where it is not the field's own key; `local_end_of_day` sends a date as the end of that day on the reader's device. */
-  submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day', 'integer_list']), copy: z.optional(z.record(z.string(), z.string())) })),
+  /** Each rule another field must meet for this one to show: one of `values` chosen there, anything written there or in this field itself (`filled`), so what someone wrote stays when they clear the other, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
+  visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) }), z.object({ field: z.string(), filled: z.literal(true) })]))),
+  /** The body key the value is sent under, where it is not the field's own key. */
+  submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'integer_list']), copy: z.optional(z.record(z.string(), z.string())) })),
   values: z.optional(z.array(z.string())), min_items: z.optional(z.int().check(z.positive())), max_items: z.optional(z.int().check(z.positive())),
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   whole_number: z.optional(z.literal(true)),
@@ -379,8 +379,8 @@ const catalogFieldSchema = z.object({
   not_before: z.optional(z.object({ field: z.string(), days: z.int().check(z.nonnegative()) })),
   /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
   today: z.optional(z.string()),
-  /** What follows another field's choice, by the value chosen there: its note, today, time zone and related record. */
-  per_choice: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.object({ note: z.optional(z.string()), today: z.optional(z.string()),
+  /** What follows another field's choice, by the value chosen there: its label, note, today, time zone and related record. */
+  per_choice: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.object({ label: z.optional(z.string()), note: z.optional(z.string()), today: z.optional(z.string()),
     timezone: z.optional(z.string()), link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
   })) })),
   display_value: z.optional(z.string()), empty_label: z.optional(z.string()), badge: z.optional(catalogBadgeSchema),
@@ -484,10 +484,13 @@ const catalogFieldSchema = z.object({
     style_url: z.url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() })),
   /** A place search fills the address fields it names from the place the reader chooses. */
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
-    current_location: z.optional(z.object({ label: z.string(), denied: z.string(), selected: z.string(), failed: z.string(), pin_field: z.string() })),
-    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
-    /** A place with no street address offers the address fields under this label instead of failing. */
+    /** Finds the address where the reader is. */
+    current_location: z.optional(z.object({ label: z.string(), denied: z.string(), failed: z.string() })),
+    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'sublocality', 'language_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
+    /** The last suggestion: it opens the fields the search fills, to type the address in. */
     manual_label: z.optional(z.string()),
+    /** The fields kept back until a result is chosen, the address is entered manually or one of them holds a value. */
+    fields: z.optional(z.array(z.string())),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.int().check(z.positive()) })),
   edit: z.optional(catalogFieldEditSchema), media_kind: z.optional(z.enum(['image', 'video', 'any', 'document'])),
 }).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime' && !field.records?.columns.some(column => column.kind === 'date')) || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))
@@ -654,7 +657,8 @@ const catalogScreenSchema = z.object({
     failed_label: z.string(), retry_label: z.string(), loading_label: z.string(),
     counts: z.optional(z.record(z.string(), z.int().check(z.gte(0)))),
   })),
-  search: z.optional(z.object({ label: z.string(), empty_label: z.string() })),
+  /** `close_label`: the box is shut until the header's Search opens it at `?search=1`, and this names the control that shuts it again. */
+  search: z.optional(z.object({ label: z.string(), empty_label: z.string(), close_label: z.optional(z.string()) })),
   /** The search palette opened over the dashboard: the business's records read from `results_path`, then this document's rows, filtered by what is typed. */
   palette: z.optional(z.object({ title: z.string(), placeholder: z.string(), results_path: z.optional(z.string()), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() })),
   rows: z.array(catalogRowSchema), cards: z.optional(z.array(catalogRowSchema)), fields: z.array(catalogFieldSchema),
@@ -714,6 +718,7 @@ const catalogScreenSchema = z.object({
     prompt: z.string(), review: z.string(), assistants: z.array(z.object({ label: z.string(), chat: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() })),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
+  /** With a commit that names a `step_key` each step is sent to be checked before the next; without one the form keeps its steps itself and sends everything once, from the last. */
   steps: z.optional(catalogStepsSchema),
   setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
   setup_progress_label: z.optional(z.string()),

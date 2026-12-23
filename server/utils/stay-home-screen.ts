@@ -7,7 +7,8 @@ import { photoUpload } from '~/server/utils/media-mime'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
-import { addressSearch, sharedLocationLine } from '~/server/utils/locations-screen'
+import { addressSearch } from '~/server/utils/address-fields'
+import { sharedLocationLine } from '~/server/utils/locations-screen'
 import { AIRBNB_DISCOUNT_WINDOWS, prepareStayHomeCore, prepareStayHomeCores, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
@@ -136,7 +137,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
   switch (screen) {
     case 'location/pin': {
       const saved = mapPin(home)
-      return form(t('saved_location_pin'), `${base}/location`, [...saved ? [] : [addressSearch(t, { pin: 'address_pin' })], { key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved ? JSON.stringify(saved) : '', pin: { target: '', interactive: true, style_url: MAP_STYLE,
+      return form(t('saved_location_pin'), `${base}/location`, [...saved ? [] : [addressSearch(locale, { pin: 'address_pin' })], { key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved ? JSON.stringify(saved) : '', pin: { target: '', interactive: true, style_url: MAP_STYLE,
         town: { city: home.address?.city ?? '', region: home.address?.state ?? '', country: home.address?.country ?? '' },
         center_key: 'address_pin', confirm_label: t('stay_confirm_pin'),
         move_label: t('map_move_it_to_place_the_pin'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town') } }], { allow_unchanged: false, require_valid_save: true })
@@ -185,10 +186,10 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
       // Airbnb 167: how guests get inside is its own card with its picture; the check-in instructions are a separate card, their words in full.
       return { title: t('check_in_method'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: [
         { id: 'check-in-method-choice', label: method?.label ?? t('how_will_guests_get_inside'), outlined: true, image: null, image_size: 56, icon: method?.icon ?? 'i-lucide-key-round',
-          ...method ? { summary: method.description } : access.manage ? { badge: { tone: 'neutral' as const, label: t('add') } } : {}, ...open('method') },
+          ...method ? { summary: method.description } : access.manage ? { summary: t('add') } : {}, ...open('method') },
         { id: 'check-in-instructions', label: t('check_in_instructions'), outlined: true, summary: instructions ?? t('add_the_details_guests_need_to_get_inside'),
           ...count ? { lines: [t(count === 1 ? 'value_1_photo' : 'value_1_photos', { value_1: count })] } : {},
-          ...instructions || count || !access.manage ? {} : { badge: { tone: 'neutral' as const, label: t('add') } }, ...open('instructions') },
+          ...open('instructions') },
       ] }
     }
   }
@@ -293,21 +294,20 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     { id: 'last-minute', type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', title: t('stay_price_last_minute') },
     { id: 'trip-length', type: length, title: t('stay_price_trip_length') },
   ] as const
-  const row = (id: string, label: string, summary: string, unset: boolean, path = id): CatalogRow => ({
+  const row = (id: string, label: string, summary: string, path = id): CatalogRow => ({
     id, label, summary, summary_style: 'title',
     ...(calendar?.link(path) ?? { to: `${index}/${path}`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, `price/${path}`) } }),
-    ...(unset && access.manage ? { badge: { tone: 'neutral', label: t('add') } } : {}),
   })
   const durationRule = (nights: number) => discounts.findIndex(rule => rule.rule_type === length && rule.threshold_one === nights)
   if (screen === 'price') return {
     title: t('pricing'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
-    read_ahead: ['nightly', 'monthly'].flatMap(id => row(id, '', '', false).to ?? []),
+    read_ahead: ['nightly', 'monthly'].flatMap(id => row(id, '', '').to ?? []),
     rows: [
-      ...fields.map(({ id, field, summary }) => row(id, field.label, summary, field.value === '')),
+      ...fields.map(({ id, field, summary }) => row(id, field.label, summary)),
       { id: 'discounts', label: t('stay_price_discounts'), heading: true },
       ...DURATION_DISCOUNTS.map(({ id, nights, title }) => {
         const rule = discounts[durationRule(nights)]
-        return row(id, t(title), rule ? percent.format(rule.price_change / 100) : t('not_set'), false)
+        return row(id, t(title), rule ? percent.format(rule.price_change / 100) : t('not_set'))
       }),
       { id: 'more-discounts', label: t('stay_price_more_discounts'), heading: true },
       ...sections.map(({ id, type, title }) => {
@@ -317,7 +317,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
         const summary = first ? `${first.percent} · ${t(`stay_price_summary_${id.replaceAll('-', '_')}`, {
           value_1: number.format(discounts[first.index]!.threshold_one / STAY_PRICING_RULE_TYPES[type].step),
         })}` : t('not_set')
-        return { ...row(id, title, summary, false), summary_style: undefined, summary_lines: 1,
+        return { ...row(id, title, summary), summary_style: undefined, summary_lines: 1,
           ...(more.length ? { value_detail: t('value_1_more', { value_1: number.format(more.length) }) } : {}) }
       }),
       ...(access.manage && !access.operationalOnly ? [{ id: 'calendar-settings', label: t('find_more_discounts_and_fees_in_the_calendar'), icon: 'i-lucide-external-link', ...calendarSettingsLink(slug, { product_id: productId }, '/stay') }] : []),
@@ -332,7 +332,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     const title = section
       ? calendar ? platformText(locale, config.message) : section.title
       : t(duration!.title)
-    const list = section ? row(section.id, title, '', false).to! : calendar?.back ?? index
+    const list = section ? row(section.id, title, '').to! : calendar?.back ?? index
     const help = stayPriceHelp(t, title, section?.id ?? 'duration')
     const write = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: discounts } }
     const remove = (at: number): NonNullable<CatalogRow['action']> => ({ kind: 'request', label: t('remove'), requests: [{
@@ -345,10 +345,10 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
       return {
         title, lead, fields: [], presentation: dashboardPresentation, back_to: calendar?.back ?? index,
         rows: [...entries.map(({ index: at, percent, window }) => ({
-          ...row(`rule-${at}`, t('discount_percentage_off', { value_1: percent }), window, false, `${section.id}/${at}`),
+          ...row(`rule-${at}`, t('discount_percentage_off', { value_1: percent }), window, `${section.id}/${at}`),
           ...(price.base_price_minor !== null && !calendar ? { lines: [nightly.replace('{amount}', format(changeNightPrice(price.base_price_minor, -discounts[at]!.price_change)))] } : {}),
           outlined: true as const, ...(access.manage ? { inline_action: remove(at) } : {}),
-        })), ...(access.manage ? [{ ...row('add-discount', t(calendar ? entries.length ? 'add_another' : 'add_discount_rule' : 'add'), '', false, `${section.id}/new`), outlined: true as const }] : []),
+        })), ...(access.manage ? [{ ...row('add-discount', t(calendar ? entries.length ? 'add_another' : 'add_discount_rule' : 'add'), '', `${section.id}/new`), outlined: true as const }] : []),
         ...(!calendar ? [help] : [])],
       }
     }

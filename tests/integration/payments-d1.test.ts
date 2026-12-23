@@ -1625,7 +1625,7 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
     const outcome = await db.prepare('SELECT status,error_code,reason FROM scheduled_guest_messages WHERE id=?').bind(reminder.id)
       .first<{ status: string; error_code: string; reason: string }>()
     assert.equal(outcome?.status, 'failed')
-    assert.equal(outcome?.error_code, 'SCHEDULED_MESSAGE_DELIVERY_FAILED')
+    assert.equal(outcome?.error_code, 'DELIVERY_FAILED')
     assert.match(outcome?.reason ?? '', failure.message)
   }
  } finally { await runtime.dispose() }
@@ -2947,7 +2947,8 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     .bind(pickupCheckout.payment_id).first<{ amount: number; created_at: string; payer: string }>()
   assert.equal(purchaseFacts?.amount, 3000)
   assert.ok(purchaseFacts.payer)
-  const purchasedOn = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(purchaseFacts.created_at))
+  // The day is the studio's own, which runs ahead of UTC.
+  const purchasedOn = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'Asia/Bangkok' }).format(new Date(purchaseFacts.created_at))
   const hostPurchase = async () => {
     const response = await request(purchaseScreenEndpoint('payments', pickupCheckout.payment_id, 'detail'), hostCookie)
     assert.equal(response.status, 200, await response.clone().text())

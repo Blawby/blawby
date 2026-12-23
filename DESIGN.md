@@ -150,7 +150,7 @@ claim, requests or changes awaiting a decision, failed messages, paid orders
 to fulfill, and payments to collect. Owners and admins can see the workspace's
 bookings and unassigned work. Staff see work within their role and assignments.
 Scheduled bookings and jobs lead the list in time order. Where a job belongs
-with a booking, the booking can carry its status, such as “Casey is cleaning.”
+with a booking, the booking can carry its status, such as “Casey accepted.”
 Setup suggestions belong in Opportunities.
 
 The heading counts the work in the list using the business's terms. Each card
@@ -176,6 +176,10 @@ needs you today” or “Nothing needs you in the coming days.” Personal Today
 Upcoming show the buyer's own bookings and stays. Visit cards open their
 conversations. An empty personal agenda shows a calendar illustration and
 “No bookings today” or “No upcoming bookings.”
+
+Tasks (`/dashboard/:slug/tasks`) is the same agenda with `view=tasks`: every
+task as the card above, under Today, Upcoming, Assigned to me and Closed. A
+card opens its task.
 
 The Today document can include a first-run workspace notification sheet. It
 opens as a bottom sheet on compact screens and a centered dialog on wider
@@ -233,6 +237,10 @@ Catalog is Airbnb's Your listings. It navigates rather than edits: kind pills
 business has one) over one grid of photo cards. A menu belongs to a location,
 so the Menu appears as one card per location. Every other offering opens the
 one Product editor at `O/products/:productId`. Catalog has no location filter.
+A lodging business's Catalog is titled Your listings under every pill. Add,
+Search and the settings cog are the header's round actions; where a business
+adds homes and other offerings, the one Add asks which. Search opens its box
+at `?search=1`, and closing it clears what was typed.
 
 Cards show real sections, price and locations, or No photo and No price set.
 Online comes from the booking configuration; no location assignment does not
@@ -503,6 +511,11 @@ writer preserves fields the editor does not show.
 Page, Article, Post or Location keeps its address. New translations get their
 source's address in the new language.
 
+**No status badges.** The status of a reservation, a task or an appointment is
+a line of plain text under its heading, and the status of a list row is plain
+text in its context lines, never a badge. Only a card's picture carries a pill,
+such as a listing's Listed.
+
 **Sizes come from the theme.** Controls are `lg` (16px text, 44px tall, 8px
 radius); the commit bar's Save is `xl` (48px). Sub-labels and counters are 14px
 `text-muted`. Focus is a 2px `text-highlighted` ring. Buttons are neutral: navy
@@ -645,7 +658,9 @@ the website's inquiry form and a home. Nothing else is listed twice.
 
 Creation presents the whole task. `Add` opens `new` in the record's own slot. A
 Post opens its composer, an Article its canvas, and a dish asks for photo,
-name, description and amount on one screen. Context supplied by the entrance
+name, description and amount on one screen. A practice area is named on a step
+of its own, then its photo, description and price follow; the form keeps both
+steps and Create saves them once. Context supplied by the entrance
 (kind, section, location) is not asked again. Practice areas need no photos.
 An empty lodging Catalog offers manual creation and Airbnb import side by side.
 

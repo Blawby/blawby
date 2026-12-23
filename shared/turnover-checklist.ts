@@ -93,7 +93,7 @@ export interface TurnoverReadiness {
 
 export const READINESS_WARNING_MS = 2 * 3_600_000
 
-export interface StoredTurnover { task_id: string; status: string; short: number; confirmed: number; cleaner: string | null }
+export interface StoredTurnover { task_id: string; status: string; short: number; confirmed: number; host_held: number; cleaner: string | null }
 
 export function turnoverReadiness(stored: StoredTurnover | null, arrivesAt: string, now: Date, locale: string = 'en'): TurnoverReadiness | null {
   if (!stored || (stored.status !== 'done' && stored.status !== 'open')) return null
@@ -103,7 +103,7 @@ export function turnoverReadiness(stored: StoredTurnover | null, arrivesAt: stri
   }
   const confirmed = stored.confirmed === 1
   const cleaner = stored.cleaner?.trim().split(/\s+/)[0] ?? null
-  return { state: 'not_cleaned', label: confirmed ? platformText(locale, 'cms_metadata.today.not_cleaned_yet_cleaner_confirmed', { cleaner: cleaner ?? platformText(locale, 'cms_metadata.registry.cleaner_8fdf1a') }) : platformText(locale, 'cms_metadata.today.not_cleaned_yet_no_cleaner_confirmed'), shortage: false,
+  return { state: 'not_cleaned', label: stored.host_held === 1 ? platformText(locale, 'cms_metadata.today.not_cleaned_yet') : confirmed ? platformText(locale, 'cms_metadata.today.not_cleaned_yet_cleaner_confirmed', { cleaner: cleaner ?? platformText(locale, 'cms_metadata.registry.cleaner_8fdf1a') }) : platformText(locale, 'cms_metadata.today.not_cleaned_yet_no_cleaner_confirmed'), shortage: false,
     urgent: now.getTime() >= Date.parse(arrivesAt) - READINESS_WARNING_MS, confirmed, task_id: stored.task_id }
 }
 

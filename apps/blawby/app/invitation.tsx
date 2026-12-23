@@ -8,7 +8,6 @@ import { catalogScreenDocumentSchema } from '../../../shared/catalog-screen'
 import { appWords, OfflineScreen } from '../src/AppStateScreen'
 import { api } from '../src/api'
 import { authClient } from '../src/auth'
-import { invalidateWorkspaceRead } from '../src/workspace'
 import { nativeInvitationRoute, validInvitationId } from './+native-intent'
 import SignIn from './sign-in'
 
@@ -35,7 +34,6 @@ export default function Invitation() {
 
   useEffect(() => {
     if (!native || !signedIn || !invitationId) return
-    invalidateWorkspaceRead()
     router.replace({ pathname: '/dashboard/[...path]', params: { path: ['account', 'invitations', invitationId] } })
   }, [invitationId, signedIn])
 

@@ -26,7 +26,7 @@ const svg = (icon: string) => `<svg width="24" height="24" viewBox="0 0 24 24" a
 
 /** The same bar is emitted in the document and used by the interactive web shell. */
 export function dashboardNavMarkup(workspace: ShellWorkspace, tabs: readonly ShellWorkspace['sections'][number][], active: string | undefined,
-  unread: boolean | 'unavailable' | undefined, account: { name: string; image: string | null } | undefined, interactive: boolean) {
+  { unread, todayWork }: { unread?: boolean | 'unavailable'; todayWork?: boolean }, account: { name: string; image: string | null } | undefined, interactive: boolean) {
   const { navigation: nav, chrome } = workspace
   const esc = escapeDashboardHtml
   const menu = tabs.find(section => section.id === 'menu')
@@ -36,14 +36,15 @@ export function dashboardNavMarkup(workspace: ShellWorkspace, tabs: readonly She
   const identity = (to: string, label: string, className: string, content: string) => interactive
     ? `<a class="${className}" href="${esc(to)}" aria-label="${esc(label)}"${className === 'dn-avatar' ? ' data-testid="dashboard-account-link"' : ''}>${content}</a>`
     : `<span class="${className}">${content}</span>`
+  const dot = (label: string, id: string) => `<span class="dn-badge"${interactive ? ` data-testid="${id}"` : ''} role="img" aria-label="${esc(label)}"></span>`
   const badge = unread === 'unavailable'
     ? `<span class="dn-badge dn-badge-error"${interactive ? ' data-testid="dashboard-nav-unread-unavailable"' : ''} role="img" aria-label="${esc(nav.unread_unavailable_label)}">${svg('circle-alert')}</span>`
-    : unread ? `<span class="dn-badge"${interactive ? ' data-testid="dashboard-nav-unread"' : ''} role="img" aria-label="${esc(nav.unread_label)}"></span>` : ''
+    : unread ? dot(nav.unread_label, 'dashboard-nav-unread') : ''
   const tab = (section: ShellWorkspace['sections'][number]) => {
     const selected = section.id === active
     return `<a class="dn-tab${section === menu ? ' dn-menu' : ''}" href="${esc(section.to)}" aria-label="${esc(section.label)}"${selected ? ' aria-current="page"' : ''}${interactive && section === menu ? ' data-testid="dashboard-nav-menu"' : ''}>`
       + `<span class="dn-picture">${svg(section.icon.replace(/^i-lucide-/, ''))}</span><span class="dn-label"${interactive ? ' data-testid="dashboard-nav-label"' : ''}>${esc(section.label)}</span>`
-      + (section.indicator === 'unread_conversations' ? badge : '') + '</a>'
+      + (section.indicator === 'unread_conversations' ? badge : section.indicator === 'today_work' && todayWork ? dot(nav.today_work_label, 'dashboard-nav-today-work') : '') + '</a>'
   }
   const brand = identity(workspace.sections[0]?.to ?? '/dashboard', chrome.home_label, 'dn-brand',
     `<img src="${esc(chrome.mark)}" alt=""><span>${esc(chrome.wordmark)}</span>`)

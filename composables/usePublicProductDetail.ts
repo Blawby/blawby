@@ -3,7 +3,7 @@ import type { PublicProductDetailPayload } from '~/server/utils/public-products'
 import { isLodgingConfirmationMode } from '~/shared/lodging-booking'
 import { isCurrencyCode } from '~/shared/currencies'
 import { isRecord, publicApiRequest } from '~/utils/api-clients'
-import { isPublicProduct, type PublicLocaleRepresentation } from '~/utils/public-resource-contracts'
+import { isPublicProduct, isPublicReviewAggregate, type PublicLocaleRepresentation } from '~/utils/public-resource-contracts'
 
 export type { PublicProductDetailPayload } from '~/server/utils/public-products'
 
@@ -50,6 +50,7 @@ export function isPublicProductDetailPayload(value: unknown): value is PublicPro
       && typeof review.source === 'string'
       && (typeof review.original_reference === 'string' || review.original_reference === null)
       && (isRecord(review.google_review_metadata) || review.google_review_metadata === null))
+    && isPublicReviewAggregate(value.reviews_aggregate)
     && typeof value.collection_name === 'string'
     && Array.isArray(value.collection_siblings)
     && value.collection_siblings.every(sibling => isRecord(sibling)

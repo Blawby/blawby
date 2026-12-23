@@ -15,6 +15,7 @@ import { loadPublicBase } from '~/server/utils/public-base'
 import { listPublicLocaleRepresentations, publicResourceLocaleQuery, type LocalizedRouteCandidate } from '~/server/utils/public-locale-representations'
 import { indexStoredPublicLocalizations, loadExactPublicLocalizations, preloadedPublicLocalizations, projectExactLocalizedCollection, projectLocalizedMediaAlt } from '~/server/utils/public-localization'
 import { publicLocationSql } from '~/server/utils/public-locations'
+import { readPublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { preparePublicCollectionRows, publicDocumentCollectionKind, readPublicShellRows } from '~/server/utils/public-shell-query'
 import { getPublicTenantPageForPath } from '~/server/utils/public-tenant-pages'
 import type { PublicMenuProduct, PublicProduct } from '~/server/types/products'
@@ -27,7 +28,7 @@ const datasets = new Set(['content', 'location', 'products', 'reviews', 'photos'
 const slugPattern = /^[a-z0-9_-]+$/
 const photoCategories = new Set(['EXTERIOR', 'INTERIOR', 'FOOD', 'MENU', 'TEAM'])
 type MediaRow = MediaAsset & { product_id: string; slot: string }
-type Location = { id: string; slug: string; title: string; rating: number | null; review_count: number | null; last_synced_at: string | null }
+type Location = { id: string; slug: string; title: string }
 type LocationDocumentRoute = { slug: string; page: string; locale: string | undefined }
 
 export function preparePublicLocationDocument(organization: { sql: string }, route: LocationDocumentRoute) {
@@ -42,7 +43,7 @@ export function preparePublicLocationDocument(organization: { sql: string }, rou
   const reviews = page === 'reviews' ? preparePublicLocationReviews(organization, scope) : null
   return {
     queries: [
-      { query: `SELECT bl.id, bl.slug, bl.title, bl.rating, bl.review_count, bl.last_synced_at ${locationSql}`, params },
+      { query: `SELECT bl.id, bl.slug, bl.title ${locationSql}`, params },
       publicResourceLocaleQuery(organization, 'business_location', scope),
       ...(collection?.queries ?? reviews?.queries ?? []),
     ],
@@ -53,7 +54,7 @@ export function preparePublicLocationDocument(organization: { sql: string }, rou
         ...route, organizationId, location,
         candidates: localizedRows!.results as LocalizedRouteCandidate[],
         collection: catalog ? { ...catalog, collections: catalog.collections.filter(row => row.location_id === null || row.location_id === location?.id) } : null,
-        reviews: reviews && location ? reviews.read(contentRows, organizationId, location) : null,
+        reviews: reviews && location ? reviews.read(contentRows, organizationId) : null,
       }
     },
   }
@@ -104,7 +105,7 @@ export async function readPublicRoute(
     ? readPublicShellRows(event, db, organization, language.locale, previewMenu, globalReviews, collectionKind)
     : null
   const location = locationDocument ? locationDocument.location : slug ? await queryFirst<Location>(db, `
-    SELECT bl.id, bl.slug, bl.title, bl.rating, bl.review_count, bl.last_synced_at
+    SELECT bl.id, bl.slug, bl.title
     FROM business_locations bl WHERE bl.organization_id = ?
       AND bl.slug = ? AND ${publicLocationSql('bl')} LIMIT 1
   `, [organizationId, slug]) : null
@@ -137,9 +138,10 @@ export async function readPublicRoute(
   const fullLocationReviews = page !== 'location'
   const [catalog, reviewRows, media, qa, tenantPage, article, routeRepresentations, locations] = await Promise.all([
     collectionRead,
-    location && requested.has('reviews') ? locationDocument?.reviews ?? readPublicLocationReviews(db, organizationId, location, fullLocationReviews)
+    location && requested.has('reviews') ? locationDocument?.reviews ?? readPublicLocationReviews(db, organizationId, location.id, fullLocationReviews)
       : globalReviews && documentRows ? documentRows.then(({ results, indexes }) => ({
-        reviews: (results[indexes.reviews!]!.results as Record<string, unknown>[]).map(visiblePublicReview), aggregate: null,
+        reviews: (results[indexes.reviews!]!.results as Record<string, unknown>[]).map(visiblePublicReview),
+        aggregate: readPublicReviewAggregate(results[indexes.reviewsAggregate!]!.results as Record<string, unknown>[]),
       })) : { reviews: [], aggregate: null },
     requested.has('photos') ? readPhotos() : [],
     requested.has('qa') ? listQa(db, organizationId, location?.id ?? null, true, null, language.locale) : [],

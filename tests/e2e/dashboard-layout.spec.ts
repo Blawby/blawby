@@ -3917,7 +3917,6 @@ test.describe('dashboard pane hierarchy', () => {
     const title = 'Arrival timing'
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Your {{nights}} nights arrival details are ready.')
-    await page.screenshot({ path: testInfo.outputPath('messages-edit-template-375.png') })
     await page.getByRole('button', { name: 'Next', exact: true }).click()
     const review = (row: string) => page.getByTestId(`review-${row}`)
     const edit = (label: string) => page.getByRole('button', { name: `Edit, ${label}`, exact: true })
@@ -4193,6 +4192,9 @@ test.describe('dashboard pane hierarchy', () => {
       await form.getByRole('button', { name: 'Add details', exact: true }).click()
       await page.getByRole('dialog', { name: 'Add details', exact: true }).getByRole('button', { name: 'First name', exact: true }).click()
       await expect(form.getByRole('textbox', { name: 'Message', exact: true })).toHaveText('Hey First name')
+      await expect(page.getByRole('dialog', { name: 'Add details', exact: true })).toHaveCount(0)
+      await form.getByRole('button', { name: 'Next', exact: true }).click({ trial: true })
+      await page.screenshot({ path: testInfo.outputPath('messages-edit-template-390.png') })
       await form.getByRole('button', { name: 'Next', exact: true }).click()
       await edit('Scheduled for').click()
       await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
@@ -4784,7 +4786,8 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   await page.getByTestId('inbox-filter-jobs').click()
   await unread.click()
   await page.getByRole('button', { name: 'Details', exact: true }).click()
-  await expect(page.getByTestId('conversation-details')).toBeInViewport()
+  // A trial click waits until the sheet has stopped moving.
+  await page.getByTestId('conversation-details').getByText('Mute this conversation', { exact: true }).click({ trial: true })
   await page.screenshot({ path: testInfo.outputPath('messages-details-375.png') })
 })
 

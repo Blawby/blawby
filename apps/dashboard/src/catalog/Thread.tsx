@@ -8,8 +8,7 @@ import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, 
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { alpha, useMessage, Said, type CatalogInk } from './ink'
-import { Badge } from './Rows'
+import { alpha, tones, useMessage, Said, type CatalogInk } from './ink'
 import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
 import { SurfaceBack } from '../SaveBar'
@@ -438,11 +437,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{L('cms.job')}</Text>
           {(() => {
-            // The job's state as Vue's badge: done and confirmed in the success tone, not confirmed yet as a warning, cancelled and skipped neutral.
+            // The job's state in its tone: done and confirmed in success, not confirmed yet as a warning, cancelled and skipped neutral.
             const badge = entry.job_status === 'done' ? { label: L('cms.done'), tone: 'success' as const } : entry.job_status === 'cancelled' ? { label: L('cms.cancelled'), tone: 'neutral' as const }
               : entry.job_status === 'skipped' ? { label: L('cms.skipped'), tone: 'neutral' as const } : entry.job_confirmation === 'confirmed' ? { label: L('cms.confirmed'), tone: 'success' as const }
               : entry.job_confirmation === 'not_confirmed' ? { label: L('cms.not_confirmed_yet'), tone: 'warning' as const } : null
-            return badge ? <Badge badge={badge} ink={ink} /> : null
+            return badge ? <Text style={{ color: tones(ink)[badge.tone], fontSize: 14, lineHeight: 20 }}>{badge.label}</Text> : null
           })()}
         </View>
         <Text style={{ ...text, fontWeight: '600', fontSize: 16 }}>{entry.body}</Text>

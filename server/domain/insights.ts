@@ -825,11 +825,11 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
   const fields = {
     ratings: `r.product_id, ${category === null ? 'r.rating' : 'c.rating'}`,
     reviews: `r.id, r.author_name, r.rating, r.status, r.title, r.content, r.private_feedback, COALESCE(p.name, bl.title) AS subject,
-      b.starts_at, b.ends_at, b.timezone, (SELECT u.image FROM user u WHERE u.id = r.user_id) AS image_url,
+      b.starts_at, b.ends_at, b.timezone, b.product_session_id IS NULL AS stay, (SELECT u.image FROM user u WHERE u.id = r.user_id) AS image_url,
       (SELECT json_group_array(json_object('category', score.category, 'rating', score.rating))
         FROM review_category_ratings score WHERE score.review_id = r.id) AS categories
       ${category === null ? '' : ', c.rating AS category_rating'}`,
-    issues: `r.id, r.author_name, r.rating, r.content, r.product_id, COALESCE(p.name, bl.title) AS subject, b.starts_at, b.ends_at, b.timezone, ${pictures?.query} AS pictures`,
+    issues: `r.id, r.author_name, r.rating, r.content, r.product_id, COALESCE(p.name, bl.title) AS subject, b.starts_at, b.ends_at, b.timezone, b.product_session_id IS NULL AS stay, ${pictures?.query} AS pictures`,
     categories: 'c.category, c.rating',
   }
   const list = projection === 'reviews' || projection === 'issues'
@@ -858,10 +858,12 @@ function reviewDay(row: Row, timezone: string) {
   return writtenAt.length === 10 ? writtenAt : localDateAt(new Date(writtenAt), timezone)
 }
 
-/** The days of the visit a review is of, with their year; null for a review of no booking. */
+/** The days of the stay a review is of, or the day any other visit began, with the year; null for a review of no booking. */
 function visitDates(row: Row, locale: string) {
   if (!text(row.starts_at) || !text(row.ends_at)) return null
-  const [start, end] = [bookingDay(String(row.starts_at), String(row.timezone)), bookingDay(String(row.ends_at), String(row.timezone))]
+  const start = bookingDay(String(row.starts_at), String(row.timezone))
+  if (!row.stay) return formatCalendarDate(start, locale)
+  const end = bookingDay(String(row.ends_at), String(row.timezone))
   const format = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', calendar: 'gregory', timeZone: 'UTC' })
   return format.formatRange(new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`)).replace(/[\u2009\u202f]/g, ' ')
 }

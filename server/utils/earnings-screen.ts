@@ -100,7 +100,7 @@ function transactionsPeriod(event: H3Event) {
   return { locationId, type, from, through, q, view }
 }
 
-/** The days a booking runs, in its own clock: a boundary is a calendar date or an instant, as the booking stores it. */
+/** The days a stay runs, or the day any other booking begins, in its own clock: a boundary is a calendar date or an instant, as the booking stores it. */
 export function bookedDays(row: PaidFor, locale: string): string | null {
   if (!row.booked_from || !row.timezone) return null
   const first = bookingDay(row.booked_from, row.timezone)

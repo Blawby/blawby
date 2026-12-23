@@ -54,7 +54,7 @@ const PAYMENT_FEES_SQL = `(COALESCE(CASE WHEN json_extract(p.capture_balance_jso
 /** What the business receives of payment `p`: the one figure its line in Transactions, its own page and the month it is in all show. */
 const PAYMENT_NET_SQL = `(p.captured_amount - ${PAYMENT_RETURNED_SQL} - ${PAYMENT_FEES_SQL})`
 export const PAID_FOR_SQL = `${BOOKED_NAME_SQL},
-  b.starts_at AS booked_from, CASE WHEN NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone,
+  b.starts_at AS booked_from, CASE WHEN b.product_session_id IS NULL AND NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone,
   ${paidPeriodSql('period_start')}, ${paidPeriodSql('period_end')}`
 
 function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {

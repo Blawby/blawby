@@ -3,7 +3,7 @@ import type { McpToolDefinition } from './shared'
 import { organizationTool } from './shared'
 import type { McpExecutorContext } from './execution'
 import { NOT_HANDLED, optionalString, requiredBoolean, requiredString } from './execution'
-import { readIntegration } from '~/server/utils/organization-integrations'
+import { integrationNotConnected, readIntegration } from '~/server/utils/organization-integrations'
 import { linkedAccountAccessToken } from '~/server/utils/auth'
 import { executeBatch } from '~/server/db'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
@@ -143,10 +143,7 @@ const googleAdsDiagnosticsTools = [
 async function resolveGoogleAdsCredentials(ctx: McpExecutorContext) {
   const integration = await readIntegration(ctx.organization.db, ctx.organization.organizationId, 'google_ads')
   if (!integration || !integration.account_id || !integration.target_id) {
-    throw new HTTPError({
-      statusCode: 400,
-      statusMessage: 'Google Ads is not connected for this organization. Connect your Google Ads account in Settings -> Integrations first.',
-    })
+    throw integrationNotConnected('google_ads')
   }
 
   const { accessToken } = await linkedAccountAccessToken(ctx.organization.env, integration.account_id)

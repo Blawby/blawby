@@ -157,13 +157,13 @@ function trackAction(url: string) {
 }
 
 const centered = computed(() => props.block?.data.align === 'center')
-const mediaList = computed(() => props.block ? blockMedia(props.block, 'media') : (props.page.media || []))
+const mediaList = computed(() => blockMedia(props.block, 'media'))
 const background = computed(() => mediaList.value[0] ?? null)
 const backgroundSrc = computed(() => background.value?.public_url || null)
 const backgroundSrcset = computed(() => backgroundSrc.value ? cfImageSrcset(backgroundSrc.value) : null)
 
-const gallery = computed(() => (props.page.media ?? [])
-  .filter(media => media.slot === 'gallery' || media.slot === 'cover')
+// The hero's own pictures beside its words: its gallery, as the editor and the tools set it.
+const gallery = computed(() => blockMedia(props.block, 'gallery')
   .map(media => ({
     asset_id: media.asset_id || media.public_url || '',
     public_url: media.public_url || '',

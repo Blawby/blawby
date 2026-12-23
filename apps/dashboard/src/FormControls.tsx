@@ -64,6 +64,8 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
   const borderHeight = suffix ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
+  // Android lays a placeholder out on the font's own line, 24 for Poppins at 16, whatever the line height, so a single line is that high there: a lower one cuts it.
+  const line = Platform.OS === 'android' && !grow && { lineHeight: 24, paddingVertical: 9 }
   const plain = variant === 'plain' && {
     borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
     ...(web && { boxShadow: 'none', outlineStyle: 'solid' as const, outlineWidth: 0 }),
@@ -93,8 +95,8 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
     onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
-    style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
-      : [inputStyle(ink), grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
+    style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
+      : [inputStyle(ink), line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
   return suffix ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
     {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text></View>
     : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>

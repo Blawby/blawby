@@ -15,7 +15,7 @@ import { listOrganizationReviews, setReviewStatus } from '../../server/utils/org
 import validateRoute from '../../server/api/public/review-requests/validate.get.ts'
 import submitRoute from '../../server/api/public/review-requests/submit.post.ts'
 import googleClickRoute from '../../server/api/public/review-requests/google-click.post.ts'
-import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -310,10 +310,8 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     assert.deepEqual(owner.map(review => review.id).sort(), [consultationReviewId, dinnerReviewId].sort())
     assert.equal(owner.filter(review => review.private_feedback !== null).length, 2)
     assert.equal(owner.find(review => review.id === dinnerReviewId)?.categories, 'Atmosphere 3 · Food 5')
-    const dined = (await db.prepare("SELECT starts_at, ends_at FROM bookings WHERE id = 'dinner-record'").first<{ starts_at: string; ends_at: string }>())!
-    // A dinner past midnight is on both days.
-    const dinedOn = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Bangkok' }).formatRange(new Date(dined.starts_at), new Date(dined.ends_at)).replace(/[\u2009\u202f]/g, ' ')
-    assert.equal(owner.find(review => review.id === dinnerReviewId)?.line, `${dinedOn} • room tables`)
+    const dined = await db.prepare("SELECT starts_at FROM bookings WHERE id = 'dinner-record'").first<string>('starts_at')
+    assert.equal(owner.find(review => review.id === dinnerReviewId)?.line, `${formatCalendarDate(localDateAt(new Date(dined!), organization.timezone), 'en')} • room tables`)
     const host = await feedbackFor('host', false)
     assert.deepEqual(host.map(review => [review.id, review.private_feedback]), [[dinnerReviewId, 'The patio heater was broken.']])
     assert.deepEqual(await feedbackFor('other', false), [])

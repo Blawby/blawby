@@ -250,7 +250,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_site_page',
-      description: 'Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed. A new path redirects the old one.',
+      description: 'Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed. On a custom source page, a new path redirects from the old one.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {

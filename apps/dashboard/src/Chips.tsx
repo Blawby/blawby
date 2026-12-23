@@ -31,8 +31,8 @@ export function ChipRow({ children, gap = 8, style, ...rest }: React.ComponentPr
     style={[{ flexGrow: 0, flexShrink: 1, maxWidth: '100%' }, style]} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap }}>{children}</ScrollView></ChosenChip>
 }
 
-export function Chip({ label, selected, tinted, ink, onPress, ...rest }: { label: string; selected: boolean; tinted?: boolean; ink: Ink; onPress(): void } & Omit<React.ComponentProps<typeof Pressable>, 'style' | 'children' | 'onPress'>) {
+export function Chip({ label, note, selected, tinted, ink, onPress, ...rest }: { label: string; note?: string; selected: boolean; tinted?: boolean; ink: Ink; onPress(): void } & Omit<React.ComponentProps<typeof Pressable>, 'style' | 'children' | 'onPress'>) {
   const chip = chipStyle(ink, selected, tinted)
   const choose = useContext(ChosenChip)
-  return <Pressable {...rest} onLayout={selected && choose ? event => choose(event.nativeEvent.layout) : undefined} onPress={onPress} style={[chip.box, Platform.OS === 'web' && { cursor: 'pointer' }, rest.disabled && { opacity: 0.4 }]}><Text style={chip.label}>{label}</Text></Pressable>
+  return <Pressable {...rest} onLayout={selected && choose ? event => choose(event.nativeEvent.layout) : undefined} onPress={onPress} style={[chip.box, Platform.OS === 'web' && { cursor: 'pointer' }, rest.disabled && { opacity: 0.4 }]}><Text style={chip.label}>{label}{note ? <Text style={{ color: selected ? ink.background : ink.secondary, fontWeight: '400' as const }}>{` · ${note}`}</Text> : null}</Text></Pressable>
 }

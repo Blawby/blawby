@@ -225,8 +225,9 @@ function renamedRepairWords(query: string, organizationId: string | { sql: strin
       ) SELECT renamed.id, word.key AS word FROM renamed CROSS JOIN json_each(?) word WHERE instr(renamed.title, word.value) > 0)` }
 }
 
-/** The list kinds: a guest's conversation, a support case, a job's, or the team's own about anything else. */
+/** The list kinds: a guest's conversation, a support case, a job's, the team's own about anything else, or all the staff's, both of those. */
 function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {
+  if (kind === 'staff') return " AND gt.kind = 'team'"
   if (kind === 'team' || kind === 'job') return ` AND gt.kind = 'team' AND ${kind === 'job' ? '' : 'NOT '}${jobConversationSql('gt')}`
   return ` AND gt.kind IN ('contact', 'booking', 'session') AND ${kind === 'support' ? '' : 'NOT '}${SUPPORT_CONVERSATION_SQL('gt')}`
 }
@@ -301,6 +302,7 @@ type ListRow = {
   last_message_at: string
   reply_channel: 'email' | 'airbnb' | 'instagram' | 'facebook'
   support: number
+  support_case: number
   organization_name: string
   location_title: string | null
   time_zone: string
@@ -388,7 +390,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       ORDER BY ${LIST_ORDER}
       LIMIT ? OFFSET ?
     ), listed AS (
-    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support,
+    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support, ${SUPPORT_CONVERSATION_SQL('gt')} AS support_case,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title,
       -- A job's times are its home's: a clean's conversation names no location.
       COALESCE(job_task.timezone, bl.timezone, o.timezone) AS time_zone,
@@ -507,7 +509,8 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     return {
       id: row.id,
       ...opts.includeSortKey && { last_message_at: row.last_message_at },
-      kind: support ? 'support' : 'guest',
+      // Its sender reads a help case as any conversation of theirs.
+      kind: row.support_case === 1 && !opts.buyerAudience ? 'support' : 'guest',
       title: shownName,
       avatar_initial: initial(shownName),
       image_url: support ? null : row.record_image_url,

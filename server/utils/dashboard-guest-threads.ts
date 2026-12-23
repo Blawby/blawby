@@ -121,7 +121,9 @@ export async function memberInbox(db: DbClient, organizationId: string, userId: 
 /** Every conversation the member sees through their current workspace membership and conversation seats. */
 export async function loadOrganizationConversations(event: H3Event, organizationId: string, query: DashboardGuestThreadListQuery) {
   const { db, session } = await organizationSession(event)
-  return memberInbox(db, organizationId, session.user.id, query, applicationLocale(event), releasedApp(event))
+  // The installed iPhone and Android apps read this list and have no Jobs filter, so their Team holds the job conversations too. The web reads the inbox screen.
+  const kind = query.kind === 'team' ? 'staff' : query.kind
+  return memberInbox(db, organizationId, session.user.id, { ...query, kind }, applicationLocale(event), releasedApp(event))
 }
 
 

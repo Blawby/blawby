@@ -3,6 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { messageText, messagingError, SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
 import { getMessageTemplate, messageTemplate, saveMessageTemplate, type MessageTemplate, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { stayAccessFor } from '~/server/domain/stays'
+import { applicationLocale } from './localization'
 import { jsonResponse, readRequiredBody } from './api-response'
 import { readDashboardMemberResources } from './dashboard-context'
 import { memberAccessPrincipal } from './member-access'
@@ -43,5 +44,5 @@ export async function writeMessageTemplateForm(event: H3Event, templateId: strin
     const stored = id === null ? null : messageTemplate(await getMessageTemplate(db, access.organizationId, id)).schedule
     input = { ...value, schedule: nativeSchedule(stored, value.schedule) }
   }
-  return jsonResponse({ template: nativeMessageTemplate(event, await saveMessageTemplate(db, env, access, id, input)) }, { status: id === null ? 201 : 200 })
+  return jsonResponse({ template: nativeMessageTemplate(event, await saveMessageTemplate(db, env, access, id, input, undefined, applicationLocale(event))) }, { status: id === null ? 201 : 200 })
 }

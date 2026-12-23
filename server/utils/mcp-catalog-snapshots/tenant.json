@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:3cea914a9070c765a86817f01e2e610a2c19c1c7d178d15c372e21772217d0f0",
-  "documentationFingerprint": "sha256:8482764116f6cd43356b5208e5928f12a446500b243b0c365c455ccf2fa333e5",
+  "fingerprint": "sha256:d51a1be52ac52c33521da8749cd1b96397999593d5c0699896f9db179efaf33a",
+  "documentationFingerprint": "sha256:051fb380d5f38dd986adc6a677d59eb5eb9ce5afed3d6490b5ad7670f00a0d64",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -23714,7 +23714,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use {{guest_first_name}}, {{guest_last_name}}, {{guest_name}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{nights}}, {{party_size}}, {{confirmation_code}}, {{total_price}}, {{attorney_name}}, {{product_name}}, {{locality}}, {{address}}, {{wifi_network}}, {{wifi_password}}, {{bedrooms}}, {{beds}}, {{bathrooms}}, {{host_first_name}}, {{host_last_name}}, {{contact_phone}}, {{directions}}, {{getting_around}}, {{neighborhood_description}}, {{check_in_method}}, {{checkout_instructions}}, {{house_rules}}, {{house_manual}}, {{guest_access}}, {{interaction_with_guests}}. A send fails where its booking has no value for one it uses.",
+            "description": "Plain text; may use {{guest_first_name}}, {{guest_last_name}}, {{guest_name}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{nights}}, {{party_size}}, {{confirmation_code}}, {{attorney_name}}, {{product_name}}, {{locality}}, {{address}}, {{wifi_network}}, {{wifi_password}}, {{bedrooms}}, {{beds}}, {{bathrooms}}, {{host_first_name}}, {{host_last_name}}, {{contact_phone}}, {{directions}}, {{getting_around}}, {{neighborhood_description}}, {{check_in_method}}, {{checkout_instructions}}, {{house_rules}}, {{house_manual}}, {{guest_access}}, {{interaction_with_guests}}. A name a guest did not give is left out. A schedule is refused while any of its homes has no value for a home detail the text uses; the refusal names the details and homes.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -78696,7 +78696,7 @@
                   ]
                 },
                 "kind": {
-                  "description": "guest: a contact or a booking’s guest; support: Airbnb Support; team: members of this business, a job’s conversation included.",
+                  "description": "guest: a contact or a booking’s guest; support: an Airbnb Support case, or one sent from Blawby’s help page; team: members of this business, a job’s conversation included.",
                   "enum": [
                     "guest",
                     "support",
@@ -127601,7 +127601,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use {{guest_first_name}}, {{guest_last_name}}, {{guest_name}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{nights}}, {{party_size}}, {{confirmation_code}}, {{total_price}}, {{attorney_name}}, {{product_name}}, {{locality}}, {{address}}, {{wifi_network}}, {{wifi_password}}, {{bedrooms}}, {{beds}}, {{bathrooms}}, {{host_first_name}}, {{host_last_name}}, {{contact_phone}}, {{directions}}, {{getting_around}}, {{neighborhood_description}}, {{check_in_method}}, {{checkout_instructions}}, {{house_rules}}, {{house_manual}}, {{guest_access}}, {{interaction_with_guests}}. A send fails where its booking has no value for one it uses.",
+            "description": "Plain text; may use {{guest_first_name}}, {{guest_last_name}}, {{guest_name}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{nights}}, {{party_size}}, {{confirmation_code}}, {{attorney_name}}, {{product_name}}, {{locality}}, {{address}}, {{wifi_network}}, {{wifi_password}}, {{bedrooms}}, {{beds}}, {{bathrooms}}, {{host_first_name}}, {{host_last_name}}, {{contact_phone}}, {{directions}}, {{getting_around}}, {{neighborhood_description}}, {{check_in_method}}, {{checkout_instructions}}, {{house_rules}}, {{house_manual}}, {{guest_access}}, {{interaction_with_guests}}. A name a guest did not give is left out. A schedule is refused while any of its homes has no value for a home detail the text uses; the refusal names the details and homes.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -145910,7 +145910,7 @@
         "get_product_booking": "sha256:177a2ce9be42c692488e067fd30b5b6f190d00d2845c9a8a91341ab4d9e18bc0",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
-        "list_conversations": "sha256:869f6f6b855ef11479b25fdb5196cd4faf4e87cdb7969c2e011d858eb979c82b",
+        "list_conversations": "sha256:73ae96177b91efd40bee2bc010e5e75d71b4771108f48621a36da321035b72e0",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_reviews": "sha256:1f3fb374482e44e9c1331112f9b454f4d24b9c9693065c6b5cfc3e6da9ca50fa",
         "reject_product_booking": "sha256:584d82924e0b2ac33e36a97d98234c5e7405dc8cb4ea1e206deb2d43dce1d669",
@@ -146039,7 +146039,7 @@
         "get_organization_analytics": "sha256:664fba94edfb819d5021718d901bd590024f010e0bcdbc2ef83257959f07877e",
         "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_conversations": "sha256:869f6f6b855ef11479b25fdb5196cd4faf4e87cdb7969c2e011d858eb979c82b",
+        "list_conversations": "sha256:73ae96177b91efd40bee2bc010e5e75d71b4771108f48621a36da321035b72e0",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",

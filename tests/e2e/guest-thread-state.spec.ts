@@ -212,7 +212,7 @@ test('a case sent from the help page is under Support, and its sender reads the 
       return (await response.json() as { threads: InboxRow[] }).threads.filter(thread => [helped, asked].includes(thread.id)).map(thread => [thread.id, thread.title, thread.kind])
     }
     const inbox = (kind: string) => listed(owner, { organization_id: seed().platformOrganizationId, kind, q: nonce })
-    expect(await inbox('support')).toEqual([[helped, `Hana ${nonce}`, 'guest']])
+    expect(await inbox('support')).toEqual([[helped, `Hana ${nonce}`, 'support']])
     expect(await inbox('guests')).toEqual([[asked, `Gus ${nonce}`, 'guest']])
     // A person sent it, who can be blocked as any contact can.
     const details = await owner.get(`/api/messages/${helped}/details`)

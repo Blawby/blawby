@@ -25,7 +25,7 @@ const conversationId = { type: 'string', minLength: 1, description: 'From list_c
 const participant = { type: 'object', properties: { id: text, member_id: text, name: text, image: nullableText }, required: ['id', 'member_id', 'name', 'image'] }
 const listRow = { type: 'object', properties: {
   conversation_id: text,
-  kind: { type: 'string', enum: ['guest', 'support', 'team'], description: 'guest: a contact or a booking’s guest; support: Airbnb Support; team: members of this business, a job’s conversation included.' },
+  kind: { type: 'string', enum: ['guest', 'support', 'team'], description: 'guest: a contact or a booking’s guest; support: an Airbnb Support case, or one sent from Blawby’s help page; team: members of this business, a job’s conversation included.' },
   title: { ...text, description: 'The guest, Airbnb Support, the team conversation’s name or people, or, for a job’s conversation, the job: a clean by its guest, a repair by its title.' },
   channel: { type: 'string', enum: ['airbnb', 'direct'] },
   home: nullableText, when: nullableText, preview: text, preview_from: nullableText, time: text,

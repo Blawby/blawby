@@ -10,7 +10,7 @@ import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/se
 import { INBOX_FILTER_KEYS, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingCountQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
-import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLE_GROUPS, guestMessageInsertions, offersGuestMessageVariable, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow, type GuestMessageVariable } from '~/server/domain/guest-message-variables'
+import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLE_GROUPS, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, guestMessageVariableLabel, messageHomesQuery, offersGuestMessageVariable, unsetHomeVariables, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow, type GuestMessageVariable, type MessageHomeRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
 import { isScheduledCancellationCode, isScheduledFailureCode, SCHEDULE_LIMITS, scheduledCancellationReason, SCHEDULED_FAILURE_REASONS, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
@@ -335,37 +335,15 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     ...slug !== null && (values.mailbox === 'blocked' || values.from_settings !== undefined) && { back_to: settingsBackTo(slug, values.from_settings) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',pushed ? header.slice(0, 1) : header),body:group('column','inbox-body','body',pushed ? [...header.slice(1), ...body] : body)} }
 }
 
-/** Each detail's name to this business, as Airbnb names it to a host. */
-function messageVariableLabel(vertical: string | null, key: GuestMessageVariable, locale: string): string {
-  const lodging = vertical === 'lodging'
-  const legal = vertical === 'service'
-  const restaurant = vertical === 'restaurant'
-  const agency = vertical === 'agency'
-  return platformText(locale, ({
-    guest_first_name: legal ? 'cms.message_client_first_name' : restaurant ? 'cms.message_party_first_name' : agency ? 'cms.first_name' : 'cms.guest_first_name',
-    guest_last_name: legal ? 'cms.message_client_last_name' : restaurant ? 'cms.message_party_last_name' : agency ? 'cms.last_name' : 'cms.guest_last_name',
-    guest_name: legal ? 'cms.message_client_name' : restaurant ? 'cms.message_party_name' : agency ? 'cms.full_name' : 'cms.guest_full_name',
-    checkin_date: lodging ? 'cms.automatic_arrival_date' : legal ? 'cms.message_consultation_date' : 'cms.message_booking_date',
-    checkin_time: lodging ? 'cms.automatic_arrival_time' : legal ? 'cms.message_consultation_time' : 'cms.message_booking_time',
-    checkout_date: lodging ? 'cms.automatic_departure_date' : legal ? 'cms.message_consultation_end_date' : 'cms.message_booking_end_date',
-    checkout_time: lodging ? 'cms.automatic_departure_time' : legal ? 'cms.message_consultation_end_time' : 'cms.message_booking_end_time',
-    nights: 'cms.message_nights', party_size: lodging ? 'cms.number_of_guests' : 'cms.party_size', confirmation_code: 'cms.confirmation_code', total_price: 'cms.total_trip_price',
-    attorney_name: 'cms.message_attorney_name', product_name: 'cms.home_name', locality: 'cms.location_city', address: 'cms.address', wifi_network: 'cms.wifi_network', wifi_password: 'cms.wifi_password',
-    bedrooms: 'cms.bedrooms', beds: 'cms.beds', bathrooms: 'cms.bathrooms', host_first_name: 'cms.host_first_name', host_last_name: 'cms.host_last_name', contact_phone: 'cms.host_phone_number',
-    directions: 'cms.directions', getting_around: 'stay.getting_around', neighborhood_description: 'stay.neighborhood_description', check_in_method: 'cms.check_in_method',
-    checkout_instructions: 'cms.checkout_instructions', house_rules: 'cms.house_rules', house_manual: 'cms.house_manual',
-    guest_access: 'cms_metadata.registry.guest_access_a96229', interaction_with_guests: 'cms_metadata.registry.interaction_with_guests_d20960',
-  } satisfies Record<GuestMessageVariable, string>)[key])
-}
-
 /** Airbnb's "Add details" for this business: the most used first, then each detail under what it is about. */
-function messageInsertions(vertical: string | null, locale: string): NonNullable<CatalogField['insertions']> {
+function messageInsertions(vertical: string | null, homes: MessageHomeRow[], locale: string): NonNullable<CatalogField['insertions']> {
   const text = words(locale)
   const lodging = vertical === 'lodging'
   const legal = vertical === 'service'
   const agency = vertical === 'agency'
+  const unset = new Map(unsetHomeVariables(GUEST_MESSAGE_VARIABLES, homes).map(entry => [entry.key, text('detail_unset_on_homes', { count: entry.homes.length })]))
   const group = (label: string, keys: readonly GuestMessageVariable[]) => ({ label: text(label), choices: keys.filter(key => offersGuestMessageVariable(vertical, key))
-    .map(key => ({ label: messageVariableLabel(vertical, key, locale), value: `{{${key}}}` })) })
+    .map(key => ({ label: guestMessageVariableLabel(vertical, key, locale), value: `{{${key}}}`, ...unset.has(key) && { note: unset.get(key)! } })) })
   const groups = [
     group(legal ? 'client_information' : agency ? 'contact_information' : 'guest_information', GUEST_MESSAGE_VARIABLE_GROUPS.guest),
     group(lodging ? 'trip_information' : legal ? 'consultation_information' : 'booking_information', GUEST_MESSAGE_VARIABLE_GROUPS.trip),
@@ -426,7 +404,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
       : offered ? label(id, count + t('quick_reply_not_scheduled'), 'coverage') : null
     return { ...group('column', 'quick-reply:' + template.id, 'card', [
       label('quick-reply-name:' + template.id, template.title, 'card_title'),
-      { ...label('quick-reply-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => messageVariableLabel(organization.vertical, key, locale)) },
+      { ...label('quick-reply-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => guestMessageVariableLabel(organization.vertical, key, locale)) },
       ...schedule ? [schedule] : [],
     ]), role: 'listitem', ...access.manage ? { action: detail(template.id) } : {} }
   }
@@ -548,7 +526,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const creating = templateId === 'new'
   const organizationScope = { sql: BATCH_VIEWER.organization }
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [
-    messageOfferingsQuery(organizationScope), ...(creating ? [] : [messageTemplateQuery(organizationScope, templateId), { query: `SELECT count(*) AS count FROM scheduled_guest_messages WHERE organization_id = ${organizationScope.sql} AND template_id = ? AND status = 'pending'`, params: [templateId] }]),
+    messageOfferingsQuery(organizationScope), messageHomesQuery(organizationScope), ...(creating ? [] : [messageTemplateQuery(organizationScope, templateId), { query: `SELECT count(*) AS count FROM scheduled_guest_messages WHERE organization_id = ${organizationScope.sql} AND template_id = ? AND status = 'pending'`, params: [templateId] }]),
     // A quick reply edited from a conversation's list is the reader's only while they can see that conversation.
     ...(under ? [conversationAccessQuery({ query: BATCH_VIEWER.user }, under.conversationId)] : []),
   ])
@@ -557,7 +535,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only workspace managers can change quick replies', data: { code: 'MESSAGING_ROLE_REQUIRED' } })
   const offerings = readMessageOfferings(rows[0]!.results as MessageOfferingRow[]).offerings
-  const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined))
+  const template = creating ? null : messageTemplate(requireMessageTemplate(rows[2]!.results[0] as MessageTemplateRow | undefined))
   const stored = template?.schedule ?? null
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId)) + '?' + new URLSearchParams({ org: slug })
   // It returns to the list it was opened from: under Messaging settings, or the conversation's Manage list.
@@ -571,7 +549,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     // The message is written as it reads: its name as the heading, then its text.
     field('title', text('name'), 'text', template?.title ?? '', { canvas: 'heading', placeholder: text('name'), trim: true, max_length: 100 }),
     field('body', text('message'), 'textarea', template?.body ?? '', { canvas: 'body', placeholder: text('message'), trim: true, max_length: 5000, rows: 7,
-      insertions: messageInsertions(vertical, locale) }),
+      insertions: messageInsertions(vertical, rows[1]!.results as MessageHomeRow[], locale) }),
   ]
   const common: CatalogScreenDocument = {
     // Saving an existing reply waits for a change.

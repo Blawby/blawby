@@ -373,7 +373,7 @@ function TokenField({ insertions, chrome, open, setOpen, ...editor }: Omit<React
           <Text accessibilityRole="header" aria-level={3} style={{ color: chrome.text, fontSize: 18, lineHeight: 24, fontWeight: '600' as const }}>{group.label}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{group.choices.map(variable => {
             const on = chosen.some(entry => entry.value === variable.value)
-            return <Chip key={variable.value} tinted accessibilityRole="button" aria-pressed={on} selected={on} label={variable.label} ink={chrome} disabled={!on && variable.value.length > room}
+            return <Chip key={variable.value} tinted accessibilityRole="button" aria-pressed={on} selected={on} label={variable.label} note={variable.note} ink={chrome} disabled={!on && variable.value.length > room}
               onPress={() => setChosen(on ? chosen.filter(entry => entry.value !== variable.value) : [...chosen, variable])} />
           })}</View>
         </View>)}
@@ -461,6 +461,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const pendingPhotos = photoDraft && photoDraft.path === photoPath ? photoDraft.photos : []
   const activePhotoPath = useRef(photoPath)
   activePhotoPath.current = photoPath
+  const [remedies, setRemedies] = useState<{ failure: string; links: { label: string; to: string }[] }>()
   /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
   const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
   // The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
@@ -856,6 +857,13 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         }) : [], sent: submission() })
         return false
       }
+      // A refusal that names where to put it right is said with a link to each place.
+      if (refused && Array.isArray(refused.data.links)) {
+        const said = say(cause)
+        setRemedies({ failure: said, links: refused.data.links.flatMap(entry => isRecord(entry) && typeof entry.label === 'string' && typeof entry.to === 'string' ? [{ label: entry.label, to: entry.to }] : []) })
+        setFailure(said)
+        return false
+      }
       const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
       const key = refusedField(cause)
       const field = key ? doc.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
@@ -1200,6 +1208,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       <OutlineButton icon={Plus} ink={ink} label={photoParts.add_label} disabled={busy || pendingPhotos.length >= photoParts.max_files} onPress={() => void pickPhotos()} />
     </> : null}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {remedies && remedies.failure === failure ? <View testID="catalog-remedies" style={{ gap: 8 }}>{remedies.links.map(remedy => <Pressable key={remedy.to + remedy.label} {...link(remedy.to, () => go(remedy.to))} style={{ alignSelf: 'flex-start' }}>
+      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, textDecorationLine: 'underline' }}>{remedy.label}</Text></Pressable>)}</View> : null}
     {override && commit.kind === 'submit_request' && commit.override ? <View ref={refusalView} testID="catalog-override" accessibilityRole="alert" tabIndex={-1} style={{ gap: 6 }}>
       <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>
       {override.lines.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}

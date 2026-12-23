@@ -3944,10 +3944,12 @@ test.describe('dashboard pane hierarchy', () => {
     await page.getByRole('button', { name: 'Add details', exact: true }).click()
     const details = page.getByRole('dialog', { name: 'Add details', exact: true })
     await expect(details.getByText("Details are shortcuts that are personalized to your guest or home whenever they're used in a message.", { exact: true })).toBeInViewport({ ratio: 1 })
-    await expect(details.getByRole('group')).toHaveText([
+    // A home detail says how many homes have no value for it.
+    await expect(details.getByRole('button', { name: /^House manual/ })).toHaveText(/^House manual · Not set for \d+ homes$/)
+    expect((await details.getByRole('group').allTextContents()).map(text => text.replaceAll(/ · Not set for \d+ homes?/g, ''))).toEqual([
       'Most popularGuest first nameGuest last nameCheck-in dateCheck-in timeCheckout dateCheckout time',
       'Guest informationGuest first nameGuest last nameGuest full name',
-      'Trip informationCheck-in dateCheck-in timeCheckout dateCheckout timeNumber of nightsNumber of guestsConfirmation codeTotal trip price',
+      'Trip informationCheck-in dateCheck-in timeCheckout dateCheckout timeNumber of nightsNumber of guestsConfirmation code',
       'Home informationHome nameCityAddressWifi networkWifi passwordBedroomsBedsBathroomsHost first nameHost last nameHost phone numberDirectionsGetting aroundNeighborhood descriptionCheck-in methodCheckout instructionsHouse rulesHouse manualGuest accessInteraction with guests',
     ])
     await expect(details.getByRole('textbox')).toHaveCount(0)
@@ -3963,7 +3965,7 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(trip.getByRole('button', { pressed: true })).toHaveCount(0)
     await trip.getByRole('button', { name: 'Check-in time', exact: true }).click()
     await expect(details.getByRole('button', { name: 'Check-in time', exact: true, pressed: true })).toHaveCount(2)
-    await details.getByRole('button', { name: 'Wifi network', exact: true }).click()
+    await details.getByRole('button', { name: /^Wifi network/ }).click()
     await details.getByRole('button', { name: 'Done', exact: true }).click()
     await expect(details).toHaveCount(0)
     await expect(message).toHaveText('Check-in time Wifi network')
@@ -4066,6 +4068,17 @@ test.describe('dashboard pane hierarchy', () => {
     await captureWholePage(page, testInfo.outputPath('messages-quick-reply-editor-review-1280.png'))
     await page.getByTestId('step-edit').getByRole('textbox', { name: 'Name', exact: true }).fill(title)
     await expect(save).toBeDisabled()
+    // A detail its home has no value for is refused at Save, with the way to the home's own field, and nothing is saved.
+    const text = page.getByTestId('step-edit').getByRole('textbox', { name: 'Message', exact: true })
+    await text.fill('Read this first: {{house_manual}}')
+    await save.click()
+    await expect(page.getByText(`Add “House manual” for ${offering.label}, or take it out of the message.`, { exact: true })).toBeVisible()
+    await expect(page.getByTestId('catalog-remedies').getByText(`House manual · ${offering.label}`, { exact: true })).toBeVisible()
+    await captureWholePage(page, testInfo.outputPath('messages-detail-unset-1280.png'))
+    expect((await (await page.request.get(api)).json()).templates.find((entry: { id: string }) => entry.id === created.id).body).toBe(created.body)
+    await page.getByTestId('catalog-remedies').getByText(`House manual · ${offering.label}`, { exact: true }).click()
+    await expect(page).toHaveURL(`/dashboard/${tenant.slug}/products/${home.id}/house-manual`)
+    await open(page, `${path}/${created.id}`)
     await edit('Scheduled for').click()
     await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('radio', { name: "Don't schedule", exact: true })).toBeInViewport({ ratio: 1 })
     await captureWholePage(page, testInfo.outputPath('messages-quick-reply-schedule-1280.png'))

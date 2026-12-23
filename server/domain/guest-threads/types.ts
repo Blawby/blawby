@@ -5,8 +5,8 @@ import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto,
 
 export type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind }
 
-/** What the inbox filters by: a team conversation that carries a job is under Jobs, any other under Team. */
-export type InboxFilterKind = InboxThreadKind | 'job'
+/** What the inbox filters by: a team conversation that carries a job is under Jobs, any other under Team. `staff` is both, for the installed apps, which have no Jobs filter. */
+export type InboxFilterKind = InboxThreadKind | 'job' | 'staff'
 export type GuestThreadSubmissionType = 'contact' | 'booking' | 'stay'
 export type GuestThreadDeliveryProvider = 'resend' | 'meta' | 'channex' | 'apns' | 'fcm' | 'web_push' | 'log_only'
 export type GuestThreadDeliveryPurpose = 'owner_alert' | 'guest_acknowledgement' | 'member_reply' | 'scheduled_message' | 'status_update'

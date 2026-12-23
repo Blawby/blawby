@@ -365,7 +365,7 @@ const catalogFieldSchema = z.object({
   rows: z.optional(z.int().check(z.positive())),
   character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
   /** A plain-text field with variables: each `value` token is shown as a chip named `label` and stored as the token. `add_label` opens the list to add one from. `unavailable` is said when its editor cannot open. */
-  insertions: z.optional(z.object({ groups: z.array(z.object({ label: z.string(), choices: z.array(z.object({ label: z.string(), value: z.string() })).check(z.minLength(1)) })).check(z.minLength(1)), add_label: z.string(), help: z.string(), done_label: z.string(), cancel_label: z.string(), close_label: z.string(), unavailable: z.string() })),
+  insertions: z.optional(z.object({ groups: z.array(z.object({ label: z.string(), choices: z.array(z.object({ label: z.string(), value: z.string(), note: z.optional(z.string()) })).check(z.minLength(1)) })).check(z.minLength(1)), add_label: z.string(), help: z.string(), done_label: z.string(), cancel_label: z.string(), close_label: z.string(), unavailable: z.string() })),
   inline_toggle: z.optional(z.literal(true)),
   percent_card: z.optional(z.object({ field: z.string() })),
   selection_group: z.optional(z.object({ id: z.string(), max: z.int().check(z.positive()), icon: z.string() })),

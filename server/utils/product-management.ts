@@ -46,6 +46,7 @@ import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { platformText } from '~/shared/platform-locales'
 import { isMembershipProduct, membershipPrice } from '~/shared/memberships'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
 import { assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
 import { hasSiteProductPage, presentationForProduct, type CatalogCounts } from '~/utils/product-presentation'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
@@ -2494,7 +2495,7 @@ export async function updateProduct(db: DbClient, input: {
   if (earlier) return complete(earlier)
   if (input.booking && !dedupeKey) invalid('An idempotency key is required when configuring bookable sessions')
   const currentPlan = prepareOrganizationProduct(input.organizationId, input.productId)
-  const currentRows = await executeBatch(db, [...currentPlan.queries, {
+  const currentRows = await executeBatch(db, [...currentPlan.queries, homeMessagesQuery(input.organizationId, input.productId), {
     query: 'SELECT default_currency FROM organization WHERE id = ?', params: [input.organizationId],
   }], { operation: 'Read product update facts' })
   const current = currentPlan.read(currentRows.slice(0, currentPlan.queries.length))[0] ?? notFound('Product not found')
@@ -2542,6 +2543,9 @@ export async function updateProduct(db: DbClient, input: {
   })
   settings = plan?.airbnbSettings ?? null
   reprice = input.patch.variants !== undefined || settings?.availability === true
+  if (plan?.product.stay && current.stay) {
+    requireUnusedHomeVariables({ stay: { ...current.stay }, details: current.details }, { stay: { ...plan.product.stay }, details: plan.product.details }, currentRows.at(-2)!.results as HomeMessageRow[], input.locale ?? 'en')
+  }
   const writes = plan ? plan.writes : [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')]
   const keptVariants = plan ? plan.keptVariants : d1JsonArray(current.variants.map(variant => variant.id))
   if (photoPlan) writes.push(...photoPlan.queries)

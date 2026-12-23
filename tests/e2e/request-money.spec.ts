@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { devices, expect, test } from '@playwright/test'
 import Stripe from 'stripe'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { localDateAt } from '../../utils/timezone'
@@ -79,9 +79,11 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('conversation')
     const link = /https:\/\/invoice\.stripe\.com\/\S+/.exec(await (await page.request.get(`/api/messages/${conversationId}`)).text())?.[0].replace(/[\\"].*$/, '')
     expect(link).toBeTruthy()
-    const guest = await context.browser()!.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true })
+    // Stripe chooses its phone layout by the browser's name, not its width.
+    const guest = await context.browser()!.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent })
     await guest.goto(link!)
     await expect(guest.getByText(/15,000/).first()).toBeVisible({ timeout: 30_000 })
+    await expect(guest.getByRole('button', { name: /^Pay\b/ }).last()).toBeVisible({ timeout: 30_000 })
     await picture('stripe-page', guest)
     await guest.close()
 

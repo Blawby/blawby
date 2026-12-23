@@ -2020,6 +2020,8 @@ export interface TeamMessageNotificationInput {
   messagePreview: string
   /** The conversation's other members, as users. */
   recipientUserIds: string[]
+  /** Those of them this message takes out of the conversation: they can no longer open it, so theirs opens their Tasks. */
+  leavingUserIds?: readonly string[]
   criticalEmail?: boolean
 }
 
@@ -2041,13 +2043,16 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
     memberIds: members.filter(member => recipientIds.has(member.userId)).map(member => member.id),
     messageConversationId: input.threadId,
   })).filter(recipient => recipientIds.has(recipient.userId))
+  const tasksUrl = await dashboardPathUrl(env, db, input.organizationId, '/tasks')
   // The caller publishes one event after all initial notification receipts are saved.
   const context: DeliveryAnchor = { conversationId: input.threadId, subject: { messageId: input.messageId }, publishWithMessage: true }
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: input.organizationId, organizationName: organization.name,
     context, template: 'team_message', pushTemplate: 'team_message',
-    whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { team_thread_id: input.threadId }, message,
-    target: { kind: 'team', conversation_id: input.threadId },
+    whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { team_thread_id: input.threadId },
+    ...input.leavingUserIds?.includes(recipient.userId)
+      ? { message: { ...message, primaryAction: { url: tasksUrl, label: 'Open your tasks' }, finePrint: undefined }, target: { kind: 'link' as const, url: tasksUrl } }
+      : { message, target: { kind: 'team' as const, conversation_id: input.threadId } },
   })))
   raiseUnrecordedOwnerAlertFailures('notifyTeamMessage', `team thread ${input.threadId}`, results.map(result => ({ result, task: 'teamMessage' })))
 }

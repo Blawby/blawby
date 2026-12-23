@@ -83,8 +83,7 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
       choices: availablePlaces.map(place => ({ value: placeKey(place), label: place.label, body: { product_id: place.product_id, location_id: place.location_id } })) },
     notes,
     // The business's own day, as its calendar counts it.
-    { key: 'due_at', kind: 'date', label: text('due'), value: '', optional: true, empty_as_null: true, today: localDateAt(new Date(), organization.timezone),
-      submit: { key: 'due_at', format: 'local_end_of_day' } },
+    { key: 'due_at', kind: 'date', label: text('due'), value: '', optional: true, empty_as_null: true, today: localDateAt(new Date(), organization.timezone) },
     ...(!report ? [{
       key: 'assignment', kind: 'select' as const, label: text('assigned'), value: people.find(person => person.you) ? `member:${people.find(person => person.you)!.id}` : 'none', optional: true,
       choices: [
@@ -104,7 +103,7 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
   const path = taskCollectionPath(organization.id)
   const returnTo = report ? guestConversationPath(organization.slug, report.conversation_id) : taskFormReturnPath(organization.slug, range)
   const reportSummary = report ? text('value_1_s_message_value_2_with_the_job', {
-    value_1: report.guest?.trim() || platformText(locale, 'cms_metadata.today.the_guest'),
+    value_1: report.guest?.trim() || platformText(locale, organization.vertical === 'service' ? 'cms_metadata.today.the_client' : 'cms_metadata.today.the_guest'),
     value_2: report.photos ? text('and_value_1', {
       value_1: report.photos === 1 ? text('photo_go') : text('value_1_photos_go', { value_1: report.photos }),
     }) : text('goes'),

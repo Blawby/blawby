@@ -24,6 +24,7 @@ import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
+import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 import { resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -1159,8 +1160,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       expect(reservationResponse.status()).toBe(200)
       const reservationAhead = catalogScreenDocumentSchema.parse(await reservationResponse.json()).read_ahead ?? []
       expect(reservationAhead.map(to => to.split('?')[0]!.slice(declared[0]!.length)).sort()).toEqual(['/dates', '/manage'])
-      // On a wide screen the reservation already sits beside the thread, so the screens it declares are background reads too.
-      const ahead = [...declared, ...width === 375 ? [] : reservationAhead].map(to => resolveDashboardRoute(to)!.documentPath)
+      // On a wide screen the Messages list and the reservation sit beside the thread, so the screens they declare are background reads too.
+      const listResponse = await page.request.get(resolveDashboardLevels(`${root}/messages`).at(-1)!.documentPath)
+      expect(listResponse.status()).toBe(200)
+      const { screen: list } = layoutDocumentSchema.parse(await listResponse.json())
+      const ahead = [...declared, ...width === 375 ? [] : [...reservationAhead, ...list.read_ahead ?? []]].map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {

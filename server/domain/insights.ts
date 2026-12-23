@@ -494,7 +494,7 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
   }
   const compare = context.compare ?? 'previous_period'
   const priorDates = previousDates(range)
-  // The two periods name their years only when they are not all in one.
+  // The legend names years only when its dates are not all in one.
   const years = range.previousStartDate.slice(0, 4) !== range.endDate.slice(0, 4)
   const priorIndex = new Map(priorDates.map((date, index) => [date, index]))
   const priorIndices = range.dates.map((date, index) => compare === 'last_year'
@@ -557,7 +557,7 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
     })),
     series: {
       dates: range.dates.map(date => ({ date, label: shortDate(date, locale) })),
-      current_period_label: periodLabel(range.startDate, range.endDate, locale),
+      current_period_label: periodLabel(range.startDate, range.endDate, locale, range.startDate.slice(0, 4) !== range.endDate.slice(0, 4)),
       ...(prior || read.metrics.some(metric => metric.previous) ? { previous_date_labels: priorIndices.map(index => priorDates[index] ? shortDate(priorDates[index], locale) : ''), period_labels: [
         periodLabel(range.startDate, range.endDate, locale, years),
         periodLabel(range.previousStartDate, range.previousEndDate, locale, years),
@@ -579,7 +579,7 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
 }
 
 /** A number's chart: five ticks from zero to a round top, the unit written on the bottom and top tick only, and each day as its bar reads. */
-function periodLabel(start: string, end: string, locale: string, year = false) {
+function periodLabel(start: string, end: string, locale: string, year: boolean) {
   const show = (date: string) => year ? formatCalendarDate(date, locale, { month: 'short', day: 'numeric', year: 'numeric' }) : shortDate(date, locale)
   return start === end ? show(start) : `${show(start)} – ${show(end)}`
 }

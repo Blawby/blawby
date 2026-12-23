@@ -139,10 +139,10 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
 type Colors = (typeof dashboardPresentation)['light']
 type Navigation = { open(to: string, replace?: boolean): Promise<void>; pageLink(id: string, metric?: string): string }
 
-function Link({ label, onPress, colors, selected, testID, pill }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string; pill?: boolean }) {
+function Link({ label, onPress, colors, selected, testID, pill, compact }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string; pill?: boolean; compact?: boolean }) {
   if (pill) return <Chip label={label} selected={Boolean(selected)} ink={colors} onPress={onPress}
     accessibilityRole="link" accessibilityState={{ selected }} testID={testID} />
-  return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, selected && { backgroundColor: colors.text }]}>
+  return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, compact && { paddingHorizontal: 10 }, selected && { backgroundColor: colors.text }]}>
     <Text style={{ color: selected ? colors.background : colors.text, ...selected && strongText }}>{label}</Text>
   </Pressable>
 }
@@ -228,8 +228,8 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     {!wide ? opportunities : null}
     <View style={{ gap: 20 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-          {RANGES.map(range => <Link key={range} label={label(range)} colors={ink} selected={days === range} onPress={() => setDays(range)} />)}
+        <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, maxWidth: '100%' }}>
+          {RANGES.map(range => <Link compact key={range} label={label(range)} colors={ink} selected={days === range} onPress={() => setDays(range)} />)}
         </View>
         <Text style={{ color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
       </View>

@@ -1612,6 +1612,8 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     for (const label of ['Nights booked', 'Experiences bookings', 'Stays booking value', 'Experiences booking income']) {
       await expect(page.getByText(label, { exact: true })).toBeVisible()
     }
+    const ranges = (await page.getByRole('tablist', { name: 'Performance date range' }).boundingBox())!
+    expect(ranges.x + ranges.width).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 16)
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-overview-375.png' })
     // A review opened from Recent issues, and the same address opened directly, shows that review marked and on screen.
     await page.setViewportSize(EVIDENCE_PHONE)

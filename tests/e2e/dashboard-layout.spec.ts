@@ -12,7 +12,7 @@ import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../sha
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
-import { addLocalDays, calendarDayOffset, VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
+import { addLocalDays, calendarDayOffset, lastYearBoundary, VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
@@ -1682,13 +1682,49 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const averages = page.getByTestId('insights-category-averages')
     await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.0')
     const imported = page.getByTestId(`insights-review-${id}`)
-    await expect(imported).toContainText('Sample Guest')
-    await expect(imported).toContainText('★★★★')
-    const text = imported.getByText('The cabin was spotless and check-in was easy.')
+    await expect(imported.getByText('Sample', { exact: true })).toBeVisible()
+    await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toHaveText('★ 4')
+    await expect(imported.getByText('Not published yet', { exact: true })).toBeVisible()
+    const text = imported.getByText('The cabin was spotless and check-in was easy.').first()
+    await imported.getByRole('button', { name: 'Read more' }).click()
+    await expect(imported.getByText(/Cleanliness 4/)).toBeVisible()
     await expect(text).toBeVisible()
     await text.scrollIntoViewIfNeeded()
     await expect(text).toBeInViewport()
-    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png')
+    await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    // A business that books stays and experiences: each headline number names its kind.
+    const tour = quote(`tour-${providerId}`)
+    sql(`INSERT INTO products (id, kind, organization_id, name, slug, created_by, updated_by)
+        SELECT ${tour}, 'experience', organization_id, 'Bay tour', 'bay-tour', created_by, updated_by FROM products WHERE id = ${quote(home.id)};
+      INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by)
+        SELECT id, organization_id, 'slot', 60, 4, 'business', created_by, updated_by FROM products WHERE id = ${tour};`)
+    await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
+    for (const label of ['Nights booked', 'Experience bookings', 'Stay booking value', 'Experience booking income']) {
+      await expect(page.getByText(label, { exact: true })).toBeVisible()
+    }
+    await expect(page.getByText('฿31,300', { exact: true })).toBeVisible()
+    await expect(page.getByText('฿2,845.45', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('insights-rating-counts')).toHaveText(/^Ratings3\s*5 stars★★★★★2\s*Below 5 stars★★★★★$/)
+    const ranges = (await page.getByRole('tablist', { name: 'Performance date range' }).boundingBox())!
+    expect(ranges.x + ranges.width).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 16)
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overview-375.png')
+    // A review opened from Recent issues, and the same address opened directly, shows that review marked and on screen.
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
+    await page.getByRole('button', { name: 'View recent issues' }).click()
+    await page.getByRole('link', { name: /Sample ·/ }).click()
+    const named = async () => {
+      await expect(page).toHaveURL(url => url.searchParams.get('review') === id)
+      await expect(imported).toHaveCSS('background-color', 'rgb(247, 247, 247)')
+      await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toBeInViewport({ ratio: 1 })
+    }
+    await named()
+    await page.reload()
+    await named()
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-named-review-375.png')
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
+    await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
     await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
     const reviewList = `/dashboard/${tenant.slug}/website/reviews`
@@ -1720,7 +1756,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     expect(savedVisibility.fields.find(field => field.key === 'show_airbnb_reviews')?.value).toBe('true')
     await expect(visibility).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByText('Page could not be loaded')).toHaveCount(0)
-    await page.screenshot({ path: `${evidence}/airbnb-review-switch-375.png`, fullPage: true })
+    await captureWholePage(page, `${evidence}/airbnb-review-switch-375.png`)
     await visit()
     await expect(guestReview).toBeVisible()
     await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
@@ -1740,7 +1776,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     expect(((await hiddenReview.json()) as { reviews: Array<{ id: string; status: string }> }).reviews.find(review => review.id === id)?.status).toBe('rejected')
     await open(page, `${reviewList}/${encodeURIComponent(id)}`)
     await reviewDialog.getByRole('radio', { name: /Published/ }).click()
-    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png')
     const moderationPath = reviewsPath
     const saved = page.waitForResponse(response => response.request().method() === 'PATCH'
       && new URL(response.url()).pathname === `${moderationPath}/${encodeURIComponent(id)}`)
@@ -1758,6 +1794,8 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
       const reset = await page.request.patch(reviewsPath, { data: { show_airbnb_reviews: false } })
       expect(reset.status()).toBe(200)
       sql(`DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};
+        DELETE FROM product_booking_configs WHERE product_id = ${quote(`tour-${providerId}`)};
+        DELETE FROM products WHERE id = ${quote(`tour-${providerId}`)};
         UPDATE product_publications SET published = 0 WHERE ${publication};`)
     } finally {
       await guest.close()
@@ -1777,8 +1815,46 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(averages.getByRole('link').nth(0).getByText('3.5', { exact: true })).toBeVisible()
   await expect(averages.getByRole('link').nth(1)).toContainText('Accuracy')
   await expect(averages.getByRole('link').nth(1).getByText('5.0', { exact: true })).toBeVisible()
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png', fullPage: true })
+  // Each home's 5-star share and its change from the 30 days before.
+  for (const [home, change, rate] of [['cabin-01', '-100.0 points', '0%'], ['cabin-02', '0.0 points', '100%']] as const) {
+    const row = page.getByTestId(`insights-offering-${tenant.products[home]!.id}`)
+    await expect(row.getByText(change, { exact: true })).toBeVisible()
+    expect((await row.getByText(change, { exact: true }).boundingBox())!.height).toBeLessThan(24)
+    await expect(row.getByText(rate, { exact: true })).toBeVisible()
+  }
+  const unrated = page.getByTestId(`insights-offering-${tenant.products['cabin-03']!.id}`)
+  await expect(unrated.getByText('—', { exact: true })).toHaveCount(2)
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.reload()
+  await expect(unrated).toBeVisible()
+  await captureWholePage(page, '.github/pr-evidence/insights-filters-compare/overall-1280.png')
+  // Reviews are counted every week, so their line runs through all of them.
+  await page.getByTestId('insights-metric-reviews').click()
+  await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
+  await captureWholePage(page, '.github/pr-evidence/insights-filters-compare/overall-reviews-1280.png')
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await open(page, `/dashboard/${tenant.slug}/insights/quality/overall-rating`)
 
+  // The glyph opens the page list; its name is not drawn.
+  await expect(page.getByText('Insights pages', { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('insights-pages')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Insights pages' }).click()
+  await expect(page.getByTestId('insights-pages')).toBeVisible()
+
+  // A headline number opens its page with that number charted; choosing another replaces it, so Back leaves the page.
+  const charted = page.getByTestId('insights-chart').getByRole('heading')
+  await open(page, `/dashboard/${tenant.slug}/insights`)
+  await page.getByRole('link', { name: /Nights booked$/ }).click()
+  await expect(page).toHaveURL(url => url.pathname.endsWith('/insights/rates/occupancy-rate') && url.searchParams.get('metric') === 'nights_booked')
+  await expect(charted).toHaveText('Nights booked')
+  await page.getByTestId('insights-metric-nights_blocked').click()
+  await expect(page).toHaveURL(url => url.searchParams.get('metric') === 'nights_blocked')
+  await expect(charted).toHaveText('Nights blocked')
+  await page.goBack()
+  await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/insights`)
+
+  await open(page, `/dashboard/${tenant.slug}/insights/quality/overall-rating`)
   await averages.getByRole('link', { name: /Cleanliness/ }).click()
   await expect(page).toHaveURL(/\/insights\/quality\/cleanliness$/)
   await expect(page.getByTestId('insights-metric-cleanliness')).toContainText('3.5')
@@ -1786,34 +1862,57 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-metric-five_star')).toContainText('50%')
   await expect(page.getByTestId('insights-change')).toHaveText('“5-star cleanliness ratings” went down 50.0 points compared to the previous 30 days.')
-  await expect(page.getByTestId('insights-period-legend').locator('svg')).toHaveCount(2)
+  // Under four weeks a chart has a point a day: two rated days in each period, a line for each.
+  const today = localDateAt(new Date(), tenant.timezone)
+  await open(page, `/dashboard/${tenant.slug}/insights/quality/cleanliness?${new URLSearchParams({ start_date: addLocalDays(today, -26), end_date: today })}`)
+  await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
   const reviews = page.getByTestId('insights-reviews')
-  await expect(reviews.getByRole('button')).toHaveText([/^★ 2/, /^★ 5/])
-  await reviews.getByRole('button').first().click()
-  await expect(reviews.getByText('The floors needed another pass.')).toBeVisible()
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-cleanliness-375.png', fullPage: true })
+  const cards = reviews.getByTestId(/^insights-review-/)
+  await expect(cards).toHaveCount(2)
+  await expect(cards.nth(0).getByText('Guest', { exact: true })).toBeVisible()
+  await expect(cards.nth(0).getByText('★ 2', { exact: true })).toBeVisible()
+  await expect(cards.nth(1).getByText('★ 5', { exact: true })).toBeVisible()
+  await expect(reviews.getByText('The floors needed another pass.').first()).toBeVisible()
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-cleanliness-375.png')
 
-  const today = localDateAt(new Date(), tenant.timezone)
   const range = new URLSearchParams({ start_date: addLocalDays(today, -20), end_date: addLocalDays(today, -18) })
   await open(page, `/dashboard/${tenant.slug}/insights/quality/cleanliness?${range}`)
   await expect(page.getByTestId('insights-metric-cleanliness')).toContainText('—')
   await expect(page.getByTestId('insights-date-range-pill')).toBeVisible()
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-reviews').getByText('No Cleanliness ratings in this period.', { exact: true })).toBeVisible()
-  await expect(page.getByTestId('insights-change')).toHaveCount(0)
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-empty-375.png', fullPage: true })
+  await expect(page.getByTestId('insights-chart').getByText('Ratings for this period will show here once a review comes in.', { exact: true })).toBeVisible()
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-empty-375.png')
+
+  const lastYear = new URLSearchParams({ start_date: addLocalDays(today, -400), end_date: addLocalDays(today, -398) })
+  await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${lastYear}`)
+  const unbooked = page.getByTestId('insights-chart').getByText('Occupancy rate for this period will show here once a night is booked.', { exact: true })
+  await expect(unbooked).toBeVisible()
+  await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(0)
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-empty-375.png')
 
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate`)
+  await expect(unbooked).toHaveCount(0)
   await expect(page.getByTestId('insights-metric-nights_unbooked')).toContainText('Unbooked nights')
-  const occupancyLines = page.getByTestId('insights-chart').locator('polyline')
-  await expect(occupancyLines).toHaveCount(2)
-  for (const line of await occupancyLines.all()) {
-    expect(await line.evaluate(element => (element as SVGPolylineElement).points.numberOfItems)).toBe(30)
+  // What is under a home's name keeps to one line.
+  const booked = page.getByTestId(`insights-offering-${tenant.products['cabin-01']!.id}`).getByText(/^Nights booked · /)
+  expect((await booked.boundingBox())!.height).toBeLessThan(24)
+  // From four weeks up a point is a week from Monday, the first cut to the range.
+  const points = (days: number) => days < 28 ? days : Array.from({ length: days }, (_, back) => addLocalDays(today, -back))
+    .filter((date, back) => back === days - 1 || new Date(`${date}T00:00:00Z`).getUTCDay() === 1).length
+  await expect(page.getByTestId('insights-chart-days').getByRole('button')).toHaveCount(points(30))
+  await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
+  // Every range is the same chart: one line through every point of the period, dotted for the earlier one.
+  for (const days of [7, 30, 365]) {
+    await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${new URLSearchParams({ start_date: addLocalDays(today, 1 - days), end_date: today })}`)
+    const line = page.getByTestId('insights-chart').locator('polyline:not([stroke-dasharray])')
+    await expect(line).toHaveCount(1)
+    expect(await line.evaluate(element => (element as SVGPolylineElement).points.numberOfItems)).toBe(points(days))
+    await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
+    await captureWholePage(page, `.github/pr-evidence/insights-airbnb-parity/insights-occupancy-${days}-days-375.png`)
   }
-  await expect(page.getByTestId('insights-period-legend').locator('svg')).toHaveCount(2)
-  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-375.png', fullPage: true })
 })
 
 test('Insights restores a comparison and listing scope from the URL', async ({ page, baseURL }) => {
@@ -1841,12 +1940,17 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   // Only Cabin 01 has two bedrooms. Its seeded reservation covers all three selected nights.
   await expect(page.getByTestId('insights-metric-nights_booked').getByText('3 nights', { exact: true })).toBeVisible()
 
+  const legend = page.getByTestId('insights-period-legend').locator('> *')
+  const year = (date: string) => formatCalendarDate(date, 'en', { month: 'short', day: 'numeric', year: 'numeric' })
+  await expect(legend.first()).toHaveText(`${year(today)} – ${year(addLocalDays(today, 2))}`)
+  await expect(legend.last()).toHaveText(new RegExp(`^${year(lastYearBoundary(today))} – `))
+
   const plot = page.getByTestId('insights-chart').locator('svg:has(polyline)')
   await plot.waitFor({ state: 'visible' })
   await page.evaluate(() => document.fonts.ready.then(() => true))
   await expectDashboardFont(compare.getByText('Same period last year', { exact: true }), '400')
   await expectDashboardFont(page.getByText('Rooms and beds (1)', { exact: true }), '600')
-  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-375.png' })
+  await captureWholePage(page, '.github/pr-evidence/insights-filters-compare/occupancy-375.png')
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.reload()
   await plot.waitFor({ state: 'visible' })
@@ -1861,7 +1965,7 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   for (const [label, target] of Object.entries(fontSamples)) {
     await expectDashboardFont(target, label === 'compare' ? '400' : '600')
   }
-  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
+  await captureWholePage(page, '.github/pr-evidence/insights-filters-compare/occupancy-1280.png')
 })
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {

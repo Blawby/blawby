@@ -4,10 +4,11 @@ import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-br
 import { getDashboardContext, requestedFrom } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse } from '~/server/utils/api-response'
-import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, organizationPaymentsLivemode, readStripeCheckoutSetup, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
+import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, organizationPaymentsLivemode, readStripeCheckoutSetup, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
 
 import { dashboardAuthorizationUrl } from '~/server/utils/auth'
-import { queryFirst } from '~/server/db'
+import { executeBatch } from '~/server/db'
+import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 import { platformText } from '~/shared/platform-locales'
@@ -37,14 +38,15 @@ export default defineHandler(async (event) => {
   if (body?.fee_mode !== undefined && !isPaymentsFeeMode(body.fee_mode)) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })
   }
-  const existing = await getStripeConnectedAccount(db, organization.id)
+  const [seller, terms] = await executeBatch(db, [checkoutSellerQuery({ query: '?', params: [organization.id] }), publishedPaymentTermsQuery])
+  const setup = await readStripeCheckoutSetup(db, organization.id, env, checkoutSellerFromRows(seller!.results))
+  const existing = setup.connected
   // Released iPhone builds (contract/1.9.6-74) ask for no fee method or terms: they open the payout page that does, signed in, which continues to Stripe, or to the plan that includes payments, and ends back at the app.
   if (!existing && body?.return_to === 'app' && body.fee_mode === undefined && body.accept_fee_terms === undefined) {
-    const setup = `/dashboard/${encodeURIComponent(organization.slug)}/payments/payout-method?${new URLSearchParams({ return_to: 'app', ...(typeof body.country === 'string' ? { country: body.country } : {}) })}`
-    return jsonResponse({ success: true, account: null, onboarding_url: await dashboardAuthorizationUrl(env, event.req.headers, setup) })
+    const page = `/dashboard/${encodeURIComponent(organization.slug)}/payments/payout-method?${new URLSearchParams({ return_to: 'app', ...(typeof body.country === 'string' ? { country: body.country } : {}) })}`
+    return jsonResponse({ success: true, account: null, onboarding_url: await dashboardAuthorizationUrl(env, event.req.headers, page) })
   }
   // Checkout's own check: a business whose plan has no payments cannot take one, so Stripe is not set up for it.
-  const setup = await readStripeCheckoutSetup(db, organization.id, env)
   if (setup.missing.includes('payments.entitlement')) {
     throw new HTTPError({ statusCode: 403, message: platformText(applicationLocale(event), 'cms.upgrade_to_business'), data: { code: 'financial_action_required', dashboard_url: `/dashboard/${encodeURIComponent(organization.slug)}/billing/payments`, missing: setup.missing } })
   }
@@ -54,7 +56,7 @@ export default defineHandler(async (event) => {
   if (!existing && (body?.accept_fee_terms !== true || body?.fee_terms_version !== PAYMENTS_FEE_TERMS_VERSION)) {
     throw new HTTPError({ statusCode: 422, message: 'Accept the Blawby Payments terms to continue.', data: { code: 'VALIDATION_ERROR', field: 'accept_fee_terms' } })
   }
-  if (!existing && !await queryFirst(db, publishedPaymentTermsQuery.query, publishedPaymentTermsQuery.params)) {
+  if (!existing && terms!.results.length !== 1) {
     throw new HTTPError({ statusCode: 409, message: 'Payments setup is unavailable until the updated terms are published.', data: { code: 'PAYMENT_TERMS_UNPUBLISHED' } })
   }
   const { account, url } = await startStripeConnectOnboarding(db, env, {

@@ -116,6 +116,8 @@ interface PaneProps {
   head?: Head
   host: DashboardHost
   url: string
+  /** The address this level's screen reads its own query from: the page's, or under a sheet the one it was opened from. */
+  route: string
   ink: Ink
   labels?: PaneLabels
   colorScheme: 'light' | 'dark'
@@ -135,7 +137,7 @@ interface PaneProps {
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, beside, openSearch, measured }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, beside, openSearch, measured }: PaneProps) {
   const say = useMessage()
   const at = useAt()
   const frameRef = useRef<React.ComponentRef<typeof View>>(null)
@@ -446,11 +448,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
         {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
-          <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
+          <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
         </ScreenBoundary> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
-          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} />
+          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} />
         </View> : null}
       </View>
     </View>
@@ -586,7 +588,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
       frame={modal ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } } : frameOf(index)} deepest={index === end}
       backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
-      besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
+      besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? levels[end]!.over ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier ?? pending} served={served !== undefined}
       revalidate={served === undefined && (earlier !== undefined || pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch}
       measured={web && dialog && !over && index === end ? measureSheet : undefined} />

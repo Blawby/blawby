@@ -59,9 +59,9 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   const onStarter = billing.plan === STARTER_PLAN_ID && !billing.stripeSubscriptionId
   const query = getQuery(event)
   const dashboard = `/dashboard/${encodeURIComponent(slug)}`
-  // The screen a sheet was opened from travels with every step to the last one, which closes to it.
+  // The screen a sheet was opened from travels with every step to the last one, which closes to it; so do the iPhone app Stripe hands the owner back to and the country it gave.
   const from = requestedFrom(slug, query.from) ?? 'billing'
-  const step = (to: string) => `${to}${to.includes('?') ? '&' : '?'}${new URLSearchParams({ from })}`
+  const step = (to: string) => `${to}${to.includes('?') ? '&' : '?'}${new URLSearchParams({ from, ...(query.return_to === 'app' ? { return_to: 'app' } : {}), ...(typeof query.country === 'string' ? { country: query.country } : {}) })}`
   const chosen = leaf === 'upgrade' ? query.continue_checkout : query.checkout
   const pricingPlan = typeof chosen === 'string' && isNewSalePlan(chosen) ? chosen : undefined
   const pricingChange = pricingPlan && canUpdate && !billing.cancelAtPeriodEnd && !billing.cancelAt && !billing.stripeScheduleId

@@ -3938,7 +3938,7 @@ test.describe('dashboard pane hierarchy', () => {
   })
 
   test('an unconnected business offers optional payment setup without an empty debt warning', async ({ page }, testInfo) => {
-    const tenant = seededTenant('restaurant')
+    const tenant = seededTenant('legal')
     const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
     try {
       const balances = await page.request.get(`/api/dashboard/payments/unpaid?org=${tenant.slug}`)

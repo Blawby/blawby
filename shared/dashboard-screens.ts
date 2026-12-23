@@ -91,8 +91,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'billing', id: 'organization-billing', view: 'billing', leaf: 'index', take: ['?success', '?plan', '?canceled', '?checkout'], index: true, name: 'cms.plan_and_billing', checkoutReturn: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'billing/change', id: 'organization-change-plan', view: 'billing', leaf: 'change' },
   ...(['payments', 'managed-ads', 'strategy'] as const).map((leaf): DashboardScreen => ({ path: `billing/${leaf}`, id: `organization-${leaf === 'payments' ? 'payments-offer' : leaf}`, view: 'billing', leaf, sheet: 'always',
-    take: ['?from', '?success', '?plan'], query: ['from', 'success', 'plan'] })),
-  { path: 'billing/upgrade', id: 'organization-upgrade', view: 'billing', leaf: 'upgrade', sheet: 'opened', take: ['?service', '?plan', '?continue_checkout', '?from', '?canceled'], query: ['service', 'plan', 'continue_checkout', 'from', 'canceled'] },
+    take: ['?from', '?success', '?plan', '?return_to', '?country'], query: ['from', 'success', 'plan', 'return_to', 'country'] })),
+  { path: 'billing/upgrade', id: 'organization-upgrade', view: 'billing', leaf: 'upgrade', sheet: 'opened', take: ['?service', '?plan', '?continue_checkout', '?from', '?canceled', '?return_to', '?country'], query: ['service', 'plan', 'continue_checkout', 'from', 'canceled', 'return_to', 'country'] },
 
   ...BOOKING_SCREENS,
 

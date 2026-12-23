@@ -107,7 +107,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     // the plan is on once Better Auth has heard from Stripe, whose event reads the screen again.
     const entitled = getPlanEntitlements(prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }).read(resources.rows[connect.queries.length + 1]!, resources.organization.id)).payments === true
     const paid = !entitled && opened.success === 'true'
-    const introduction = `/dashboard/${encodeURIComponent(slug)}/billing/payments?${new URLSearchParams({ from: from ?? 'payments' })}`
+    const introduction = `/dashboard/${encodeURIComponent(slug)}/billing/payments?${new URLSearchParams({ from: from ?? 'payments', ...(opened.return_to === 'app' ? { return_to: 'app' } : {}), ...(typeof opened.country === 'string' ? { country: opened.country } : {}) })}`
     const enrollmentUnavailable = entitled && !account && !termsPublished
     const choices = canManage && entitled && !enrollmentUnavailable && !account?.stripe_account_id ? { countries, suggested_country: countries.find(code => code === opened.country) ?? suggested_country } : null
     const names = new Intl.DisplayNames([locale], { type: 'region' })

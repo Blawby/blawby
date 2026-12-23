@@ -7,6 +7,7 @@ import { H3 } from 'nitro/h3'
 import { createTenantPage } from '../../server/utils/content/pages.ts'
 import { createStay, setStayNights } from '../../server/domain/stays.ts'
 import { addLocalDays } from '../../shared/calendar-date.ts'
+import { checkoutPaid } from '../../shared/stripe-ga4.ts'
 import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
@@ -426,25 +427,61 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   assert.deepEqual(await opens('dashboard'), { search: `/dashboard/${ORG}/calendar/reservation/id`, month: 'month', nights: `/dashboard/${ORG}/calendar/nights`, add: `/dashboard/${ORG}/calendar/stays/new`, endpoint })
 })
 
-test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready account and earnings without a Stripe request, connection states and an invitation’s delivery', { timeout: 120_000 }, async (t) => {
+test('Swift Payouts: an owner whose plan has no payments upgrades on the way, and Stripe hands them back to the app', { timeout: 120_000 }, async (t) => {
   const { call, send, run, db, env } = await boot(t)
   await run("INSERT INTO organization (id, name, slug, theme_id, status, onboarding_status, vertical, default_currency, timezone) VALUES ('platform', 'Blawby', 'platform', 'blawby-theme-v1', 'active', 'active', 'service', 'USD', 'UTC')")
   await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('platform-en', 'platform', 'en', 1, 'published')")
   await createTenantPage(db, { organizationId: 'platform', userId: null, env, data: { path: '/policies/terms', title: 'Terms of Service', page_type: 'legal', locale: 'en',
     blocks: [{ type: 'markdown', data: { markdown: readFileSync(new URL('../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' } }] } })
-  await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
+  const requests: string[] = []
+  const links: Array<{ use_case: { account_onboarding: { return_url: string; refresh_url: string } } }> = []
+  const account = { id: 'acct_app', object: 'v2.core.account', livemode: false, dashboard: 'full', identity: { country: 'CA' }, requirements: { entries: [] },
+    defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' } }, configuration: { merchant: { capabilities: { card_payments: { status: 'pending', status_details: [] } } } } }
+  const booted = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.host !== 'api.stripe.com') return booted(input, init)
+    requests.push(url.pathname)
+    if ((input instanceof Request ? input.method : init?.method) === 'GET') return json(account)
+    const sent = JSON.parse(String(input instanceof Request ? await input.text() : init?.body))
+    if (url.pathname === '/v2/core/accounts') {
+      assert.equal(sent.identity.country, 'CA')
+      return json(account)
+    }
+    assert.equal(url.pathname, '/v2/core/account_links')
+    links.push(sent)
+    return json({ object: 'v2.core.account_link', account: 'acct_app', url: 'https://connect.stripe.com/d/setup/e/acct_app/abc', expires_at: '2026-12-31T00:00:00.000Z', use_case: {} })
+  })
   const begun = await call('POST', `/api/dashboard/connect?org=${ORG}`, { country: 'CA', return_to: 'app' })
-  // The app's browser sheet has no session: the link signs it in to the payout page, whose Stripe setup returns to the app.
+  // The app's browser sheet has no session: the link signs it in to the payout page.
   const opened = await send('GET', begun.onboarding_url, {})
   assert.equal(opened.status, 303)
-  assert.equal(opened.headers.get('location'), `/dashboard/${ORG}/payments/payout-method?return_to=app&country=CA`)
-  const level = resolveDashboardRoute(opened.headers.get('location')!)!
   const cookie = opened.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
-  const setup = await send('GET', level.documentPath!, { cookie })
-  assert.equal(setup.status, 200, await setup.clone().text())
-  const form = await setup.json() as { commit: { base: Record<string, unknown> }; fields: Array<{ key: string; value: string }> }
-  assert.equal(form.commit.base.return_to, 'app')
+  interface Screen { pinned_action?: { to?: string; action?: { return_to: string } }; fields: Array<{ key: string; value: string }>; commit?: { path: string; base: Record<string, unknown> } }
+  const screen = async (path: string) => {
+    const read = await send('GET', resolveDashboardRoute(path)!.documentPath!, { cookie })
+    assert.equal(read.status, 200, await read.clone().text())
+    return await read.json() as Screen
+  }
+  // Each step is the one the screen before it names, to the checkout and back.
+  const setup = await screen(opened.headers.get('location')!)
+  assert.equal(setup.commit, undefined)
+  const introduction = await screen(setup.pinned_action!.to!)
+  const upgrade = await screen(introduction.pinned_action!.to!)
+  await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
+  const form = await screen(checkoutPaid(upgrade.pinned_action!.action!.return_to, 'business'))
   assert.equal(form.fields.find(field => field.key === 'country')!.value, 'CA')
+  assert.deepEqual(requests, [], 'Stripe is asked nothing before the form is sent')
+  const sent = await send('POST', form.commit!.path, { cookie, origin: 'https://proof.example' }, { ...form.commit!.base, country: 'CA', fee_mode: 'standard', accept_fee_terms: true })
+  assert.equal(sent.status, 200, await sent.clone().text())
+  assert.deepEqual(links.map(link => link.use_case.account_onboarding.return_url), ['https://proof.example/app/return/payouts?outcome=done'])
+  // Setting up again keeps the account's own fee method and status.
+  const again = await call('POST', `/api/dashboard/connect?org=${ORG}`, { return_to: 'app' })
+  assert.partialDeepStrictEqual(again.account, { stripe_account_id: 'acct_app', fee_mode: 'standard', status: 'pending_review' })
+})
+
+test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready account and earnings without a Stripe request, connection states and an invitation’s delivery', { timeout: 120_000 }, async (t) => {
+  const { call, run } = await boot(t)
   assert.equal((await call('GET', `/api/dashboard/connect?org=${ORG}`)).payout, null)
   await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'ready', ?, ?)", ORG, NOW, NOW)
   const connect = await call('GET', `/api/dashboard/connect?org=${ORG}`)
@@ -454,6 +491,7 @@ test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready accoun
   const overview = await call('GET', `/api/dashboard/payments?org=${ORG}&view=overview`)
   assert.equal(overview.payouts, null)
   assert.equal(overview.performance.months.length, 12)
+  await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
   const { connections } = await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`)
   for (const row of connections) assert.ok(row.summary && row.note === undefined, row.id)
   assert.equal(connections.find((row: { id: string }) => row.id === 'airbnb').status, 'neutral')

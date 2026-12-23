@@ -343,7 +343,8 @@ test.describe('Plan and billing', () => {
     await picture(page, info, 'menu-managed-ads-375')
     await ads.click()
     await expect(page).toHaveURL(at(`/dashboard/${agency.slug}/billing/managed-ads?from=menu`))
-    await expect(sheet.getByRole('link', { name: 'Upgrade to Business', exact: true })).toBeVisible()
+    // Connecting Google Ads is free, so it comes before the plan.
+    await expect(sheet.getByRole('link', { name: 'Connect Google Ads', exact: true })).toHaveAttribute('href', `/dashboard/${agency.slug}/integrations/google-ads?service=managed-ads&from=menu`)
 
     // The services' introductions, with the step a business on Business has next.
     await loginAs(page.request, baseURL!, undefined, restaurant.organizationId)

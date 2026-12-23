@@ -441,6 +441,8 @@ export interface RequestableMoney {
   minimum_minor: number
   /** Stripe accepts only multiples of this. */
   step_minor: number
+  /** Amounts that would leave a month owing less than Stripe's minimum, and the nearest that do not: `below` is null when it is itself too little. */
+  gaps: { from: number; to: number; below: number | null; above: number }[]
   currency: CurrencyCode
   /** Later months remain at a monthly rate and Stripe does not collect them yet. */
   autopay: boolean
@@ -464,9 +466,19 @@ export function requestableMoney(row: UnpaidRow, now = new Date()): RequestableM
   if (!due.length) return null
   const step = stripeAmountStep(row.currency)
   const sum = (entries: Due[]) => Math.floor(entries.reduce((total, entry) => total + entry.owed_minor, 0) / step) * step
+  const minimum = Math.max(stripeMinimumCharge(row.currency), step)
+  let through = 0
+  const gaps = owed.flatMap(({ owed_minor: owes }) => {
+    const before = through
+    through += owes
+    const below = Math.floor(Math.max(through - minimum, before) / step) * step
+    const above = Math.floor(through / step) * step
+    const from = Math.max(below + 1, minimum)
+    return from < above ? [{ from, to: above - 1, below: below >= minimum ? below : null, above }] : []
+  })
   return {
     reason: due[0]!.reason === 'rent' ? 'rent' : 'balance', due, due_minor: sum(due), owed_minor: sum(owed), currency: row.currency,
-    minimum_minor: Math.max(stripeMinimumCharge(row.currency), step), step_minor: step,
+    minimum_minor: minimum, step_minor: step, gaps,
     autopay: Boolean(row.monthly_rate_minor && !autopay?.activated_at && !schedule?.stopped_on && owed.some(entry => entry.reason === 'rent' && entry.due_on > today)),
   }
 }

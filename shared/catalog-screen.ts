@@ -321,6 +321,8 @@ const catalogFieldSchema = z.object({
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   whole_number: z.optional(z.literal(true)),
   excluded_numbers: z.optional(z.object({ values: z.array(z.number()), label: z.string() })),
+  /** Amounts a money field between its bounds still refuses, in minor units, each with what to enter instead. */
+  excluded_ranges: z.optional(z.array(z.object({ from: z.int(), to: z.int(), label: z.string() }))),
   /** Needed once the other field has a value, as a size its unit; the label says so under this one. */
   required_with: z.optional(z.object({ field: z.string(), label: z.string() })),
   /** A number no higher than the other field's, as a home's floor in its building. */

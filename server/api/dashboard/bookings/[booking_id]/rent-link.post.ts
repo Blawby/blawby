@@ -31,7 +31,7 @@ export default defineHandler(async event => {
   }
   const { period_start, idempotency_key } = body
   if (!isValidCalendarDate(period_start)
-    || (idempotency_key !== null && (typeof idempotency_key !== 'string' || !/^[0-9a-f-]{36}$/.test(idempotency_key)))) {
+    || (idempotency_key != null && (typeof idempotency_key !== 'string' || !/^[0-9a-f-]{36}$/.test(idempotency_key)))) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a rent period.' })
   }
   if (body.operation === 'invite_autopay' || body.operation === 'collect_in_blawby') {
@@ -54,6 +54,6 @@ export default defineHandler(async event => {
     return jsonResponse({ collection_start: period_start })
   }
   if (body.operation !== 'payment_link') throw new HTTPError({ statusCode: 422, message: 'Choose a rent payment action.' })
-  const result = await openStayRentInvoice(db, env, { organizationId, bookingId, periodStart: period_start, sendKey: idempotency_key })
+  const result = await openStayRentInvoice(db, env, { organizationId, bookingId, periodStart: period_start })
   return jsonResponse(result, { headers: { 'cache-control': 'private, no-store' } })
 })

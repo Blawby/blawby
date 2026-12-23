@@ -90,7 +90,7 @@ export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, orga
   if (!isCurrencyCode(state.stay.currency)) throw new Error(`Reservation ${bookingId} has an invalid rent currency`)
   const stripePeriod = (state.settings.collection_start && period.period_start >= state.settings.collection_start)
     || (state.settings.autopay?.activated_at && period.period_start >= state.settings.autopay.period_start)
-  const stripe = stripePeriod ? await rentReminderPayment(db, env, { organizationId, bookingId, periodStart: period.period_start, sendKey: null, expectedMinor: period.amount_minor - period.paid_minor }) : null
+  const stripe = stripePeriod ? await rentReminderPayment(db, env, { organizationId, bookingId, periodStart: period.period_start, expectedMinor: period.amount_minor - period.paid_minor, currency: state.stay.currency }) : null
   if (stripePeriod && !stripe) return null
   const amount = formatMinorAmount(stripe?.amount_minor ?? period.amount_minor - period.paid_minor, state.stay.currency, 'en')
   const url = new URL('/unsubscribe', platformOrigin(env))

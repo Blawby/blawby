@@ -101,3 +101,11 @@ const settingsCurrencySymbolKeys: Partial<Record<CurrencyCode, string>> = { BRL:
 export function settingsCurrencySymbolKey(code: CurrencyCode) {
   return settingsCurrencySymbolKeys[code] ?? code.toLowerCase()
 }
+
+/** The most of this amount Stripe can charge in one payment: whole steps of it, and nothing below the minimum. */
+export function chargeableMinor(amountMinor: number, currency: string): number {
+  if (!isCurrencyCode(currency)) throw new Error(`${currency} is not an ISO 4217 currency code`)
+  const step = stripeAmountStep(currency)
+  const whole = Math.floor(amountMinor / step) * step
+  return whole >= stripeMinimumCharge(currency) ? whole : 0
+}

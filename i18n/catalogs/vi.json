@@ -1127,6 +1127,8 @@
   "cms.request_from": "Yêu cầu từ",
   "cms.request_money_amount_help": "Tối đa {value_1}. Khoản chưa trả lâu nhất được thanh toán trước.",
   "cms.request_money_minimum_help": "Số tiền thanh toán tối thiểu của Stripe là {value_1}.",
+  "cms.request_money_up_to_or_at_least": "Yêu cầu tối đa {value_1} hoặc ít nhất {value_2}.",
+  "cms.request_money_at_least": "Yêu cầu ít nhất {value_1}.",
   "cms.request_money_autopay_help": "Yêu cầu bao gồm mọi khoản đến hạn cũng đề nghị khách cho phép Stripe thu tiền thuê các kỳ sau vào ngày đến hạn.",
   "cms.how_much_would_you_like_to_request_from_value_1": "Bạn muốn yêu cầu {value_1} trả bao nhiêu?",
   "cms.amount_value_1": "Số tiền ({value_1})",

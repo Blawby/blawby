@@ -242,6 +242,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const first = selected ? periods?.find(period => period.period_start === selected) : periods?.find(period => open(period) > 0)
     const overdue = first && first.due_on <= today && open(first) > 0 ? first : undefined
     const settings = rentSettings(rentData)
+    const autopayOn = Boolean(settings.autopay?.activated_at || settings.autopay?.stopping_at)
     const lease = Boolean(stay && periods && stay.online_payments && !paidAtCheckout(stay.online_payments))
     const canConfirm = stay && stay.status === 'confirmed' && stay.online_payments && !paidAtCheckout(stay.online_payments)
       && (lease || (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000 >= LONG_TERM_STAY_NIGHTS)
@@ -260,6 +261,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: t('amount_value_1', { value_1: currency }), placeholder: t('amount_value_1', { value_1: currency }),
           kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(ask.due_minor, currency),
           min: ask.minimum_minor, max: ask.owed_minor,
+          excluded_ranges: ask.gaps.map(({ from, to, below, above }) => { const least = formatMinorAmount(above, currency, locale); return { from, to,
+            label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: least }) : t('request_money_at_least', { value_1: least }) } }),
           // What the amount covers, then its bounds. Less owed than Stripe's minimum leaves no amount that can be sent.
           note: [...ask.due.map(due => ask.reason === 'rent' && due.period_start && due.period_end
             ? t('value_1_value_2_left', { value_1: formatCalendarRange(due.period_start, due.period_end, locale), value_2: formatMinorAmount(due.owed_minor, currency, locale) }) : due.label),
@@ -336,7 +339,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       actions.push({ id: 'request-money', label: t('request_money'), to: childAddress(back, 'payment', requestQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', requestQuery) } })
     }
     if (lease && overdue && !asked) {
-      actions.push(request('copy-rent-link', t('copy_link'), { operation: 'payment_link', period_start: overdue.period_start, idempotency_key: null }, { copy_response_value: 'pay_url', success_label: t('payment_link_copied') }))
+      actions.push(request('copy-rent-link', t('copy_link'), { operation: 'payment_link', period_start: overdue.period_start }, { copy_response_value: 'pay_url', success_label: t('payment_link_copied') }))
     }
     if (lease && !selected) {
       const enabled = Boolean(settings.reminders_enabled_at)
@@ -356,12 +359,12 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       }
       if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && future.length && !settings.autopay?.activated_at) {
         const setupQuery = { rent_action: 'autopay' }
-        actions.push({ id: 'rent-autopay-invite', label: t('invite_rent_autopay'), value: settings.autopay ? t('rent_autopay_invitation_pending') : undefined,
+        actions.push({ id: 'rent-autopay-invite', label: t('invite_rent_autopay'), value: settings.autopay && !settings.autopay.requested_minor ? t('rent_autopay_invitation_pending') : undefined,
           to: childAddress(back, 'payment', setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
       }
-      if (settings.autopay) actions.push(request('rent-autopay-stop', t('stop_rent_autopay'), { operation: 'stop_autopay' }))
+      if (autopayOn || settings.autopay && !settings.autopay.requested_minor) actions.push(request('rent-autopay-stop', t('stop_rent_autopay'), { operation: 'stop_autopay' }))
     }
-    if (canConfirm && !selected && !settings.autopay && !settings.rent_schedule?.stopped_on) {
+    if (canConfirm && !selected && !autopayOn && !settings.rent_schedule?.stopped_on) {
       const termsQuery = { rent_action: 'terms' }
       actions.push({ id: 'rent-lease-terms', label: t('confirm_lease_terms'),
         to: childAddress(back, 'payment', termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', termsQuery) } })

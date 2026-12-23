@@ -16,7 +16,12 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
   const fixture = 'request-money-connected'
   const directory = '.github/pr-evidence/dashboard-fixes-10'
-  const picture = (name: string, target = page) => captureWholePage(target, `${directory}/request-money-${name}.png`)
+  const picture = async (name: string) => {
+    for (const [suffix, viewport] of [['-1280', { width: 1280, height: 800 }], ['', { width: 375, height: 812 }]] as const) {
+      await page.setViewportSize(viewport)
+      await captureWholePage(page, `${directory}/request-money-${name}${suffix}.png`)
+    }
+  }
   await mkdir(directory, { recursive: true })
   let bookingId: string | undefined
   try {
@@ -53,6 +58,11 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const amount = page.getByRole('textbox', { name: /^Amount/ })
     await expect(amount).toHaveValue(/^20,?000(\.00)?$/)
     await picture('sheet')
+    // Five baht of a month would be less than Stripe can charge.
+    await amount.fill('19995')
+    await expect(page.getByText('Request up to THB 19,990.00, or at least THB 20,000.00.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+    await picture('sheet-too-little-left')
     await amount.fill('15000')
     await page.getByRole('textbox', { name: /know why you’re requesting money/ }).fill('Thank you for staying with us.')
     const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
@@ -80,12 +90,14 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const link = /https:\/\/invoice\.stripe\.com\/\S+/.exec(await (await page.request.get(`/api/messages/${conversationId}`)).text())?.[0].replace(/[\\"].*$/, '')
     expect(link).toBeTruthy()
     // Stripe chooses its phone layout by the browser's name, not its width.
-    const guest = await context.browser()!.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent })
-    await guest.goto(link!)
-    await expect(guest.getByText(/15,000/).first()).toBeVisible({ timeout: 30_000 })
-    await expect(guest.getByRole('button', { name: /^Pay\b/ }).last()).toBeVisible({ timeout: 30_000 })
-    await picture('stripe-page', guest)
-    await guest.close()
+    for (const [suffix, options] of [['', { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent }], ['-1280', { viewport: { width: 1280, height: 800 } }]] as const) {
+      const guest = await context.browser()!.newPage(options)
+      await guest.goto(link!)
+      await expect(guest.getByText(/15,000/).first()).toBeVisible({ timeout: 30_000 })
+      await expect(guest.getByRole('button', { name: /^Pay\b/ }).last()).toBeVisible({ timeout: 30_000 })
+      await guest.screenshot({ path: `${directory}/request-money-stripe-page${suffix}.png`, fullPage: true })
+      await guest.close()
+    }
 
     // Paid with Stripe's test card; Stripe's own event for it is delivered as Stripe signs it.
     const invoice = (await stripe.invoices.list({ limit: 20, status: 'open' }, account)).data.find(entry => entry.metadata?.blawby_booking_id === bookingId)!

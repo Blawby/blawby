@@ -1092,6 +1092,8 @@
   "cms.request_from": "Demande à",
   "cms.request_money_amount_help": "Jusqu’à {value_1}. Le montant impayé le plus ancien est réglé en premier.",
   "cms.request_money_minimum_help": "Le montant minimum de paiement de Stripe est de {value_1}.",
+  "cms.request_money_up_to_or_at_least": "Demandez au maximum {value_1}, ou au moins {value_2}.",
+  "cms.request_money_at_least": "Demandez au moins {value_1}.",
   "cms.request_money_autopay_help": "Une demande portant sur tout ce qui est dû invite aussi le voyageur à autoriser Stripe à prélever les loyers suivants à leur échéance.",
   "cms.how_much_would_you_like_to_request_from_value_1": "Quel montant souhaitez-vous demander à {value_1} ?",
   "cms.amount_value_1": "Montant ({value_1})",

@@ -1092,6 +1092,8 @@
   "cms.request_from": "Richiesta a",
   "cms.request_money_amount_help": "Fino a {value_1}. Paga prima l’importo non pagato più vecchio.",
   "cms.request_money_minimum_help": "L’importo minimo di addebito di Stripe è {value_1}.",
+  "cms.request_money_up_to_or_at_least": "Richiedi fino a {value_1} oppure almeno {value_2}.",
+  "cms.request_money_at_least": "Richiedi almeno {value_1}.",
   "cms.request_money_autopay_help": "Una richiesta per tutto il dovuto chiede anche all’ospite di autorizzare Stripe ad addebitare i canoni successivi alla scadenza.",
   "cms.how_much_would_you_like_to_request_from_value_1": "Quanto vuoi richiedere a {value_1}?",
   "cms.amount_value_1": "Importo ({value_1})",

@@ -22,7 +22,7 @@ const job = { type: 'object', properties: {
 export const AIRBNB_TOOLS: McpToolDefinition[] = [
   organizationTool({
     name: 'list_airbnb_listings', domain: 'airbnb', minimumRole: 'admin',
-    description: 'Read the listings on every connected Airbnb account, each with the home it syncs with (import.product_id), homes whose Airbnb listing has gone, and where each sync or stop asked for stands. Every listing is its own home with its own calendar, price and stay rules, on any number of Airbnb accounts. This tool makes no changes.',
+    description: 'List the connected Airbnb accounts’ listings, the home each syncs with, and sync progress.',
     outputSchema: { type: 'object', properties: {
       listings: { type: 'array', items: listing },
       missing_listings: { type: 'array', items: { type: 'object', properties: { listing_id: text, product_id: text, internal_name: text }, required: ['listing_id', 'product_id', 'internal_name'] } },
@@ -31,7 +31,7 @@ export const AIRBNB_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'get_airbnb_listing', domain: 'airbnb', minimumRole: 'admin',
-    description: 'Read one Airbnb listing’s details and missing_fields: the fields Airbnb left out that sync_airbnb_listings needs as details to import it as a new home. This tool makes no changes.',
+    description: 'Read an Airbnb listing and missing_fields, the details sync_airbnb_listings needs to import it.',
     inputSchema: { listing_id: id }, required: ['listing_id'],
     outputSchema: { type: 'object', properties: {
       id: text, title: text, currency: text, max_guests: { type: 'integer' }, default_occupancy: { type: 'integer' }, nightly_rate: text, minimum_nights: { type: 'integer' },
@@ -42,20 +42,20 @@ export const AIRBNB_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'sync_airbnb_listings', domain: 'airbnb', minimumRole: 'admin',
-    description: 'Start or stop syncing Airbnb listings; the work runs in the background and list_airbnb_listings reports each listing’s progress. Each sync item imports the listing as a new home of its own (details: the missing_fields from get_airbnb_listing). stop takes homes, stop_listing_ids takes single listings; a stopped listing keeps its home and its reservations stay on that calendar. Syncing needs the Business plan.',
+    description: 'Start or stop syncing Airbnb listings; list_airbnb_listings shows progress. Each synced listing becomes its own home. A stopped one keeps its home and reservations. Needs the Business plan.',
     inputSchema: {
       sync: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
         listing_id: id,
-        details: { type: 'object', description: 'Only the missing_fields get_airbnb_listing reports, each as text.', additionalProperties: { type: 'string', minLength: 1 } },
+        details: { type: 'object', description: 'The missing_fields get_airbnb_listing reports.', additionalProperties: { type: 'string', minLength: 1 } },
       }, required: ['listing_id'] } },
-      stop: { type: 'array', items: id, description: 'Homes (product ids) whose Airbnb listings stop syncing.' },
+      stop: { type: 'array', items: id, description: 'Product IDs to stop syncing.' },
       stop_listing_ids: { type: 'array', items: id, description: 'Airbnb listings that stop syncing.' },
     },
     outputSchema: { type: 'object', properties: { listings: { type: 'array', items: job } }, required: ['listings'] },
   }),
   organizationTool({
     name: 'publish_airbnb_listing', domain: 'airbnb', minimumRole: 'admin',
-    description: 'List an unlisted Airbnb listing (get_airbnb_listing listed: false) so guests can find and book it on Airbnb. It answers with Airbnb’s own reason when Airbnb will not list it, such as a listing with no photos. This tool does not unlist a listing. Needs the Business plan.',
+    description: 'List an unlisted Airbnb listing so guests can book it. Needs the Business plan.',
     inputSchema: { listing_id: id }, required: ['listing_id'],
     outputSchema: { type: 'object', properties: { listing_id: text, listed: { type: 'boolean' } }, required: ['listing_id', 'listed'] },
   }),

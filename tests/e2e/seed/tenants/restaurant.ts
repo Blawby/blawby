@@ -162,7 +162,7 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
       await tool('put_resource_localization', { resource_type: 'organization', resource_id: tenant.organizationId, locale, values: { name: copy.title } })
       await tool('put_resource_localization', { resource_type: 'collection', resource_id: tenant.collections.pizzas!.id, locale, values: { name: menu.collection } })
       await tool('put_resource_localization', { resource_type: 'product', resource_id: pies[0]!.id, locale, values: { name: menu.product } })
-      await tool('publish_organization_language', { locale })
+      await tool('set_organization_language_status', { locale, status: 'published' })
     }
 
     const { category } = await tool<{ category: { id: string; name: string } }>('create_article_category', { collection: 'blog', name: 'Kitchen', description: 'Notes from the kitchen' })

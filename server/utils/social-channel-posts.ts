@@ -2,10 +2,10 @@ import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst } from '~/server/db'
 import type { CloudflareEnv } from './auth'
 import { deletePageObject, listPagePosts, readPagePostRecord, type FacebookAttachment, type FacebookPagePostRecord } from './facebook-pages'
-import { listMedia, readMedia, type InstagramMediaRecord } from './instagram'
+import { listMedia, type InstagramMediaRecord } from './instagram'
 import { organizationEventQuery } from './organization-events'
 import { publicResourceCacheInvalidationQuery } from './public-resource-cache'
-import { connectedSocialTarget, parsePublishTargets, readDiscordMessage, readOwnDiscordMessage, type DiscordConnection, type PublishTarget, type SocialChannel } from './social-publication'
+import { connectedSocialTarget, parsePublishTargets, readOwnDiscordMessage, type DiscordConnection, type PublishTarget, type SocialChannel } from './social-publication'
 import { createMessage, deleteMessage, discordMessageLink, DiscordError, listMessageChannels, listMessages, MESSAGE_CHANNEL_TYPES, readMessageChannel, type DiscordMessage } from './discord-bot'
 
 type ChannelTarget = Extract<PublishTarget, { channel: SocialChannel }>
@@ -139,17 +139,6 @@ export async function listChannelPosts(env: CloudflareEnv, organizationId: strin
   }
   const result = await listMedia(connection.target, page)
   return { posts: result.items.map(item => instagramPost(item, input.target_id, connection.username)), next_after: result.after }
-}
-
-export async function getChannelPost(env: CloudflareEnv, organizationId: string, input: ChannelTarget, providerPostId: string, discordChannelId: string | null = null): Promise<ChannelPost> {
-  discordChannelFor(input, discordChannelId)
-  const connection = await connectedSocialTarget(env, organizationId, input)
-  if (connection.channel === 'facebook') {
-    if (!providerPostId.startsWith(`${input.target_id}_`)) throw new HTTPError({ statusCode: 400, statusMessage: 'provider_post_id must belong to the explicitly selected Page.' })
-    return facebookPost(await readPagePostRecord(connection.target, providerPostId), input.target_id)
-  }
-  if (connection.channel === 'discord') return discordPost(await readDiscordMessage(env, await discordChannelIn(env, connection.target, discordChannelId), providerPostId), connection.target)
-  return instagramPost(await readMedia(connection.target, providerPostId), input.target_id, connection.username)
 }
 
 /** Explicit channel deletion retains website content and the publication receipt. */

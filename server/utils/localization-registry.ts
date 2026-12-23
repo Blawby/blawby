@@ -75,9 +75,9 @@ function localizedShapeSchema(shape: ValueShape): Record<string, unknown> {
   if (shape === 'text') return { type: 'string' }
   if (shape === 'string_array') return { type: 'array', items: { type: 'string', pattern: '^[\\s\\S]*\\S[\\s\\S]*$' } }
   if (shape === 'details') return productDetailsSchema(undefined, true)
-  if (shape === 'text_map') return { type: 'object', description: 'Translations keyed by the source text, with "." written %2E and "%" written %25.', additionalProperties: { type: 'string' } }
+  if (shape === 'text_map') return { type: 'object', description: 'By source text, "." as %2E and "%" as %25.', additionalProperties: { type: 'string' } }
   if (shape === 'form_questions') return {
-    type: 'object', description: 'Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.',
+    type: 'object', description: 'By question ID: {label?, help_text?, choices?: {<choice ID>: label}}.',
     additionalProperties: { type: 'object', properties: { label: { type: 'string' }, help_text: { type: 'string' }, choices: { type: 'object', additionalProperties: { type: 'string' } } }, additionalProperties: false },
   }
   return { type: 'object', properties: Object.fromEntries(Object.entries(shape).map(([key, nested]) => [key, localizedShapeSchema(nested)])), additionalProperties: false }

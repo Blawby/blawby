@@ -41,12 +41,12 @@ import { createRedirects, deleteRedirect, listRedirects, MAX_REDIRECTS_PER_BATCH
 // Page writes provide complete required metadata; omitted optional values retain
 // their stored values on update.
 export const TENANT_PAGE_METADATA_SCHEMA = {
-  path: { type: 'string', description: 'The saved page path. A page keeps this address when its content or title changes.' },
-  title: { type: 'string', description: "The page's name, e.g. About. The site name is appended to the browser title. Always sent in full — an omitted title is not kept." },
-  summary: { type: ['string', 'null'], description: 'Omit to preserve on update; null clears it.' },
-  page_type: { type: 'string', enum: ['custom', 'recipe', 'legal', 'system'], description: "The page's type. Send the page_type from the last read unless you are changing it." },
-  recipe: { type: ['string', 'null'], description: 'The site section this page fills, or null for a page that fills none. Send the recipe from the last read unless you are changing it; an omitted recipe is not kept.' },
-  sort_order: { type: 'number', description: "The page's position in the site's page list. Send the sort_order from the last read unless you are reordering." },
+  path: { type: 'string', description: 'The saved path; it doesn’t change.' },
+  title: { type: 'string', description: 'e.g. About; the site name is added. Always send it.' },
+  summary: { type: ['string', 'null'], description: 'Omit to keep; null clears.' },
+  page_type: { type: 'string', enum: ['custom', 'recipe', 'legal', 'system'], description: 'Send it as last read.' },
+  recipe: { type: ['string', 'null'], description: 'The site section it fills, or null. Send it as last read; omitting it clears it.' },
+  sort_order: { type: 'number', description: 'Send it as last read.' },
 }
 
 /** A whole document's block array, offering only the block types that document may hold. */
@@ -70,7 +70,7 @@ function blockArraySchema(types: readonly ContentBlockType[]) {
       additionalProperties: false,
       anyOf: contentBlockTypeBranches({ properties, required: ['type', 'data'], additionalProperties: false }, types),
     },
-    description: 'Complete canonical block array. Each existing block must retain its id unless its removal is explicitly confirmed. Block data never contains asset IDs or delivery URLs. Omit media to preserve that block\'s current placements; provide media explicitly to replace them, or call set_media with owner_type "content_block", the block id, and the intended slot.',
+    description: 'All the page’s blocks; keep each id. Omit a block’s media to keep its pictures.',
   }
 }
 
@@ -86,13 +86,13 @@ export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(contentBlockTypes
 const CONTENT_BLOCK_WRITE_SCHEMA = {
   type: { type: 'string', enum: [...contentBlockTypes()] },
   data: contentBlockDataInputSchema,
-  media: { type: 'array', items: contentBlockMediaInputRef, description: 'Required on image blocks: one item, the picture. Send a block\'s media as a read returned it.' },
+  media: { type: 'array', items: contentBlockMediaInputRef, description: 'Image blocks need one item. Send media back as read.' },
   level: { type: ['integer', 'null'], minimum: 1, maximum: 6, description: 'Heading blocks only.' },
 }
 
 const APPEND_CONTENT_BLOCK_PROPERTIES = {
   document_id: { type: 'string', description: 'The blog post id or site page variant id.' },
-  after_block_id: { type: ['string', 'null'], description: 'The block this one follows. Omit to append at the end.' },
+  after_block_id: { type: ['string', 'null'], description: 'Omit to append at the end.' },
   ...CONTENT_BLOCK_WRITE_SCHEMA,
 }
 const APPEND_CONTENT_BLOCK_REQUIRED = ['document_id', 'type', 'data']
@@ -150,7 +150,7 @@ const REDIRECT_OBJECT = {
 export const CONTENT_TOOLS: McpToolDefinition[] = [
   organizationTool({
       name: 'append_content_block',
-      description: 'Add a block to an existing article or site page, returning the changed block and document timestamp. An image in the first article block becomes its cover.',
+      description: 'Add a block to an article or site page. An image in an article’s first block becomes its cover.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {
@@ -164,21 +164,21 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'replace_content_block',
-      description: 'Replace one block’s complete data, keeping its ID and position; published content changes immediately. Read it first and preserve content outside the requested change; returns the changed block and document timestamp.',
+      description: 'Replace a block’s whole data. Published content changes at once, so read it first and keep the rest.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {
         block_id: { type: 'string' },
         updated_at: { type: 'string', description: 'The block\'s updated_at from the last read.' },
         data: { ...CONTENT_BLOCK_WRITE_SCHEMA.data, description: 'Complete replacement data; omitted fields are removed.' },
-        media: { ...CONTENT_BLOCK_WRITE_SCHEMA.media, description: 'Omit to retain existing placements; supply the complete array to replace them.' },
+        media: { ...CONTENT_BLOCK_WRITE_SCHEMA.media, description: 'Omit to keep; otherwise send all.' },
       },
       required: ['block_id', 'updated_at', 'data'],
       outputSchema: CONTENT_BLOCKS_OUTPUT,
     }),
   organizationTool({
       name: 'delete_content_block',
-      description: 'Permanently delete one block and its descendants from an article or site page; published content changes immediately. Returns the document timestamp and no blocks.',
+      description: 'Permanently delete a block and the blocks inside it. Published content changes at once.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {
@@ -190,7 +190,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'list_site_pages',
-      description: "List authored pages and built-in public routes. Catalog routes display published products; they do not require custom page creation.",
+      description: 'List the site’s pages, built-in ones included. Product pages exist without creating a page.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: { locale: { type: ['string', 'null'] }, ...paginationInputSchema },
@@ -221,7 +221,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'get_site_page',
-      description: "Read one site-page language variant, including its path, title, ordered blocks and current timestamp. Use its returned IDs and concurrency information for edits.",
+      description: 'Read a site page in one language, with its blocks and the updated_at that edits need.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: { variant_id: { type: 'string' } },
@@ -230,48 +230,48 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'create_site_page',
-      description: "Add a new authored site page or a new language version of an existing source page. Existing document IDs and occupied language paths are refused; existing pages and their content are retained. Supply the actual content for the named language; no translation is generated. Pages on a live site can become public immediately. Returns the new document, blocks and editor information.",
+      description: 'Create a site page, or a new language version of one, with its content. On a live site it can be public at once.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {
-        page_id: { type: ['string', 'null'], description: 'Existing source page ID only when adding a new secondary-language version. Omit or use null for a new source page.' },
-        variant_id: { type: ['string', 'null'], description: 'Optional new document ID. An existing document ID is refused.' },
-        locale: { type: ['string', 'null'], description: 'Authored language of the new page version. Omit or use null for the site’s source language.' },
+        page_id: { type: ['string', 'null'], description: 'Only to add a language version: the source page’s ID.' },
+        variant_id: { type: ['string', 'null'], description: 'A new ID.' },
+        locale: { type: ['string', 'null'], description: 'null: the site’s source language.' },
         ...TENANT_PAGE_METADATA_SCHEMA,
-        path: { ...TENANT_PAGE_METADATA_SCHEMA.path, description: 'Path of a new source page; an occupied path or redirect is refused. A language version is served at its source page’s path in its language: supply that same path.' },
-        summary: { ...TENANT_PAGE_METADATA_SCHEMA.summary, description: 'Summary of the new page; null means no summary.' },
-        page_type: { ...TENANT_PAGE_METADATA_SCHEMA.page_type, description: 'Type of a new source page. A language version inherits its source page’s type; omit this field or supply the same type.' },
-        recipe: { ...TENANT_PAGE_METADATA_SCHEMA.recipe, description: 'Template section a new source page fills, or null for none. A language version inherits its source page’s recipe when omitted; an explicit value, including null, must match the source.' },
-        sort_order: { ...TENANT_PAGE_METADATA_SCHEMA.sort_order, description: 'Position of a new source page in the site’s page list. Language versions inherit the source page’s position and must omit this field.' },
-        blocks: { ...TENANT_PAGE_BLOCKS_SCHEMA, description: 'Ordered blocks for the new page. Existing pages and their blocks are not replaced. Block data contains no asset IDs or delivery URLs; use each block’s media field for its saved media placements.' },
+        path: { ...TENANT_PAGE_METADATA_SCHEMA.path, description: 'Unused path; a language version uses its source page’s.' },
+        summary: { ...TENANT_PAGE_METADATA_SCHEMA.summary },
+        page_type: { ...TENANT_PAGE_METADATA_SCHEMA.page_type, description: 'Omit for a language version.' },
+        recipe: { ...TENANT_PAGE_METADATA_SCHEMA.recipe, description: 'Template section it fills, or null. Omit for a language version.' },
+        sort_order: { ...TENANT_PAGE_METADATA_SCHEMA.sort_order, description: 'Omit for a language version.' },
+        blocks: { ...TENANT_PAGE_BLOCKS_SCHEMA, description: 'In order. Images go in each block’s media.' },
       },
       required: ['path', 'title', 'blocks'],
       outputSchema: TENANT_PAGE_LIFECYCLE_OUTPUT,
     }),
   organizationTool({
       name: 'update_site_page',
-      description: 'Replace a page’s metadata and complete ordered blocks using its current timestamp. Omitted summary and product binding retain their values; removing blocks requires their exact IDs. Changing path on a custom source page automatically creates a 301 redirect from the old path.',
+      description: 'Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed. A new path redirects the old one.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {
         variant_id: { type: 'string' },
-        product_id: { type: ['string', 'null'], description: 'Explicit canonical Product binding on the source page only. Omit to retain; null unbinds. Translations inherit the source binding; slugs never imply a relationship.' },
+        product_id: { type: ['string', 'null'], description: 'Source page only: the product it is for. Omit to keep; null unbinds.' },
         updated_at: { type: 'string' },
         ...TENANT_PAGE_METADATA_SCHEMA,
         blocks: TENANT_PAGE_BLOCKS_SCHEMA,
-        removed_block_ids: { type: 'array', items: { type: 'string' }, description: 'Exact existing block IDs omitted from the replacement; omit when none are removed.' },
+        removed_block_ids: { type: 'array', items: { type: 'string' }, description: 'Blocks you left out on purpose.' },
       },
       required: ['variant_id', 'updated_at', 'path', 'title', 'page_type', 'recipe', 'sort_order', 'blocks'],
       outputSchema: TENANT_PAGE_LIFECYCLE_OUTPUT,
     }),
   organizationTool({
       name: 'delete_site_page',
-      description: 'Delete the selected site page or translation. Deleting a translation removes that translation; deleting the source locale removes the page and every translation with it, and the response names the locales that went. A required site page cannot be deleted, because its route would then have nothing to show.',
+      description: 'Delete a site page translation; deleting the source language deletes the page and all its translations.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {
         variant_id: { type: 'string' },
-        updated_at: { type: 'string', description: 'The document timestamp from the last read, so a page edited since is refused rather than silently removed.' },
+        updated_at: { type: 'string', description: 'From the last read.' },
       },
       required: ['variant_id', 'updated_at'],
       outputSchema: {
@@ -291,7 +291,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'list_redirects',
-      description: "List the site's redirects: old paths that send visitors to a new path (301 by default) or answer 410 Gone.",
+      description: 'List the site’s redirects; one without a new path answers 410 Gone.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: { ...paginationInputSchema },
@@ -304,7 +304,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'create_redirects',
-      description: "Add redirects from old paths to new ones on this site, such as the addresses of a site moved onto Blawby. All rows are written or none: a row whose from_path is already a page, a published article, a built-in page or another redirect, or whose to_path is itself redirected, refuses the whole batch and the error names the row.",
+      description: 'Redirect old paths to new ones. All rows are saved or none; an error names the row.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {
@@ -313,10 +313,10 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
           items: {
             type: 'object',
             properties: {
-              from_path: { type: 'string', description: 'The old path, starting with /, with no query string or fragment.' },
-              to_path: { type: 'string', description: 'The path on this site to send visitors to, starting with /. Required unless behavior is gone.' },
-              status_code: { type: 'integer', enum: [...REDIRECT_STATUS_CODES], description: 'Defaults to 301 (permanent).' },
-              behavior: { type: 'string', enum: [...REDIRECT_BEHAVIORS], description: 'redirect (default) sends visitors to to_path; gone answers 410 Gone.' },
+              from_path: { type: 'string', description: 'Starts with /; no query or fragment.' },
+              to_path: { type: 'string', description: 'Path on this site; required unless gone.' },
+              status_code: { type: 'integer', enum: [...REDIRECT_STATUS_CODES], description: 'Default 301.' },
+              behavior: { type: 'string', enum: [...REDIRECT_BEHAVIORS], description: 'gone answers 410.' },
             },
             required: ['from_path'],
             additionalProperties: false,

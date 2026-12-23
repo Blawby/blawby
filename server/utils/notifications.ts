@@ -1,3 +1,4 @@
+import { isDemoOrganization } from '~/shared/demo'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { createHash } from 'node:crypto'
 import { HTTPError } from 'nitro'
@@ -7,7 +8,7 @@ import { formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp } 
 import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSummary, type cancelBookingRequest, type GuestRequest } from '~/server/domain/requests'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
-import { getEmailDeliveryMode, hashEmail, sendEmail, type EmailSendResult } from '~/server/utils/email-delivery'
+import { getEmailDeliveryMode, hashEmail, isLogOnlyEmailProviderId, sendEmail, type EmailSendResult } from '~/server/utils/email-delivery'
 import { sendWhatsAppImage, sendWhatsAppNotification, WhatsAppTemplateRefusal, type SendWhatsAppResult, type WhatsAppTemplate } from '~/server/utils/whatsapp'
 import { whatsAppServiceWindowOpen } from '~/server/utils/mcp-context'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
@@ -415,6 +416,10 @@ async function publishReceipt(env: NotificationEnv, db: DbClient, delivery: Thre
   if (delivery.conversationId && !delivery.publishWithMessage) await publishConversationEvent(env, db, { conversationId: delivery.conversationId, type: 'MESSAGE_UPDATE' })
 }
 
+async function isDemoNotificationOrganization(db: DbClient, organizationId: string) {
+  return isDemoOrganization(await queryFirst<{ subdomain: string | null }>(db, 'SELECT subdomain FROM organization WHERE id = ?', [organizationId]))
+}
+
 async function sendEmailNotification(
   env: NotificationEnv,
   db: DbClient,
@@ -469,10 +474,13 @@ async function sendEmailNotification(
       if (!outcome.error) throw new Error('Incomplete email delivery has no recorded failure reason')
       result = { status: 'failed', code: 'EMAIL_DELIVERY_FAILED', error: outcome.error }
     }
-  } else result = await sendEmail(env, email)
+  } else {
+    const demo = opts.organizationId !== null && await isDemoNotificationOrganization(db, opts.organizationId)
+    result = await sendEmail(demo ? { ...env, EMAIL_DELIVERY_MODE: 'log_only' } : env, email)
+  }
   if (deliveryContext) await publishReceipt(env, db, deliveryContext)
   if (result.status === 'sent') {
-    console.info(provider === 'log_only' ? 'email_delivery_log_only' : 'email_delivery_sent', {
+    console.info(isLogOnlyEmailProviderId(result.messageId) ? 'email_delivery_log_only' : 'email_delivery_sent', {
       organizationId: opts.organizationId,
       template: opts.template,
       recipient: hashEmail(opts.to),
@@ -557,7 +565,7 @@ async function dispatchPush(env: NotificationEnv, db: DbClient, userId: string, 
 async function sendPushThreadNotification(
   env: NotificationEnv,
   db: DbClient,
-  opts: { userId: string; device: UserDevice; alert: PushAlert; delivery: ThreadDeliveryContext },
+  opts: { organizationId: string; userId: string; device: UserDevice; alert: PushAlert; delivery: ThreadDeliveryContext },
 ): Promise<void> {
   const delivery = await createDeliveryReceipt(db, {
     subject: opts.delivery.subject,
@@ -566,7 +574,12 @@ async function sendPushThreadNotification(
     purpose: opts.delivery.purpose,
     idempotencyKey: opts.delivery.idempotencyKey,
   })
-  if (isDeliverySent(delivery)) return
+  if (isDeliverySent(delivery) || delivery.status === 'skipped') return
+  if (await isDemoNotificationOrganization(db, opts.organizationId)) {
+    await recordDeliveryOutcome(db, { deliveryId: delivery.id, status: 'skipped', error: 'Demo push delivery is disabled' })
+    await publishReceipt(env, db, opts.delivery)
+    return
+  }
 
   const record = async (outcome: { status: 'sent'; providerMessageId: string | null } | { status: 'failed'; error: string }) => {
     await recordDeliveryOutcome(db, { deliveryId: delivery.id, ...outcome })
@@ -637,7 +650,7 @@ function memberNotificationSends(
   const pushSends = devices.map(async device => {
     const destination = device.kind === 'web' ? undefined : await path
     return sendPushThreadNotification(env, db, {
-      userId: recipient.userId, device,
+      organizationId: input.organizationId, userId: recipient.userId, device,
       delivery: threadDelivery(input.context, 'owner_alert', 'push', input.pushTemplate, device.kind === 'fcm' ? device : device.token, input.eventKey),
       alert: {
         title: input.message.title, body: input.message.preheader,
@@ -2130,7 +2143,7 @@ export async function notifyOrganizationInvitationAccepted(
   const devices = (await listUserDevices(db, inviter.userId)).filter(device => device.kind === 'web')
   const context = { conversationId: null, subject: { activityEntryId: entry.id } }
   const results = await Promise.allSettled(devices.map(device => sendPushThreadNotification(env, db, {
-    userId: inviter.userId,
+    organizationId: opts.organizationId, userId: inviter.userId,
     device,
     delivery: threadDelivery(context, 'status_update', 'push', 'organization_invitation_accepted', device.token),
     alert: {

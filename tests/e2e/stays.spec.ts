@@ -5,6 +5,7 @@ import { subscribe } from './seed/seed'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
+import { captureWholePage } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
@@ -1059,7 +1060,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await expect(addressSearch).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
-  await page.screenshot({ path: testInfo.outputPath('account-setup-home-address-new-375.png'), animations: 'disabled' })
+  await captureWholePage(page, testInfo.outputPath('account-setup-home-address-new-375.png'))
   const located = page.getByRole('button', { name: 'Use my current location', exact: true })
   await context.clearPermissions()
   await context.grantPermissions([])
@@ -1076,10 +1077,10 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await addressSearch.fill('Ocean Avenue')
   await expect(page.getByRole('button', { name: 'Enter address manually', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('account-setup-home-address-suggestions-375.png'), animations: 'disabled' })
+  await captureWholePage(page, testInfo.outputPath('account-setup-home-address-suggestions-375.png'))
   await page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('account-setup-home-address-us-375.png'), animations: 'disabled' })
+  await captureWholePage(page, testInfo.outputPath('account-setup-home-address-us-375.png'))
   await expect(page.getByRole('textbox', { name: 'ZIP code', exact: true })).toHaveValue('90401')
   await page.getByRole('textbox', { name: 'Apt, suite, unit (if applicable)', exact: true }).fill('Unit 4')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
@@ -1155,7 +1156,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
         await expect(page.getByText('Drag the map to reposition the pin.', { exact: true })).toBeVisible()
         await expect(page.getByText(/^100 Ocean Avenue, /)).toBeVisible()
-        await page.screenshot({ path: testInfo.outputPath(`account-setup-pin-${entrance}-375.png`) })
+        await captureWholePage(page, testInfo.outputPath(`account-setup-pin-${entrance}-375.png`))
       }
       if (step.id === 'visibility') {
         const precise = page.getByRole('switch', { name: 'Show the specific location', exact: true })
@@ -1248,7 +1249,7 @@ test('a manager turns on every draft from Catalog after reviewing what they add 
   await expect(review.getByText('• Lake House', { exact: true })).toBeVisible()
   const confirm = review.getByRole('button', { name: 'Turn on 2 homes', exact: true })
   await expect(confirm).toBeInViewport({ ratio: 1 })
-  await page.screenshot({ path: testInfo.outputPath('menu-parity-turn-on-drafts-review-375.png'), animations: 'disabled' })
+  await captureWholePage(page, testInfo.outputPath('menu-parity-turn-on-drafts-review-375.png'))
   // Cancel leaves the drafts as they were.
   await review.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(review).toHaveCount(0)
@@ -1260,7 +1261,7 @@ test('a manager turns on every draft from Catalog after reviewing what they add 
   await expect(review).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Turn on 2 drafts', exact: true })).toHaveCount(0)
   for (const id of [cabin, lake]) await expect(page.getByTestId(`selector-item-${id}`).filter({ visible: true }).getByText('Listed', { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('menu-parity-turn-on-drafts-listed-375.png'), animations: 'disabled' })
+  await captureWholePage(page, testInfo.outputPath('menu-parity-turn-on-drafts-listed-375.png'))
   const after = await read()
   expect({ ...after, quote: undefined }).toEqual({
     listed: [{ published: true, live: true }, { published: true, live: true }], badges: [['Cliff Cabin', 'Listed'], ['Lake House', 'Listed']], actions: [],

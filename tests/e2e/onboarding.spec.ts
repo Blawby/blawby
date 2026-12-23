@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { dismissPreviewToolbar } from './helpers'
+import { dismissPreviewToolbar, captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
@@ -165,7 +165,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Street address' })).toHaveCount(0)
   await page.setViewportSize({ width: 375, height: 900 })
-  await page.screenshot({ path: info.outputPath('account-setup-business-address-new-375.png'), animations: 'disabled' })
+  await captureWholePage(page, info.outputPath('account-setup-business-address-new-375.png'))
   await page.setViewportSize(viewport)
   await page.getByRole('searchbox', { name: 'Enter your address', exact: true }).fill('Ao')
   await page.getByRole('button', { name: 'Enter address manually', exact: true }).click()
@@ -176,7 +176,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(next).toBeEnabled()
   await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
   await page.setViewportSize({ width: 375, height: 900 })
-  await page.screenshot({ path: info.outputPath('account-setup-business-address-thailand-375.png'), animations: 'disabled' })
+  await captureWholePage(page, info.outputPath('account-setup-business-address-thailand-375.png'))
   await page.setViewportSize(viewport)
   await exitSetup()
   await continueSetup(3, 5)
@@ -446,7 +446,7 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   await expect(page.getByRole('heading', { name: 'No menu yet', exact: true })).toBeVisible()
   await expect(page.getByText('Add your menu to start taking orders.', { exact: true })).toBeVisible()
   await expect(page.getByTestId('empty-action')).toHaveText('Create menu')
-  await page.screenshot({ path: testInfo.outputPath('account-setup-empty-restaurant-catalog-375.png') })
+  await captureWholePage(page, testInfo.outputPath('account-setup-empty-restaurant-catalog-375.png'))
   await page.getByTestId('empty-action').click()
   await expect(page).toHaveURL(firstMenu)
   await page.goto(`/dashboard/${created.organization_slug}/products/new`)

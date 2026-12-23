@@ -2,7 +2,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration, captureWholePage } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -620,7 +620,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
         control.getAttribute('data-testid') === 'catalog-clear' ? 'Clear address' : control.getAttribute('aria-label')))).toEqual(chosen === borough
         ? ['Enter your address', 'Country / region', 'Street address', 'Apt, suite, unit', 'Address line 3', 'Address line 4', 'Neighbourhood', 'City or town', 'Province or region', 'Postal code', 'Clear address']
         : ['Enter your address', 'Country / region', 'Street address', 'Apt, suite, unit (if applicable)', 'Neighbourhood', 'City / town', 'State / territory', 'ZIP code', 'Clear address'])
-      if (chosen === replacement) await picture('address-us')
+      if (chosen === replacement) await captureWholePage(page, testInfo.outputPath('listing-editor-address-us-375.png'))
       await addressSearch.fill(line!)
       await page.getByRole('button', { name: `${line} ${chosen.locality}`, exact: true }).click()
       await expect(street).toHaveValue(line!)
@@ -634,7 +634,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     }
     await open(page, `${listing}/location/address/${place.slug}`)
     await expect(neighbourhood).toHaveValue(replacement.sublocality)
-    await picture('address-thailand')
+    await captureWholePage(page, testInfo.outputPath('listing-editor-address-thailand-375.png'))
 
     originalBeds = previous.beds
     expect(previous.beds).toBeNull()
@@ -2753,7 +2753,7 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
     expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
     await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
     await page.setViewportSize(EVIDENCE_PHONE)
-    await page.screenshot({ path: testInfo.outputPath('menu-parity-catalog-search-375.png'), animations: 'disabled' })
+    await captureWholePage(page, testInfo.outputPath('menu-parity-catalog-search-375.png'))
     await page.setViewportSize(WIDE)
     await page.getByRole('searchbox', { name: 'Search practice areas', exact: true }).fill('Pineapple')
     await expect(page.getByText('No practice areas or consultations match your search.', { exact: true })).toBeVisible()
@@ -3412,7 +3412,7 @@ test.describe('dashboard pane hierarchy', () => {
         await expect(roleRow.getByText('Role', { exact: true })).toBeVisible()
         if (add.source === '^Admin') {
           await page.setViewportSize(EVIDENCE_PHONE)
-          await page.screenshot({ path: testInfo.outputPath('menu-parity-team-member-375.png'), animations: 'disabled' })
+          await captureWholePage(page, testInfo.outputPath('menu-parity-team-member-375.png'))
           await page.setViewportSize(WIDE)
         }
         await roleRow.click()
@@ -3421,7 +3421,7 @@ test.describe('dashboard pane hierarchy', () => {
         if (add.source === '^Admin') {
           await page.setViewportSize(EVIDENCE_PHONE)
           await expect(page.getByRole('checkbox', { name: remove })).toBeVisible()
-          await page.screenshot({ path: testInfo.outputPath('menu-parity-team-role-375.png') })
+          await captureWholePage(page, testInfo.outputPath('menu-parity-team-role-375.png'))
           await page.setViewportSize(WIDE)
         }
         await page.getByRole('checkbox', { name: add }).click()
@@ -4189,7 +4189,7 @@ test.describe('dashboard pane hierarchy', () => {
       await page.getByRole('option', { name: '10 days after', exact: true }).click()
       await form.getByRole('button', { name: 'Preview', exact: true }).click()
       await expect(form.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue('Hey Niran')
-      await page.screenshot({ path: testInfo.outputPath('automatic-message-preview.png') })
+      await captureWholePage(page, testInfo.outputPath('automatic-message-preview.png'))
       await form.getByRole('button', { name: 'Create automatic message', exact: true }).click()
       await expect(form).toBeHidden()
       await page.setViewportSize(EVIDENCE_PHONE)
@@ -4417,7 +4417,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(kind.getByRole('textbox', { name: 'Short description', exact: true })).toHaveCount(0)
       await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
       await page.setViewportSize({ width: 375, height: 844 })
-      await page.screenshot({ path: info.outputPath('menu-parity-practice-area-pristine-375.png'), animations: 'disabled' })
+      await captureWholePage(page, info.outputPath('menu-parity-practice-area-pristine-375.png'))
       await page.setViewportSize(WIDE)
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
@@ -4430,7 +4430,7 @@ test.describe('dashboard pane hierarchy', () => {
       // The photo, the description and the price can each be left out, and each says so.
       await expect(kind.getByText('Optional', { exact: true })).toHaveCount(3)
       await page.setViewportSize(EVIDENCE_PHONE)
-      await page.screenshot({ path: info.outputPath('menu-parity-practice-area-details-375.png'), animations: 'disabled' })
+      await captureWholePage(page, info.outputPath('menu-parity-practice-area-details-375.png'))
       await page.setViewportSize(WIDE)
       await kind.getByRole('button', { name: 'Back', exact: true }).dblclick()
       await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(name)
@@ -4591,7 +4591,7 @@ test.describe('dashboard pane hierarchy', () => {
       }
       await page.getByTestId('date-2031-01-15').click()
       await page.setViewportSize(EVIDENCE_PHONE)
-      await page.screenshot({ path: info.outputPath('menu-parity-closure-375.png'), animations: 'disabled' })
+      await captureWholePage(page, info.outputPath('menu-parity-closure-375.png'))
       await page.setViewportSize(WIDE)
       await closureScreen.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)

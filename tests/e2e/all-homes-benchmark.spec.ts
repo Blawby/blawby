@@ -493,7 +493,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
 })
 
 
-test('Today, reservation and selected nights document timing', async ({ request, baseURL }, info) => {
+test('Today, reservation, selected nights and next homes timing', async ({ request, baseURL }, info) => {
   test.skip(process.env.DOCUMENT_BENCHMARK !== '1', 'Dedicated document measurement')
   test.setTimeout(360_000)
   if (turns) {
@@ -532,11 +532,16 @@ test('Today, reservation and selected nights document timing', async ({ request,
     const nights = resolveDashboardLevels(`/dashboard/${tenant.slug}/calendar/nights?` + new URLSearchParams({
       view: 'homes', product_ids: JSON.stringify([home.home.product_id]), from: night.date, to: addLocalDays(night.date, 1),
     })).at(-1)!.documentPath
+    const { from, to, pagination } = operation.scope.all_homes_window
+    if (!pagination?.next_cursor) throw new Error('Next page fixture missing')
+    const nextHomes = new URL(operation.scope.all_homes.viewport.endpoint, baseURL)
+    for (const [key, value] of Object.entries({ from, to, cursor: pagination.next_cursor })) nextHomes.searchParams.set(key, value)
     const samples = []
     for (const [document, path] of [
       ['Today', '/api/dashboard/today?' + new URLSearchParams({ org: tenant.slug, range: 'today', document: 'true' })],
       ['Reservation', '/api/dashboard/catalog?' + new URLSearchParams({ org: tenant.slug, document: 'true', view: 'booking', booking: id, leaf: 'detail' })],
       ['Selected nights', nights],
+      ['All Homes next page', nextHomes.href],
     ]) {
       const response = await request.get(path!)
       expect(response.status(), await response.text()).toBe(200)
@@ -546,7 +551,7 @@ test('Today, reservation and selected nights document timing', async ({ request,
       const d1 = Number(response.headers()['x-d1-duration-ms'])
       expect(Number.isFinite(wall)).toBe(true)
       expect(Number.isFinite(d1)).toBe(true)
-      if (document === 'Selected nights') expect(wall).toBeLessThan(100)
+      if (document === 'Selected nights' || document === 'All Homes next page') expect(wall).toBeLessThan(100)
       samples.push({ document, wall, d1 })
     }
     if (pair === 0) {

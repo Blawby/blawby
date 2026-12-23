@@ -601,12 +601,13 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
   const openingHours = savedPlaceDetails ? savedPlaceDetails.opening_hours : place?.openingHours ?? null
   const phoneE164 = phone ? toE164(phone) : null
   if (phone && !phoneE164) throw new HTTPError({ statusCode: 400, statusMessage: 'Enter a valid phone number with its country calling code' })
+  const address = Object.fromEntries((['street_address', 'address_line_2', 'city', 'region', 'postal_code'] as const).map(field => [field, answer(raw, field, previous?.[field])])) as Pick<DraftDetailsInput, 'street_address' | 'address_line_2' | 'city' | 'region' | 'postal_code'>
+  // The released apps send no neighbourhood, so one saved with another address goes with it.
+  const moved = country !== (previous?.country ?? null) || Object.entries(address).some(([field, value]) => value !== (previous?.[field as keyof typeof address] ?? null))
   const details: DraftDetailsInput = {
     name, source_locale, country, currency: currency as CurrencyCode | null, timezone, phone: phoneE164,
     ...(vertical === 'lodging' ? { confirmation_mode: confirmationMode } : {}),
-    street_address: answer(raw, 'street_address', previous?.street_address), address_line_2: answer(raw, 'address_line_2', previous?.address_line_2),
-    sublocality: answer(raw, 'sublocality', previous?.sublocality),
-    city: answer(raw, 'city', previous?.city), region: answer(raw, 'region', previous?.region), postal_code: answer(raw, 'postal_code', previous?.postal_code),
+    ...address, sublocality: answer(raw, 'sublocality', moved ? null : previous?.sublocality),
     website_url: answer(raw, 'website_url', savedPlaceDetails ? savedPlaceDetails.website_url : place?.websiteUrl ?? null),
     opening_hours: parseOpeningHours(raw?.opening_hours === undefined ? openingHours : raw.opening_hours),
     special_hours: parseSpecialHours(raw?.special_hours === undefined ? savedPlaceDetails?.special_hours ?? null : raw.special_hours),

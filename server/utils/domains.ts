@@ -6,7 +6,7 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery } from '~/
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { canonicalDomainForPair, domainPair, normalizeDomain } from '~/server/utils/domain-shared'
 import { organizationEventQuery } from '~/server/utils/organization-events'
-import { BLAWBY_FREE_SITE_HOST } from '~/server/utils/tenant-hosts'
+import { BLAWBY_FREE_SITE_HOST, isEnvironmentTenantAliasHost } from '~/server/utils/tenant-hosts'
 import { ONBOARDING_ORGANIZATION_MARKER } from '~/server/utils/onboarding-drafts'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
@@ -122,6 +122,15 @@ const blawbyInfrastructureSubdomains = new Set([
   'routbound', 'search', 'send', 'staging-api', 'www',
 ])
 
+/** The first segments under `/dashboard/` that are Blawby's own screens; every other one is a workspace's slug. */
+export const DASHBOARD_SEGMENTS = ['account', 'app', 'onboarding', 'select-organization']
+
+/** Whether Blawby uses a name itself: a reserved one, a dashboard segment, its infrastructure or a staging alias. */
+function isReservedSubdomain(host: string, subdomain: string) {
+  return reservedDomains.includes(subdomain) || DASHBOARD_SEGMENTS.includes(subdomain)
+    || host === BLAWBY_FREE_SITE_HOST && blawbyInfrastructureSubdomains.has(subdomain) || isEnvironmentTenantAliasHost(`${subdomain}.${host}`)
+}
+
 export function platformHostname(env: DomainEnv): string {
   const domain = env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN
   if (!domain) throw new Error('NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN is required')
@@ -199,8 +208,7 @@ export async function isSystemSubdomainSpent(
 ): Promise<boolean> {
   const root = platformHostname(env)
   const domain = `${subdomain}.${root}`
-  const isBlawbySite = root === BLAWBY_FREE_SITE_HOST
-  if (isBlawbySite && blawbyInfrastructureSubdomains.has(subdomain)) return true
+  if (isReservedSubdomain(root, subdomain)) return true
   const spent = await queryFirst<{ domain: string }>(
     db,
     "SELECT domain FROM organization_domains WHERE status = 'retired' AND domain = ? LIMIT 1",
@@ -209,7 +217,7 @@ export async function isSystemSubdomainSpent(
   return Boolean(spent)
 }
 
-/** The wanted website address when no website has or had it, or else the next free one: `cafe`, `cafe-2`, `cafe-3`. The organization a draft's interrupted finish created is that draft's own, so its address is still free to it. */
+/** The wanted website address when no website has or had it and Blawby does not use it, or else the next free one: `cafe`, `cafe-2`, `cafe-3`. The organization a draft's interrupted finish created is that draft's own, so its address is still free to it. */
 export async function freeSystemSubdomain(env: DomainEnv, db: D1Database, wanted: string, draftId: string | null = null): Promise<string> {
   const host = platformHostname(env)
   // A numbered address still fits a hostname label.
@@ -219,9 +227,9 @@ export async function freeSystemSubdomain(env: DomainEnv, db: D1Database, wanted
     UNION SELECT subdomain FROM organization WHERE subdomain = ?1 OR subdomain GLOB ?2
     UNION SELECT substr(domain, 1, length(domain) - length(?3)) FROM organization_domains WHERE domain = ?1 || ?3 OR domain GLOB ?2 || ?3
   `, [wanted, `${root}-[0-9]*`, `.${host}`, draftId, `$.${ONBOARDING_ORGANIZATION_MARKER}`])
-  const held = new Set([...rows.map(row => row.name), ...host === BLAWBY_FREE_SITE_HOST ? blawbyInfrastructureSubdomains : []])
+  const held = new Set(rows.map(row => row.name))
   let free = wanted
-  for (let number = 2; held.has(free); number++) free = `${root}-${number}`
+  for (let number = 2; held.has(free) || isReservedSubdomain(host, free); number++) free = `${root}-${number}`
   return free
 }
 

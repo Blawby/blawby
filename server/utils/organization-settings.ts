@@ -850,7 +850,7 @@ export async function updateOrganizationSettingsFields(
         LIMIT 1
       `, [subdomain, organizationId])
       if (existing) continue
-      if (await isSystemSubdomainSpent(env, db, subdomain)) continue
+      if (subdomain !== organization.subdomain && await isSystemSubdomainSpent(env, db, subdomain)) continue
 
       try {
         return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead, locale)

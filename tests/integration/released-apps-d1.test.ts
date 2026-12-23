@@ -22,6 +22,7 @@ import templatesRoute from '../../server/api/dashboard/message-templates/index.g
 import templateCreateRoute from '../../server/api/dashboard/message-templates/index.post.ts'
 import templateOfferingsRoute from '../../server/api/dashboard/message-templates/offerings.get.ts'
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
+import saveDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.post.ts'
 import onboardingAddressRoute from '../../server/api/dashboard/onboarding/address.get.ts'
 import onboardingFlowRoute from '../../server/api/dashboard/onboarding/flow.post.ts'
 import onboardingStepRoute from '../../server/api/dashboard/onboarding/step.post.ts'
@@ -130,6 +131,7 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/message-templates/:template_id', templateRoute)
   app.put('/api/dashboard/message-templates/:template_id', templateSaveRoute)
   app.get('/api/dashboard/onboarding/drafts/active', activeDraftRoute)
+  app.post('/api/dashboard/onboarding/drafts/active', saveDraftRoute)
   app.post('/api/dashboard/onboarding/flow', onboardingFlowRoute)
   app.post('/api/dashboard/onboarding/step', onboardingStepRoute)
   app.get('/api/dashboard/onboarding/address', onboardingAddressRoute)
@@ -151,8 +153,10 @@ async function boot(t: TestContext) {
   app.get('/api/organizations/:organization_id/integrations/google-analytics/properties', analyticsRoute)
   app.get('/api/organizations/:organization_id/integrations/google-search-console/sites', sitesRoute)
   app.get('/api/organizations/:organization_id/integrations/youtube/channels', youtubeRoute)
+  /** What a request left for after its response, which the runtime records when it fails. */
+  const after: Promise<PromiseSettledResult<unknown>[]>[] = []
   const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), { method, headers: { 'content-type': 'application/json', ...headers },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } }, waitUntil: (promise: Promise<unknown>) => { after.push(Promise.allSettled([promise])) } }))
   /** A request as the released app sends it, a bearer token and its version, which names no platform; the dashboard names no version. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each response is asserted field by field
   const call = async (method: string, path: string, body?: unknown, status = 200, from: 'app' | 'dashboard' = 'app'): Promise<any> => {
@@ -162,7 +166,7 @@ async function boot(t: TestContext) {
   }
   const home = (name: string) => createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: { kind: 'stay', name, variants: [{ name, prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
     stay: { location_id: 'cabin', check_in_time: '16:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-owner' } } })
-  return { db, env, run, call, send, home }
+  return { db, env, run, call, send, home, after }
 }
 
 test('Swift ChoicesRead: a linked Google account’s properties, sites and channels', { timeout: 120_000 }, async (t) => {
@@ -201,7 +205,7 @@ test('Kotlin PurchasedMembership: one member’s terms, state and recorded payme
 })
 
 test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next questions', { timeout: 120_000 }, async (t) => {
-  const { call } = await boot(t)
+  const { call, db, run, after } = await boot(t)
   const check = (flow: { steps: Array<Record<string, unknown>>; [key: string]: unknown }) => {
     for (const step of flow.steps) for (const key of ['id', 'title', 'fields', 'nextLabel', 'canAdvance']) assert.ok(step[key] !== undefined, `steps.${String(step.id)}.${key}`)
     for (const key of ['resumeStep', 'canSave', 'canFinish', 'exitLabel', 'backLabel']) assert.ok(flow[key] !== undefined, key)
@@ -220,7 +224,7 @@ test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next q
   assert.equal(next.steps.find((step: { id: string }) => step.id === 'business').canAdvance, true)
   assert.deepEqual(next.steps.find((step: { id: string }) => step.id === 'business').fields.map((field: { key: string }) => field.key), ['name'])
   // A released app never asks for an address: a name another website has, or one with no Latin letters, still moves on and saves the next free one.
-  for (const [name, address] of [['Inn', 'inn-2'], ['ร้านมุม', 'website']]) {
+  for (const [name, address] of [['Inn', 'inn-2'], ['ร้านมุม', 'website'], ['Account', 'account-2'], ['Billing', 'billing-2']]) {
     const flow = await call('POST', '/api/dashboard/onboarding/flow', { ...answers, name })
     const business = flow.steps.find((step: { id: string }) => step.id === 'business')
     assert.equal(business.canAdvance, true)
@@ -242,6 +246,26 @@ test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next q
   }
   assert.partialDeepStrictEqual(await leave('corner-cafe'), { name: 'Corner cafe', source_type: 'google_places', google_place_id: 'corner-cafe', details: { phone: '+13035550142', website_url: 'https://corner.example/', street_address: '1 Main St' } })
   assert.partialDeepStrictEqual(await leave(''), { name: 'Corner cafe', source_type: 'manual', google_place_id: null, details: { phone: null, website_url: null, street_address: '1 Main St' } })
+  // An address an app changes without naming a neighbourhood leaves the old one behind.
+  const neighbourhood = async (details: Record<string, string>) => {
+    const saved = (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft
+    await call('POST', '/api/dashboard/onboarding/drafts/active', { draft_id: saved.draft_id, updated_at: saved.updated_at, partial: true, paused_step: 'location', details })
+    return (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft.details.sublocality
+  }
+  assert.equal(await neighbourhood({ sublocality: 'Ao Nang' }), 'Ao Nang')
+  assert.equal(await neighbourhood({ city: 'Denver' }), 'Ao Nang')
+  assert.equal(await neighbourhood({ city: 'Boulder' }), null)
+  // Another owner takes the address between the draft's save and the website's creation, and the welcome email and conversion have no Blawby organization to go through: the business is created once, on the next free address, and what failed after it is left to the runtime.
+  await run(`CREATE TRIGGER claimed AFTER UPDATE OF subdomain_candidate ON onboarding_drafts WHEN new.subdomain_candidate = 'corner-cafe' AND NOT EXISTS (SELECT 1 FROM organization WHERE slug = 'corner-cafe')
+    BEGIN INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('claimant', 'Corner cafe', 'corner-cafe', 'USD', 'UTC'); END`)
+  const saved = (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft
+  const finished = await call('POST', '/api/dashboard/onboarding/step', { step: 'currency', draft_id: saved.draft_id, revision: saved.updated_at,
+    answers: { vertical: 'restaurant', name: 'Corner cafe', place_id: '', country: 'US', street_address: '1 Main St', address_line_2: '', city: 'Denver', region: 'CO', postal_code: '80202', timezone: 'America/Denver', source_locale: 'en', currency: 'USD', confirmation_mode: '' } }, 200, 'dashboard')
+  assert.match(finished.to, /^\/dashboard\/corner-cafe-2\//)
+  const created = await db.prepare("SELECT id, slug, subdomain, onboarding_status FROM organization WHERE name = 'Corner cafe' AND id <> 'claimant'").all()
+  assert.deepEqual(created.results, [{ id: finished.organization_id, slug: 'corner-cafe-2', subdomain: 'corner-cafe-2', onboarding_status: 'active' }])
+  const [left] = (await Promise.all(after)).flat().filter(result => result.status === 'rejected')
+  assert.match(String(left?.reason), /was created, but: No active organization runs the platform site/)
 })
 
 test('Swift HostawayMigrationContext, Preview, Receipt and Verification: a reviewed export moves once', { timeout: 120_000 }, async (t) => {

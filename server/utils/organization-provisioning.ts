@@ -7,6 +7,7 @@ import { platformLocale } from '~/shared/platform-locales'
 import { seedNewOrganization } from '~/server/utils/organization-seed'
 import { createSystemSubdomain, isSystemSubdomainSpent, organizationPublicUrl } from '~/server/utils/domains'
 import { executeBatch, queryFirst, type BatchQuery } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import type { CurrencyCode } from '~/shared/currencies'
 import { PLATFORM_CONTACT_EMAIL, TENANT_THEME_ID } from '~/utils/site-routing'
@@ -183,6 +184,7 @@ export async function activateOrganization(db: D1Database, organizationId: strin
     query: "UPDATE onboarding_drafts SET status = 'committed', committed_at = COALESCE(committed_at, ?), updated_at = ? WHERE id = ? AND user_id = ? AND organization_id = ? AND status = 'active' AND updated_at = ?",
     params: [now, now, draft.id, draft.user_id, organizationId, draft.updated_at],
   }, { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('Onboarding draft revision changed') END" })
+  queries.push(publicResourceCacheInvalidationQuery(organizationId, 'activate-organization'))
   await executeBatch(db, queries)
 }
 

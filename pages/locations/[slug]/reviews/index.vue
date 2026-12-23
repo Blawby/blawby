@@ -44,7 +44,7 @@
                 class="size-5"
               />
             </div>
-            <p class="mt-4 text-sm text-default">{{ t('site.reviews_page.based_on', { count: aggregate.review_count.toLocaleString() }) }}</p>
+            <p class="mt-4 text-sm text-default">{{ t('site.reviews_page.based_on', { count: aggregate.review_count.toLocaleString(locale) }) }}</p>
           </div>
 
           <!-- Star distribution -->
@@ -108,7 +108,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'tenant' })
 
-const { localePath, t } = useI18n()
+const { locale, localePath, t } = useI18n()
 
 const route = useRoute()
 const { organization } = useTenantOrganization()

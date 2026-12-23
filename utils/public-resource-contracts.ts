@@ -162,7 +162,8 @@ function hasPublicProductCard(value: unknown): value is Record<string, unknown> 
 
 export function isPublicReviewAggregate(value: unknown): value is PublicReviewAggregate | null {
   return value === null || (isRecord(value) && typeof value.rating === 'number' && typeof value.review_count === 'number'
-    && Array.isArray(value.distribution))
+    && Array.isArray(value.distribution)
+    && value.distribution.every(entry => isRecord(entry) && typeof entry.star === 'number' && typeof entry.count === 'number'))
 }
 
 export function isPublicProduct(value: unknown): value is Product {

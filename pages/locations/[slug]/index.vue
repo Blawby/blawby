@@ -187,7 +187,7 @@
             <h2 class="tenant-display-md flex items-center gap-3 text-default">
               <TenantIcon name="star" solid class="size-8" aria-hidden="true" />
               {{ reviews_aggregate.rating.toFixed(1) }}
-              <span class="text-muted">· {{ t('site.reviews_page.based_on', { count: reviews_aggregate.review_count.toLocaleString() }) }}</span>
+              <span class="text-muted">· {{ t('site.reviews_page.based_on', { count: reviews_aggregate.review_count.toLocaleString(locale) }) }}</span>
             </h2>
           </div>
           <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">

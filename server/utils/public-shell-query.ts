@@ -229,7 +229,8 @@ export function preparePublicShellRows(
   indexes.pageLinks = queries.push(publishedTenantPagePathsQuery(organizationId, locale)) - 1
   if (includeReviews) {
     indexes.reviews = queries.push(publicReviewListQuery(organizationId)) - 1
-    indexes.reviewsAggregate = queries.push(publicReviewAggregateQuery('organization_id = ?', [organizationId])) - 1
+    indexes.reviewsAggregate = queries.push(publicReviewAggregateQuery(`organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}`,
+      typeof organizationId === 'string' ? [organizationId] : [])) - 1
   }
   const collection = collectionKind ? preparePublicCollectionRows(organizationId, collectionKind, previewMenu) : null
   const experiences = preparePublicExperiences(organizationId)

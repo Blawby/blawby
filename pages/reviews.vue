@@ -16,7 +16,7 @@
                 class="size-8"
               ><path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/></svg>
             </span>
-            <span class="text-muted">{{ t('site.reviews.rating_summary', { average: aggregate.rating.toFixed(1), count: aggregate.review_count.toLocaleString() }) }}</span>
+            <span class="text-muted">{{ t('site.reviews.rating_summary', { average: aggregate.rating.toFixed(1), count: aggregate.review_count.toLocaleString(locale) }) }}</span>
           </span>
         </template>
         <em v-else class="tenant-italic">{{ t('site.reviews_page.title') }}</em>
@@ -68,7 +68,7 @@
 definePageMeta({ layout: 'tenant' })
 
 const { organization } = useTenantOrganization()
-const { localePath, t } = useI18n()
+const { locale, localePath, t } = useI18n()
 
 const { global_reviews: allReviews, reviews_aggregate: aggregate, locations, sections } = await usePublicPageData()
 // A section with nothing on it is not a page; the navigation hides it by the same flag.

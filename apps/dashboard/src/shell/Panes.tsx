@@ -234,12 +234,12 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       if (level.aside) for (const listener of beside) listener()
     },
     subscribeRefresh: listener => {
-      const stop = host.subscribeRefresh(listener)
+      const stop = host.subscribeRefresh(listener, level.tab === 'messages')
       const local = store.subscribe(writer, documentPath, () => listener('document'))
       return () => { stop(); local() }
     },
     subscribeBeside: listener => { beside.add(listener); return () => { beside.delete(listener) } },
-  }), [host, key, documentPath, titled, beside, level.aside, arrivingDocument, store, writer, whenShown])
+  }), [host, key, documentPath, titled, beside, level.aside, level.tab, arrivingDocument, store, writer, whenShown])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A third pane opens by itself where three fit, or when its row was not opened from the list beside it (a booking followed from Calendar).

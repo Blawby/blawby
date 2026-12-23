@@ -51,7 +51,7 @@ export default defineHandler(async (event) => {
     })
     const message = outcome.ok ? { id: outcome.message.id, sequence: outcome.message.sequence } : undefined
     if (outcome.ok || outcome.reason === 'delivery_failed') {
-      await publishConversationEvent(env, db, { conversationId: threadId, message, type: 'MESSAGE_UPDATE' })
+      await publishConversationEvent(env, db, { conversationId: threadId, message, type: 'MESSAGE_UPDATE', chat: true })
     }
     assertConversationOperation(outcome, applicationLocale(event))
     return jsonResponse({ message })

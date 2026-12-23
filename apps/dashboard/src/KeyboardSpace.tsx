@@ -1,7 +1,8 @@
-import React, { useCallback, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useRef, useState } from 'react'
 // TextInput is read for the field that has the keyboard, never drawn.
 // eslint-disable-next-line no-restricted-imports
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
+import type { Caret } from './catalog/caret'
 
 /**
  * A surface's content in the space the device's keyboard leaves it, so a pinned footer, a composer or a sheet's foot stands on the keyboard. The
@@ -28,30 +29,54 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
   </KeyboardAvoidingView>
 }
 
+type Editing = { view: React.ComponentRef<typeof View>; caret: Caret }
+const FollowCaret = createContext<((editing: Editing | null) => void) | null>(null)
+
+/** An editor that is a web page (RichText, TokenText): its caret stays in view as the field being typed in does. */
+export function CaretInView({ children }: { children(onCaret: (caret: Caret | null) => Promise<void>): React.ReactNode }) {
+  const follow = useContext(FollowCaret)
+  const view = useRef<React.ComponentRef<typeof View>>(null)
+  return <View ref={view} collapsable={false}>{children(async caret => follow?.(caret && view.current ? { view: view.current, caret } : null))}</View>
+}
+
 /** The scroll of a screen with fields. When the keyboard shortens it, the field being typed in stays in view; the browser does that itself. */
 export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.ComponentProps<typeof ScrollView>) {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const height = useRef(0)
   const offset = useRef(0)
+  const editing = useRef<Editing | null>(null)
   const attach = useCallback((node: React.ComponentRef<typeof ScrollView> | null) => {
     scroll.current = node
     if (typeof ref === 'function') return ref(node)
     if (ref) ref.current = node
   }, [ref])
+  const show = useCallback(() => {
+    const content = scroll.current?.getInnerViewRef()
+    if (!content) return
+    const between = (least: number, lowest: number) => {
+      if (offset.current < least || offset.current > lowest) scroll.current?.scrollTo({ y: Math.max(0, Math.min(least, lowest)), animated: true })
+    }
+    const field = TextInput.State.currentlyFocusedInput()
+    if (field && content.contains(field)) field.measureLayout(content, (_x, y, _width, tall) => between(y + tall + 16 - height.current, y - 16))
+    else if (editing.current) {
+      const { view, caret } = editing.current
+      view.measureLayout(content, (_x, y) => {
+        const least = y + caret.bottom + 16 - height.current
+        // From the editor's own top when the caret shows from there, so nothing above it is cut through.
+        if (offset.current < least && least <= y - 4) scroll.current?.scrollTo({ y: y - 4, animated: true })
+        else between(least, y + caret.top - 16)
+      })
+    }
+  }, [])
+  const follow = useCallback((next: Editing | null) => { editing.current = next; if (next) show() }, [show])
   if (Platform.OS === 'web') return <ScrollView ref={ref} onLayout={onLayout} onScroll={onScroll} {...props} />
-  return <ScrollView {...props} ref={attach} scrollEventThrottle={props.scrollEventThrottle ?? 16}
+  return <FollowCaret.Provider value={follow}><ScrollView {...props} ref={attach} scrollEventThrottle={props.scrollEventThrottle ?? 16}
     onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; onScroll?.(event) }}
     onLayout={event => {
       const room = event.nativeEvent.layout.height
       const shorter = room < height.current
       height.current = room
       onLayout?.(event)
-      const field = TextInput.State.currentlyFocusedInput()
-      const content = scroll.current?.getInnerViewRef()
-      if (!shorter || !field || !content?.contains(field)) return
-      field.measureLayout(content, (_x, y, _width, tall) => {
-        const lowest = y - 16, least = y + tall + 16 - room
-        if (offset.current < least || offset.current > lowest) scroll.current?.scrollTo({ y: Math.max(0, Math.min(least, lowest)), animated: true })
-      })
-    }} />
+      if (shorter) show()
+    }} /></FollowCaret.Provider>
 }

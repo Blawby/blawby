@@ -1,5 +1,5 @@
 import { affectedDocument } from '../../../shared/dashboard-document-change'
-import { changeDocuments, Said } from '@blawby/dashboard/host'
+import { Said } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
 import { preloadScreen } from '@blawby/dashboard/native'
@@ -9,20 +9,18 @@ import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboar
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
-import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
 import { api, send } from './api'
 import { authClient } from './auth.web'
 import { reportExpoError } from './error-report'
 import type { Picked, PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
-import { businessChanged, createLive, createRealtime } from './realtime'
+import { createLive, createRealtime } from './realtime'
 import * as device from './web/device'
 import { createUnread } from './unread'
 import * as services from './web/services'
 
 const page = readDashboardPage()
 let organizationId: string | null = null
-let workspaceSlug: string | null = null
 const realtime = createRealtime(() => organizationId, {
   open: async path => new WebSocket(window.location.origin.replace(/^http/, 'ws') + path),
   online: () => navigator.onLine,
@@ -38,7 +36,29 @@ const realtime = createRealtime(() => organizationId, {
     }
   },
 })
-const live = createLive(realtime)
+// A change of access drops the documents the page arrived with before the screens read theirs again.
+realtime.subscribe((signal) => {
+  if (signal.kind === 'access_ended' || signal.kind === 'event' && signal.event.type === 'access.changed' && signal.event.organization_id === organizationId) documents = undefined
+})
+const live = createLive(realtime, (fn) => {
+  // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
+  let away = document.visibilityState === 'hidden'
+  const leave = () => { away = true }
+  const resume = () => { if (away && document.visibilityState === 'visible') { away = false; fn() } }
+  const visibility = () => { if (document.visibilityState === 'hidden') leave(); else resume() }
+  // Back online, the screen reads again rather than keeping the failure it met offline.
+  const online = () => fn()
+  window.addEventListener('blur', leave)
+  window.addEventListener('focus', resume)
+  window.addEventListener('online', online)
+  document.addEventListener('visibilitychange', visibility)
+  return () => {
+    window.removeEventListener('blur', leave)
+    window.removeEventListener('focus', resume)
+    window.removeEventListener('online', online)
+    document.removeEventListener('visibilitychange', visibility)
+  }
+})
 const unread = createUnread(realtime, path => api(path), page)
 
 // The documents the server read belong to the URL the page arrived at, the rows its screens open on arrival in that order, and the session it read
@@ -72,15 +92,6 @@ function arrive(url: string, sessionId: string | undefined) {
   if (sessionId !== paintSession) documents = undefined
   return documents
 }
-realtime.subscribe((signal) => {
-  if (signal.kind === 'access_ended') {
-    documents = undefined
-    changeDocuments({ documents: [], access: { slug: workspaceSlug, organizationId } })
-  } else if (signal.kind === 'event' && signal.event.type === 'access.changed' && signal.event.organization_id === organizationId) {
-    documents = undefined
-    changeDocuments({ documents: [], access: { slug: workspaceSlug, organizationId } })
-  }
-})
 
 const picked = (file: File, preview: string): PickedFile => ({ name: file.name, part: file, preview, bytes: async () => new Uint8Array(await file.arrayBuffer()) })
 /** A photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft; its caller names the file it refuses. */
@@ -183,36 +194,7 @@ export const platform: Platform = {
       return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offline) }
     },
   },
-  subscribeRefresh(fn) {
-    const unlist = live.subscribeRefresh(fn)
-    let listening = true
-    const stop = realtime.subscribe((signal) => {
-      if (signal.kind === 'reconnect' && signal.epoch > 0) return fn()
-      if (signal.kind !== 'event' || signal.event.type === 'access.changed' || !businessChanged(signal.event)) return
-      // This tab's own write is already drawn by the screen that made it; its event is known by the id that write's response named.
-      live.heard(signal.event.event_id, () => { if (listening) fn() })
-    })
-    // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
-    let away = document.visibilityState === 'hidden'
-    const leave = () => { away = true }
-    const resume = () => { if (away && document.visibilityState === 'visible') { away = false; fn() } }
-    const visibility = () => { if (document.visibilityState === 'hidden') leave(); else resume() }
-    window.addEventListener('blur', leave)
-    window.addEventListener('focus', resume)
-    // Back online, the screen reads again rather than keeping the failure it met offline.
-    const online = () => fn()
-    window.addEventListener('online', online)
-    document.addEventListener('visibilitychange', visibility)
-    return () => {
-      listening = false
-      unlist()
-      stop()
-      window.removeEventListener('blur', leave)
-      window.removeEventListener('focus', resume)
-      window.removeEventListener('online', online)
-      document.removeEventListener('visibilitychange', visibility)
-    }
-  },
+  subscribeRefresh: live.subscribeRefresh,
   subscribeConversation: live.subscribeConversation,
   changed(scope) {
     if (scope && documents) documents = Object.fromEntries(Object.entries(documents).filter(([path]) => !affectedDocument(scope, path)))
@@ -260,7 +242,6 @@ export const platform: Platform = {
   useShell(state) {
     const { pathname, url, levels, organizationId: business, userId, sessionId } = state
     organizationId = business
-    workspaceSlug = dashboardOrganizationSlug(pathname)
     live.useConnection(state)
     useEffect(() => { unread.scope(userId, business, pathname) }, [userId, business, pathname])
     // Like the app on launch: a browser already receiving push registers with this session.

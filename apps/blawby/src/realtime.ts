@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { uuid } from 'expo'
+import { Platform } from 'react-native'
+import { changeDocuments } from '@blawby/dashboard/host'
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../shared/dashboard-invalidations'
 import { CONVERSATION_LEVEL_ID } from '../../../shared/dashboard-route'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
@@ -28,9 +30,9 @@ export interface Realtime {
   close(): void
 }
 
-/** The events Today and Insights re-read on: bookings, nights, reviews and messages change with them. */
-export const businessChanged = (event: DashboardInvalidation) => event.type === 'business.changed' || event.type === 'stay.changed'
-  || event.type === 'nights.changed' || event.type === 'access.changed' || ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.team)
+/** The events every open screen reads again on: bookings, nights, orders, tasks and the outbox change with them. Conversation text and its receipts change none of these (`chat`). */
+const businessChanged = (event: DashboardInvalidation) => event.type === 'business.changed' || event.type === 'stay.changed' || event.type === 'nights.changed'
+  || ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.team && !event.chat)
 
 /** The live connection of the workspace a dashboard URL is in: a business's, or the reader's own while they are in their messages or activity. */
 export function socketPath(routePath: string, reader: string | undefined, sessionPending: boolean): string | null {
@@ -128,6 +130,11 @@ export function createRealtime(organizationId: () => string | null, device: Real
       if (opening !== handshake) return nextSocket.close()
       opening = null
       listen(nextSocket)
+    }, () => {
+      if (opening !== handshake) return
+      opening = null
+      setStatus('failed')
+      scheduleReconnect()
     })
   }
 
@@ -270,19 +277,32 @@ export function createRealtime(organizationId: () => string | null, device: Real
   }
 }
 
-/** What the screens hear of the connection, on the web and in the apps. */
-export function createLive(realtime: Realtime) {
-  const refreshers = new Set<() => void>()
+/** What the screens hear of the connection, on the web and in the apps. `returned` tells when the reader comes back to this device's app or page, or the device comes back online. */
+export function createLive(realtime: Realtime, returned: (listener: () => void) => () => void) {
   // What this device's last saves announced: every open screen read again when they were saved, so their echo on the socket reads nothing.
   let echoes = new Set<string>()
-  /** Runs `read` for an event this device did not cause, once its own writes are answered. */
+  /** Runs `read` for an event this device did not cause, once its own writes are answered: this device's own write is already drawn by the screen that made it. */
   const heard = (eventId: string, read: () => void) => afterWrites(() => { if (!echoes.has(eventId)) read() })
+  // The workspace on screen, whose documents a change of access drops.
+  let access: { slug: string | null; organizationId: string | null } = { slug: null, organizationId: null }
+  realtime.subscribe((signal) => {
+    if (signal.kind === 'access_ended' || signal.kind === 'event' && signal.event.type === 'access.changed' && signal.event.organization_id === access.organizationId) changeDocuments({ documents: [], access })
+  })
   return {
-    heard,
     saved() { echoes = new Set(announced.splice(0)) },
-    subscribeRefresh(fn: () => void) {
-      refreshers.add(fn)
-      return () => { refreshers.delete(fn) }
+    /** Reads a screen again when what it shows may have changed: the business did, the connection came back, or the reader did. An inbox and its open conversation (`messages`) also read again on every message, read position and change of access. */
+    subscribeRefresh(fn: () => void, messages = false) {
+      let listening = true
+      const stop = realtime.subscribe((signal) => {
+        // What happened while the connection was down was never announced.
+        if (signal.kind === 'reconnect' && signal.epoch > 0) return fn()
+        if (signal.kind !== 'event') return
+        const event = signal.event
+        if (!businessChanged(event) && !(messages && ('conversation_id' in event || event.type === 'access.changed'))) return
+        heard(event.event_id, () => { if (listening) fn() })
+      })
+      const stay = returned(fn)
+      return () => { listening = false; stop(); stay() }
     },
     // Messages of any conversation reach the socket; this one's, a change of access and a reconnect read the thread again.
     subscribeConversation(conversationId: string, fn: () => void) {
@@ -294,24 +314,22 @@ export function createLive(realtime: Realtime) {
         else if ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId) heard(event.event_id, fn)
       })
     },
-    /** Keeps the connection in the workspace on screen. An inbox reads again when a conversation of its mailbox changes; the conversation the reader has just left closes for its list. */
-    useConnection({ pathname, url, levels, organizationId: business, userId, sessionId, covered, dismiss }: ShellState) {
-      useEffect(() => { if (!covered) realtime.scope(socketPath(pathname, userId, sessionId === undefined), userId) }, [pathname, userId, sessionId, covered])
+    /** Keeps the connection in the workspace on screen. The conversation the reader has just left closes for its list. */
+    useConnection({ pathname, url, levels, organizationId, userId, sessionId, covered, dismiss }: ShellState) {
+      useEffect(() => {
+        if (covered) return
+        access = { slug: dashboardOrganizationSlug(pathname), organizationId }
+        // The browser's page can open before its session is read; the apps draw a dashboard only for the session they hold.
+        realtime.scope(socketPath(pathname, userId, Platform.OS === 'web' && sessionId === undefined), userId)
+      }, [pathname, organizationId, userId, sessionId, covered])
       useEffect(() => covered ? undefined : realtime.subscribe((signal) => {
-        if (signal.kind !== 'event' || !levels.some(level => level.tab === 'messages')) return
-        const event = signal.event
-        const slug = dashboardOrganizationSlug(pathname)
-        if (slug && event.organization_id !== business) return
-        if ('scheduled' in event && event.scheduled) return
-        if ((event.type === 'CONVERSATION_LEAVE' || event.type === 'MESSAGE_ACK') && event.user_id !== userId) return
-        if (event.type !== 'access.changed' && event.type !== 'CONVERSATION_LEAVE' && !('conversation_id' in event)) return
+        if (signal.kind !== 'event' || signal.event.type !== 'CONVERSATION_LEAVE' || signal.event.user_id !== userId) return
         // The open conversation and the mailbox list it was opened from are levels of the route table, whichever mailbox that is.
         const open = levels.findIndex(level => level.id === CONVERSATION_LEVEL_ID || level.id === 'account-message')
-        if (event.type === 'CONVERSATION_LEAVE' && open > 0 && decodeURIComponent(levels[open]!.path.split('/').at(-1)!) === event.conversation_id) {
+        if (open > 0 && decodeURIComponent(levels[open]!.path.split('/').at(-1)!) === signal.event.conversation_id) {
           dismiss(levels[open - 1]!.path + (url.includes('?') ? url.slice(url.indexOf('?')) : ''))
         }
-        heard(event.event_id, () => refreshers.forEach(fn => fn()))
-      }), [pathname, url, levels, business, userId, covered, dismiss])
+      }), [url, levels, userId, covered, dismiss])
     },
   }
 }

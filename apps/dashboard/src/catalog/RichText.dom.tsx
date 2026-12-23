@@ -3,6 +3,7 @@ import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../sh
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
+import { followCaret, type Caret } from './caret'
 import { Editor } from '@tiptap/core'
 import type { SplitBlockType } from '../../../../shared/catalog-screen'
 import { richTextExtensions } from './rich-text-extensions'
@@ -34,7 +35,7 @@ const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq:
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss }: {
+export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss, onCaret }: {
   label: string
   canvas?: boolean
   required: boolean
@@ -58,6 +59,8 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   /** The editor could not start: the field says so and cannot be saved. */
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
   fontCss?: string
+  /** The apps': their scroll follows the caret. The browser scrolls to it itself. */
+  onCaret?(caret: Caret | null): Promise<void>
   dom?: DOMProps
 }) {
   const element = useRef<HTMLDivElement>(null)
@@ -98,7 +101,8 @@ export default function RichText({ label, canvas, invalid, required, describedBy
     }
     if (created.getMarkdown() !== value) { created.destroy(); void onSource(); return }
     setEditor(created)
-    return () => created.destroy()
+    const unfollow = onCaret && followCaret(created, caret => { void onCaret(caret) })
+    return () => { unfollow?.(); created.destroy() }
   }, [])
 
   useEffect(() => {

@@ -144,7 +144,13 @@ const realtime = createRealtime(() => organizationId, {
     return () => { network.remove(); app.remove() }
   },
 })
-const live = createLive(realtime)
+const live = createLive(realtime, (fn) => {
+  const app = AppState.addEventListener('change', state => { if (state === 'active') fn() })
+  // Back online, the screen reads again rather than keeping the failure it met offline.
+  let was: boolean | undefined
+  const network = Network.addNetworkStateListener(state => { const now = reachable(state); if (now && was === false) fn(); was = now })
+  return () => { app.remove(); network.remove() }
+})
 const unread = createUnread(realtime, path => api(path), null)
 
 function pickedFile(file: { uri: string; name?: string | null; type?: string | null }) {
@@ -238,16 +244,7 @@ export const platform: Platform = {
       return () => { stopped = true; subscription.remove() }
     },
   },
-  subscribeRefresh(fn) {
-    const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
-    // Back online, the screen reads again rather than keeping the failure it met offline, as the browser's does.
-    let was: boolean | undefined
-    const network = Network.addNetworkStateListener(state => { const now = reachable(state); if (now && was === false) fn(); was = now })
-    const unlist = live.subscribeRefresh(fn)
-    // What happened while the connection was down was never announced.
-    const stop = realtime.subscribe(signal => { if (signal.kind === 'reconnect' && signal.epoch > 0) fn() })
-    return () => { subscription.remove(); network.remove(); unlist(); stop() }
-  },
+  subscribeRefresh: live.subscribeRefresh,
   subscribeConversation: live.subscribeConversation,
   async printItinerary(itinerary) {
     const when = itinerary.schedule.unit === 'nights'
@@ -290,7 +287,7 @@ export const platform: Platform = {
     const result = await WebBrowser.openAuthSessionAsync(url, redirect, { preferEphemeralSession: true })
     return result.type === 'success' ? result.url : undefined
   },
-  // The signed-out app shows its sign-in screen (app/_layout.tsx).
+  // The signed-out app shows its sign-in screen (app/_layout.tsx); its connection does not outlive the session.
   async ended() { realtime.scope(null, undefined) },
   // Another session or business starts its own stack: nothing the previous one had open, a sheet included, stays under it.
   async land(to) {

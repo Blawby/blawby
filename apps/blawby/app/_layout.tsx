@@ -9,8 +9,8 @@ import { reportExpoError } from '../src/error-report'
 import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
-// The browser's platform starts the arriving screens' code as it loads, ahead of the first draw.
-import '../src/platform'
+// The browser's platform also starts the arriving screens' code as it loads, ahead of the first draw.
+import { platform } from '../src/platform'
 import { useDashboardFonts } from '../src/fonts'
 import { usePushTap } from '../src/use-push-tap'
 import { isUnreachable } from '@blawby/dashboard/host'
@@ -56,6 +56,8 @@ export default function Layout() {
 function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean; dark: boolean; sessionId?: string; userId?: string }) {
   const scope = usePathname().split('/')[2]
   const documents = useMemo(() => createDocuments(() => api, () => reportExpoError), [scope, sessionId, userId])
+  // The connection ends with the session, and behind the update screen, which takes this stack away.
+  useEffect(() => signedIn ? () => { void platform.ended(buildLoginUrl()) } : undefined, [signedIn])
   // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.
   return <DashboardDocuments.Provider value={documents}><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>

@@ -423,7 +423,7 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
   // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
   // ordering by converting offset-free timestamps through the server's timezone.
   for (const message of messages) await mirrorMessage(db, env, mapping, message)
-  await publishConversationEvent(env, db, { conversationId: mapping.conversation_id, type: 'MESSAGE_CREATE' })
+  await publishConversationEvent(env, db, { conversationId: mapping.conversation_id, type: 'MESSAGE_CREATE', chat: true })
   // A booked conversation is the stay's conversation: its scheduled messages
   // follow the adopted conversation, and an open stay screen learns of the link.
   const stay = mapping.external_booking_id === null ? null : await queryFirst<{ id: string; version: number; product_id: string; location_id: string }>(db,

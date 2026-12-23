@@ -195,7 +195,7 @@ async function handleStatus(db: D1Database, env: ApiRecord, status: WhatsAppStat
     `, [errorText, new Date().toISOString(), delivery.id])
   }
 
-  if (delivery.conversation_id) await publishConversationEvent(env, db, { conversationId: delivery.conversation_id, type: 'MESSAGE_UPDATE' })
+  if (delivery.conversation_id) await publishConversationEvent(env, db, { conversationId: delivery.conversation_id, type: 'MESSAGE_UPDATE', chat: true })
 }
 
 export default defineHandler(async (event) => {

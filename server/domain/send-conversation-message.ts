@@ -65,7 +65,7 @@ type LocalMessage = GuestMessage | { channel: null; conversation: ConversationRo
 
 async function publishChatMessage(env: CloudflareEnv, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'location_id' | 'kind'>, type: 'MESSAGE_CREATE' | 'MESSAGE_UPDATE', message?: MessageRow) {
   try {
-    await publishConversationEvent(env, env.DB, { conversationId: conversation.id, conversation, type, message: message && { id: message.id, sequence: message.sequence } })
+    await publishConversationEvent(env, env.DB, { conversationId: conversation.id, conversation, type, chat: true, message: message && { id: message.id, sequence: message.sequence } })
   } catch (cause) {
     throw new HTTPError({
       statusCode: 503, message: 'The message was saved, but live updates failed. Retry with the same message key.',

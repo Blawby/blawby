@@ -959,9 +959,10 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const managed = await listOrganizationReviews(db, ORG)
     assert.equal(managed.find(review => review.id === 'channex:revealed')?.owner_reply, 'Thanks for visiting.')
     assert.equal(managed.find(review => review.id === 'channex:historical')?.author_name, 'Airbnb guest')
-    const publicReviews = () => loadPublicProductReviews(db, {
+    const productPage = () => loadPublicProductReviews(db, {
       organization: { id: ORG, vertical: 'lodging' }, product: { id: productId, kind: 'stay' }, location: null,
     } as PublicProductDetail)
+    const publicReviews = async () => (await productPage()).reviews
     assert.deepEqual(await publicReviews(), [])
     assert.deepEqual(await listOrganizationReviews(db, ORG, { publishedOnly: true }), [])
     const beforeVisibility = Number(await invalidations())
@@ -978,8 +979,11 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const publishedHistory = await listOrganizationReviews(db, ORG, { publishedOnly: true })
     assert.equal(publishedHistory.length, 100)
     assert.equal(publishedHistory.find(review => review.id === 'channex:historical')?.content, null)
+    // The home's rating counts every approved review, not the 50 its page lists.
+    const shown = await productPage()
+    assert.deepEqual([shown.reviews.length, shown.aggregate?.review_count], [50, 100])
     assert.equal((await publicReviews())[0]?.content, 'Edited review.')
-    const locationReviews = await readPublicLocationReviews(db, ORG, { id: 'location' } as Parameters<typeof readPublicLocationReviews>[2], false)
+    const locationReviews = await readPublicLocationReviews(db, ORG, 'location', false)
     assert.equal(locationReviews.reviews[0]?.content, 'Edited review.')
     await setReviewStatus(db, ORG, 'channex:revealed', 'rejected')
     assert.ok((await publicReviews()).every(({ id }) => id !== 'channex:revealed'))

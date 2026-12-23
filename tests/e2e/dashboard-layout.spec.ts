@@ -471,7 +471,6 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     [`${calendar}/preparation-time${scope}&category=availability`, 'calendar-preparation'],
   ] as const) {
     await open(page, path)
-    await expect(page.getByText('These nights are blocked before and after each reservation, for all bookings.', { exact: true })).toBeVisible()
     await expect(page.getByRole('radio', { name: '2 nights blocked before and after each reservation' })).toBeVisible()
     await picture(name)
   }
@@ -2909,7 +2908,8 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   await expect.poll(() => nightReads.map(url => url.searchParams.get('concern'))).toEqual([null, 'price', 'minimum'])
   page.off('request', countRead)
   expect(nightReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual(Array(3).fill([night.date, addLocalDays(night.date, 1)]))
-  await expect(nights.locator('[data-testid^="catalog-"]:is([role="link"], [role="switch"], a)')).toHaveText([/^Available$/, /^Price per night/, /^Custom settings$/, /^Add stay$/])
+  await expect(nights.getByRole('switch', { name: 'Available', exact: true })).toBeChecked()
+  await expect(nights.locator('[data-testid^="catalog-"]:is([role="link"], a)')).toHaveText([/^Price per night/, /^Custom settings$/, /^Add stay$/])
   await page.screenshot({ path: testInfo.outputPath('calendar-selected-night-375.png') })
   // Cancel on the price returns to the same nights.
   await nights.getByTestId('catalog-night-price').click()

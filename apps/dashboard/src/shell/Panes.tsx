@@ -369,7 +369,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
       <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: head?.compact_sheet ? 8 : 12 }]}>
         {stepBack ?? close}
-        {head?.title_to ? <Pressable {...titleLink(head.title_to, () => void host.openRoute({ to: head.title_to!, presentation: 'page' }).catch(report))} style={[wholeTitle, { minHeight: 40, justifyContent: 'center' }]}>{titleText}</Pressable>
+        {head?.title_to ? <Pressable {...titleLink(head.title_to, () => void host.openRoute({ to: head.title_to!, presentation: 'page' }).catch(report))} style={[wholeTitle, { minHeight: 40, flexDirection: 'row', alignItems: 'center' }]}>{titleText}</Pressable>
           : titleText}
       </View>
       {head?.header_actions?.length || commit

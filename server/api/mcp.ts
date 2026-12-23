@@ -17,7 +17,8 @@ import {
   type McpRequestContext,
 } from "@modelcontextprotocol/server";
 import { asMcpError, mcpFailure, MCP_ERROR, type JsonRpcId } from "~/server/utils/mcp-protocol";
-import { catalogFingerprint, catalogMeta } from "~/server/utils/mcp-catalog";
+import { catalogFingerprint } from "~/server/utils/mcp-catalog";
+import { listedMcpTools } from "~/server/utils/mcp-listing";
 import { executeMcpToolCall, mcpToolInputSchema, MCP_PUBLIC_TOOLS, MCP_TOOLS } from "~/server/utils/mcp-tools";
 import { isMcpRenderResponse } from "~/server/utils/mcp-render";
 import {
@@ -35,7 +36,8 @@ import { mcpFinancialApprovalErrorResult } from "~/server/utils/mcp-financial-ha
 import { mcpServerIdentity } from "~/server/utils/mcp-discovery";
 import { BLAWBY_BUG_REPORT_URL, BLAWBY_FEATURE_REQUEST_URL } from "~/shared/open-source";
 
-const TENANT_CATALOG_FINGERPRINT = catalogFingerprint(MCP_PUBLIC_TOOLS);
+const LISTED_TOOLS = new Map(listedMcpTools(MCP_PUBLIC_TOOLS).map(tool => [tool.name, tool]));
+const TENANT_CATALOG_FINGERPRINT = catalogFingerprint([...LISTED_TOOLS.values()]);
 
 // Preparing a schema walks all of it, so each is prepared once per isolate and shared by every request.
 const outputSchemas = new Map(MCP_PUBLIC_TOOLS.map(tool => [tool.name, fromJsonSchema<Record<string, unknown>>(tool.outputSchema as JsonSchemaType)]));
@@ -71,7 +73,7 @@ function resolveTenantToolMeta(toolName: string | null): McpToolMeta {
   return { domain: tool?.domain ?? null, isMutating: isMcpMutatingTool(tool) };
 }
 
-const mcpInstructions = (baseUrl: string) => `Manage the selected business. Read current state and preserve unrelated values. Read existing facts before asking questions. Ask only for missing required inputs needed for the requested action; leave unrelated optional settings unchanged. Never invent prices or booking details. Finish website changes and verify returned public URLs. When designing or improving a website: ensure high-impact hero imagery or video, proactively ask the owner for missing branding assets (logo, favicon, social card via set_media; colors and fonts via update_organization_settings), feature bookable offerings or places to stay directly on the homepage (product_grid) rather than bare location cards, include the host or founder's story and portrait on the about page, and add guest reviews (testimonial_grid) and FAQs (faq). Keep menu sections and order; experiences need bookings. Use revision and retry keys, and follow pagination. Publish or message only requested destinations. Payment reports are read-only; financial_action_required means the action remains incomplete. Report tool errors and partial outcomes plainly. Use only tools present in this client's catalog. A missing tool can mean the saved catalog needs refreshing or the selected business lacks access; do not invent a call or claim its action succeeded. Check the active business and permissions. When the client's catalog is stale, ask the user to refresh or reconnect Blawby in the client's connector settings; in ChatGPT, follow ${baseUrl}/docs/refresh-blawby-tools-in-chatgpt in a desktop browser. To report a Blawby bug or request a feature, do not email Blawby: give the user a prefilled ${BLAWBY_BUG_REPORT_URL} link (fields title, surface, site, what_happened, expected, tool_error) or ${BLAWBY_FEATURE_REQUEST_URL} link (title, need, today, site) to open. Issues are public; leave out guest names, contact details and payment data. Account, billing and private matters go to ${baseUrl}/help.`;
+const mcpInstructions = (baseUrl: string) => `Manage the selected business. Read current state and preserve unrelated values. Read existing facts before asking questions. Ask only for missing required inputs needed for the requested action; leave unrelated optional settings unchanged. Never invent prices or booking details. Finish website changes and verify returned public URLs. When designing or improving a website: ensure high-impact hero imagery or video, proactively ask the owner for missing branding assets (logo, favicon, social card via set_media; colors and fonts via update_organization_settings), feature bookable offerings or places to stay directly on the homepage (product_grid) rather than bare location cards, include the host or founder's story and portrait on the about page, and add guest reviews (testimonial_grid) and FAQs (faq). Keep menu sections and order; experiences need bookings. Use revision and retry keys, and follow pagination. Publish or message only requested destinations. Payment reports are read-only; financial_action_required means the action remains incomplete. Report tool errors and partial outcomes plainly. Use only tools present in this client's catalog. A missing tool can mean the saved catalog needs refreshing or the selected business lacks access; do not invent a call or claim its action succeeded. organization_id is an ID from list_organizations, never a name or URL; omit it to use the selected business. In tool inputs, ? marks an optional field, ?? an optional one that also takes null, and a field with no type shown is text; “As in” another tool means that tool’s field, so read that tool first. Check the active business and permissions. When the client's catalog is stale, ask the user to refresh or reconnect Blawby in the client's connector settings; in ChatGPT, follow ${baseUrl}/docs/refresh-blawby-tools-in-chatgpt in a desktop browser. To report a Blawby bug or request a feature, do not email Blawby: give the user a prefilled ${BLAWBY_BUG_REPORT_URL} link (fields title, surface, site, what_happened, expected, tool_error) or ${BLAWBY_FEATURE_REQUEST_URL} link (title, need, today, site) to open. Issues are public; leave out guest names, contact details and payment data. Account, billing and private matters go to ${baseUrl}/help.`;
 
 // H3's request context follows the SDK's original requestInfo into the factory.
 interface McpFactoryContext {
@@ -133,11 +135,6 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
       inputSchema: mcpToolInputSchema(event, toolDef, mcpUser),
       outputSchema: outputSchemas.get(toolDef.name)!,
       annotations: toolDef.annotations,
-      _meta: {
-        securitySchemes: toolDef.securitySchemes,
-        'blawby/toolInfo': { domain: toolDef.domain, minimumRole: toolDef.minimumRole, required_permissions: toolDef.requiredPermissions },
-        ...(toolDef.fileParams?.length ? { 'openai/fileParams': toolDef.fileParams } : {}),
-      },
     }, async (rawArgs) => {
     const { event, mcpUser, cfEnv, requestId } = factoryContextFrom(ctx);
     if (!mcpUser) throw new ProtocolError(MCP_ERROR.internal, "Missing authenticated MCP request context.");
@@ -247,10 +244,8 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     const organizationId = organizationIdHeader?.trim() || null;
     const organizationCtx = organizationId ? await getVisibleOrganizationContext(event, organizationId) : null;
 
-    const visibleSurfaceTools = MCP_PUBLIC_TOOLS;
-
     const entitlementKeys = organizationCtx
-      ? [...new Set(visibleSurfaceTools.map((t) => t.requiredEntitlement).filter(Boolean) as string[])]
+      ? [...new Set(MCP_PUBLIC_TOOLS.map((t) => t.requiredEntitlement).filter(Boolean) as string[])]
       : [];
     const activeEntitlements = organizationCtx
       ? await getActiveEntitlements(cfEnv, organizationCtx.organizationId, entitlementKeys)
@@ -260,12 +255,12 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     // before filtering rather than awaiting inside a sync predicate.
     const roleAllowsTool = new Map<string, boolean>()
     if (hasOrganizationIdParam && organizationId && organizationCtx) {
-      await Promise.all(visibleSurfaceTools.map(async (tool) => {
+      await Promise.all(MCP_PUBLIC_TOOLS.map(async (tool) => {
         roleAllowsTool.set(tool.name, await roleSatisfies(organizationCtx.organizationId, organizationCtx.role, tool.requiredPermissions ?? tool.minimumRole))
       }))
     }
 
-    const tools = visibleSurfaceTools.filter((tool) => {
+    const visibleTools = MCP_PUBLIC_TOOLS.filter((tool) => {
       // Without a organization_id, return all tools so AI clients (e.g. ChatGPT) can discover
       // the full capability set on first connection. A supplied but inaccessible
       // site must fail closed instead of receiving the unscoped catalog.
@@ -275,15 +270,10 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
       if (!roleAllowsTool.get(tool.name)) return false;
       if (tool.requiredEntitlement && !activeEntitlements.has(tool.requiredEntitlement)) return false;
       return true;
-    }).map((tool) => {
-      const baseTool = {
-        name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema, _meta: {
-          securitySchemes: tool.securitySchemes, "blawby/toolInfo": {
-            domain: tool.domain, minimumRole: tool.minimumRole, required_permissions: tool.requiredPermissions, }, ...(tool.fileParams?.length ? { "openai/fileParams": tool.fileParams } : {}), }, };
-      return { ...baseTool, outputSchema: tool.outputSchema, annotations: tool.annotations, securitySchemes: tool.securitySchemes };
     });
+    const tools = visibleTools.map(tool => LISTED_TOOLS.get(tool.name)!);
 
-    const domains = [...new Set(tools.map((tool) => tool._meta["blawby/toolInfo"].domain))];
+    const domains = [...new Set(visibleTools.map(tool => tool.domain))];
     await logMcpEvent(event, cfEnv, {
       organizationId: organizationCtx?.organizationId ?? null, userId: mcpUser.userId, requestId, method: "tools/list", arguments: { organization_id: organizationIdHeader },
       result: { count: tools.length, domains, instructions, tools: tools.map(tool => ({
@@ -297,7 +287,7 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     // Schema object; yarn mcp:catalog checks the catalog snapshot, not schema
     // validity. These loose records are not provably assignable to the SDK's
     // stricter Tool type.
-    return { tools, _meta: catalogMeta(MCP_PUBLIC_TOOLS) } as unknown as ListToolsResult;
+    return { tools, _meta: { 'blawby/catalogFingerprint': TENANT_CATALOG_FINGERPRINT } } as unknown as ListToolsResult;
   });
 
 

@@ -72,7 +72,7 @@ export function formQuestionsJsonSchema(mode: 'read' | 'write') {
   const id = { type: 'string', pattern: ID_PATTERN.source, maxLength: FORM_QUESTION_LIMITS.id }
   const choice = {
     type: 'object', additionalProperties: false,
-    properties: { id: { ...id, description: write ? 'Existing choice ID to keep. Omit for a new choice; one is assigned from its label.' : 'Stable choice ID.' }, label: { type: 'string', minLength: 1, maxLength: FORM_QUESTION_LIMITS.choiceLabel } },
+    properties: { id: { ...id, description: write ? 'Omit for a new one.' : 'Stable choice ID.' }, label: { type: 'string', minLength: 1, maxLength: FORM_QUESTION_LIMITS.choiceLabel } },
     required: write ? ['label'] : ['id', 'label'],
   }
   return {
@@ -83,7 +83,7 @@ export function formQuestionsJsonSchema(mode: 'read' | 'write') {
     items: {
       type: 'object', additionalProperties: false,
       properties: {
-        id: { ...id, description: write ? 'Existing question ID to keep. Omit for a new question; one is assigned from its label.' : 'Stable question ID; submissions answer by this ID.' },
+        id: { ...id, description: write ? 'Omit for a new one.' : 'Stable question ID; submissions answer by this ID.' },
         label: { type: 'string', minLength: 1, maxLength: FORM_QUESTION_LIMITS.label },
         type: { type: 'string', enum: [...FORM_QUESTION_TYPES] },
         required: { type: 'boolean' },
@@ -244,7 +244,7 @@ export function formAnswerSnapshotsJsonSchema() {
 export function formAnswerInputJsonSchema() {
   return {
     type: 'array', maxItems: FORM_QUESTION_LIMITS.questions,
-    description: 'Answers to the configured questions by question ID: text for short_text/long_text, a choice ID for single_choice, choice IDs for multiple_choice, true or false for yes_no. Required questions must be answered.',
+    description: 'By question ID: text, a choice ID, choice IDs, or true/false for yes_no. Required questions must be answered.',
     items: {
       type: 'object', additionalProperties: false,
       properties: { question_id: { type: 'string' }, value: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }, { type: 'boolean' }] } },

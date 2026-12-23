@@ -319,7 +319,7 @@ export interface ReorderCollectionsInput {
   expected_collection_ids?: string[]
 }
 
-export type ReconcileProductInput = CreateProductInput & { product_id?: string }
+
 
 /**
  * The public surfaces a catalog reaches guests through.

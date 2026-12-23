@@ -6,13 +6,18 @@ import { fileURLToPath } from 'node:url'
 
 register('../tests/unit/support/alias-hooks.mjs', import.meta.url)
 
+const LISTED_BYTES_LIMIT = 240_000
+const CODEX_NOTES_LIMIT = 5_000
+
 const [
   { catalogFingerprint },
+  { listedMcpTools },
   { MCP_PUBLIC_TOOLS, MCP_TOOLS },
   { MCP_PROMPTS, renderMcpPrompt, referencedMcpTools },
   { mcpDocumentationToolContract, mcpDocumentationFingerprint },
 ] = await Promise.all([
   import('../server/utils/mcp-catalog.ts'),
+  import('../server/utils/mcp-listing.ts'),
   import('../server/utils/mcp-tools/index.ts'),
   import('../server/utils/mcp-prompts.ts'),
   import('../server/utils/mcp-documentation.ts'),
@@ -55,7 +60,7 @@ export function promptSnapshots(tools, previousTools = []) {
 export function catalogSnapshot(tools, previous) {
   return {
     surface: 'tenant',
-    fingerprint: catalogFingerprint(tools),
+    fingerprint: catalogFingerprint(listedMcpTools(tools)),
     documentationFingerprint: mcpDocumentationFingerprint(tools),
     tools: tools.map(mcpDocumentationToolContract).sort((a, b) => a.name.localeCompare(b.name)),
     prompts: promptSnapshots(tools, previous?.tools),
@@ -82,7 +87,7 @@ async function main() {
   }
 
   const generated = catalogSnapshot(MCP_PUBLIC_TOOLS, previous)
-  if (generated.fingerprint !== catalogFingerprint([...MCP_PUBLIC_TOOLS].reverse())) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
+  if (generated.fingerprint !== catalogFingerprint(listedMcpTools([...MCP_PUBLIC_TOOLS].reverse()))) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
 
   if (mode === '--write') {
     if (!failures.length) {
@@ -97,7 +102,14 @@ async function main() {
   }
 
   if (failures.length) throw new Error(`MCP tool catalog check failed:\n${failures.map(failure => `- ${failure}`).join('\n')}`)
-  console.log('MCP tool catalog check passed.')
+  const listed = listedMcpTools(MCP_PUBLIC_TOOLS)
+  const listBytes = Buffer.byteLength(JSON.stringify(listed))
+  // Claude's directory takes 250 KB for the tool list and the listing text together.
+  if (listBytes > LISTED_BYTES_LIMIT) throw new Error(`MCP tool list is ${listBytes} bytes, over ${LISTED_BYTES_LIMIT}; Claude's directory takes 250 KB with the listing text.`)
+  // Codex deletes every note of a tool whose inputs are longer; only create_product cannot fit.
+  const unnoted = listed.filter(tool => tool.name !== 'create_product' && Buffer.byteLength(JSON.stringify(tool.inputSchema)) > CODEX_NOTES_LIMIT).map(tool => tool.name)
+  if (unnoted.length) throw new Error(`MCP tool inputs over ${CODEX_NOTES_LIMIT} bytes lose every note in Codex: ${unnoted.join(', ')}`)
+  console.log(`MCP tool catalog check passed. ${MCP_PUBLIC_TOOLS.length} tools, ${Math.round(listBytes / 1000)} KB listed.`)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

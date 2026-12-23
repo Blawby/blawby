@@ -53,9 +53,3 @@ export function catalogFingerprint(tools: McpCatalogToolSnapshot[]) {
   const digest = createHash('sha256').update(serializeCatalogSnapshot(tools)).digest('hex')
   return `sha256:${digest}`
 }
-
-export function catalogMeta(tools: McpCatalogToolSnapshot[]) {
-  return {
-    'blawby/catalogFingerprint': catalogFingerprint(tools),
-  }
-}

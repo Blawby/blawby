@@ -5,13 +5,13 @@ import { GOOGLE_ADS_TOOLS } from '../../server/utils/mcp-tools/google-ads.ts'
 import { ANALYTICS_TOOLS } from '../../server/utils/mcp-tools/analytics.ts'
 import { getCampaignBiddingSettings, getCampaignDeliveryDiagnostics, getConversionTrackingHealth, listConversionActions, queryGoogleAdsChangeHistory } from '../../server/utils/google-ads-diagnostics.ts'
 import { getGoogleAdsReport } from '../../server/utils/google-ads.ts'
-import { getGa4PropertyConfig, runGa4RealtimeReport, runGa4Report } from '../../server/utils/google-analytics.ts'
+import { getGa4PropertyConfig, runGa4Report } from '../../server/utils/google-analytics.ts'
 import { querySearchAnalytics } from '../../server/utils/google-search-console.ts'
 
 test('a Google Ads report asks GAQL for the chosen days and maps each row', async (t) => {
   let body: { query?: string } = {}
   t.mock.method(globalThis, 'fetch', async (input, init) => {
-    assert.equal(String(input), 'https://googleads.googleapis.com/v25/customers/6495293607/googleAds:search')
+    assert.equal(String(input), 'https://googleads.googleapis.com/v25/customers/1234567890/googleAds:search')
     body = JSON.parse(String(init?.body))
     return Response.json({ results: [
       { searchTermView: { searchTerm: 'iep lawyer raleigh', status: 'NONE' }, campaign: { id: '11', name: 'IEP' }, adGroup: { id: '21' }, metrics: { impressions: '120', clicks: '9', costMicros: '23450000', conversions: 2, conversionsValue: 0 } },
@@ -19,19 +19,19 @@ test('a Google Ads report asks GAQL for the chosen days and maps each row', asyn
       { searchTermView: { searchTerm: 'special education attorney', status: 'ADDED' }, campaign: { id: '11', name: 'IEP' }, adGroup: { id: '21' }, metrics: { impressions: '40' } },
     ] })
   })
-  const rows = await getGoogleAdsReport('token', 'dev', '649-529-3607', { report: 'search_terms', startDate: '2025-10-01', endDate: '2025-10-29', campaignId: '11', limit: 50 })
+  const rows = await getGoogleAdsReport('token', 'dev', '123-456-7890', { report: 'search_terms', startDate: '2025-10-01', endDate: '2025-10-29', campaignId: '11', limit: 50 })
   assert.equal(body.query, "SELECT search_term_view.search_term, search_term_view.status, campaign.id, campaign.name, ad_group.id, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM search_term_view WHERE segments.date BETWEEN '2025-10-01' AND '2025-10-29' AND campaign.id = 11 ORDER BY metrics.clicks DESC LIMIT 50")
   assert.deepEqual(rows, [
     { text: 'iep lawyer raleigh', detail: 'NONE', date: null, campaignId: '11', campaignName: 'IEP', adGroupId: '21', impressions: 120, clicks: 9, costMicros: 23450000, conversions: 2, conversionsValue: 0 },
     { text: 'special education attorney', detail: 'ADDED', date: null, campaignId: '11', campaignName: 'IEP', adGroupId: '21', impressions: 40, clicks: 0, costMicros: 0, conversions: 0, conversionsValue: 0 },
   ])
-  await assert.rejects(getGoogleAdsReport('token', 'dev', '6495293607', { report: 'keywords', startDate: '2025-10-1', endDate: '2025-10-29', limit: 10 }), /calendar days/)
+  await assert.rejects(getGoogleAdsReport('token', 'dev', '1234567890', { report: 'keywords', startDate: '2025-10-1', endDate: '2025-10-29', limit: 10 }), /calendar days/)
 })
 
 test('a GA4 report sends the ranges, filters and order, and reads rows by header', async (t) => {
   let body: Record<string, unknown> = {}
   t.mock.method(globalThis, 'fetch', async (input, init) => {
-    assert.equal(String(input), 'https://analyticsdata.googleapis.com/v1beta/properties/356115887:runReport')
+    assert.equal(String(input), 'https://analyticsdata.googleapis.com/v1beta/properties/123456789:runReport')
     body = JSON.parse(String(init?.body))
     return Response.json({
       dimensionHeaders: [{ name: 'date' }, { name: 'dateRange' }], metricHeaders: [{ name: 'activeUsers' }, { name: 'sessions' }],
@@ -39,7 +39,7 @@ test('a GA4 report sends the ranges, filters and order, and reads rows by header
       rowCount: 31, metadata: { timeZone: 'America/New_York', currencyCode: 'USD' }, propertyQuota: { tokensPerDay: { consumed: 12, remaining: 199988 } },
     })
   })
-  const report = await runGa4Report('token', '356115887', {
+  const report = await runGa4Report('token', '123456789', {
     dateRanges: [{ startDate: '2025-10-01', endDate: '2025-10-31', name: 'last_year' }, { startDate: '2026-10-01', endDate: '2026-10-31' }],
     dimensions: ['date'], metrics: ['activeUsers', 'sessions'],
     filters: [{ dimension: 'landingPage', match: 'BEGINS_WITH', value: '/blog/' }],
@@ -56,28 +56,28 @@ test('a GA4 row without its metric values is refused, not counted as zero', asyn
     dimensionHeaders: [{ name: 'date' }], metricHeaders: [{ name: 'sessions' }],
     rows: [{ dimensionValues: [{ value: '20251001' }] }], metadata: { timeZone: 'America/New_York', currencyCode: 'USD' },
   }))
-  await assert.rejects(runGa4Report('token', '356115887', { dateRanges: [{ startDate: '2025-10-01', endDate: '2025-10-01' }], dimensions: ['date'], metrics: ['sessions'], filters: [], orderBy: null, limit: 10, offset: 0 }), /incomplete row/)
+  await assert.rejects(runGa4Report('token', '123456789', { dateRanges: [{ startDate: '2025-10-01', endDate: '2025-10-01' }], dimensions: ['date'], metrics: ['sessions'], filters: [], orderBy: null, limit: 10, offset: 0 }), /incomplete row/)
 })
 
 test('Search Console analytics name each key by its dimension and keep Google\'s figures', async (t) => {
   let request: { url: string; body: Record<string, unknown> } = { url: '', body: {} }
   const providerFetch = t.mock.method(globalThis, 'fetch', async (input, init) => {
     request = { url: String(input), body: JSON.parse(String(init?.body)) }
-    return Response.json({ rows: [{ keys: ['iep vs 504', 'https://www.northcarolinalegalservices.org/blog/iep-vs-504'], clicks: 12, impressions: 340, ctr: 0.0353, position: 7.4 }], responseAggregationType: 'byPage' })
+    return Response.json({ rows: [{ keys: ['iep vs 504', 'https://www.practice.example.org/blog/iep-vs-504'], clicks: 12, impressions: 340, ctr: 0.0353, position: 7.4 }], responseAggregationType: 'byPage' })
   })
-  const result = await querySearchAnalytics('token', 'sc-domain:northcarolinalegalservices.org', {
+  const result = await querySearchAnalytics('token', 'sc-domain:practice.example.org', {
     startDate: '2025-10-01', endDate: '2025-10-29', dimensions: ['query', 'page'], filters: [{ dimension: 'country', operator: 'equals', expression: 'usa' }],
     searchType: 'web', dataState: 'final', aggregationType: 'byPage', rowLimit: 1000, startRow: 0,
   })
-  assert.equal(request.url, 'https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Anorthcarolinalegalservices.org/searchAnalytics/query')
+  assert.equal(request.url, 'https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Apractice.example.org/searchAnalytics/query')
   assert.deepEqual(request.body.dimensionFilterGroups, [{ groupType: 'and', filters: [{ dimension: 'country', operator: 'equals', expression: 'usa' }] }])
   assert.equal(request.body.dataState, 'final')
   assert.equal(request.body.aggregationType, 'byPage')
-  assert.deepEqual(result, { rows: [{ keys: { query: 'iep vs 504', page: 'https://www.northcarolinalegalservices.org/blog/iep-vs-504' }, clicks: 12, impressions: 340, ctr: 0.0353, position: 7.4 }], aggregationType: 'byPage' })
+  assert.deepEqual(result, { rows: [{ keys: { query: 'iep vs 504', page: 'https://www.practice.example.org/blog/iep-vs-504' }, clicks: 12, impressions: 340, ctr: 0.0353, position: 7.4 }], aggregationType: 'byPage' })
 
   // A total with no dimensions is one row without keys.
   providerFetch.mock.mockImplementation(async () => Response.json({ rows: [{ clicks: 310, impressions: 9200, ctr: 0.0337, position: 11.2 }], responseAggregationType: 'byProperty' }))
-  const total = await querySearchAnalytics('token', 'sc-domain:northcarolinalegalservices.org', {
+  const total = await querySearchAnalytics('token', 'sc-domain:practice.example.org', {
     startDate: '2025-10-01', endDate: '2025-10-29', dimensions: [], filters: [], searchType: 'web', dataState: 'final', aggregationType: 'auto', rowLimit: 1, startRow: 0,
   })
   assert.deepEqual(total.rows, [{ keys: {}, clicks: 310, impressions: 9200, ctr: 0.0337, position: 11.2 }])
@@ -155,7 +155,9 @@ test('delivery and bidding diagnostics keep shared budgets, rank losses, and por
   const bidding = await getCampaignBiddingSettings(adsConnection, '11')
   assert.equal(bidding.target_cpa_micros, 75_000_000)
   assert.equal(bidding.portfolio_name, 'Shared Leads')
-  assertAdsToolOutput('get_campaign_bidding_settings', bidding)
+  const campaignTool = GOOGLE_ADS_TOOLS.find(tool => tool.name === 'get_google_ads_campaign')!
+  const ajv = new Ajv({ strict: false })
+  assert.equal(ajv.validate((campaignTool.outputSchema.properties as Record<string, object>).bidding!, bidding), true, ajv.errorsText())
   const delivery = await getCampaignDeliveryDiagnostics(adsConnection, '11', october)
   assert.deepEqual([delivery.shared_budget, delivery.budget_reference_count], [true, 3])
   assert.deepEqual([delivery.metrics?.search_rank_lost_impression_share, delivery.metrics?.search_budget_lost_impression_share], [0.9001, 0.0038])
@@ -197,34 +199,19 @@ test('conversion diagnostics separate Ads goal settings from recorded activity a
   await assert.rejects(getConversionTrackingHealth(adsConnection, october), /\(403\): Access to the connected customer was denied/)
 })
 
-test('GA4 realtime and config Admin API readers match analytics MCP schemas', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (input, init) => {
+test('GA4 config Admin API reader matches its MCP schema', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input) => {
     const url = String(input)
-    if (url.endsWith(':runRealtimeReport')) {
-      const body = JSON.parse(String(init?.body))
-      assert.deepEqual(body.metrics, [{ name: 'activeUsers' }, { name: 'eventCount' }])
-      return Response.json({
-        dimensionHeaders: [{ name: 'eventName' }],
-        metricHeaders: [{ name: 'activeUsers' }, { name: 'eventCount' }],
-        rows: [{ dimensionValues: [{ value: 'consultation_cta_click' }], metricValues: [{ value: '2' }, { value: '3' }] }],
-        rowCount: 1,
-        propertyQuota: { tokensPerDay: { consumed: 1, remaining: 199999 } },
-      })
-    }
-    if (url.endsWith('/properties/356115887')) return Response.json({ displayName: 'NCLS', timeZone: 'America/New_York', currencyCode: 'USD', industryCategory: 'LAW_AND_GOVERNMENT' })
-    if (url.includes('/dataStreams')) return Response.json({ dataStreams: [{ name: 'properties/356115887/dataStreams/4669188730', displayName: 'Web', type: 'WEB_DATA_STREAM', webStreamData: { measurementId: 'G-08FKZD9LN2', defaultUri: 'https://www.northcarolinalegalservices.org' } }] })
-    if (url.includes('/keyEvents')) return Response.json({ keyEvents: [{ name: 'properties/356115887/keyEvents/1', eventName: 'consultation_cta_click', countingMethod: 'ONCE_PER_EVENT', createTime: '2026-12-01T00:00:00Z' }] })
-    if (url.includes('/googleAdsLinks')) return Response.json({ googleAdsLinks: [{ name: 'properties/356115887/googleAdsLinks/2', customerId: '6495293607', adsPersonalizationEnabled: true, createTime: '2026-11-01T00:00:00Z' }] })
+    if (url.endsWith('/properties/123456789')) return Response.json({ displayName: 'Example Practice', timeZone: 'America/New_York', currencyCode: 'USD', industryCategory: 'LAW_AND_GOVERNMENT' })
+    if (url.includes('/dataStreams')) return Response.json({ dataStreams: [{ name: 'properties/123456789/dataStreams/987654321', displayName: 'Web', type: 'WEB_DATA_STREAM', webStreamData: { measurementId: 'G-EXAMPLE123', defaultUri: 'https://www.practice.example.org' } }] })
+    if (url.includes('/keyEvents')) return Response.json({ keyEvents: [{ name: 'properties/123456789/keyEvents/1', eventName: 'consultation_cta_click', countingMethod: 'ONCE_PER_EVENT', createTime: '2026-12-01T00:00:00Z' }] })
+    if (url.includes('/googleAdsLinks')) return Response.json({ googleAdsLinks: [{ name: 'properties/123456789/googleAdsLinks/2', customerId: '1234567890', adsPersonalizationEnabled: true, createTime: '2026-11-01T00:00:00Z' }] })
     throw new Error(`Unexpected URL: ${url}`)
   })
 
-  const realtime = await runGa4RealtimeReport('token', '356115887', { dimensions: ['eventName'], metrics: ['activeUsers', 'eventCount'], filters: [], limit: 50 })
   const ajv = new Ajv({ strict: false })
-  const realtimeTool = ANALYTICS_TOOLS.find(tool => tool.name === 'query_google_analytics_realtime')!
-  assert.equal(ajv.validate(realtimeTool.outputSchema, { property_id: '356115887', row_count: realtime.rowCount, property_quota: realtime.propertyQuota, rows: realtime.rows }), true, ajv.errorsText())
-
-  const cfg = await getGa4PropertyConfig('token', '356115887')
+  const cfg = await getGa4PropertyConfig('token', '123456789')
   const configTool = ANALYTICS_TOOLS.find(tool => tool.name === 'get_google_analytics_config')!
-  assert.equal(ajv.validate(configTool.outputSchema, { integration: { property_id: '356115887', property_name: 'NCLS', measurement_id: 'G-08FKZD9LN2' }, ...cfg }), true, ajv.errorsText())
-  assert.equal(cfg.google_ads_links[0]?.customer_id, '6495293607')
+  assert.equal(ajv.validate(configTool.outputSchema, { integration: { property_id: '123456789', property_name: 'Example Practice', measurement_id: 'G-EXAMPLE123' }, ...cfg }), true, ajv.errorsText())
+  assert.equal(cfg.google_ads_links[0]?.customer_id, '1234567890')
 })

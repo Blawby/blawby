@@ -30,18 +30,18 @@ const outputJobSchema = {
 }
 
 export const CAREERS_TOOLS: McpToolDefinition[] = [
-  organizationTool({ name: 'list_career_jobs', domain: 'careers', minimumRole: 'admin', description: 'List this organization’s career listings, including drafts and closed jobs.',
+  organizationTool({ name: 'list_career_jobs', domain: 'careers', minimumRole: 'admin', description: 'List career listings, drafts and closed ones included.',
     inputSchema: {}, required: [], outputSchema: { type: 'object', properties: { success: { const: true }, jobs: { type: 'array', items: outputJobSchema } }, required: ['success', 'jobs'] } }),
-  organizationTool({ name: 'get_career_job', domain: 'careers', minimumRole: 'admin', description: 'Read one career listing by its organization-scoped job ID.',
+  organizationTool({ name: 'get_career_job', domain: 'careers', minimumRole: 'admin', description: 'Read a career listing.',
     inputSchema: { job_id: { type: 'string', minLength: 1 } }, required: ['job_id'],
     outputSchema: { type: 'object', properties: { success: { const: true }, job: outputJobSchema, public_path: { type: ['string', 'null'] } }, required: ['success', 'job', 'public_path'] } }),
-  organizationTool({ name: 'create_career_job', domain: 'careers', minimumRole: 'admin', description: 'Create a draft career listing for this organization.',
+  organizationTool({ name: 'create_career_job', domain: 'careers', minimumRole: 'admin', description: 'Create a draft career listing.',
     inputSchema: { job: jobSchema }, required: ['job'],
     outputSchema: { type: 'object', properties: { success: { const: true }, job: outputJobSchema }, required: ['success', 'job'] } }),
-  organizationTool({ name: 'update_career_job', domain: 'careers', minimumRole: 'admin', description: 'Update a listing using its last-read updated_at value. Reload after a conflict.',
+  organizationTool({ name: 'update_career_job', domain: 'careers', minimumRole: 'admin', description: 'Edit a career listing.',
     inputSchema: { job_id: { type: 'string', minLength: 1 }, updated_at: { type: 'string', minLength: 1 }, job: jobSchema }, required: ['job_id', 'updated_at', 'job'],
     outputSchema: { type: 'object', properties: { success: { const: true }, job: outputJobSchema }, required: ['success', 'job'] } }),
-  organizationTool({ name: 'set_career_job_status', domain: 'careers', minimumRole: 'admin', description: 'Publish, close, or reopen a career listing using its last-read updated_at value.',
+  organizationTool({ name: 'set_career_job_status', domain: 'careers', minimumRole: 'admin', description: 'Publish, close or reopen a career listing.',
     inputSchema: { job_id: { type: 'string', minLength: 1 }, updated_at: { type: 'string', minLength: 1 }, status: { type: 'string', enum: ['published', 'closed'] } }, required: ['job_id', 'updated_at', 'status'],
     outputSchema: { type: 'object', properties: { success: { const: true }, job: outputJobSchema }, required: ['success', 'job'] } }),
 ]

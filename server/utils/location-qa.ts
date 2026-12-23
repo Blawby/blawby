@@ -418,7 +418,6 @@ export async function reorderQa(
   return { updated: changed.length }
 }
 
-export const listLocationQa = (db: DbClient, organizationId: string, locationId: string) => listQa(db, organizationId, locationId)
 
 export function createLocationQa(
   db: DbClient,

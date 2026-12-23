@@ -26,14 +26,14 @@ import type { ConversationRow } from '~/server/domain/conversations'
 import { BOOKING_STATUSES, isBookingComplete, type BookingStatus } from '~/shared/bookings'
 import { formAnswerInputJsonSchema, formAnswerSnapshotsJsonSchema, formAnswerSnapshotsSchema } from '~/shared/form-questions'
 
-const key = { type: 'string', minLength: 1, maxLength: 200, description: 'Caller-supplied durable idempotency key. Reuse only for the identical operation.' }
-const version = { type: 'integer', minimum: 1, description: 'The booking version from get_product_booking. A stale version is refused.' }
-const bookingId = { type: 'string', description: 'Booking ID returned by list_product_bookings or create_product_booking. Distinct from conversation_id, which identifies the inbox conversation.' }
+const key = { type: 'string', minLength: 1, maxLength: 200, description: 'Reuse only to retry the identical call.' }
+const version = { type: 'integer', minimum: 1, description: 'From get_product_booking.' }
+const bookingId = { type: 'string', description: 'From list_product_bookings; not conversation_id.' }
 const text = { type: 'string', minLength: 1 }
 const nullableText = { type: ['string', 'null'] }
 const guest = { type: 'object', properties: { name: text, email: text, phone: nullableText }, required: ['name', 'email'] }
 const answersInput = formAnswerInputJsonSchema()
-const questionsRevision = { type: 'string', description: 'The questions_revision the answers were collected against. Required with answers; a changed revision returns questions_changed with the current questions.' }
+const questionsRevision = { type: 'string', description: 'Required with answers.' }
 const productKind = { type: 'string', enum: [...PRODUCT_KINDS], description: 'What was booked: an experience, legal consultation, restaurant table or place to stay.' }
 /** A session booked with a deposit (#2179): its whole price, what was paid online and recorded, and the rest owed at the session. */
 const sessionBalanceOutput = { type: ['object', 'null'], description: 'Null unless the booking was paid by a deposit and the member can read payments. Record what the guest pays at the session with record_stay_payment.', properties: {
@@ -70,34 +70,34 @@ const unpaidBooking = { type: 'object', properties: {
 }, required: ['booking_id', 'unit', 'conversation_id', 'guest_name', 'product_id', 'product_kind', 'product_name', 'location_id', 'location_title', 'currency', 'owed_minor', 'owed_since', 'items'] }
 
 export const BOOKINGS_TOOLS: McpToolDefinition[] = [
-  organizationTool({ name: 'create_product_session', domain: 'bookings', minimumRole: 'member', description: 'Add a dated time at a location for an existing bookable offering using its actual start and end. Online offerings take no dated sessions: they are booked in their provider\'s working hours. A restaurant\'s tables take none either: they are seated through their location\'s opening hours.',
+  organizationTool({ name: 'create_product_session', domain: 'bookings', minimumRole: 'member', description: 'Add a dated session at a location to a bookable offering. Not for tables, which follow opening hours, or online offerings, which follow their provider’s hours.',
     inputSchema: { product_id: text, location_id: { ...text, description: 'Session location.' }, starts_at: { type: 'string', format: 'date-time' }, ends_at: { type: 'string', format: 'date-time' }, capacity: { type: ['integer', 'null'], minimum: 0 }, idempotency_key: key }, required: ['product_id', 'location_id', 'starts_at', 'ends_at', 'idempotency_key'],
     outputSchema: { type: 'object', properties: { sessions: { type: 'array', items: session, minItems: 1 } }, required: ['sessions'] },
   }),
-  organizationTool({ name: 'update_product_session', domain: 'bookings', minimumRole: 'member', description: 'Edit one session’s time, capacity or state using its current timestamp. Committed bookings or checkout holds prevent time or state changes; use the guest booking-change workflow. A restaurant table\'s seatings are not edited one by one: change its location\'s hours, special hours or closures.',
-    inputSchema: { anyOf: [{ required: ['starts_at'] }, { required: ['ends_at'] }, { required: ['capacity'] }, { required: ['status'] }], product_id: text, product_session_id: text, updated_at: { ...nullableText, description: 'Session updated_at from list_product_booking_sessions, or null for a recurring time with no saved change or booking.' }, starts_at: { type: 'string', format: 'date-time' }, ends_at: { type: 'string', format: 'date-time' }, capacity: { type: ['integer', 'null'], minimum: 0 }, status: { type: 'string', enum: ['scheduled', 'cancelled'] } }, required: ['product_id', 'product_session_id', 'updated_at'],
+  organizationTool({ name: 'update_product_session', domain: 'bookings', minimumRole: 'member', description: 'Change one session’s time, places or status. Its time can’t change once booked; use request_product_booking_change. Table seatings follow the location’s hours.',
+    inputSchema: { anyOf: [{ required: ['starts_at'] }, { required: ['ends_at'] }, { required: ['capacity'] }, { required: ['status'] }], product_id: text, product_session_id: text, updated_at: { ...nullableText, description: 'From list_product_booking_sessions; null for a recurring time with no change or booking.' }, starts_at: { type: 'string', format: 'date-time' }, ends_at: { type: 'string', format: 'date-time' }, capacity: { type: ['integer', 'null'], minimum: 0 }, status: { type: 'string', enum: ['scheduled', 'cancelled'] } }, required: ['product_id', 'product_session_id', 'updated_at'],
     outputSchema: { type: 'object', properties: { session }, required: ['session'] },
   }),
 
-  organizationTool({ name: 'list_product_booking_sessions', outputSchema: { type: 'object', properties: { sessions: { type: 'array', items: session }, page_info: pageInfoObject }, required: ['sessions', 'page_info'] }, domain: 'bookings', minimumRole: 'member', description: 'Read scheduled times and remaining places for a product, including shared calendar conflicts. Choose a returned session ID to create or change a booking.',
+  organizationTool({ name: 'list_product_booking_sessions', outputSchema: { type: 'object', properties: { sessions: { type: 'array', items: session }, page_info: pageInfoObject }, required: ['sessions', 'page_info'] }, domain: 'bookings', minimumRole: 'member', description: 'List an offering’s bookable times and remaining places. Their session IDs are used to book or move a booking.',
     inputSchema: { product_id: { type: 'string' }, from: { type: 'string', description: 'Inclusive ISO UTC instant.' }, to: { type: 'string', description: 'Exclusive ISO UTC instant.' }, ...paginationInputSchema }, required: ['product_id', 'from', 'to'],
   }),
-  organizationTool({ name: 'list_product_bookings', outputSchema: { type: 'object', properties: { bookings: { type: 'array', items: booking }, page_info: pageInfoObject }, required: ['bookings', 'page_info'] }, domain: 'bookings', minimumRole: 'member', description: 'Read bookings for tables, experiences, legal consultations and stays. Use get_product_booking for guest contact details and booking_id plus version to make changes.',
-    inputSchema: { unit: { type: 'string', enum: ['slot', 'nights'] }, assigned_member_id: {type: 'string'}, location_id: { type: ['string', 'null'] }, product_id: { type: 'string' }, status: { type: 'string', enum: ['pending', 'confirmed', 'completed', 'cancelled'] }, q: { type: 'string', minLength: 1, maxLength: 200, description: 'Find bookings across all dates: every word must appear, ignoring case and accents, in the guest’s name, email or phone, the confirmation code or channel reference, or the home or offering name.' }, from: { type: 'string', description: 'Inclusive session start instant.' }, to: { type: 'string', description: 'Exclusive session start instant.' }, ...paginationInputSchema },
+  organizationTool({ name: 'list_product_bookings', outputSchema: { type: 'object', properties: { bookings: { type: 'array', items: booking }, page_info: pageInfoObject }, required: ['bookings', 'page_info'] }, domain: 'bookings', minimumRole: 'member', description: 'List bookings and stays with their IDs and versions. Guest contact details are in get_product_booking.',
+    inputSchema: { unit: { type: 'string', enum: ['slot', 'nights'] }, assigned_member_id: {type: 'string'}, location_id: { type: ['string', 'null'] }, product_id: { type: 'string' }, status: { type: 'string', enum: ['pending', 'confirmed', 'completed', 'cancelled'] }, q: { type: 'string', minLength: 1, maxLength: 200, description: 'All dates; every word must match the guest, code or offering.' }, from: { type: 'string', description: 'Inclusive session start instant.' }, to: { type: 'string', description: 'Exclusive session start instant.' }, ...paginationInputSchema },
   }),
   organizationTool({ name: 'create_product_booking', outputSchema: { type: 'object', anyOf: [
     { type: 'object', properties: { success: { const: true }, booking_id: text, conversation_id: text, status: { type: 'string', enum: [...BOOKING_STATUSES] }, replayed: { type: 'boolean' }, http_status: { type: 'integer', minimum: 200, maximum: 299 } }, required: ['success', 'booking_id', 'conversation_id', 'status', 'http_status'] },
     { ...nightBookingReceipt, properties: { ...nightBookingReceipt.properties, success: { const: true } }, required: [...nightBookingReceipt.required, 'success'] },
-  ] }, domain: 'bookings', minimumRole: 'member', description: 'Book a guest in a timed offering or record a direct stay. Use an available session ID for a table, experience or legal consultation; for a stay give the arrival and departure dates, guests and the amount due to the host: its total, or for a stay of 28 nights or more its monthly rent (monthly_rate_minor), due on the 1st with part months prorated. Reuse the same key for the same request. Timed bookings that require online payment need an approved dashboard checkout.',
+  ] }, domain: 'bookings', minimumRole: 'member', description: 'Book a guest into a session (session ID from list_product_booking_sessions) or record a direct stay with its dates, guests, and total or, from 28 nights, monthly rent. A booking that must be paid online needs the dashboard.',
     inputSchema: {
       ...nightBookingFields,
-      guest_email: { type: 'string', format: 'email', maxLength: 254, description: 'The guest\'s own email address. Required for a timed booking. A stay may leave it out when the guest gave none: the guest cannot be messaged until it is added with update_product_booking. Never use a placeholder or made-up address.' },
-      product_id: { type: 'string', description: 'Offering or home ID from list_products.' }, product_session_id: { type: 'string', description: 'Available time from list_product_booking_sessions.' }, product_variant_id: text,
+      guest_email: { type: 'string', format: 'email', maxLength: 254, description: 'Their real address, never a placeholder. Sessions need it; a stay may omit it, but then they can’t be messaged.' },
+      product_id: { type: 'string', description: 'Offering or home ID from list_products.' }, product_session_id: { type: 'string', description: 'From list_product_booking_sessions.' }, product_variant_id: text,
       party_size: { type: 'integer', minimum: 1, maximum: 99 }, notes: { type: 'string', maxLength: 1000 },
-      answers: answersInput, questions_revision: questionsRevision, locale: { type: 'string', description: 'Guest confirmation language code; defaults to the website language.' },
-      idempotency_key: key, source: { type: 'string', minLength: 1, maxLength: 100, description: 'Provenance for timed bookings, such as operator or external scheduler.' },
-      external_reference: { type: 'string', maxLength: 200 }, guest_acknowledgement: { type: 'boolean', description: 'Explicit choice to send the timed booking confirmation.' },
-      overbooking: { type: 'boolean', description: 'Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.' },
+      answers: answersInput, questions_revision: questionsRevision, locale: { type: 'string', description: 'Confirmation language; defaults to the website’s.' },
+      idempotency_key: key, source: { type: 'string', minLength: 1, maxLength: 100, description: 'Sessions: such as operator.' },
+      external_reference: { type: 'string', maxLength: 200 }, guest_acknowledgement: { type: 'boolean', description: 'Send the session confirmation.' },
+      overbooking: { type: 'boolean', description: 'Only after STAY_OVERLAP, when the user chose to add the stay anyway.' },
       oneOf: [
         { required: ['product_session_id', 'party_size', 'source', 'guest_acknowledgement', 'guest_email'], not: { required: ['check_in_date'] } },
         { required: ['check_in_date', 'check_out_date', 'adults'], anyOf: [{ required: ['total_minor'] }, { required: ['monthly_rate_minor'], properties: { monthly_rate_minor: { type: 'integer' } } }], not: { required: ['product_session_id'] } },
@@ -107,28 +107,28 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'get_product_booking', outputSchema: { type: 'object', anyOf: [
     { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, conversation_id: text, version, updated_at: text, guest, answers: formAnswerSnapshotsJsonSchema(), provenance: booking.properties.provenance, record, balance: sessionBalanceOutput, agreement: { type: ['object', 'null'], description: 'The booking’s agreement: its document, who signed and when, and what is still waiting.' }, deposit: depositOutput, agreement_signers: { type: 'array', description: 'Who the business may ask to sign, as keys for send_booking_agreement.', items: { type: 'object', properties: { key: text, name: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } } }, required: ['booking_id', 'unit', 'conversation_id', 'version', 'updated_at', 'guest', 'answers', 'provenance', 'record'] },
     { type: 'object', description: 'A stay: its guest, nights, payments and version, or, for a member who looks after the home, its turnover.', properties: { booking_id: text, unit: { const: 'nights' }, record: { anyOf: [stayDetail, stayTurnoverDetail] }, agreement: { type: ['object', 'null'], description: 'The booking’s agreement: its document, who signed and when, and what is still waiting.' }, deposit: depositOutput, agreement_signers: { type: 'array', description: 'Who the business may ask to sign, as keys for send_booking_agreement.', items: { type: 'object', properties: { key: text, name: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } } }, required: ['booking_id', 'unit', 'record'], additionalProperties: false },
-  ] }, domain: 'bookings', minimumRole: 'member', description: 'Read one booking — an experience, consultation, table or stay at a home — when the user wants its guest details, answers to the offering\'s questions, status or current session. Use the booking version when making a change.', inputSchema: { booking_id: bookingId }, required: ['booking_id'],
+  ] }, domain: 'bookings', minimumRole: 'member', description: 'Read one booking or stay: guest, answers, payments, status, and the version that changes need.', inputSchema: { booking_id: bookingId }, required: ['booking_id'],
   }),
   ...([
-    ['confirm', 'Confirm a pending product booking or consultation after staff review and email the guest, keeping its session and places. No payment is collected.'],
-    ['reject', 'Decline a pending product booking or consultation, release its places and email the guest. A required refund returns financial_action_required and a dashboard URL before status changes.'],
-    ['cancel', 'Cancel a pending or confirmed booking before it ends and tell the guest: a product booking or consultation releases its places; a stay the host entered frees its nights, cancels its pending automatic messages and updates the home\'s connected Airbnb availability through Channex (a channel\'s stay is cancelled on its channel). A required refund returns financial_action_required and a dashboard URL before status changes.'],
+    ['confirm', 'Confirm a pending booking and email the guest. Collects no payment.'],
+    ['reject', 'Decline a pending booking and email the guest. If a refund is due, nothing changes and a dashboard URL is returned.'],
+    ['cancel', 'Cancel a booking or host-entered stay and tell the guest. Stays from a channel are cancelled on that channel. If a refund is due, nothing changes and a dashboard URL is returned.'],
   ] as const).map(([action, purpose]) => organizationTool({
     name: `${action}_product_booking`, outputSchema: action === 'cancel' ? { type: 'object', anyOf: [operationResult, nightsCancelResult] } : operationResult, domain: 'bookings', minimumRole: 'member', description: purpose,
-    inputSchema: { booking_id: bookingId, idempotency_key: key, version, ...(action === 'cancel' ? { reason: { type: 'string', maxLength: 500, description: 'For a stay: why it was cancelled, kept with it.' } } : {}) }, required: ['booking_id', 'version', 'idempotency_key'],
+    inputSchema: { booking_id: bookingId, idempotency_key: key, version, ...(action === 'cancel' ? { reason: { type: 'string', maxLength: 500, description: 'Stays only: why.' } } : {}) }, required: ['booking_id', 'version', 'idempotency_key'],
   })),
   organizationTool({ name: 'request_product_booking_change', outputSchema: { type: 'object', anyOf: [changeResult, nightBookingReceipt] }, domain: 'bookings', minimumRole: 'member',
-    description: 'Propose a different session or party size to the guest, or apply the move now when allowed. A proposal emails the guest a link to accept or decline and the booking stays as it is until they accept; send no separate message about it. Legal consultation time changes require client acceptance. Give product_id for a table move to a different offering. A booking paid by a deposit takes a new party size at the price it was booked at: its total and balance change, nothing more is charged online, and a smaller party gets no automatic refund. For a stay, give new dates with apply true.',
+    description: 'Propose a new session or party size by email; nothing changes until the guest accepts, and legal consultations always need that. apply: true moves it now. For a stay, send the new dates with apply: true.',
     inputSchema: { booking_id: bookingId, product_session_id: text, product_id: text, party_size: { type: 'integer', minimum: 1, maximum: 99 }, version,
       apply: { type: 'boolean' }, idempotency_key: key, anyOf: [{ required: ['product_session_id'] }, { required: ['product_id', 'apply'], properties: { apply: { const: true } } }] },
     required: ['booking_id', 'version', 'idempotency_key'],
   }),
   organizationTool({ name: 'send_booking_agreement', domain: 'bookings', minimumRole: 'member',
-    description: 'Send a PDF for a booking’s guests to sign — a lease, engagement letter, waiver or event contract — with each signer’s signature and date placed on its pages. Each guest is emailed a link and signs with their typed name; the business signs last. Signers are the keys get_product_booking lists in agreement_signers, or email:<address> for someone invited by email. Fields are fractions of a page from its top-left corner.',
+    description: 'Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature and date fields placed on its pages. The business signs last.',
     inputSchema: {
       anyOf: [{ required: ['file', 'fields'] }, { required: ['from_template'], properties: { from_template: { const: true } } }],
       booking_id: bookingId, file: fileInput,
-      from_template: { type: 'boolean', description: 'Fill the listing’s own agreement template from this booking instead of attaching a file; signature and date lines are placed for each signer. Fails naming any booking fact the template needs and the booking lacks.' },
+      from_template: { type: 'boolean', description: 'Fills the listing’s own template instead of a file, with signature lines placed.' },
       signers: { type: 'array', minItems: 1, items: { type: 'object', properties: { key: text, name: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } },
       fields: { type: 'array', minItems: 1, items: { type: 'object', properties: {
         signer_key: text, kind: { type: 'string', enum: ['signature', 'date'] }, page: { type: 'integer', minimum: 1 },
@@ -139,12 +139,12 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { sent: { const: true }, agreement: { type: ['object', 'null'] } }, required: ['sent', 'agreement'] },
   }),
   organizationTool({ name: 'set_booking_deposit', domain: 'bookings', minimumRole: 'admin',
-    description: 'Set the refundable deposit a booking asks for — a security deposit, or for a law firm a retainer held in trust — in the booking’s currency, or null for none. It is not part of the booking total and never counts as revenue. Recorded entries stay.',
-    inputSchema: { booking_id: bookingId, deposit_minor: { type: ['integer', 'null'], minimum: 1, description: 'Amount in the smallest currency unit, or null.' } },
+    description: 'Set the refundable deposit or retainer a booking asks for, or null for none. It isn’t part of the total or revenue.',
+    inputSchema: { booking_id: bookingId, deposit_minor: { type: ['integer', 'null'], minimum: 1, description: 'Minor units, or null.' } },
     required: ['booking_id', 'deposit_minor'], outputSchema: { type: 'object', properties: { deposit: depositOutput }, required: ['deposit'] },
   }),
   organizationTool({ name: 'record_booking_deposit', domain: 'bookings', minimumRole: 'admin',
-    description: 'Record deposit money received, returned to the guest or client, or withheld (kept for damage or unpaid charges, with the reason in note). Blawby moves no money; this records what happened outside it. Only what is held can be returned or withheld; withheld becomes paid revenue.',
+    description: 'Record a deposit received, returned, or withheld (kept, with the reason in note). Moves no money; withheld becomes revenue.',
     inputSchema: {
       // Money that moved names how; money kept names why.
       allOf: [{ if: { properties: { kind: { const: 'withheld' } } }, then: { required: ['note'] }, else: { required: ['method'] } }],
@@ -156,19 +156,19 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { deposit: depositOutput, entry: { type: 'object' } }, required: ['deposit', 'entry'] },
   }),
   organizationTool({ name: 'delete_booking_deposit_entry', domain: 'bookings', minimumRole: 'admin',
-    description: 'Remove a deposit entry recorded by mistake. A receipt already partly returned or withheld stays until those entries are removed.',
-    inputSchema: { booking_id: bookingId, entry_id: { ...text, description: 'ID from get_product_booking → deposit.entries[].id.' } },
+    description: 'Remove a deposit entry recorded by mistake.',
+    inputSchema: { booking_id: bookingId, entry_id: { ...text, description: 'From get_product_booking deposit.entries.' } },
     required: ['booking_id', 'entry_id'], outputSchema: { type: 'object', properties: { deposit: depositOutput }, required: ['deposit'] },
   }),
   organizationTool({ name: 'list_unpaid_bookings', domain: 'bookings', minimumRole: 'admin',
-    description: 'Who owes the business money, oldest first: each booking with a month of rent past its first day unpaid, a stay begun with less paid than its total, or a deposit or retainer asked for and not received. Channel reservations (Airbnb collects) and cancelled bookings never appear. Open the booking’s conversation to ask for payment; record money received with record_product_booking_payment or record_booking_deposit.',
+    description: 'List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask for payment in the booking’s conversation.',
     inputSchema: {}, required: [],
     outputSchema: { type: 'object', properties: { bookings: { type: 'array', items: unpaidBooking } }, required: ['bookings'] },
   }),
   organizationTool({ name: 'update_product_booking', outputSchema: { type: 'object', anyOf: [nightBookingReceipt,
     { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, version, private_notes: nullableText }, required: ['booking_id', 'unit', 'version', 'private_notes'] }] }, domain: 'bookings', minimumRole: 'member',
-    description: 'Edit the team’s private notes, or update the dates, party, guest details, total or monthly rate of a host-entered stay; a stay at a monthly rate keeps its rate when its dates change and its total follows. A stay priced by its total keeps that total when its dates change: when check-out moves later and this call leaves the price as it was, the receipt carries extension with the saved total_minor and monthly_rate_minor. For a stay priced by its total, extension.amount_minor is what the added nights cost at the home’s prices: ask the user whether to add it, then send total_minor as the saved total plus the agreed amount with the returned version; null means the home has no price for those nights, so ask the user for the amount. At a monthly rate the saved total already includes it; send nothing. A call that sets a total or rate with the new dates gets no extension. Use the latest booking version. Use request_product_booking_change for timed inventory changes.',
-    inputSchema: { booking_id: bookingId, version, ...nightBookingFields, overbooking: { type: 'boolean', description: 'Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.' }, anyOf: Object.keys(nightBookingFields).map(field => ({ required: [field] })) },
+    description: 'Edit a booking’s private notes, or a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.',
+    inputSchema: { booking_id: bookingId, version, ...nightBookingFields, overbooking: { type: 'boolean', description: 'Only after STAY_OVERLAP, when the user chose to add the stay anyway.' }, anyOf: Object.keys(nightBookingFields).map(field => ({ required: [field] })) },
     required: ['booking_id', 'version'],
   }),
 ]

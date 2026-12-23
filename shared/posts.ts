@@ -31,7 +31,7 @@ export const postCallToActionJsonSchema = {
 
 export const postMediaJsonSchema = {
   type: 'array',
-  description: 'Ordered media: at most one cover, then gallery items in order. Each asset appears once.',
+  description: 'One cover at most, then gallery in order.',
   items: {
     type: 'object', additionalProperties: false,
     properties: { asset_id: { type: 'string', minLength: 1 }, slot: { enum: ['cover', 'gallery'] } },
@@ -43,11 +43,11 @@ export const postMutationJsonSchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    title: { anyOf: [{ type: 'string', maxLength: POST_TITLE_MAX }, absent], description: 'Optional headline. Never invented when absent.' },
+    title: { anyOf: [{ type: 'string', maxLength: POST_TITLE_MAX }, absent], description: 'Optional headline.' },
     body: { anyOf: [{ type: 'string', maxLength: POST_BODY_MAX }, absent], description: 'The caption, plain text; newlines are kept.' },
-    slug: { anyOf: [{ type: 'string' }, absent], description: 'Optional route segment for /posts/<slug>. Allocated from the title or body when omitted, and fixed when the post is created.' },
-    location_id: { anyOf: [{ type: 'string', minLength: 1 }, absent], description: 'Scope the post to one of this organization\'s locations; omit for organization-wide.' },
-    visibility: { type: 'string', enum: ['listed', 'unlisted'], description: 'listed shows the post in feeds; unlisted keeps it reachable by its URL only. Neither makes a draft public.' },
+    slug: { anyOf: [{ type: 'string' }, absent], description: 'Omit to derive it. Fixed once created.' },
+    location_id: { anyOf: [{ type: 'string', minLength: 1 }, absent], description: 'Omit for the whole organization.' },
+    visibility: { type: 'string', enum: ['listed', 'unlisted'], description: 'unlisted: by URL only. Does not publish.' },
     call_to_action: { anyOf: [postCallToActionJsonSchema, absent] },
     media: postMediaJsonSchema,
   },

@@ -14,6 +14,13 @@ import {
   listGoogleAdsCampaigns,
   getGoogleAdsCampaignDetail,
   createGoogleAdsSearchCampaign,
+  duplicateGoogleAdsSearchCampaign,
+  assignGoogleAdsBudget,
+  readGoogleAdsCampaignBudgets,
+  validateGoogleAdsCampaignDuplicate,
+  validateGoogleAdsBudgetAssignment,
+  type DuplicateSearchCampaignInput,
+  type AssignGoogleAdsBudgetInput,
   listGoogleAdsAds,
   listGoogleAdsKeywords,
   listGoogleAdsSitelinks,
@@ -47,21 +54,45 @@ const nullableBoolean = { type: ['boolean', 'null'] }
 const array = (items: Record<string, unknown>) => ({ type: 'array', items })
 const object = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
 const reportedDateRange = { start_date: calendarDateSchema, end_date: calendarDateSchema }
-const campaignIdInput = { type: 'string', pattern: '^\\d+$', description: 'Numeric campaign ID from list_google_ads_campaigns.' }
+const campaignIdInput = { type: 'string', pattern: '^\\d+$', description: 'From list_google_ads_campaigns.' }
 const reportIdentity = { customer_id: string, start_date: string, end_date: string, time_zone: nullableString }
 const campaignIdentity = { customer_id: string, campaign_id: string, campaign_name: nullableString }
 const targetingCriterion = { criterion_id: nullableString, type: nullableString, status: nullableString, negative: boolean, resource: nullableString }
 const targetingRestrictions = array(object({ dimension: nullableString, observation_only: boolean }))
 const searchShare = { ...nullableNumber, description: 'Google’s reported fraction. Below-10% and above-90% values may be reported as the provider’s bounds, and absent metrics are null.' }
+const validateOnlyInput = { type: 'boolean', description: 'Google checks the change without making it.' }
+const biddingInput = (description: string) => ({
+  description,
+  oneOf: [
+    object({ type: { type: 'string', enum: ['MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS'] } }),
+    object({
+      type: { type: 'string', enum: ['TARGET_IMPRESSION_SHARE'] },
+      location: { type: 'string', enum: [...GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS] },
+      location_fraction_micros: { type: 'integer', minimum: 1, maximum: 1000000, description: 'Share in micros: 750000 is 75%.' },
+      cpc_bid_ceiling_micros: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'Maximum CPC in account currency micros.' },
+    }),
+  ],
+})
+const campaignBudgetReadback = object({
+  campaign_id: string, name: nullableString, status: nullableString, bidding_strategy_type: nullableString, portfolio_strategy: nullableString,
+  budget_id: nullableString, budget_name: nullableString, daily_budget_micros: nullableNumber, shared_budget: boolean,
+  budget_campaign_ids: { ...array(string), description: 'Every campaign not removed that uses this budget.' },
+})
 const deliveryMetrics = object({
   impressions: number, clicks: number, cost_micros: number, conversions: number, search_impression_share: searchShare,
   search_rank_lost_impression_share: searchShare, search_budget_lost_impression_share: searchShare,
 })
 
+const biddingSettings = object({ ...campaignIdentity, currency: nullableString, strategy_type: nullableString, system_status: nullableString,
+  portfolio_strategy: nullableString, portfolio_name: nullableString, portfolio_owner_customer_id: nullableString,
+  target_cpa_micros: nullableNumber, target_roas: nullableNumber, cpc_bid_ceiling_micros: nullableNumber,
+  impression_share_target_micros: nullableNumber, impression_share_location: nullableString,
+})
+
 const googleAdsDiagnosticsTools = [
   organizationTool({
     name: 'query_google_ads_change_history', domain: 'google_ads', minimumRole: 'admin',
-    description: 'Read recent Google Ads change events with actor, client, resources and before/after fields. Google’s API covers only the most recent 30 account calendar days and does not include every event shown in the Google Ads console. Use the console for older changes.',
+    description: 'Read who changed what in Google Ads in the last 30 days, with before and after.',
     inputSchema: { ...reportedDateRange, limit: { type: 'integer', minimum: 1, maximum: 500, default: 100 } },
     required: ['start_date', 'end_date'],
     outputSchema: object({ ...reportIdentity, has_more: boolean, changes: array(object({
@@ -73,7 +104,7 @@ const googleAdsDiagnosticsTools = [
   }),
   organizationTool({
     name: 'get_campaign_delivery_diagnostics', domain: 'google_ads', minimumRole: 'admin',
-    description: 'Read one Google Ads campaign’s current eligibility, shared budget, targeting and ad policy status alongside impression-share losses and traffic for the requested dates. Current settings and ad status are not historical snapshots.',
+    description: 'Read why a Google Ads campaign is or isn’t showing: its current eligibility, budget, targeting and ad policy status, and its traffic and lost impression share for the dates.',
     inputSchema: { campaign_id: campaignIdInput, ...reportedDateRange },
     required: ['campaign_id', 'start_date', 'end_date'],
     outputSchema: object({ ...campaignIdentity, ...reportIdentity, currency: nullableString, account_status: nullableString,
@@ -90,18 +121,8 @@ const googleAdsDiagnosticsTools = [
     }),
   }),
   organizationTool({
-    name: 'get_campaign_bidding_settings', domain: 'google_ads', minimumRole: 'admin',
-    description: 'Read a Google Ads campaign’s current bidding strategy and system status, including accessible shared portfolio settings, CPA or ROAS targets and bid ceilings when Google reports them.',
-    inputSchema: { campaign_id: campaignIdInput }, required: ['campaign_id'],
-    outputSchema: object({ ...campaignIdentity, currency: nullableString, strategy_type: nullableString, system_status: nullableString,
-      portfolio_strategy: nullableString, portfolio_name: nullableString, portfolio_owner_customer_id: nullableString,
-      target_cpa_micros: nullableNumber, target_roas: nullableNumber, cpc_bid_ceiling_micros: nullableNumber,
-      impression_share_target_micros: nullableNumber, impression_share_location: nullableString,
-    }),
-  }),
-  organizationTool({
     name: 'list_conversion_actions', domain: 'google_ads', minimumRole: 'admin',
-    description: 'Read Google Ads conversion action settings for the connected customer, including the linked GA4 event, configuration status, and primary and included-in-Conversions flags. For dated activity and account tracking settings, call get_conversion_tracking_health.',
+    description: 'Read Google Ads conversion actions: linked GA4 event, status, and whether each is primary.',
     outputSchema: object({ customer_id: string, has_more: boolean, actions: array(object({
       id: string, resource_name: string, name: nullableString, status: nullableString, type: nullableString, category: nullableString,
       origin: nullableString, primary_for_goal: nullableBoolean, include_in_conversions_metric: nullableBoolean,
@@ -110,7 +131,7 @@ const googleAdsDiagnosticsTools = [
   }),
   organizationTool({
     name: 'get_conversion_tracking_health', domain: 'google_ads', minimumRole: 'admin',
-    description: 'Read the connected customer’s Google Ads conversion tracking owner, auto-tagging, account-default biddable goals, and dated conversion counts by action. Counts describe Ads reports and cannot prove a website tag fires or that an event is a qualified lead.',
+    description: 'Read Google Ads conversion tracking setup, account goals and conversion counts for the dates.',
     inputSchema: reportedDateRange, required: ['start_date', 'end_date'],
     outputSchema: object({ ...reportIdentity, auto_tagging_enabled: nullableBoolean, tracking_status: nullableString, conversion_customer: nullableString,
       account_goals: array(object({ category: nullableString, origin: nullableString, biddable: boolean })),
@@ -151,17 +172,17 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   ...googleAdsDiagnosticsTools,
   organizationTool({
     name: 'list_google_ads_campaigns',
-    description: 'List up to 100 campaigns in the connected Google Ads account, most spend first, with status, daily budget, spend, impressions, clicks and conversions. With start_date and end_date the metrics cover those days in the account time zone and include campaigns removed since; without them they are all-time for campaigns not removed. Reading is free with the connection.',
+    description: 'List up to 100 campaigns, most spend first, with budget, spend, clicks and conversions: for the dates given, or all time.',
     domain: 'google_ads',
     minimumRole: 'admin',
     inputSchema: {
       status: {
         type: 'string',
         enum: ['ENABLED', 'PAUSED', 'ALL'],
-        description: 'Filter campaigns by status: ENABLED, PAUSED, or ALL non-removed campaigns (default: ALL).',
+        description: 'Default ALL (not removed).',
       },
-      start_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'First day of the metrics, YYYY-MM-DD in the account time zone. Requires end_date.' },
-      end_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Last day of the metrics, inclusive. Requires start_date.' },
+      start_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Account time zone. Requires end_date.' },
+      end_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Inclusive. Requires start_date.' },
     },
     outputSchema: {
       type: 'object',
@@ -196,7 +217,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'get_google_ads_campaign',
-    description: 'Read a campaign in the connected Google Ads account when inspecting its status, budget, ad groups, keywords, responsive search ad copy or destination URLs.',
+    description: 'Read one Google Ads campaign: its status, budget, bidding strategy and targets, ad groups, keywords, responsive search ad copy and destination URLs.',
     domain: 'google_ads',
     minimumRole: 'admin',
     required: ['campaign_id'],
@@ -216,6 +237,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
         status: { type: 'string' },
         channelType: { type: 'string' },
         budgetAmountMicros: { type: 'number' },
+        bidding: biddingSettings,
         budgetId: { type: ['string', 'null'] },
         clicks: { type: 'number' },
         impressions: { type: 'number' },
@@ -255,16 +277,16 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'query_google_ads_report',
-    description: 'Read a Google Ads report for chosen days from the connected account: campaign_daily (each campaign per day), search_terms, keywords, landing_pages or geography (countries), with impressions, clicks, spend, conversions and conversion value. Dates are in the account time zone; spend is micros of the account currency. Google omits low-volume search terms for privacy, so a missing term is not zero demand. Reading is free with the connection.',
+    description: 'Read a Google Ads report for chosen days: campaign_daily, search_terms, keywords, landing_pages or geography. Spend is in micros. Google leaves out rare search terms.',
     domain: 'google_ads',
     minimumRole: 'admin',
     required: ['report', 'start_date', 'end_date'],
     inputSchema: {
-      report: { type: 'string', enum: [...GOOGLE_ADS_REPORTS], description: 'campaign_daily: each campaign per day; search_terms: what people searched; keywords: the keywords that matched; landing_pages: the final URLs ads sent people to; geography: the countries clicks came from.' },
-      start_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'First day, YYYY-MM-DD in the account time zone.' },
+      report: { type: 'string', enum: [...GOOGLE_ADS_REPORTS], description: 'search_terms: what people searched; keywords: what matched.' },
+      start_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Account time zone.' },
       end_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Last day, inclusive.' },
       campaign_id: { type: 'string', pattern: '^[0-9]+$', description: 'Only this campaign.' },
-      limit: { type: 'integer', minimum: 1, maximum: 10000, description: 'Rows to return, most clicks first; campaign_daily is by day (default 100).' },
+      limit: { type: 'integer', minimum: 1, maximum: 10000, description: 'Default 100, most clicks first.' },
     },
     outputSchema: {
       type: 'object',
@@ -301,7 +323,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'create_google_ads_search_campaign',
-    description: 'Create a Google Ads Search campaign with one ad group and responsive search ad. Set status to ENABLED to launch with the supplied daily budget, or PAUSED to create a draft. Each call creates a new campaign.',
+    description: 'Create a Search campaign with one ad group and one responsive search ad. ENABLED starts spending the daily budget; PAUSED does not. Every call creates another campaign.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
@@ -316,11 +338,11 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
       daily_budget_micros: {
         type: 'integer',
         minimum: 1000000,
-        description: 'Daily budget in micros (e.g. 10000000 for 10 units in account currency).',
+        description: 'Account currency micros: 10000000 is 10.',
       },
       target_url: {
         type: 'string',
-        description: 'Destination landing page or blog post URL (must start with http:// or https://).',
+        description: 'Landing page, http(s).',
       },
       keywords: {
         type: 'array',
@@ -332,7 +354,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
           },
           required: ['text'],
         },
-        description: 'Keywords to target with optional match type (default PHRASE).',
+        description: 'match_type defaults to PHRASE.',
       },
       headlines: {
         type: 'array',
@@ -340,7 +362,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
         minItems: 3,
         maxItems: 15,
         uniqueItems: true,
-        description: 'Headlines for Responsive Search Ad (3 to 15, max 30 chars each).',
+        description: '3 to 15, 30 characters each.',
       },
       descriptions: {
         type: 'array',
@@ -348,30 +370,19 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
         minItems: 2,
         maxItems: 4,
         uniqueItems: true,
-        description: 'Descriptions for Responsive Search Ad (2 to 4, max 90 chars each).',
+        description: '2 to 4, 90 characters each.',
       },
       status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'Initial campaign status. Defaults to PAUSED.' },
-      bidding: {
-        description: 'Search campaign bidding strategy. Defaults to MAXIMIZE_CLICKS. MAXIMIZE_CONVERSIONS uses no target CPA.',
-        oneOf: [
-          object({ type: { type: 'string', enum: ['MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS'] } }),
-          object({
-            type: { type: 'string', enum: ['TARGET_IMPRESSION_SHARE'] },
-            location: { type: 'string', enum: [...GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS] },
-            location_fraction_micros: { type: 'integer', minimum: 1, maximum: 1000000, description: 'Target share in micros, for example 750000 for 75%.' },
-            cpc_bid_ceiling_micros: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'Required maximum CPC in account currency micros.' },
-          }),
-        ],
-      },
+      bidding: biddingInput('Defaults to MAXIMIZE_CLICKS. MAXIMIZE_CONVERSIONS has no target CPA.'),
       location_ids: {
         type: 'array',
         items: { type: 'string', pattern: '^[0-9]+$' },
         uniqueItems: true,
-        description: 'Google geo target IDs to include at launch. Use the advertiser’s requested locations.',
+        description: 'Google geo target IDs the advertiser asked for.',
       },
       contains_eu_political_advertising: {
         type: 'boolean',
-        description: 'Campaign-specific advertiser declaration, if supplied. When omitted, Blawby uses an applicable account-wide No or lets Google evaluate the supplied targeting.',
+        description: 'The advertiser’s own declaration. Omit unless they gave one.',
       },
     },
     outputSchema: {
@@ -385,16 +396,14 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'update_google_ads_campaign',
-    description: 'Pause, enable or change the daily budget of a selected campaign in the connected Google Ads account. Supply status, the budget_id/daily_budget_micros pair, or both. Read get_google_ads_campaign or list_google_ads_campaigns for the current budget ID and account currency first. Enabling or raising a budget can increase advertising spend; changing a shared budget affects every campaign using it.',
+    description: 'Pause or enable a campaign, or change its daily budget or bidding. A shared budget’s new amount applies to every campaign on it. Enabling or raising a budget can increase spend. budget_id comes from get_google_ads_campaign.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
     required: ['campaign_id'],
     inputSchema: {
-      oneOf: [
-        { required: ['status'], not: { anyOf: [{ required: ['budget_id'] }, { required: ['daily_budget_micros'] }] } },
-        { required: ['budget_id', 'daily_budget_micros'] },
-      ],
+      anyOf: [{ required: ['status'] }, { required: ['bidding'] }, { required: ['budget_id', 'daily_budget_micros'] }],
+      allOf: [{ dependentRequired: { budget_id: ['daily_budget_micros'], daily_budget_micros: ['budget_id'] } }],
       campaign_id: {
         type: 'string',
         pattern: '^[0-9]+$',
@@ -408,13 +417,15 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
       budget_id: {
         type: 'string',
         pattern: '^[0-9]+$',
-        description: 'Budget ID returned for this campaign by get_google_ads_campaign or list_google_ads_campaigns. Required with daily_budget_micros; shared budget changes affect every campaign using it.',
+        description: 'From get_google_ads_campaign; a shared budget changes every campaign on it.',
       },
       daily_budget_micros: {
         type: 'integer',
         minimum: 1000000,
-        description: 'New daily budget in micros. Required with budget_id.',
+        description: 'In micros; needs budget_id.',
       },
+      bidding: biddingInput('MAXIMIZE_CONVERSIONS has no target CPA.'),
+      validate_only: validateOnlyInput,
     },
     outputSchema: {
       type: 'object',
@@ -423,18 +434,68 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
         status: { type: ['string', 'null'] },
         budget_id: { type: ['string', 'null'] },
         daily_budget_micros: { type: ['integer', 'null'] },
+        validate_only: { type: 'boolean' },
+        campaign: { ...campaignBudgetReadback, type: ['object', 'null'], description: 'What Google reports after the change; null when validate_only.' },
+        bidding: { type: ['object', 'null'], additionalProperties: true, description: 'Google’s bidding settings after the change, as get_google_ads_campaign reads them; null when validate_only.' },
       },
       required: ['campaign_id'],
     },
   }),
   organizationTool({
+    name: 'duplicate_google_ads_search_campaign',
+    description: 'Copy a Search campaign with all its settings, ad groups, keywords and ads. Its own budget is copied; a shared budget stays shared. Enabling the copy can spend budget. validate_only checks it first.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['source_campaign_id', 'name'],
+    inputSchema: {
+      source_campaign_id: { ...campaignIdInput, description: 'From list_google_ads_campaigns.' },
+      name: { type: 'string', minLength: 1, maxLength: 255, pattern: '^[\\s\\S]*\\S[\\s\\S]*$', description: 'Unique in the account.' },
+      status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'Defaults to the source’s.' },
+      budget_id: { type: 'string', pattern: '^[0-9]+$', description: 'A shared budget; defaults to the source’s.' },
+      bidding: biddingInput('Defaults to the source’s.'),
+      validate_only: validateOnlyInput,
+    },
+    outputSchema: object({
+      source_campaign_id: string,
+      campaign_id: { ...nullableString, description: 'The new campaign; null when validate_only.' },
+      validate_only: boolean,
+      copies: { ...array(object({ resource_type: string, source: string, copy: nullableString })), description: 'Each source resource and the resource Google created from it.' },
+      skipped: { ...array(object({ resource_type: string, source: string, reason: string })), description: 'Source settings the copy does not carry, and why.' },
+      campaign: { ...campaignBudgetReadback, type: ['object', 'null'] },
+      ad_groups: array(object({ ad_group_id: string, name: nullableString, status: nullableString })),
+      ads: array(object({ ad_group_id: string, ad_id: string, status: nullableString })),
+    }),
+  }),
+  organizationTool({
+    name: 'assign_google_ads_campaign_budget',
+    description: 'Move campaigns onto an existing budget (budget_id) or a new shared one. daily_budget_micros on an existing budget changes it for every campaign that uses it.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['campaign_ids'],
+    inputSchema: {
+      oneOf: [{ required: ['budget_id'] }, { required: ['name', 'daily_budget_micros'] }],
+      campaign_ids: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string', pattern: '^[0-9]+$' }, description: 'Campaigns to move.' },
+      budget_id: { type: 'string', pattern: '^[0-9]+$', description: 'Existing budget; several campaigns need a shared one.' },
+      name: { type: 'string', minLength: 1, maxLength: 255, description: 'Name for a new shared budget.' },
+      daily_budget_micros: { type: 'integer', minimum: 1000000, description: 'Account currency micros, for a new budget or budget_id.' },
+      validate_only: validateOnlyInput,
+    },
+    outputSchema: object({
+      budget_id: { ...nullableString, description: 'The assigned budget; null when validate_only creates one.' },
+      validate_only: boolean,
+      campaigns: { ...array(campaignBudgetReadback), description: 'Each moved campaign as Google reports it afterwards; empty when validate_only.' },
+    }),
+  }),
+  organizationTool({
     name: 'list_google_ads_ads',
-    description: 'List individual Responsive Search Ads in the connected Google Ads account with per-ad strength, approval status, policy topics, final URLs, display paths, headlines, descriptions and delivery metrics. Filter optionally by campaign_id, ad_group_id or status.',
+    description: 'List responsive search ads with strength, approval, policy topics, URLs, copy and metrics.',
     domain: 'google_ads',
     minimumRole: 'admin',
     inputSchema: {
       campaign_id: campaignIdInput,
-      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Filter to one numeric ad group ID.' },
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Omits campaign-level negatives.' },
       status: { type: 'string', enum: ['ENABLED', 'PAUSED', 'ALL'], description: 'Default ALL non-removed ads.' },
     },
     outputSchema: object({
@@ -450,12 +511,12 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'list_google_ads_keywords',
-    description: 'List keywords and negative keywords in the connected Google Ads account with criterion_id, scope (ad_group or campaign), match type, status and metrics.',
+    description: 'List keywords and negative keywords with criterion_id, match type, status and metrics.',
     domain: 'google_ads',
     minimumRole: 'admin',
     inputSchema: {
       campaign_id: campaignIdInput,
-      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Filter to one numeric ad group ID (omits campaign-level negatives).' },
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Omits campaign-level negatives.' },
       status: { type: 'string', enum: ['ENABLED', 'PAUSED', 'ALL'], description: 'Default ALL non-removed keywords.' },
       include_negatives: { type: 'boolean', description: 'Include negative keywords (default true).' },
     },
@@ -471,7 +532,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'create_google_ads_ad_group',
-    description: 'Create a Search ad group in an existing Google Ads campaign, optionally with initial positive or negative keywords. Enabling an ad group in an active campaign can serve ads and spend budget once it has approved keywords and ads.',
+    description: 'Create a Search ad group in a campaign, optionally with keywords. Enabled in an active campaign, it can spend budget.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
@@ -503,7 +564,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'update_google_ads_ad_group',
-    description: 'Rename, pause, enable or update the CPC bid of an existing Google Ads ad group.',
+    description: 'Rename, pause or enable an ad group, or change its CPC bid.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
@@ -518,14 +579,14 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'add_google_ads_keywords',
-    description: 'Add positive or negative keywords to an ad group (supply ad_group_id), or negative keywords to a campaign (supply campaign_id with negative: true on each keyword).',
+    description: 'Add keywords to an ad group (ad_group_id), or negative keywords to a campaign (campaign_id, negative: true on each).',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
     required: ['keywords'],
     inputSchema: {
-      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Target ad group ID (mutually exclusive with campaign_id).' },
-      campaign_id: { ...campaignIdInput, description: 'Target campaign ID for campaign-level negative keywords (all keywords must set negative: true).' },
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Or campaign_id, not both.' },
+      campaign_id: { ...campaignIdInput, description: 'Campaign-level: every keyword must be negative.' },
       keywords: {
         type: 'array',
         minItems: 1,
@@ -547,7 +608,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'update_google_ads_keywords',
-    description: 'Pause, enable or remove existing ad-group keywords or remove campaign-level negative keywords using parent_id and criterion_id from list_google_ads_keywords.',
+    description: 'Pause, enable or remove ad group keywords, or remove a campaign’s negative keywords. IDs come from list_google_ads_keywords.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
@@ -563,10 +624,10 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
           required: ['scope', 'parent_id', 'criterion_id', 'action'],
           properties: {
             scope: { type: 'string', enum: ['ad_group', 'campaign'] },
-            parent_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric ad_group_id (when scope=ad_group) or campaign_id (when scope=campaign).' },
-            criterion_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric criterion_id from list_google_ads_keywords.' },
+            parent_id: { type: 'string', pattern: '^[0-9]+$', description: 'The ad group or campaign ID.' },
+            criterion_id: { type: 'string', pattern: '^[0-9]+$', description: 'From list_google_ads_keywords.' },
             action: { type: 'string', enum: ['update', 'remove'] },
-            status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'Required when action=update on ad_group scope.' },
+            status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'To update an ad group keyword.' },
           },
         },
       },
@@ -575,7 +636,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'create_google_ads_responsive_search_ad',
-    description: 'Create a Responsive Search Ad inside an existing ad group with final URL, optional display paths (path1/path2 <= 15 chars), 3 to 15 unique headlines (<= 30 chars each) and 2 to 4 unique descriptions (<= 90 chars each). Ad copy is sent for Google ad review.',
+    description: 'Create a responsive search ad in an ad group: 3–15 headlines (30 characters each), 2–4 descriptions (90 each), optional path1/path2 (15 each).',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
@@ -593,7 +654,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'update_google_ads_responsive_search_ad',
-    description: 'Update an existing Responsive Search Ad in place: change final_url, path1, path2, headlines (full replacement list), descriptions (full replacement list), and/or status (ENABLED, PAUSED, REMOVED). Updated copy re-enters Google ad review.',
+    description: 'Change a responsive search ad’s URL, paths, status, or its full list of headlines or descriptions. Google reviews new copy.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
@@ -612,7 +673,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'list_google_ads_sitelinks',
-    description: 'List sitelink assets in the connected Google Ads account and their campaign links, optionally filtered by campaign_id.',
+    description: 'List sitelinks and the campaigns they are on.',
     domain: 'google_ads',
     minimumRole: 'admin',
     inputSchema: {
@@ -629,7 +690,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'upsert_google_ads_sitelinks',
-    description: 'Create sitelink assets and attach them to a campaign, attach existing account sitelink asset IDs, or detach sitelinks by campaignAsset resource_name.',
+    description: 'Create sitelinks on a campaign, attach existing ones by asset ID, or detach them by resource_name.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
@@ -658,14 +719,14 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'update_google_ads_conversion_action',
-    description: 'Update a Google Ads conversion action’s goal setting (primary_for_goal: true for Primary, false for Secondary) or name.',
+    description: 'Rename a conversion action or make it primary or secondary.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
     required: ['conversion_action_id'],
     inputSchema: {
-      conversion_action_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric conversion action ID from list_conversion_actions.' },
-      primary_for_goal: { type: 'boolean', description: 'True for Primary conversion action, false for Secondary.' },
+      conversion_action_id: { type: 'string', pattern: '^[0-9]+$', description: 'From list_conversion_actions.' },
+      primary_for_goal: { type: 'boolean', description: 'false: secondary.' },
       name: { type: 'string', minLength: 1, maxLength: 100 },
     },
     outputSchema: object({ conversion_action_id: string, resource_names: array(string) }),
@@ -704,6 +765,15 @@ async function recordGoogleAdsMutationEvent(
   })])
 }
 
+/** A read after Google committed a change: its failure names what Google already changed, so the caller does not retry it. */
+async function readAfterCommit<T>(committed: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (error) {
+    throw new Error(`${committed}, but reading it back failed: ${(error as Error).message}`, { cause: error })
+  }
+}
+
 export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unknown> {
   const { toolName, args } = ctx
 
@@ -735,16 +805,16 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
   }
 
   if (toolName === 'get_google_ads_campaign') {
-    const { accessToken, developerToken, customerId } = await resolveGoogleAdsCredentials(ctx)
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const { accessToken, developerToken, customerId } = connection
     const campaignId = requiredString(args, 'campaign_id')
-    const [campaign, account] = await Promise.all([getGoogleAdsCampaignDetail(accessToken, developerToken, customerId, campaignId), getGoogleAdsCustomer(accessToken, developerToken, customerId)])
-    return { ...campaign, currency: account.currencyCode }
+    const [campaign, bidding, account] = await Promise.all([getGoogleAdsCampaignDetail(accessToken, developerToken, customerId, campaignId), getCampaignBiddingSettings(connection, campaignId), getGoogleAdsCustomer(accessToken, developerToken, customerId)])
+    return { ...campaign, bidding, currency: account.currencyCode }
   }
 
   if (googleAdsDiagnosticsTools.some(tool => tool.name === toolName)) {
     const connection = await resolveGoogleAdsCredentials(ctx)
     if (toolName === 'list_conversion_actions') return listConversionActions(connection)
-    if (toolName === 'get_campaign_bidding_settings') return getCampaignBiddingSettings(connection, requiredString(args, 'campaign_id'))
     const range = { start_date: requiredString(args, 'start_date'), end_date: requiredString(args, 'end_date') }
     if (toolName === 'query_google_ads_change_history') return queryGoogleAdsChangeHistory(connection, range, Number(args.limit ?? 100))
     if (toolName === 'get_campaign_delivery_diagnostics') return getCampaignDeliveryDiagnostics(connection, requiredString(args, 'campaign_id'), range)
@@ -769,7 +839,9 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
     } : null
     const update: UpdateGoogleAdsCampaignInput | null = creating ? null : {
       campaignId: campaignId!, status: status ?? undefined, budgetId: budgetId ?? undefined, dailyBudgetAmountMicros: dailyBudget ?? undefined,
+      bidding: args.bidding as UpdateGoogleAdsCampaignInput['bidding'],
     }
+    const validateOnly = !creating && args.validate_only === true
     // The same validation protects direct provider callers and runs here before any provider read.
     if (creation) validateGoogleAdsSearchCampaign(creation)
     else validateGoogleAdsCampaignUpdate(update!)
@@ -780,9 +852,11 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
     }
     const before = campaignId ? await getGoogleAdsCampaignDetail(accessToken, developerToken, customerId, campaignId) : null
     if (budgetId && before?.budgetId !== budgetId) throw new HTTPError({ statusCode: 400, message: 'The budget does not belong to this campaign.' })
+    const beforeBidding = update?.bidding ? await getCampaignBiddingSettings({ accessToken, developerToken, customerId }, campaignId!) : null
     const beforeState = before ? {
       name: before.name, status: before.status, budget_id: before.budgetId ?? null,
       daily_budget_micros: before.budgetId ? before.budgetAmountMicros : null, currency: account.currencyCode,
+      ...beforeBidding ? { bidding: beforeBidding } : {},
     } : null
     const requestedState = creating ? {
       name: requiredString(args, 'name'), status, daily_budget_micros: dailyBudget,
@@ -792,10 +866,11 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
       ...beforeState,
       ...status ? { status } : {},
       ...budgetId ? { budget_id: budgetId, daily_budget_micros: dailyBudget } : {},
+      ...update?.bidding ? { bidding: update.bidding } : {},
     }
     const changedFields = Object.keys(requestedState).filter(key => !beforeState || requestedState[key as keyof typeof requestedState] !== beforeState[key as keyof typeof beforeState])
-    if (!creating && !changedFields.length) return { campaign_id: campaignId, status, budget_id: budgetId, daily_budget_micros: dailyBudget }
-    let result: { campaign_id: string; status: string | null; budget_id?: string | null; daily_budget_micros?: number | null }
+    if (!creating && !validateOnly && !changedFields.length) return { campaign_id: campaignId, status, budget_id: budgetId, daily_budget_micros: dailyBudget, validate_only: false, campaign: null, bidding: null }
+    let result: Record<string, unknown> & { campaign_id: string }
     let resourceNames: string[], requestId: string | null
     if (creating) {
       const created = await createGoogleAdsSearchCampaign(accessToken, developerToken, customerId, creation!)
@@ -803,8 +878,9 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
       resourceNames = [created.resourceName, created.budgetResourceName, created.adGroupResourceName, created.adResourceName]
       requestId = created.requestId
     } else {
-      const updated = await updateGoogleAdsCampaign(accessToken, developerToken, customerId, update!)
-      result = { campaign_id: campaignId!, status, budget_id: budgetId, daily_budget_micros: dailyBudget }
+      const updated = await updateGoogleAdsCampaign(accessToken, developerToken, customerId, update!, { validateOnly })
+      result = { campaign_id: campaignId!, status, budget_id: budgetId, daily_budget_micros: dailyBudget, validate_only: validateOnly, campaign: null, bidding: null }
+      if (validateOnly) return result
       resourceNames = updated.resourceNames
       requestId = updated.requestId
     }
@@ -813,7 +889,62 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
       entityType: 'google_ads_campaign', entityId: result.campaign_id, beforeState, afterState: requestedState,
       metadata: { provider: 'google_ads', customer_id: customerId, currency: account.currencyCode, changed_fields: changedFields, provider_request_id: requestId, provider_resource_names: resourceNames },
     })])
-    return result
+    if (creating) return result
+    const connection = { accessToken, developerToken, customerId }
+    const [[campaign], bidding] = await readAfterCommit(`Google Ads updated campaign ${campaignId}`, () => Promise.all([readGoogleAdsCampaignBudgets(connection, [campaignId!]), getCampaignBiddingSettings(connection, campaignId!)]))
+    return { ...result, campaign, bidding }
+  }
+
+  if (toolName === 'duplicate_google_ads_search_campaign') {
+    const input: DuplicateSearchCampaignInput = {
+      sourceCampaignId: requiredString(args, 'source_campaign_id'), name: requiredString(args, 'name'),
+      status: (optionalString(args, 'status') ?? undefined) as DuplicateSearchCampaignInput['status'],
+      budgetId: optionalString(args, 'budget_id') ?? undefined, bidding: args.bidding as DuplicateSearchCampaignInput['bidding'],
+      validateOnly: args.validate_only === true,
+    }
+    validateGoogleAdsCampaignDuplicate(input)
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const copied = await duplicateGoogleAdsSearchCampaign(connection, input)
+    const result = { source_campaign_id: input.sourceCampaignId, campaign_id: copied.campaignId, validate_only: copied.validateOnly, copies: copied.copies, skipped: copied.skipped, campaign: null, ad_groups: [], ads: [] }
+    if (!copied.campaignId) return result
+    const campaignId = copied.campaignId
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId, eventType: 'google_ads.campaign_duplicated', entityType: 'google_ads_campaign', entityId: campaignId,
+      beforeState: { source_campaign_id: input.sourceCampaignId },
+      afterState: { name: input.name, copies: copied.copies, skipped: copied.skipped },
+      requestId: copied.requestId, resourceNames: copied.copies.flatMap(copy => copy.copy ? [copy.copy] : []),
+    })
+    const [[campaign], ads, detail] = await readAfterCommit(`Google Ads created campaign ${campaignId}`, () => Promise.all([
+      readGoogleAdsCampaignBudgets(connection, [campaignId]),
+      listGoogleAdsAds(connection, { campaignId }),
+      getGoogleAdsCampaignDetail(connection.accessToken, connection.developerToken, connection.customerId, campaignId),
+    ]))
+    return {
+      ...result, campaign,
+      ad_groups: detail.adGroups.map(adGroup => ({ ad_group_id: adGroup.id, name: adGroup.name, status: adGroup.status })),
+      ads: ads.map(ad => ({ ad_group_id: ad.adGroupId, ad_id: ad.adId, status: ad.status })),
+    }
+  }
+
+  if (toolName === 'assign_google_ads_campaign_budget') {
+    const input: AssignGoogleAdsBudgetInput = {
+      campaignIds: args.campaign_ids as string[], budgetId: optionalString(args, 'budget_id') ?? undefined, name: optionalString(args, 'name') ?? undefined,
+      dailyBudgetAmountMicros: args.daily_budget_micros === undefined ? undefined : Number(args.daily_budget_micros), validateOnly: args.validate_only === true,
+    }
+    validateGoogleAdsBudgetAssignment(input)
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const before = await readGoogleAdsCampaignBudgets(connection, input.campaignIds)
+    const assigned = await assignGoogleAdsBudget(connection, input)
+    if (assigned.validateOnly) return { budget_id: assigned.budgetId, validate_only: true, campaigns: [] }
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId, eventType: 'google_ads.budget_assigned', entityType: 'google_ads_budget', entityId: assigned.budgetId!,
+      beforeState: { campaigns: before }, afterState: { campaign_ids: input.campaignIds, budget_id: assigned.budgetId, daily_budget_micros: input.dailyBudgetAmountMicros ?? null },
+      requestId: assigned.requestId, resourceNames: assigned.resourceNames,
+    })
+    const campaigns = await readAfterCommit(`Google Ads moved campaigns ${input.campaignIds.join(', ')} to budget ${assigned.budgetId}`, () => readGoogleAdsCampaignBudgets(connection, input.campaignIds))
+    const moved = campaigns.filter(campaign => campaign.budget_id !== assigned.budgetId)
+    if (moved.length) throw new Error(`Google Ads reports campaigns ${moved.map(campaign => campaign.campaign_id).join(', ')} on another budget after assigning budget ${assigned.budgetId}`)
+    return { budget_id: assigned.budgetId, validate_only: false, campaigns }
   }
 
   if (toolName === 'list_google_ads_ads') {

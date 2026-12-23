@@ -5,7 +5,7 @@ import { executeBatch } from '../../server/db/index.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { createContentDocumentWithBlocks } from '../../server/utils/content/documents.ts'
 import { getPublishedTenantPage, isProductPageConflict, prepareTenantPageCreate, publishedTenantPagePathsQuery } from '../../server/utils/content/pages.ts'
-import { createProduct, getProduct, prepareProductLocation, productPublicPresentation, reconcileProducts, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
+import { createProduct, getProduct, prepareProductLocation, productPublicPresentation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { createLocation } from '../../server/utils/location-management.ts'
 import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { applySchema } from './support/schema.ts'
@@ -112,13 +112,13 @@ test('a service, its default variant, its page and their binding commit together
     assert.deepEqual(await db.prepare('SELECT * FROM products WHERE id = ?').bind(created.id).first(), productBefore)
 
     // Renaming and changing the offering's kind are content edits. The saved
-    // slug and its independently bound page survive both update entry points.
+    // slug and its independently bound page survive them.
     await updateProduct(db, { organizationId: ORG, productId: created.id, actor: ACTOR, env,
       patch: { name: 'Family Law Workshop', kind: 'experience' } })
     assert.deepEqual(await db.prepare('SELECT kind, name, slug FROM products WHERE id = ?').bind(created.id).first(),
       { kind: 'experience', name: 'Family Law Workshop', slug: 'family-law' })
-    await reconcileProducts(db, { organizationId: ORG, actor: ACTOR, env,
-      products: [{ product_id: created.id, kind: 'service', name: 'Family Law Consultation' }] })
+    await updateProduct(db, { organizationId: ORG, productId: created.id, actor: ACTOR, env,
+      patch: { name: 'Family Law Consultation', kind: 'service' } })
     assert.deepEqual(await db.prepare('SELECT kind, name, slug FROM products WHERE id = ?').bind(created.id).first(),
       { kind: 'service', name: 'Family Law Consultation', slug: 'family-law' })
     assert.deepEqual(await db.prepare('SELECT id, path, title FROM content_documents WHERE product_id = ?').bind(created.id).first(),

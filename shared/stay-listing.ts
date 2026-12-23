@@ -99,6 +99,11 @@ export const stayPropertyTypeGroups = useMemoize((locale: string = 'en') => ({
 } as const satisfies Record<string, { icon: string; label: string; types: readonly StayPropertyType[] }>), { getKey: (locale: string = 'en') => locale })
 export type StayPropertyTypeGroup = keyof ReturnType<typeof stayPropertyTypeGroups>
 
+/** The groups Airbnb offers a type in: one for most types, several for a few such as farmstay. */
+export function stayPropertyTypeGroupsOf(type: unknown): StayPropertyTypeGroup[] {
+  return (Object.entries(stayPropertyTypeGroups()) as [StayPropertyTypeGroup, { types: readonly string[] }][]).filter(([, group]) => group.types.includes(type as string)).map(([code]) => code)
+}
+
 export function isStayPropertyType(group: unknown, type: unknown): group is StayPropertyTypeGroup {
   return typeof group === 'string' && Object.hasOwn(stayPropertyTypeGroups(), group)
     && (stayPropertyTypeGroups()[group as StayPropertyTypeGroup].types as readonly string[]).includes(type as string)

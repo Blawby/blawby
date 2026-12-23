@@ -76,10 +76,13 @@ export function calendarFrame(value: unknown, url: URL) {
     return link ? `<a href="${destination(link.to)}" aria-label="${esc(link.label)}" ${classes}>${content}</a>` : `<span ${classes}>${content}</span>`
   }
   const arrowControls = `<div class="cf-date-controls">${controls(icon('chevron-left', 19))}${controls(esc(labels.today))}${controls(icon('chevron-right', 19))}</div>`
+  const { filters, toolbar } = value as CatalogScreenDocument
   const header = `<div class="cf-header"><div class="cf-header-line"><div class="cf-period">
     <span class="cf-month"><span class="cf-compact">${esc(format.compactMonth.format(title))}</span><span class="cf-wide">${esc(format.month.format(title))}</span>${icon('chevron-down', 16)}</span>
     <div class="cf-wide">${arrowControls}</div></div><div class="cf-actions">
+    ${filters?.length ? controls(icon('list', dashboardHeaderButton.icon), true) : ''}
     ${document.add_stay_to ? controls(icon('plus', dashboardHeaderButton.icon), true, { to: document.add_stay_to, label: labels.add_stay }) : ''}
+    ${(toolbar ?? []).map(item => item.icon && item.to ? controls(icon(item.icon.replace('i-lucide-', ''), dashboardHeaderButton.icon), true, { to: item.to, label: item.label }) : '').join('')}
     ${document.settings_to ? controls(icon('settings', dashboardHeaderButton.icon), true, { to: document.settings_to, label: p.settings_label }) : ''}
     ${controls(icon('search', dashboardHeaderButton.icon), true)}</div></div><div class="cf-compact">${arrowControls}</div></div>`
   const dates = columns.map(day => `<div data-calendar-day="${day.date}" class="cf-date${day.today ? ' cf-today' : ''}">${text(day.weekday, 'cf-weekday')}${text(day.day, 'cf-number')}</div>`).join('')

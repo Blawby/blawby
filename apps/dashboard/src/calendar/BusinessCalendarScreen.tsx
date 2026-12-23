@@ -34,7 +34,8 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
       <SurfaceInset.Provider value={ownsHeader ? inset : 24}><Suspense fallback={placeholder}><CatalogDocumentView host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} document={reading} unreadable={unreadable} headless={ownsHeader || !host.titled} /></Suspense></SurfaceInset.Provider>
     </View>}
     {homes ? <Suspense fallback={placeholder}>
-      <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} route={route} colorScheme={colorScheme} />
+      <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} route={route} colorScheme={colorScheme}
+        views={document?.filters ? { choices: document.filters, active: document.active_filter } : undefined} actions={document?.toolbar} />
     </Suspense>
       : operation?.kind === 'inventory' && operation.places ? <View style={{ flex: 1, minHeight: 0 }}>
         <Suspense fallback={placeholder}><PlacesScreen host={host} endpoint={operation.endpoint} config={operation.places} colorScheme={colorScheme} /></Suspense>

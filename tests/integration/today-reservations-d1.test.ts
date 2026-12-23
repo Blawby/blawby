@@ -398,6 +398,43 @@ test('Today shows every booking type as one card for its own business, with the 
       assert.deepEqual((await yearOf('bistro', year, 'harvest')).scheduled, inYear(year, [postDay]))
       assert.deepEqual((await yearOf('bistro', year, 'nora')).scheduled, inYear(year, [inTwoDays]))
     }
+
+    const calendarOf = async (query: Record<string, string>, status = 200, day = '') => {
+      const path = `/dashboard/inn/calendar${day && `/${day}`}?${new URLSearchParams(query)}`
+      const response = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + new URLSearchParams({ view: 'screen', path }), {
+        headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': ZONE },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, status, await response.clone().text())
+      assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
+      return status === 200 ? catalogScreenDocumentSchema.parse(await response.json()) : null
+    }
+    const shows = (document: Awaited<ReturnType<typeof calendarOf>>) => {
+      const operation = document!.business_calendar!.operation
+      return [document!.business_calendar!.view, operation?.kind === 'inventory' ? operation.scope?.all_homes_window.homes.map(row => row.home.product_id) : undefined]
+    }
+    // A workspace that only lets homes has one calendar. The address the released apps open a home at names no view, and is All Homes too.
+    const homesOnly = await calendarOf({})
+    assert.deepEqual([shows(homesOnly), homesOnly!.filters, homesOnly!.toolbar], [['homes', [home.id]], undefined, []])
+    assert.deepEqual(shows(await calendarOf({ product_id: home.id, month: inTwoDays.slice(0, 7) })), ['homes', [home.id]])
+    await calendarOf({ view: 'month' }, 404)
+    await calendarOf({}, 404, inTwoDays)
+
+    // One that takes other bookings as well keeps their agenda, with All Homes one of its views and the calendar it opens on.
+    const paddle = await offering(db, env, 'inn', { kind: 'experience', name: 'Sunset paddle', day: inTwoDays })
+    await book('inn', paddle.product.slug, paddle.session.id, 'Pia Holm', 2, 'pia-paddle')
+    const mixed = await calendarOf({})
+    assert.deepEqual([shows(mixed), mixed!.active_filter, mixed!.filters!.map(view => view.value)], [['homes', [home.id]], 'homes', ['list', 'month', 'year', 'homes', 'places', 'availability']])
+    assert.deepEqual(mixed!.toolbar!.map(item => [item.id, item.to]), [['add-booking', '/dashboard/inn/bookings/new']])
+    const month = await calendarOf({ view: 'month', month: inTwoDays.slice(0, 7) })
+    // Its guest is on the paddle's day; Diana, who arrives at the home that day, is on All Homes.
+    assert.deepEqual(month!.date_grid!.months[0]!.days.find(day => day.date === inTwoDays)!.entries, ['Pia Holm'])
+    assert.ok(month!.toolbar!.some(item => item.id === 'add-booking'))
+    assert.deepEqual((await calendarOf({}, 200, inTwoDays))!.rows.map(row => row.label), ['Pia Holm'])
+    assert.deepEqual(await yearOf('inn', stayYear), { booked: [], scheduled: [inTwoDays] })
+    assert.deepEqual(shows(await calendarOf({ view: 'places' })), ['places', undefined])
+    assert.deepEqual(shows(await calendarOf({ product_id: home.id, month: inTwoDays.slice(0, 7) })), ['homes', [home.id]])
+    const schedule = await calendarOf({ product_id: paddle.product.id, month: inTwoDays.slice(0, 7) })
+    assert.deepEqual([shows(schedule), schedule!.title], [['month', undefined], 'Sunset paddle'])
   } finally {
     await runtime.dispose()
   }

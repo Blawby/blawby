@@ -2780,6 +2780,17 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     assert.deepEqual(await nightPrice(), { value: shown(nightly * 0.9), struck_value: shown(nightly) })
     await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { pricing_rules: [] } })
 
+    // Add stay fills in the selected nights only where each of them can be stayed: a night already reserved is not offered again.
+    await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'held-beside-free', check_in_date: '2027-08-25', check_out_date: '2027-08-26', ...guest })
+    const addStay = async (from: string, to: string) => {
+      const response = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: ORG, product_ids: JSON.stringify([cabin.id]), from, to }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const link = catalogScreenDocumentSchema.parse(await response.json()).header_actions?.find(item => item.id === 'add-stay')?.to
+      return link && Object.fromEntries(new URL(link, 'https://proof.example').searchParams)
+    }
+    assert.partialDeepStrictEqual(await addStay('2027-08-26', '2027-08-28'), { product_id: cabin.id, check_in_date: '2027-08-26', check_out_date: '2027-08-28' })
+    assert.equal(await addStay('2027-08-25', '2027-08-27'), undefined)
+
     const nightSettings = async (to: string) => {
       const response = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({
         org: ORG, product_ids: JSON.stringify([cabin.id]), from: start, to, concern: 'arrival',

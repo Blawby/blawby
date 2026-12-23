@@ -15,6 +15,7 @@ import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSp
 import { matchesSearch } from '~/shared/search'
 import { calendarLocationAccessSql } from '~/server/domain/places'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
+import { homeCalendarMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -47,6 +48,8 @@ interface CalendarLocation {
   id: string; title: string; status: string; updated_at: string; opening_hours: string | null; special_hours: string | null; can_edit_hours: number
 }
 interface CalendarProduct { id: string; kind: 'experience' | 'service'; name: string }
+/** A stay is on All Homes, so the agenda lists the business's timed bookings and posts. */
+const CALENDAR_KINDS = ['booking', 'post'] as const satisfies readonly (typeof AGENDA_KINDS)[number][]
 
 function readRoute(path: unknown, org?: unknown) {
   if (typeof path !== 'string' || path.includes('#') || path.includes('\\')) throw new HTTPError({ statusCode: 404, message: 'Calendar not found' })
@@ -68,8 +71,8 @@ function readRoute(path: unknown, org?: unknown) {
     throw new HTTPError({ statusCode: 400, message: 'Choose a valid calendar date' })
   }
   const kinds = params.kinds?.split(',').map(kind => kind.trim())
-  if (kinds?.some(kind => !AGENDA_KINDS.some(allowed => kind === allowed))) throw new HTTPError({ statusCode: 400, message: 'Choose a valid booking kind' })
-  return { slug, day, params, view: incoming as View | undefined, kinds: kinds as (typeof AGENDA_KINDS)[number][] | undefined }
+  if (kinds?.some(kind => !CALENDAR_KINDS.some(allowed => kind === allowed))) throw new HTTPError({ statusCode: 400, message: 'Choose a valid booking kind' })
+  return { slug, day, params, view: incoming as View | undefined, kinds: kinds as (typeof CALENDAR_KINDS)[number][] | undefined }
 }
 
 function rangeFor(view: View, month: string) {
@@ -85,14 +88,17 @@ function rangeFor(view: View, month: string) {
 }
 
 function productScope(productId: string) {
+  const manages = roleMatchesSql(member.role!, rolesAllowing({ operations: ['update'] }))
   const edits = roleMatchesSql(member.role!, rolesAllowing({ products: ['update'] }))
   const assigned = roleMatchesSql(member.role!, rolesAllowing({ products: ['assigned'] }))
   const offering = assignedOfferingCondition({ user: member.user, unrestricted: edits })
   return {
     query: `SELECT p.id, p.kind, p.name FROM products p
-      JOIN product_booking_configs b ON b.organization_id = p.organization_id AND b.product_id = p.id
+      LEFT JOIN product_booking_configs b ON b.organization_id = p.organization_id AND b.product_id = p.id
+      LEFT JOIN product_stay_configs h ON h.organization_id = p.organization_id AND h.product_id = p.id
       WHERE p.organization_id = ${member.organization} AND p.id = ? AND ${presentProductSql('p')}
-        AND p.kind IN ('experience', 'service') AND (${edits} OR (${assigned} AND (${offering.sql})))`,
+        AND ((p.kind = 'stay' AND h.product_id IS NOT NULL AND (${manages} OR ${homeCalendarMemberScope('h', member.member, member.role!)}))
+          OR (p.kind IN ('experience', 'service') AND b.product_id IS NOT NULL AND (${edits} OR (${assigned} AND (${offering.sql})))))`,
     params: [productId],
   }
 }
@@ -123,7 +129,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
   const now = requestNow(event)
   const utcDate = localDateAt(now, 'UTC')
-  // All Homes takes a home as where the grid opens; every other view takes an offering as whose schedule it is.
+  // All Homes takes a home as where the grid opens; every other view takes an offering as whose schedule it is. A link that names no view may name either.
   const offeringId = requestedView === 'homes' ? undefined : params.product_id
   const pivot = (day ?? params.date ?? params.from ?? utcDate).slice(0, 7)
   const approximateMonth = day?.slice(0, 7) ?? params.month ?? pivot
@@ -147,7 +153,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const yearDays = yearView ? prepareAgendaDays({ from: first, to: last, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, q: params.q }) : null
   const agenda = !yearView && !offeringId && !gridOnly && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? first, to: day ?? last,
-    organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds,
+    organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds: kinds ?? CALENDAR_KINDS,
   }, null, {}) : null
   const operations = !day && requestedView === 'availability' && !offeringId ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
@@ -156,12 +162,12 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   // The homes grid searches bookings from its own document; the calendar's copy would draw a second, hidden set of results.
   const search = !offeringId && requestedView !== 'availability' && requestedView !== 'homes' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
   const people = !offeringId && !day && !['availability', 'homes', 'places'].includes(requestedView ?? '') ? prepareMemberSchedulingList(organizationScope, member) : null
-  // Whether the page draws the homes grid is known once the batch has read the capabilities, so the grid's scope and first window ride in the
-  // same batch whenever the page may draw it.
+  // Whether the page draws the homes grid is known once the batch has read the capabilities and what the link names, so the grid's scope and
+  // first window ride in the same batch whenever the page may draw it.
   // A link to another month opens at its first day; this month opens at today.
   const thisMonth = localDateAt(now, viewerTimeZone(event) ?? 'UTC').slice(0, 7)
   const homesFrom = params.from ?? params.date ?? (params.month && params.month !== thisMonth ? params.month + '-01' : undefined)
-  const homes = !offeringId && !day && (requestedView === undefined || requestedView === 'homes') ? prepareCalendarPlacePresence(event, {
+  const homes = !day && (requestedView === undefined || requestedView === 'homes') ? prepareCalendarPlacePresence(event, {
     org: slug, from: homesFrom, q: params.q,
   }, slug, paged) : null
   // An offering's scheduled times over every window the page may draw.
@@ -203,15 +209,19 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
   const capabilities = calendar.read(rows[0]!)
   if (!capabilities.modes.length && !offeringId) throw new HTTPError({ statusCode: 403, message: 'The workspace does not grant access to Calendar' })
   let cursor = 3
-  const product = offeringId ? rows[cursor++]!.results[0] as CalendarProduct | undefined : undefined
-  const placement = offeringId ? { locations: new Set((rows[cursor++]!.results as Array<{ location_id: string }>).map(row => row.location_id)),
-    config: rows[cursor++]!.results[0] as { held_online: number; assigned_member_id: string | null } | undefined } : undefined
-  if (offeringId && !product) throw new HTTPError({ statusCode: 404, message: 'This offering calendar is not available in this workspace' })
-  // All Homes is the calendar of a workspace with homes, and only of one.
+  const named = offeringId ? rows[cursor++]!.results[0] as CalendarProduct | { kind: 'stay' } | undefined : undefined
+  const home = named?.kind === 'stay'
+  const product = named?.kind === 'stay' ? undefined : named
+  const placementRows = offeringId ? rows.slice(cursor, cursor += 2) : []
+  const placement = product ? { locations: new Set((placementRows[0]!.results as Array<{ location_id: string }>).map(row => row.location_id)),
+    config: placementRows[1]!.results[0] as { held_online: number; assigned_member_id: string | null } | undefined } : undefined
+  if (offeringId && !product && !(home && homes)) throw new HTTPError({ statusCode: 404, message: 'This offering calendar is not available in this workspace' })
   const allHomes = capabilities.default_mode === 'all_homes'
-  if (!product && (allHomes ? day || requestedView && requestedView !== 'homes' : requestedView === 'homes') ||
+  // All Homes is the one calendar of homes. A business that takes other bookings too keeps its agenda beside it; one that only lets homes has no other view.
+  const agendaViews = !allHomes || capabilities.has_places
+  if (!product && (!agendaViews && (day || requestedView && requestedView !== 'homes') || requestedView === 'homes' && !allHomes) ||
     requestedView === 'places' && !capabilities.has_places) throw new HTTPError({ statusCode: 404, message: 'This calendar view is unavailable for the workspace' })
-  const view: View = requestedView ?? (allHomes && !product ? 'homes' : 'month')
+  const view: View = requestedView ?? (allHomes && !product && !day ? 'homes' : 'month')
   const timezone = organization.timezone
   // The calendar's today is the reader's own (viewerTimeZone); a caller that names no zone opens on the business's. A home's nights mark that home's.
   // A grid marks the reader's today only when the request named their zone: without one the first frame marks none, and the screen marks the device's.
@@ -237,7 +247,7 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
   const agendaRows = agenda ? take(agenda.queries.length) : []
   const payload = agenda && view !== 'homes' ? await agenda.read(agendaRows, Boolean(staff)) : null
   const occupancy = yearDays ? yearDays.read(rows[cursor++]!, Boolean(staff)) : null
-  const offeredKinds = payload?.available_kinds ?? occupancy?.available_kinds
+  const offeredKinds = (payload?.available_kinds ?? occupancy?.available_kinds)?.filter(kind => kind !== 'stay')
   const sessions = product ? offeringSessions(product.id) : null
   const bookingScope = await bookingOperationsScope(principal)
   const peopleRows = people ? take(people.queries.length) : []
@@ -269,6 +279,7 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
   const dateTo = (date: string) => to({ month: date.slice(0, 7), q: undefined, offset: undefined }, date)
   const standardViews: View[] = ['list', 'month', 'year']
   const viewChoices = [...standardViews,
+    ...(!product && allHomes ? ['homes' as const] : []),
     ...(!product && capabilities.has_places ? ['places' as const] : []),
     ...(!product && capabilities.modes.some(mode => mode.id === 'availability') ? ['availability' as const] : []),
   ]
@@ -310,7 +321,7 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
         label: product && calendarLocations.some(place => place.id === row.id && place.status !== 'active') ? text('value_1_inactive_60c3bf', { value_1: row.title }) : row.title })),
       ...(placement?.config?.held_online === 1 ? [{ value: 'online', label: text('online'), ...to({ location_id: 'online' }) }] : [])],
   }
-  const kindLabels = { booking: text('bookings'), stay: platformText(locale, 'cms_metadata.notifications.requests_lodging'), post: text('posts') }
+  const kindLabels = { booking: text('bookings'), post: text('posts') }
   const activeHere = calendarLocations.filter(row => row.status === 'active')
   const providerHours = Boolean(placement?.config?.held_online === 1 && (params.location_id === 'online' || !params.location_id && !activeHere.length))
   const canCreate = Boolean(product && !providerHours && (location ? location.status === 'active' : !params.location_id && activeHere.length))
@@ -386,8 +397,8 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
     ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
       : product ? { back_to: businessCalendarDefaultLink(slug, capabilities.default_mode).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
-    ...(!day && view !== 'homes' ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
-      value, label: text(views[value][0]), icon: views[value][1], ...root({ view: value, q: undefined, offset: undefined }),
+    ...(!day && agendaViews ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
+      value, label: text(views[value][0]), icon: views[value][1], ...root({ view: value, ...(product ? {} : { product_id: undefined }), q: undefined, offset: undefined }),
     })) } : {}),
   }
   const toolbar: CatalogRow[] = []
@@ -411,10 +422,10 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
     to: placement?.config?.assigned_member_id ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(placement.config.assigned_member_id)}/hours` : `/dashboard/${encodeURIComponent(slug)}/team` })
   if (product && location) toolbar.push({ id: 'schedule-settings', label: text('schedule_settings'), icon: 'i-lucide-settings', symbol: 'gear',
     to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product.id)}/booking/schedule?${new URLSearchParams({ location_id: location.id })}` })
-  // A business takes timed bookings itself too: the offering, an open time and the guest. A workspace with homes has no other calendar of them than the offering's own.
-  if ((!product || allHomes) && !day && capabilities.modes.some(mode => mode.id === 'availability')) toolbar.push({ id: 'add-booking', icon: 'i-lucide-calendar-plus', symbol: 'calendar.badge.plus',
+  // A business takes timed bookings itself too: the offering, an open time and the guest.
+  if (!product && !day && capabilities.modes.some(mode => mode.id === 'availability')) toolbar.push({ id: 'add-booking', icon: 'i-lucide-calendar-plus', symbol: 'calendar.badge.plus',
     label: text('add_value_1', { value_1: resolveBookingPresentation(organization.vertical === 'service' ? 'service' : 'experience', organization.vertical, locale).noun }),
-    to: `/dashboard/${encodeURIComponent(slug)}/bookings/new${product ? '?' + new URLSearchParams({ product_id: product.id }) : ''}`, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking_new', ...(product ? { product_id: product.id } : {}) }) } })
+    to: `/dashboard/${encodeURIComponent(slug)}/bookings/new`, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking_new' }) } })
   if (bookingScope && !product && !day && view !== 'homes') toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
     ...calendarSettingsLink(slug, { ...params, view, month, settings_location_id: location?.id }) })
   if (location && !product) {

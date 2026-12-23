@@ -13,7 +13,7 @@ import { countCatalog, type CatalogCounts } from '../../utils/product-presentati
 import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
-import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarScopeSchema, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarRange, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 import { taskCollectionPath } from '../../shared/task-form'
@@ -2344,6 +2344,23 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(directCalendar?.operation?.kind).toBe('inventory')
     if (directCalendar?.operation?.kind !== 'inventory') throw new Error('The Homes view requires inventory')
     expect(directCalendar.operation.scope?.all_homes_window).toEqual(opening.payload)
+    // The apps open the homes of one location; its homes and dates are one batch too, and its later homes keep the location.
+    const cove = tenant.locations.cove
+    if (!cove) throw new Error('The lodging fixture has no Cove location')
+    const located = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'scope', location_id: cove.id, pagination: 'grid' } })
+    expect(located.status(), await located.text()).toBe(200)
+    expect(located.headers()['x-d1-round-trip-count']).toBe('1')
+    const locatedScope = homeCalendarScopeSchema.parse(await located.json())
+    const locatedGrid = locatedScope.all_homes_window
+    const locatedNext = new URL(locatedScope.all_homes.viewport.endpoint, baseURL)
+    expect(locatedNext.searchParams.get('location_id')).toBe(cove.id)
+    locatedNext.searchParams.set('from', locatedGrid.from)
+    locatedNext.searchParams.set('to', locatedGrid.to)
+    locatedNext.searchParams.set('cursor', locatedGrid.pagination!.next_cursor!)
+    const locatedTwo = await page.request.get(locatedNext.href)
+    expect(locatedTwo.status(), await locatedTwo.text()).toBe(200)
+    expect(homeCalendarWindowSchema.parse(await locatedTwo.json()).homes.map(row => row.home.product_id))
+      .toEqual(Array.from({ length: ALL_HOMES_PAGE_SIZE }, (_, index) => tenant.products[`cabin-${String(ALL_HOMES_PAGE_SIZE + index + 1).padStart(2, '0')}`]?.id))
     const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
     if (!firstHome) throw new Error('The opening window is missing Cabin 01')
     // The nights of Cabin 01 between the grid's left and right edges.
@@ -2907,6 +2924,9 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'homes' && url.searchParams.get('product_id') === home.id)
   await expect(page.getByTestId('calendar-home-' + home.id)).toBeInViewport({ ratio: 1 })
   await saveDashboardFixesEvidence(page, testInfo, 'calendar-opened-at-home.png')
+  // The address the apps open a home at names no view, and opens All Homes at that home as well.
+  await open(page, `${path}?${new URLSearchParams({ product_id: home.id })}`)
+  await expect(page.getByTestId('calendar-home-' + home.id)).toBeInViewport({ ratio: 1 })
   // A link that names another month opens at that home on the month's first night.
   const month = addLocalDays(today.slice(0, 7) + '-01', 40).slice(0, 7)
   await open(page, `${path}?${new URLSearchParams({ view: 'homes', product_id: home.id, month })}`)

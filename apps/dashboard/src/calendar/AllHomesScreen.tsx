@@ -7,7 +7,7 @@ import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 're
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ChevronRight, Plus, Search, X } from '../Glyphs'
-import { ArrowUp, ChevronDown, ChevronLeft, Settings, TriangleAlert } from '../ScreenGlyphs'
+import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, TriangleAlert } from '../ScreenGlyphs'
 import { homeCalendarToday, homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
@@ -36,7 +36,11 @@ type Props = { host: DashboardHost; documentPath: string; initialDocument?: unkn
   /** The scope already validated by the enclosing Calendar document. */
   scope?: HomeCalendarScope
   /** The calendar document's failed read, shown on the grid that hides it. */
-  failure?: { message: string; retry: () => void } }
+  failure?: { message: string; retry: () => void }
+  /** The calendar document's other views, each the calendar at another route, with the one shown: a business that takes more than stays. */
+  views?: { choices: { value: string; label: string; icon?: string; to?: string }[]; active?: string }
+  /** What the calendar document adds beside a stay. */
+  actions?: { id: string; label: string; icon?: string; to?: string }[] }
 type RowPosition = { home: string; fraction: number; atEnd: boolean }
 type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
@@ -57,13 +61,13 @@ export function AllHomesScreen(props: Props) {
 }
 
 /** The grid inside the calendar's document: each read of that document is a new scope and its first dates. */
-function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure }: Props & { scope: HomeCalendarScope }) {
+function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, views, actions }: Props & { scope: HomeCalendarScope }) {
   const calendar = useMemo(() => descriptor(scope), [scope])
   const [reads, setReads] = useState({ scope, revision: 0 })
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
   const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
   return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value}
-    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} />
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} views={views} actions={actions} />
 }
 
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route, unreadable }: Props) {
@@ -282,9 +286,9 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
   </View>
 })
 
-function Calendar({ host, document, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route }: {
+function Calendar({ host, document, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, views, actions }: {
   host: DashboardHost; document: Document; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string
+  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; views?: Props['views']; actions?: Props['actions']
 }) {
   const say = useMessage(undefined, host)
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
@@ -316,6 +320,8 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   const committedSearch = useRef<{ to: string } | undefined>(undefined)
   const observedSearch = useRef({ route: webRoute, query: routeSearch })
   const [picker, setPicker] = useState(false)
+  const [viewsOpen, setViewsOpen] = useState(false)
+  const viewAnchor = useRef<React.ComponentRef<typeof View>>(null)
   const [pickerYear, setPickerYear] = useState(() => Number(markedToday(document.today).slice(0, 4)))
   // The nights the panel beside the grid edits are its address's: a link or a reload draws them, and closing the panel leaves them drawn as they were before it opened.
   const editing = address?.pathname.includes('/calendar/nights') === true
@@ -795,6 +801,14 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const addStay = !refreshing && document.add_stay_to
+  // Another view opens at the month the grid has scrolled to.
+  const viewChoices = views?.choices.map(view => {
+    if (!view.to || view.value === views.active) return { id: view.value, label: view.label, icon: view.icon }
+    const to = new URL(view.to, host.apiBaseUrl)
+    to.searchParams.set('month', firstDay.slice(0, 7))
+    if (to.searchParams.has('from')) to.searchParams.set('from', firstDay)
+    return { id: view.value, label: view.label, icon: view.icon, to: to.pathname + to.search }
+  })
   // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
   const searchingBookings = Boolean(searchQuery)
   const bookingOnly = searchingBookings && !refreshing && !data.loading && !data.error && !rows.length
@@ -855,8 +869,10 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
             {wide && dateControls}
           </View>
           <View style={styles.headerActions}>
-            {/* The calendar's actions are the same set in the same order in every view: add, settings, search. */}
+            {/* The calendar's actions are the same set in the same order in every view: view, add, settings, search. */}
+            {viewChoices ? <View ref={viewAnchor}><RoundButton label={labels.view} icon={List} ink={colors} disabled={refreshing} selected={viewsOpen} onPress={() => setViewsOpen(true)} /></View> : null}
             {addStay && <RoundButton label={labels.add_stay} icon={Plus} ink={colors} onPress={() => { void open(addStay) }} />}
+            {actions?.map(({ id, label, icon, to }) => to && icon ? <RoundButton key={id} testID={`catalog-${id}`} label={label} icon={icon} ink={colors} onPress={() => { void open(to) }} /> : null)}
             {!refreshing && document.settings_to && <RoundButton label={p.settings_label} icon={Settings} ink={colors} onPress={() => { void open(document.settings_to!) }} />}
             <RoundButton label={bookingSearch.label} icon={Search} ink={colors} selected={searchOpen} onPress={() => {
               if (searchOpen) updateSearch('')
@@ -865,6 +881,10 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
           </View>
       </View>
       {!wide && <View style={styles.compactDates}>{dateControls}</View>}
+      {viewChoices ? <AnchoredMenu anchor={viewAnchor} open={viewsOpen} close={() => setViewsOpen(false)} ink={colors} testID="calendar-view-menu" choices={viewChoices} choose={choice => {
+        setViewsOpen(false)
+        if (choice.to) void host.openRoute({ to: choice.to, presentation: 'page', replace: true })
+      }} /> : null}
       {searchOpen && <View style={styles.search}><SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} maxLength={200} autoFocus
       close={search.length > 0 ? { label: labels.close, action: () => updateSearch('') } : undefined} /></View>}
     </View>

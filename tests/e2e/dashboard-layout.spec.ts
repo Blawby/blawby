@@ -1112,9 +1112,15 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   // The guest of Cabin 05 has a photo on their account; the others have none.
   const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
   await loginAs(guest.request, baseURL!, 'user-e2e-lodging-invitee')
-  const pictured = await guest.request.post(`${baseURL}/api/user/avatar`, { headers: { origin: new URL(baseURL!).origin }, multipart: {
-    file: { name: 'portrait.avif', mimeType: 'image/avif', buffer: await readFile(new URL('./seed/media/portrait.avif', import.meta.url)) } } })
-  expect(pictured.status(), await pictured.text()).toBe(200)
+  const origin = new URL(baseURL!).origin
+  const uploaded = await page.request.post(`/api/editor/organizations/${tenant.organizationId}/media/upload`, { headers: { origin }, multipart: {
+    image: { name: 'portrait.avif', mimeType: 'image/avif', buffer: await readFile(new URL('./seed/media/portrait.avif', import.meta.url)) } } })
+  expect(uploaded.status(), await uploaded.text()).toBe(200)
+  const picture = async (image: string | null) => {
+    const updated = await guest.request.post(`${baseURL}/api/auth/update-user`, { headers: { origin }, data: { image } })
+    expect(updated.status(), await updated.text()).toBe(200)
+  }
+  await picture((await uploaded.json() as { public_url: string }).public_url)
   const offer = page.getByTestId('notification-offer')
   await page.addLocatorHandler(offer, () => offer.getByTestId('notification-dismiss').click())
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
@@ -1313,7 +1319,10 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect.poll(() => printedItinerary).toContain('Travel itinerary')
     expect(printedItinerary).toContain('Cabin 05')
     await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-guest-trip-375.png') })
-  } finally { await guest.close() }
+  } finally {
+    await picture(null)
+    await guest.close()
+  }
 })
 
 test('Upcoming opens the guest composer with the complete editable welcome draft', async ({ page, baseURL }, testInfo) => {
@@ -4655,6 +4664,7 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
     await dismissPreviewToolbar(page)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.setViewportSize({ width: 375, height: 812 })
+    await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
     await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
     const now = new Date()
     const today = localDateAt(now, tenant.timezone)

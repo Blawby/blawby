@@ -1323,7 +1323,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await captureWholePage(page, info.outputPath('today-dot-375.png'))
   for (const booking of [prior, arrival]) {
     await page.goto(`/dashboard/${slug}/bookings/${booking.data!.booking_id}/payment`)
-    await page.locator('#dashboard-panel-booking-payment').getByRole('textbox', { name: 'Amount', exact: true }).fill('100')
+    await page.locator('#dashboard-panel-booking-payment').getByRole('textbox', { name: 'Amount (THB)', exact: true }).fill('100')
     await page.getByTestId('catalog-save').click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/bookings/${booking.data!.booking_id}`)
   }
@@ -1336,6 +1336,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Taipei' })
   await page.reload()
   await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM Thailand Time')
+  await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Ho_Chi_Minh' })
 
   await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
   await expect(page.getByTestId('catalog-readiness')).toBeVisible()

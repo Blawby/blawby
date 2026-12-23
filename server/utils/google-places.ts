@@ -205,6 +205,7 @@ const AUTOCOMPLETE_FIELD_MASK = [
   'suggestions.placePrediction.structuredFormat.mainText.text',
   'suggestions.placePrediction.structuredFormat.secondaryText.text',
   'suggestions.placePrediction.text.text',
+  'suggestions.placePrediction.types',
 ].join(',')
 
 /** One place prediction, as the business picker shows it. */
@@ -213,10 +214,13 @@ export interface GooglePlaceSuggestion {
   name: string
   address_label: string
   full_text: string
+  /** A business, which has a phone, hours and reviews to import, and not only an address. */
+  business: boolean
 }
 
 interface RawPlacePrediction {
   placeId?: unknown
+  types?: string[]
   text?: { text?: unknown }
   structuredFormat?: { mainText?: { text?: unknown }; secondaryText?: { text?: unknown } }
 }
@@ -261,7 +265,7 @@ export async function autocompletePlaces(
     const secondary = prediction?.structuredFormat?.secondaryText?.text
     if (typeof placeId !== 'string' || !placeId || typeof name !== 'string' || !name || typeof fullText !== 'string') return []
     if (secondary !== undefined && typeof secondary !== 'string') return []
-    return [{ google_place_id: placeId, name, address_label: secondary ?? '', full_text: fullText }]
+    return [{ google_place_id: placeId, name, address_label: secondary ?? '', full_text: fullText, business: Boolean(prediction?.types?.includes('establishment')) }]
   })
 }
 

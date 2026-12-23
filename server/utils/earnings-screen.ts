@@ -178,7 +178,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const visit = (params: Record<string, string | undefined>) => route('performance', { ...params, future: future ? 'true' : undefined })
     // An offering that gave back more than it took is no part of what the month earned.
     const earned = data.items.reduce((sum, item) => sum + Math.max(item.paid, 0), 0)
-    const share = (paid: number) => Math.round((paid / earned) * 1000) / 10
+    const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
     return { presentation: dashboardPresentation, fields: [], title: t('cms.performance'),
       cards: [{ id: 'year', label: t('cms.summary'), card_style: 'report',
         chart: monthsChart(data.months.map(row => ({ month: row.month, parts: later(row) ? null : earningsParts(row, future) })), { locale, current, currency: data.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
@@ -212,7 +212,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       ],
       rows: [
         // Each offering, its part of the month and its amount, as Airbnb's Earnings by listing.
-        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, image_size: 56, icon: 'i-lucide-package', value_align: 'end' as const, value: money(item.paid, data.currency), ...(item.paid > 0 ? { summary: `${share(item.paid)}%` } : {}) })),
+        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, image_size: 56, icon: 'i-lucide-package', value_align: 'end' as const, value: money(item.paid, data.currency), ...(item.paid > 0 ? { summary: percent.format(item.paid / earned) } : {}) })),
         ...data.items.length ? [{ id: 'items-note', group: 'items', label: t('cms.includes_paid_earnings_for_the_selected_period'), footnote: true as const }] : [],
         ...data.channel_reservations.map(row => future ? row : { ...row, amount: row.amount - row.upcoming, count: row.count - row.upcoming_count }).filter(row => row.count > 0).map(row => ({ id: `channel-${row.channel}-${row.currency}`, group: 'channels',
           label: t(channelReservationLabelKey(row.channel)), swatch: earningsSourceColor(row.channel),

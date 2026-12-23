@@ -199,7 +199,7 @@ const catalogRowSchema = z.object({
   external_url: z.optional(z.nullable(z.string())), copy_value: z.optional(z.string()), to: z.optional(z.string()),
   /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
   /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the months' chart, its columns as a legend, then its `open_label` button. */
-  /** `report`: with a chart, its heading and chart stand on the page and its legend, details and switch in a card under them, as Airbnb's Performance. */
+  /** `report`: with a chart, its heading and chart stand on the page and its legend and switch in a card under them, as Airbnb's Performance. */
   /** `money`: a row drawn as Airbnb's upcoming payout: its `eyebrow` day, its value in large type and its summary led by a dot in its status, the person at the end. */
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile', 'money'])), image_size: z.optional(z.number().check(z.positive())),
   /** Parts of a card opened by their label, each its rows and then the screen behind them. */

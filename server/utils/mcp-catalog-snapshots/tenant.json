@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:9256649e894ddb331c4f0c9830608aa52542bffd593da217ed367babbd8f5b65",
-  "documentationFingerprint": "sha256:7e8551e9488c38a6760b4b3526ff9aaf0754872fe7da6cadf9b282ffc84abab3",
+  "fingerprint": "sha256:5c68e32464aae0c1fd321866c2efb7e40f3dee85acc479bcbe89aeec10cab663",
+  "documentationFingerprint": "sha256:6b062211fbf13f9d790a41886d4f14068c4be52d7a2176eb1d40f758b1d2a924",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -90142,7 +90142,7 @@
     {
       "name": "put_resource_localization",
       "title": "Put resource localization",
-      "description": "Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, and left out keeps the body. A Q&A takes title (question) and summary (answer).",
+      "description": "Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, each with the source_block_id it translates; left out keeps the body. A Q&A takes title (question) and summary (answer).",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {

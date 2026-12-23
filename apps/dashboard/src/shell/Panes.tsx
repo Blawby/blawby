@@ -9,19 +9,20 @@ import { Modal, dialogOpen } from '../Dialog'
 import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
-import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
+import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
 import type { CatalogRow } from '../../../../shared/catalog-screen'
 import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { Picture } from '../Picture'
 import { Avatar } from '../catalog/Rows'
 import { LinkOrigin, useLink } from '../catalog/link'
-import { MenuPopover, type MenuChoice } from '../MenuPopover'
+import { MenuPopover } from '../MenuPopover'
 import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { FailureCard, NotFound } from '../FailureCard'
 import { SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
 import { OutlineButton } from '../FormControls'
 import { Button } from '../agreement/ui'
+import { BlockToolbar, EditorBar } from '../EditorBar'
 import { Round, SheetHandle, SheetTitle } from '../SheetHeader'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
@@ -370,10 +371,17 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const pillText = <Text {...titleProps} style={[heading, { fontSize: 14, lineHeight: 20 }]}>{head?.title ?? ''}</Text>
   // A compact sheet is headed at its end by what it is of, as a pill, then its actions and Close, as Airbnb's selected nights.
   const compactRoot = leaf && head?.compact_sheet && !stepBack
+  // A screen that is only writing has its own bar, and the chosen block's tools under it where they do not fit over the block.
+  const block = formCommit?.editor?.block
+  const writing = head?.editor_bar ? <>
+    <Text {...titleProps} style={hidden}>{head.title}</Text>
+    <EditorBar ink={ink} bar={head.editor_bar} commit={formCommit} back={back} open={open} settingsOpen={mode !== 'index'} closeSettings={() => void host.dismiss(level.path).catch(report)} />
+    {block ? <View style={{ zIndex: 1, display: at('lg', 'flex', 'none') }}><BlockToolbar ink={ink} controls={block} /></View> : null}
+  </> : null
   // A setup's step names itself over its fields, so its header holds only Save & exit, at its end. Its height is kept while the form is read.
   const header = head?.step_heading ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
     {formExit ? <OutlineButton pill ink={ink} testID="catalog-exit" label={formExit.label} disabled={formExit.disabled} onPress={formExit.run} /> : null}
-  </View> : compactRoot ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: gutter, paddingTop: asSheet(4, 16), paddingBottom: 8 }}>
+  </View> : writing ? writing : compactRoot ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: gutter, paddingTop: asSheet(4, 16), paddingBottom: 8 }}>
       {head.title_to ? <Pressable {...titleLink(head.title_to, () => void host.openRoute({ to: head.title_to!, presentation: 'page' }).catch(report))} style={pill}>{pillText}</Pressable> : <View style={pill}>{pillText}</View>}
       {headerActions(false)}
       {close}

@@ -359,11 +359,11 @@ async function readSocialCardSources(db: DbClient, owner: SocialCardOwner) {
     organizationId,
     ownerType: 'content_block',
     owners: {
-      sql: `SELECT cb.id FROM content_blocks cb
+      sql: `SELECT cb.id FROM content_blocks cb LEFT JOIN content_blocks source ON source.id = cb.source_block_id
         JOIN media_placements mp ON mp.owner_type = 'content_block' AND mp.owner_id = cb.id
           AND mp.organization_id = ${organizationId.sql} AND mp.slot IN ('media', 'gallery') AND mp.status = 'active'
         JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
-        WHERE cb.document_id = ? AND cb.parent_block_id IS NULL ORDER BY cb.position LIMIT 1`,
+        WHERE cb.document_id = ? AND cb.parent_block_id IS NULL ORDER BY COALESCE(source.position, cb.position) LIMIT 1`,
       params: [owner.owner_id],
     },
   }), mediaPlacementsQuery({

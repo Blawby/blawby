@@ -581,7 +581,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   ]
   const selected = !stored ? 'none' : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
     : 'offset_days' in schedule && schedule.offset_days === -1 && schedule.local_time === (schedule.trigger === 'check_in' ? '10:00' : '18:00') ? schedule.trigger : 'custom'
-  const pending = template ? Number((rows[2]!.results[0] as { count: number }).count) : null
+  const pending = template ? Number((rows[3]!.results[0] as { count: number }).count) : null
   const { footer_action, ...form } = common
   const scope = scheduleWords(vertical)
   const unscheduled = [{ field: 'quick_schedule', values: ['none'] }]

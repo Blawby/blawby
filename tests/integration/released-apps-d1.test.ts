@@ -512,6 +512,15 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   const form = await call('GET', `/api/dashboard/message-templates/new?org=${ORG}&view=form`, undefined, 200, 'dashboard')
   const details = form.fields.find((field: { key: string }) => field.key === 'body').insertions.groups.flatMap((group: { choices: { value: string; note?: string }[] }) => group.choices)
   assert.deepEqual(['wifi_network', 'house_manual'].map(key => details.find((choice: { value: string }) => choice.value === `{{${key}}}`).note), [undefined, 'Not set for 1 home'])
+  // Its editor reads back the schedule it was saved with, and what taking the schedule away cancels.
+  const editor = async () => {
+    const { fields } = await call('GET', `/api/dashboard/message-templates/${wifi.template.id}?org=${ORG}&view=form`, undefined, 200, 'dashboard')
+    const named = (key: string) => fields.find((field: { key: string }) => field.key === key)
+    return [named('quick_schedule').value, named('trigger').value, named('timing').value, named('schedule.local_time').value, named('schedule.product_ids').values, named('quick_schedule').per_choice.values.none.note]
+  }
+  assert.deepEqual(await editor(), ['custom', 'check_in', 'd:0', '12:00', [cabin.id], '1 scheduled send will be cancelled'])
+  await call('PUT', `/api/dashboard/message-templates/${wifi.template.id}?org=${ORG}`, { title: 'Wifi', body: 'Join {{wifi_network}}', version: 1, schedule: null }, 200, 'dashboard')
+  assert.deepEqual([(await editor())[0], (await editor()).at(-1)], ['none', '0 scheduled sends will be cancelled'])
   await queue.drain(env, 'stay.changed')
   await queue.drain(env, 'jobs.changed')
   const row = async (from: 'app' | 'dashboard') => {

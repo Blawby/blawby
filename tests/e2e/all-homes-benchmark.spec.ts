@@ -49,7 +49,7 @@ async function timeTap(page: Page, button: Locator, pane: string, content: strin
   return page.evaluate(() => Reflect.get(window, 'calendarArrival') as { visible: number; placeholder: boolean })
 }
 
-// The browser's zone, behind the UTC date on the runner's early-morning clock, so the grid's reader's today is not the business's.
+// The browser's zone, behind the UTC date on the runner's early-morning clock, so the reader's today is not the business's, which the grid opens on.
 const READER_TIMEZONE = 'America/Los_Angeles'
 // The benchmark workflow copies this spec into staging's checkout, so it imports only what both arms have: the reader's zone cookie is
 // named here as shared/calendar-date.ts names it, and a baseline that does not read it ignores it.
@@ -87,7 +87,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const publicHome = published.find(home => fixture.some(item => item.id === home.id))
   expect(publicHome, `the 64-home fixture has an existing published home: ${JSON.stringify(published)}`).toBeDefined()
   const path = `/dashboard/${tenant.slug}/calendar`
-  // The grid opens on its reader's today: the documents are read in the browser's zone, and its pages carry the zone the dashboard stores for a returning reader.
+  // The documents are read in the browser's zone, and its pages carry the zone the dashboard stores for a returning reader.
   const readerZone = { 'x-blawby-timezone': READER_TIMEZONE }
   const read = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' }, headers: readerZone })
   expect(read.status()).toBe(200)
@@ -154,7 +154,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const currentOperation = catalogScreenDocumentSchema.parse(await refreshed.json()).business_calendar?.operation
   if (currentOperation?.kind !== 'inventory' || !currentOperation.scope) throw new Error('The current fixture calendar is missing')
   const currentInventory = currentOperation.scope.all_homes_window
-  // A run can cross midnight in the reader's zone, and the grid then opens a day later: the night and the stay it measures are on both.
+  // A run can cross midnight, and the grid then opens a day later: the night and the stay it measures are on both.
   const nextAnchor = addLocalDays(anchor, 1)
   // Its date is fixed and its home is the first one free then: a later night can be past the days a phone draws, and is never there to tap.
   const cabin = currentInventory.homes.find(row => row.nights.some(day => day.date === nextAnchor && day.available && !day.closed && !day.booking_id))

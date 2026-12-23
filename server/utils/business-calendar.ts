@@ -1,4 +1,5 @@
 import { parseDate } from '@internationalized/date'
+import { allHomesMonthStart } from '~/shared/home-calendar-viewport'
 import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -164,11 +165,8 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const people = !offeringId && !day && !['availability', 'homes', 'places'].includes(requestedView ?? '') ? prepareMemberSchedulingList(organizationScope, member) : null
   // Whether the page draws the homes grid is known once the batch has read the capabilities and what the link names, so the grid's scope and
   // first window ride in the same batch whenever the page may draw it.
-  // A link to another month opens at its first day; this month opens at today.
-  const thisMonth = localDateAt(now, viewerTimeZone(event) ?? 'UTC').slice(0, 7)
-  const homesFrom = params.from ?? params.date ?? (params.month && params.month !== thisMonth ? params.month + '-01' : undefined)
   const homes = !day && (requestedView === undefined || requestedView === 'homes') ? prepareCalendarPlacePresence(event, {
-    org: slug, from: homesFrom, q: params.q,
+    org: slug, from: params.from ?? params.date, month: params.month, q: params.q,
   }, slug, paged) : null
   // An offering's scheduled times over every window the page may draw.
   const slots = offeringId ? {
@@ -189,7 +187,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     ...(agenda?.queries.map(onlyWithAgenda) ?? []), ...(yearDays ? [yearDays.query] : []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, homesFrom, slots, pages: page.length, slotCount: slotStatements.length,
+  return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
     statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
 }
@@ -200,7 +198,7 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
-async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
+async function presentBusinessCalendar(event: H3Event, { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
   const { env, organization } = source
   const rows = source.rows.slice(0, pages)
@@ -223,9 +221,9 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
     requestedView === 'places' && !capabilities.has_places) throw new HTTPError({ statusCode: 404, message: 'This calendar view is unavailable for the workspace' })
   const view: View = requestedView ?? (allHomes && !product && !day ? 'homes' : 'month')
   const timezone = organization.timezone
-  // The calendar's today is the reader's own (viewerTimeZone); a caller that names no zone opens on the business's. A home's nights mark that home's.
+  // All Homes opens on the business's today, and a home's nights mark that home's. Every other view's is the reader's own (viewerTimeZone), or the business's when the caller names no zone.
   // A grid marks the reader's today only when the request named their zone: without one the first frame marks none, and the screen marks the device's.
-  const readerZone = viewerTimeZone(event)
+  const readerZone = view === 'homes' ? null : viewerTimeZone(event)
   const today = localDateAt(now, readerZone ?? timezone)
   const markedToday = readerZone ? today : undefined
   const month = day?.slice(0, 7) ?? params.month ?? (params.date ?? params.from ?? today).slice(0, 7)
@@ -287,6 +285,7 @@ async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, p
   const bookingOperation = (mode: 'homes' | 'places') => {
     const query = mode === 'homes' ? new URLSearchParams({ view: 'scope', org: slug })
       : new URLSearchParams({ org: slug, from: anchor, to: addLocalDays(anchor, 14), unit: 'slot' })
+    const homesFrom = params.from ?? params.date ?? allHomesMonthStart(params.month, today)
     if (mode === 'homes' && homesFrom) query.set('from', homesFrom)
     if (mode === 'places' && params.location_id) {
       query.set('location_id', params.location_id)

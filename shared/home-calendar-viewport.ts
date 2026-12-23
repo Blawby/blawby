@@ -196,3 +196,6 @@ export function allHomesFirstReadRange(now: Date, days: number) {
   const today = localDateAt(now, 'UTC')
   return { from: addLocalDays(today, -2), to: addLocalDays(today, days) }
 }
+
+/** Where a link to a month opens the grid: another month at its first day, the business's current one at today, named by no date. */
+export const allHomesMonthStart = (month: string | undefined, today: string) => month && month !== today.slice(0, 7) ? month + '-01' : undefined

@@ -480,8 +480,9 @@ test('Today retains the preceding clean on a same-day arrival before and after i
   } finally { await runtime.dispose() }
 })
 
-test('All Homes marks the reader’s today in its header and each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, app, token, metrics } = await boot(new Date('2026-12-15T19:35:00Z'))
+test('All Homes opens on the business’s today and marks each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
+  const clock = new Date('2026-12-15T19:35:00Z')
+  const { runtime, db, env, app, token, metrics } = await boot(clock)
   try {
     await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
       SELECT 'inn-east', organization_id, 'east', 'East site', status, 'Asia/Bangkok', opening_hours, created_at, updated_at
@@ -491,14 +492,15 @@ test('All Homes marks the reader’s today in its header and each home’s civil
       stay: { location_id: location, check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1, assigned_member_id: 'inn-owner' },
     } })
     await create('inn-east', 'Eastern home')
-    const request = () => {
-      const query = new URLSearchParams({ view: 'screen', path: '/dashboard/inn/calendar?view=homes', pagination: 'grid' })
+    // The reader is in Tokyo, a day ahead of the business in Los Angeles; `zone` is null for a reader whose zone the request does not name.
+    const request = (month = '', zone: string | null = 'Asia/Tokyo') => {
+      const query = new URLSearchParams({ view: 'screen', path: '/dashboard/inn/calendar?view=homes' + (month && '&month=' + month), pagination: 'grid' })
       return app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + query, {
-        headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': 'America/New_York' },
+        headers: { authorization: `Bearer ${token}`, ...(zone ? { 'x-blawby-timezone': zone } : {}) },
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     }
-    const read = async () => {
-      const response = await request()
+    const read = async (month?: string, zone?: string | null) => {
+      const response = await request(month, zone)
       assert.equal(response.status, 200, await response.clone().text())
       const operation = catalogScreenDocumentSchema.parse(await response.json()).business_calendar?.operation
       if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar did not send its opening inventory')
@@ -507,17 +509,31 @@ test('All Homes marks the reader’s today in its header and each home’s civil
       return operation.scope
     }
     const east = await read()
-    // The reader is in New York, where it is still the 15th; the Bangkok home's row is on the 16th.
+    // It is the 15th for the business; the Bangkok home's row is on the 16th.
     assert.equal(east.all_homes.today, '2026-12-15')
     assert.equal(east.all_homes.viewport.anchor, '2026-12-15')
     // The header's own zone is in the map too, as the released iOS 1.9.6 (74) dashboard reads it.
-    assert.deepEqual(east.all_homes.today_by_timezone, { 'Asia/Bangkok': '2026-12-16', 'America/New_York': '2026-12-15' })
+    assert.deepEqual(east.all_homes.today_by_timezone, { 'Asia/Bangkok': '2026-12-16', 'America/Los_Angeles': '2026-12-15' })
     assert.equal(east.all_homes_window.homes[0]?.home.timezone, 'Asia/Bangkok')
     await create('inn-site', 'Western home')
     const mixed = await read()
     assert.equal(mixed.all_homes.viewport.anchor, '2026-12-15')
-    assert.deepEqual(mixed.all_homes.today_by_timezone, { 'America/Los_Angeles': '2026-12-15', 'Asia/Bangkok': '2026-12-16', 'America/New_York': '2026-12-15' })
+    assert.deepEqual(mixed.all_homes.today_by_timezone, { 'America/Los_Angeles': '2026-12-15', 'Asia/Bangkok': '2026-12-16' })
     assert.deepEqual(mixed.all_homes_window.homes.map(row => row.home.timezone), ['Asia/Bangkok', 'America/Los_Angeles'])
+    // Around the month change the business's day decides which month opens at today, whatever UTC or the reader reads.
+    for (const [instant, today, month, anchor] of [
+      ['2027-01-01T03:00:00Z', '2026-12-31', '2026-12', '2026-12-31'],
+      ['2027-01-01T03:00:00Z', '2026-12-31', '2027-01', '2027-01-01'],
+      ['2027-01-01T09:00:00Z', '2027-01-01', '2027-01', '2027-01-01'],
+      ['2027-01-01T09:00:00Z', '2027-01-01', '2026-12', '2026-12-01'],
+    ] as const) for (const zone of [null, 'Asia/Tokyo']) {
+      clock.setTime(Date.parse(instant))
+      const { all_homes, all_homes_window: opening } = await read(month, zone)
+      assert.deepEqual([all_homes.today, all_homes.viewport.anchor], [today, anchor])
+      assert.equal(opening.from, anchor === today ? addLocalDays(today, -1) : anchor)
+      assert.deepEqual(opening.homes.map(row => [row.nights[0]?.date, addLocalDays(row.nights.at(-1)!.date, 1)]), opening.homes.map(() => [opening.from, opening.to]))
+    }
+    clock.setTime(Date.parse('2026-12-15T19:35:00Z'))
     await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()
     const invalid = await request()
     assert.equal(invalid.status, 409, await invalid.clone().text())

@@ -251,9 +251,14 @@ export async function getStripeConnectedAccount(
   return stripeConnectedAccountFromRow(await queryFirst(db, query, params))
 }
 
-/** What setup shows for a stored account. One recorded as created whose answer from Stripe was never stored has nothing under review yet. */
+/**
+ * What setup shows for a stored account. Stripe is reviewing it only once Stripe has answered about its card payments and asks the business for
+ * nothing; before that setup is still the business's to finish.
+ */
 export function connectStatus(account: StripeConnectedAccount | null | undefined): StripeConnectStatus | undefined {
-  return account?.status === 'pending_review' && !account.stripe_refreshed_at ? 'creating' : account?.status
+  if (account?.status !== 'pending_review') return account?.status
+  if (!account.stripe_refreshed_at || !account.card_payments_status) return 'creating'
+  return account.requirements.some(requirement => requirement.awaiting_action_from === 'user') ? 'action_required' : 'pending_review'
 }
 
 /** The same account projection for the catalogue and checkout, maintained by Stripe Connect events. */

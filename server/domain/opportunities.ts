@@ -1,7 +1,7 @@
 import { firstMenuProgress, firstMenuProgressSql } from '~/server/utils/first-menu-progress'
 import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
-import { assertRoleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertRoleAllows, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { BOOKING_RECORDS_SQL, bookedRecordWindow } from '~/server/domain/requests'
 import { firstExperienceSetupPath, firstHomeSetupPath, firstMenuSectionSetupPath, firstPracticeAreaPath, guestConversationPath, locationEditorPath, productEditorPath } from '~/server/utils/dashboard-links'
 import { addLocalDays, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
@@ -71,7 +71,8 @@ export async function listOpportunities(db: DbClient, principal: MemberAccessPri
   await assertRoleAllows({ ...principal, permissions: { task: ['assign'] } })
   const now = input.now ?? new Date(), organization = { sql: '?', params: [principal.organizationId] }
   const [facts, unpriced, improvements, welcomeRows] = await executeBatch(db, [...setupQueries(organization, { now, locationId: input.locationId }), bookingWelcomesQuery(organization, { now, locationId: input.locationId })])
-  const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, { locationId: input.locationId, locale: input.locale })
+  const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, { locationId: input.locationId, locale: input.locale,
+    billing: await roleAllows({ ...principal, permissions: { billing: ['read'] } }) })
   if (!setup) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
   return { opportunities: [...setup.opportunities, ...bookingWelcomeViews(welcomeRows!.results, { now, slug: setup.slug, vertical: setup.vertical, locale: input.locale })] }
 }
@@ -127,7 +128,7 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
 }
 
 /** `setupQueries`' rows as suggestions, in order: payments, a first offering, a price for each experience without one, then content improvements. Null when the organization row was not read. */
-export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], input: { locationId?: string; locale?: string; from?: 'today' | 'insights' } = {}): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
+export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], input: { locationId?: string; locale?: string; from?: string; billing?: boolean } = {}): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
   const locale = input.locale ?? 'en'
   const organization = factRows[0] as (OrganizationFacts & { id: string }) | undefined
   if (!organization) return null
@@ -136,8 +137,8 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
   const offer = (id: string, statusLine: string, title: string, detail: string, path: string, icon: TodayIcon, native: string, query: Record<string, string>, productId: string | null = null, progress?: OpportunityView['progress'], locationId = input.locationId ?? null) =>
     items.push({ ...(progress ? { progress } : {}), id, status_line: statusLine, title, detail, icon, path, destination: { native, title, query }, product_id: productId, location_id: locationId, conversation_id: null, message: null })
 
-  // The offer the Menu makes, for as long as it makes it, opening the same introduction.
-  const payments = paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, organization.stripe_status, locale)
+  // The offer the Menu makes, for as long as it makes it, opening the same introduction, which a reader without the plan's permission (`billing` false) cannot.
+  const payments = input.billing === false ? null : paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, organization.stripe_status, locale)
   if (payments) offer(`payments.connect:${organizationId}`, platformText(locale, 'cms.payments'), payments.name, platformText(locale, 'cms_metadata.today.set_up_payments'),
     offerPath(payments, `/dashboard/${encodeURIComponent(slug)}`, input.from ?? 'today'), 'i-lucide-credit-card', 'payments', {})
   const first = FIRST_OFFERING[organization.vertical as keyof typeof FIRST_OFFERING]

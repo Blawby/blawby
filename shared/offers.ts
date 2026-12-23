@@ -1,6 +1,6 @@
 import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
-import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, PAID_PLAN_PRICES, PAYMENTS_FEE_RATE, formatPlanPrice, ratePercent, services, type NewSalePlanId } from './billing-model'
+import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, HOME_PRICE, PAID_PLAN_PRICES, PAYMENTS_FEE_RATE, formatPlanPrice, ratePercent, services, type NewSalePlanId } from './billing-model'
 import type { CatalogRow } from './catalog-screen'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
 import type { OrganizationVertical } from '~/utils/vertical-copy'
@@ -91,6 +91,8 @@ export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.registry.${key}`, values)
   const { managed_ads, strategy } = services(locale)
   const business = formatPlanPrice(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly)
+  // Only a business that lists homes is billed for them.
+  const homes = VERTICAL_PRODUCT_KINDS[vertical].includes('stay')
   const payments = VERTICAL_PRODUCT_KINDS[vertical].length ? PAYMENTS_COPY[vertical as keyof typeof PAYMENTS_COPY] : null
   return [
     ...payments ? [{
@@ -99,7 +101,9 @@ export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
         { title: t(payments.as_they_book), text: t('cards_wallets_and_local_methods_with_a_receipt_they_can_find_again_00e15f') },
         { title: t('refunds_and_payouts_in_one_place_73e1ed'), text: t('earnings_shows_every_payment_refund_dispute_and_payout_8301c7') },
         { title: t('payouts_go_to_your_bank'), text: t('stripe_verifies_the_business_once') },
-        { title: t('value_1_per_payment_plus_stripe_processing_fees', { value_1: ratePercent(PAYMENTS_FEE_RATE) }), text: t('part_of_value_1_value_2_per_month', { value_1: offerPlanName(BUSINESS_PLAN_ID), value_2: business }) },
+        { title: t('value_1_per_payment_plus_stripe_processing_fees', { value_1: ratePercent(PAYMENTS_FEE_RATE) }), text: homes
+          ? t('part_of_value_1_value_2_per_month_plus_value_3_per_home_per_month', { value_1: offerPlanName(BUSINESS_PLAN_ID), value_2: business, value_3: formatPlanPrice(HOME_PRICE) })
+          : t('part_of_value_1_value_2_per_month', { value_1: offerPlanName(BUSINESS_PLAN_ID), value_2: business }) },
       ],
     }] : [],
     {

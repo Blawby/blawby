@@ -6,11 +6,12 @@ import { prepareBillingDocument, serviceRequirements } from '~/server/utils/bill
 import { strategyFromAgreement } from '~/server/utils/strategy-service'
 import { servicesFromRows } from '~/server/utils/organization-services'
 import { billingScreenEndpoint, type BillingLeaf, type CatalogRow, type CatalogScreenDocument, type CatalogScreenAction } from '~/shared/catalog-screen'
-import { BASIC_HOMES, BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, PAID_PLAN_PRICES, SERVICE_PRICES, STARTER_PLAN_ID, billingPlanActions, billingServiceScreen, formatPlanPrice, formatPlanRecurring, isNewSalePlan, ratePercent, PAYMENTS_FEE_RATE, services as servicesRegistry } from '~/shared/billing-model'
+import { BASIC_HOMES, BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, HOME_PRICE, PAID_PLAN_PRICES, SERVICE_PRICES, STARTER_PLAN_ID, billingPlanActions, billingServiceScreen, formatPlanPrice, formatPlanRecurring, isNewSalePlan, ratePercent, PAYMENTS_FEE_RATE, services as servicesRegistry } from '~/shared/billing-model'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { offers, planFeature, type OfferId } from '~/shared/offers'
 import { platformText } from '~/shared/platform-locales'
 import { classifyStripePlanChange } from '~/shared/stripe-ga4'
+import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
 import { formatTimestamp } from '~/utils/timezone'
 
 export const BILLING_LEAVES: readonly BillingLeaf[] = ['index', 'upgrade', 'change', 'payments', 'managed-ads', 'strategy']
@@ -103,7 +104,8 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     }
     const label = onStarter ? t('cms.continue_to_stripe') : t('cms.agree_and_upgrade_to_business')
     return { title: t('cms.upgrade_to_business'), presentation: dashboardPresentation, fields: [], ...(intro ? { back_to: intro } : {}),
-      lead: t('cms_metadata.registry.value_1_per_month_value_2', { value_1: formatPlanPrice(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly),
+      lead: t(VERTICAL_PRODUCT_KINDS[vertical].includes('stay') ? 'cms_metadata.registry.value_1_per_month_plus_value_3_per_home_per_month_value_2' : 'cms_metadata.registry.value_1_per_month_value_2', {
+        value_1: formatPlanPrice(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly), value_3: formatPlanPrice(HOME_PRICE),
         value_2: onStarter ? stripeNote : t('cms.this_upgrade_applies_immediately_stripe_calculates_any_prorated_charge_for_the_rest') }),
       ...(pricingChange === 'upgrade' && auto ? { auto_action: auto } : {}),
       groups: [{ id: 'notice', label: '' }, { id: 'additions', label: '' }],

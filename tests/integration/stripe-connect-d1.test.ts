@@ -214,10 +214,10 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       throw new Error(`unexpected Stripe request ${method} ${url.pathname}`)
     })
     // How the business gets paid, as the sheet opened from the Menu reads it: the first row, and what may be pressed.
-    const payoutSheet = async (from = 'menu') => {
-      const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/catalog?org=cliff&document=true&view=payments&leaf=payout-method&from=${encodeURIComponent(from)}`, { headers: { cookie } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-      const document = await response.json() as { rows?: Array<{ label: string }>; save_label?: string; done_label?: string }
-      return response.status === 200 ? [document.rows![0]!.label, document.save_label, document.done_label] : [response.status]
+    const payoutSheet = async (from = 'menu', returned = '') => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/catalog?org=cliff&document=true&view=payments&leaf=payout-method&from=${encodeURIComponent(from)}${returned}`, { headers: { cookie } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const document = await response.json() as { rows?: Array<{ label: string }>; save_label?: string; done_label?: string; pinned_action?: { to: string } }
+      return response.status === 200 ? [document.rows![0]!.label, document.save_label ?? document.pinned_action?.to, document.done_label] : [response.status]
     }
     try {
       assert.deepEqual(await payoutSheet('nowhere'), [422])
@@ -252,6 +252,15 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.equal(unsupported.status, 422)
       assert.deepEqual(unsupported.body.data, { code: 'STRIPE_COUNTRY_UNSUPPORTED', field: 'country' })
       assert.equal(created, false, 'An unsupported country is rejected before Stripe account creation')
+      // A plan without payments is refused with checkout's reason before Stripe is asked anything, and its screen leads to the plan instead.
+      await db.prepare("UPDATE subscription SET plan='growth' WHERE id='sub'").run()
+      const unentitled = await call('', app_, { country: 'US', return_to: 'app', ...accepted })
+      assert.equal(unentitled.status, 403)
+      assert.deepEqual((unentitled.body.data as { missing: string[] }).missing, ['payments.entitlement', 'payments.account'])
+      assert.equal(created, false)
+      assert.equal((await payoutSheet())[1], '/dashboard/cliff/billing/payments?from=menu')
+      assert.deepEqual(await payoutSheet('menu', '&success=true'), ['Payment is processing. Your plan will activate after Stripe confirms the subscription.', undefined, undefined])
+      await db.prepare("UPDATE subscription SET plan='business' WHERE id='sub'").run()
       const starting = call('', app_, { country: 'US', return_to: 'app', fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION })
       await Promise.race([createStarted, starting.then(result => assert.fail(`Stripe creation did not start: ${JSON.stringify(result)}`))])
       // A second Add payout method while Stripe is still creating the account is refused in words, not with Stripe's idempotency error.
@@ -274,11 +283,15 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.equal(status.status, 200)
       assert.deepEqual((status.body.account as { requirements: unknown }).requirements, [{ awaiting_action_from: 'user', deadline_status: 'currently_due', description: 'Provide a bank account for payouts', errors: [] }])
       assert.deepEqual(await payoutSheet(), ['Stripe needs more information', 'Continue Stripe setup', undefined])
+      account.requirements.entries[0]!.minimum_deadline.status = 'eventually_due'
+      assert.equal((await call('/status', app_)).status, 200)
+      assert.deepEqual(await payoutSheet(), ['Stripe needs more information', 'Continue Stripe setup', undefined], 'what Stripe still asks the business for is not under review')
       account.requirements.entries = []
       const pending = await call('/status', app_)
       assert.equal(pending.status, 200)
       assert.equal((pending.body.account as { status: string }).status, 'pending_review')
       assert.deepEqual(await suggested(), ['payments.connect:org', ...photos], 'payments stay offered while Stripe reviews them')
+      assert.deepEqual((await listOpportunities(db, { ...principal, role: 'property_manager' })).opportunities.map(item => item.id), photos, 'a reader without the plan is not sent to it')
       assert.deepEqual(await payoutSheet(), ['Pending review', undefined, 'Done'])
       account.configuration.merchant.capabilities.card_payments.status = 'active'
       const ready = await call('/status', app_)

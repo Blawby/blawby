@@ -432,6 +432,7 @@ test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready accoun
   await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('platform-en', 'platform', 'en', 1, 'published')")
   await createTenantPage(db, { organizationId: 'platform', userId: null, env, data: { path: '/policies/terms', title: 'Terms of Service', page_type: 'legal', locale: 'en',
     blocks: [{ type: 'markdown', data: { markdown: readFileSync(new URL('../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' } }] } })
+  await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
   const begun = await call('POST', `/api/dashboard/connect?org=${ORG}`, { country: 'CA', return_to: 'app' })
   // The app's browser sheet has no session: the link signs it in to the payout page, whose Stripe setup returns to the app.
   const opened = await send('GET', begun.onboarding_url, {})
@@ -453,7 +454,6 @@ test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready accoun
   const overview = await call('GET', `/api/dashboard/payments?org=${ORG}&view=overview`)
   assert.equal(overview.payouts, null)
   assert.equal(overview.performance.months.length, 12)
-  await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
   const { connections } = await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`)
   for (const row of connections) assert.ok(row.summary && row.note === undefined, row.id)
   assert.equal(connections.find((row: { id: string }) => row.id === 'airbnb').status, 'neutral')

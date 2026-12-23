@@ -4,12 +4,14 @@ import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-br
 import { getDashboardContext, requestedFrom } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse } from '~/server/utils/api-response'
-import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, organizationPaymentsLivemode, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
+import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, organizationPaymentsLivemode, readStripeCheckoutSetup, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
 
 import { dashboardAuthorizationUrl } from '~/server/utils/auth'
 import { queryFirst } from '~/server/db'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
+import { platformText } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
 
 // Stripe-hosted onboarding: { country?, return_to?: "app", from? }. The dashboard returns to Payments, keeping `from`; the iPhone app
 // (return_to "app") to /app/return/payouts, which hands back to krabiclaw://payouts/<outcome>.
@@ -36,10 +38,15 @@ export default defineHandler(async (event) => {
     throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })
   }
   const existing = await getStripeConnectedAccount(db, organization.id)
-  // Released iPhone builds (contract/1.9.6-74) ask for no fee method or terms: they open the payout page that does, signed in, which continues to Stripe and ends back at the app.
+  // Released iPhone builds (contract/1.9.6-74) ask for no fee method or terms: they open the payout page that does, signed in, which continues to Stripe, or to the plan that includes payments, and ends back at the app.
   if (!existing && body?.return_to === 'app' && body.fee_mode === undefined && body.accept_fee_terms === undefined) {
     const setup = `/dashboard/${encodeURIComponent(organization.slug)}/payments/payout-method?${new URLSearchParams({ return_to: 'app', ...(typeof body.country === 'string' ? { country: body.country } : {}) })}`
     return jsonResponse({ success: true, account: null, onboarding_url: await dashboardAuthorizationUrl(env, event.req.headers, setup) })
+  }
+  // Checkout's own check: a business whose plan has no payments cannot take one, so Stripe is not set up for it.
+  const setup = await readStripeCheckoutSetup(db, organization.id, env)
+  if (setup.missing.includes('payments.entitlement')) {
+    throw new HTTPError({ statusCode: 403, message: platformText(applicationLocale(event), 'cms.upgrade_to_business'), data: { code: 'financial_action_required', dashboard_url: `/dashboard/${encodeURIComponent(organization.slug)}/billing/payments`, missing: setup.missing } })
   }
   if (!existing && !body?.fee_mode) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })

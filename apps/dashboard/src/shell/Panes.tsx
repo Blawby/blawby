@@ -518,6 +518,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
   // is left for the same calendar, and the level's own query stays behind with it.
   function upOf(at: number): string | null {
     const level = levels[at]!
+    if (level.over !== undefined) return level.over
     const scope = level.path.split('/').slice(0, 3).join('/')
     const path = level.back === 'menu' ? menuTo ?? null : level.back !== undefined ? (level.back ? `${scope}/${level.back}` : scope) : levels[at - 1]?.path ?? null
     return path === null ? null : screenAddress(path, new URLSearchParams(search), level.query)

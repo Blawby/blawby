@@ -277,7 +277,7 @@ const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'ac
 /** Whether a screen under a product's editor is one of its field documents: an offering's own field, or a home's listing leaf of that name. */
 export const productFieldScreen = (screen: string) => match(tables.products, '/' + screen)?.entry.field === true
 
-/** `under` names the level a screen opens beside when it is not the nearest one above it, and `over` the path of the screen a sheet was opened from. */
+/** `under` names the level a screen opens beside when it is not the nearest one above it, and `over` the address of the screen a sheet was opened from. */
 interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string; over?: string }
 
 /** A product's own screens: a new product's forms, the product's index document, and the editor screens under it. */
@@ -324,12 +324,12 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
 const RETURNING_LEAVES = new Set(['dates', 'extension', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
-/** The path `?from=` names under the business's dashboard, where it is one of its screens. */
+/** The address `?from=` names under the business's dashboard, with its query, where it is one of its screens. */
 export function openedFrom(slug: string, from: string | undefined): string | undefined {
   if (!from) return undefined
   const root = `/dashboard/${encodeURIComponent(slug)}`
-  const { pathname } = new URL(from === 'today' ? root : `${root}/${from}`, 'https://dashboard.local')
-  return (pathname === root || pathname.startsWith(`${root}/`)) && dashboardLevels(pathname).length ? pathname : undefined
+  const { pathname, search } = new URL(from === 'today' ? root : `${root}/${from}`, 'https://dashboard.local')
+  return (pathname === root || pathname.startsWith(`${root}/`)) && dashboardLevels(pathname + search).length ? pathname + search : undefined
 }
 
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */
@@ -439,6 +439,8 @@ export function childAddress(address: string, segment: string, query: Readonly<R
 export interface DashboardLevel extends DashboardRoute, LevelFlags {
   /** The URL path of this level, without its query. */
   path: string
+  /** The address of the screen a sheet was opened from, which closing it returns to. */
+  over?: string
 }
 
 /**
@@ -468,7 +470,7 @@ function dashboardLevels(url: string): DashboardLevel[] {
     const { route, flags, under, over } = resolved
     // A screen whose path ends in optional params is one level at every length of it.
     if (levels[0]?.id === flags.id) continue
-    levels.unshift({ ...route, ...flags, path })
+    levels.unshift({ ...route, ...flags, path, ...over !== undefined && { over } })
     if (over !== undefined) { levels.unshift(...dashboardLevels(over)); break }
     // The levels between a screen and the one it names as its parent are not its panes.
     if (under !== undefined) length = Math.min(length, 2 + under.split('/').length + 1)

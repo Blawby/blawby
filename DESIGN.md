@@ -607,8 +607,12 @@ tappable card; payments stays there until Stripe has enabled charges. The card
 opens the offer's introduction: `artwork` with `artwork_style: 'panel'`, the name
 and one sentence, benefit rows ending in the price, and `pinned_action`, the next
 step the business actually needs. Any screen that offers one of these opens the
-same introduction with its own `from`. An introduction for payments is at
-`/dashboard/:organization/billing/payments?from=…`.
+same introduction with its own `from`, an address under the dashboard with its
+query, which closing returns to. An introduction for payments is at
+`/dashboard/:organization/billing/payments?from=…`. Stripe setup needs a plan
+that includes payments: How you get paid leads to the introduction, and that to
+the upgrade, until the plan has them. A business that lists homes reads the
+per-home charge beside the Business price.
 
 ### Pairing and auto-selection
 

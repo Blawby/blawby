@@ -11,6 +11,8 @@ import { paymentsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } f
 import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 import { connectStatusPresentation, paymentMoney } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
 import { connectStatus } from '~/server/utils/stripe-connect'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
@@ -46,7 +48,7 @@ export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
 export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsLeaf, opened: Record<string, unknown> = {}): MemberPane<CatalogScreenDocument> {
   const connect = prepareConnect()
   // Who still owes is read for the index and its own leaf; the readers it is not shown to are refused before its rows are used.
-  const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery]
+  const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery, prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }).query]
     : leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization })] : []
   return { slug, statements: [...connect.queries, ...detail], read: resources => paymentsScreen(event, slug, leaf, resources, connect, opened),
     // Payments opens how the business gets paid beside it, its first row.
@@ -101,15 +103,21 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     // Submitted and with Stripe: there is nothing for the business to do, so the screen says so and offers no setup.
     const reviewing = state === 'pending_review'
     const termsPublished = resources.rows[connect.queries.length]!.results.length === 1
-    const enrollmentUnavailable = !account && !termsPublished
-    const choices = canManage && !enrollmentUnavailable && !account?.stripe_account_id ? { countries, suggested_country: countries.find(code => code === opened.country) ?? suggested_country } : null
+    // The plan checkout reads. Without payments in it setup starts at their introduction, which leads to the upgrade; back from paying for that,
+    // the plan is on once Better Auth has heard from Stripe, whose event reads the screen again.
+    const entitled = getPlanEntitlements(prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }).read(resources.rows[connect.queries.length + 1]!, resources.organization.id)).payments === true
+    const paid = !entitled && opened.success === 'true'
+    const introduction = `/dashboard/${encodeURIComponent(slug)}/billing/payments?${new URLSearchParams({ from: from ?? 'payments' })}`
+    const enrollmentUnavailable = entitled && !account && !termsPublished
+    const choices = canManage && entitled && !enrollmentUnavailable && !account?.stripe_account_id ? { countries, suggested_country: countries.find(code => code === opened.country) ?? suggested_country } : null
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
+    if (paid) rows.push({ id: 'returned', status: 'success', label: t('cms.payment_is_processing_your_plan_will_activate_after_stripe_confirms_the_subscription') })
     if (account?.requirements.length && !reviewing) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
     else if (account) rows.push({ id: 'status', label: status.label, summary: status.description, ...(ready ? { status: 'success' as const } : {}) })
     if (canManage && ready) rows.push(stripeDashboardRow(locale, slug))
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
-    const disclosures = canManage && !account
+    const disclosures = canManage && entitled && !account
       ? {
         link_cards_before_fields: true as const,
         link_cards: [
@@ -121,16 +129,17 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
         })),
       } : {}
     const help = paymentsHelp(locale)
-    const form: Partial<CatalogScreenDocument> = !canManage || ready || reviewing || enrollmentUnavailable ? {}
+    const form: Partial<CatalogScreenDocument> = !canManage || ready || reviewing || enrollmentUnavailable || paid ? {}
+      : !entitled ? { pinned_action: { id: 'next', label: t('cms_metadata.today.set_up_payments'), to: introduction } }
       : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.verify_your_business'),
         commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url', 
           // Opened from the iPhone app: Stripe hands the host back there.
           base: { ...(!account ? { fee_terms_version: PAYMENTS_FEE_TERMS_VERSION } : {}), ...(opened.return_to === 'app' ? { return_to: 'app' } : {}), ...(from ? { from } : {}) } } }
     const flow: Partial<CatalogScreenDocument> = !from ? {} : ready || reviewing ? { back_to: openedFrom(slug, from), done_label: t('cms.done') }
-      : { ...(!account ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/payments?${new URLSearchParams({ from })}` } : {}), save_full_width: true }
+      : { ...(!account ? { back_to: introduction } : {}), save_full_width: true }
     return { title: t('cms.how_you_get_paid'), presentation: dashboardPresentation,
       lead: enrollmentUnavailable ? t('cms.payment_terms_not_yet_published')
-        : ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : reviewing ? undefined : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
+        : ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : reviewing || paid ? undefined : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
       fields: choices ? [{ key: 'country', label: t('cms.business_country'), hint: t('cms.where_your_business_is_legally_established_only_countries_supported_for_stripe_online'), kind: 'select', value: choices.suggested_country ?? '',
         choices: choices.countries.map(code => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label, locale)) },
         ...(!account ? [

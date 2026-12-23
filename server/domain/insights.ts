@@ -213,8 +213,9 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         category_averages: agency ? undefined : quality.categoryAverages,
         range: { start_date: range.startDate, end_date: range.endDate, label: `${formatCalendarDate(range.startDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })} – ${formatCalendarDate(range.endDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })}` },
         summary: (agency ? [metric('conversion/page-views', 'page_views'), metric('conversion/page-views', 'contact_submissions')]
-          : [metric('rates/occupancy-rate', 'nights_booked') ?? metric('rates/bookings') ?? metric('conversion/page-views', 'page_views'),
-            metric('rates/nightly-rate', 'income') ?? metric('rates/average-value', 'income'), metric('quality/overall-rating', 'five_star')]).filter(Boolean),
+          // A business that books stays and something else leads with both.
+          : [...(current.booked.length ? [metric('rates/occupancy-rate', 'nights_booked'), metric('rates/bookings')] : [metric('conversion/page-views', 'page_views')]),
+            metric('rates/nightly-rate', 'income'), metric('rates/average-value', 'income'), metric('quality/overall-rating', 'five_star')]).filter(Boolean),
         sections: (agency ? ['conversion'] : ['quality', 'rates', 'conversion']).map(section => ({
           id: section, title: sectionTitle(section as InsightsPageDefinition['section'], current.booked, 'all', reader.locale),
           ...(section === 'quality' && quality.ratingCounts ? { rating_counts: [

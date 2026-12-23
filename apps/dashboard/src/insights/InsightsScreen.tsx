@@ -209,7 +209,11 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     <Figure style={{ color: ink.text, fontSize: size, ...strongText }}>{metric.display}</Figure>
     <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
   </Pressable>
-  const pairs = <T,>(items: T[]) => items.reduce<T[][]>((rows, item, index) => { if (index % 2) rows[rows.length - 1]!.push(item); else rows.push([item]); return rows }, [])
+  const metricRows = (metrics: InsightsOverview['summary'], columns: number, size: number, gap: number) => Array.from({ length: Math.ceil(metrics.length / columns) }, (_, row) =>
+    <View key={row} style={{ flexDirection: 'row', gap }}>{Array.from({ length: columns }, (_, column) => {
+      const metric = metrics[row * columns + column]
+      return metric ? metricLink(metric, size) : <View key={column} style={{ flex: 1 }} />
+    })}</View>)
   const opportunities = data.opportunities.length ? <View style={{ gap: 16 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text }]}>{data.labels.opportunities}</Text>
@@ -227,14 +231,12 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
         </View>
         <Text style={{ color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
       </View>
-      <View style={{ flexDirection: 'row', gap: 16 }}>{data.summary.map(metric => metricLink(metric, narrow ? 18 : 24))}</View>
+      {metricRows(data.summary, 3, narrow ? 18 : 24, 16)}
     </View>
     <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'stretch' : undefined, gap: 16 }}>
       {data.sections.map(section => <View key={section.id} style={[card, wide ? { flex: 1, minWidth: 0 } : undefined]}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text }]}>{section.title}</Text>
-        {pairs(section.metrics).map((row, index) => <View key={index} style={{ flexDirection: 'row', gap: 12 }}>
-          {row.map(metric => metricLink(metric, 18))}{row.length === 1 ? <View style={{ flex: 1 }} /> : null}
-        </View>)}
+        {metricRows(section.metrics, 2, 18, 12)}
         {section.id === 'quality' ? <>
           <View style={{ alignItems: 'flex-start' }}>
             {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}

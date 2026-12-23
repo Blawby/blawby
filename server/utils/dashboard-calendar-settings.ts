@@ -242,7 +242,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         min: extraGuest ? STAY_EXTRA_PERSON_PRICE.min : 0, max: extraGuest ? STAY_EXTRA_PERSON_PRICE.max : 100_000, ...(extraGuest && { zero_allowed: true }),
       })
       const card = (id: string, label: string, value: number | undefined, unset?: string): CatalogRow => ({
-        id, label, ...unset !== undefined && !value ? { summary: unset, badge: { tone: 'neutral' as const, label: text('add') } } : { summary: whole(value ?? 0), summary_style: 'title' as const },
+        id, label, ...unset !== undefined && !value ? { summary: unset } : { summary: whole(value ?? 0), summary_style: 'title' as const },
         ...calendarSettingsLink(slug, scope, `/stay/fees/${id}`),
       })
       const heading = (id: string, label: string): CatalogRow => ({ id, label, heading: true })

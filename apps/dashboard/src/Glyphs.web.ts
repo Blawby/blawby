@@ -13,6 +13,15 @@ import MessageSquareIcon from 'lucide-react/dist/esm/icons/message-square.js'
 import PlusIcon from 'lucide-react/dist/esm/icons/plus.js'
 import SearchIcon from 'lucide-react/dist/esm/icons/search.js'
 import XIcon from 'lucide-react/dist/esm/icons/x.js'
+import MessagesSquareIcon from 'lucide-react/dist/esm/icons/messages-square.js'
+import PencilIcon from 'lucide-react/dist/esm/icons/pencil.js'
+import CreditCardIcon from 'lucide-react/dist/esm/icons/credit-card.js'
+import CalendarCheckIcon from 'lucide-react/dist/esm/icons/calendar-check.js'
+import BrushCleaningIcon from 'lucide-react/dist/esm/icons/brush-cleaning.js'
+import StarIcon from 'lucide-react/dist/esm/icons/star.js'
+import WrenchIcon from 'lucide-react/dist/esm/icons/wrench.js'
+import ListChecksIcon from 'lucide-react/dist/esm/icons/list-checks.js'
+import PackageIcon from 'lucide-react/dist/esm/icons/package.js'
 
 /**
  * An icon coloured through CSS: its strokes draw in `currentColor` and its fill is a style, so a colour that is a custom property reaches them. The
@@ -34,3 +43,12 @@ export const MessageSquare = tinted(() => MessageSquareIcon)
 export const Plus = tinted(() => PlusIcon)
 export const Search = tinted(() => SearchIcon)
 export const X = tinted(() => XIcon)
+export const MessagesSquare = tinted(() => MessagesSquareIcon)
+export const Pencil = tinted(() => PencilIcon)
+export const CreditCard = tinted(() => CreditCardIcon)
+export const CalendarCheck = tinted(() => CalendarCheckIcon)
+export const BrushCleaning = tinted(() => BrushCleaningIcon)
+export const Star = tinted(() => StarIcon)
+export const Wrench = tinted(() => WrenchIcon)
+export const ListChecks = tinted(() => ListChecksIcon)
+export const Package = tinted(() => PackageIcon)

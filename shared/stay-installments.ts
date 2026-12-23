@@ -47,20 +47,13 @@ function nightsFromTotal(stay: { check_in_date: string; check_out_date: string; 
   return dates.map((date, index) => ({ date, price_minor: base + (index < extra ? 1 : 0) }))
 }
 
-/** The day after the last night of the part of a stay's month that starts on `start`: the month's second due day, the 1st of the next month, or checkout. */
-export function rentPeriodEnd(start: string, checkOut: string | null, secondDueDay: number | null = null): string {
-  const second = secondDueDay === null ? start : rentDueOn(start, secondDueDay)
-  const end = second > start ? second : nextRentMonth(start)
-  // A month paid before the stay was shortened to end ahead of it is still that month.
-  return checkOut !== null && checkOut > start && checkOut < end ? checkOut : end
-}
-
 /** The nights from check-in to checkout, by calendar month: each part is due on its month's 1st (the first on check-in). */
 function calendarMonths(checkIn: string, checkOut: string): Array<{ period_start: string; period_end: string; nights: number; month_days: number }> {
   const months = []
   for (let start = checkIn; start < checkOut;) {
     const [year, month] = start.split('-').map(Number) as [number, number]
-    const end = rentPeriodEnd(start, checkOut)
+    const first = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
+    const end = first < checkOut ? first : checkOut
     const nights = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000)
     months.push({ period_start: start, period_end: end, nights, month_days: new Date(Date.UTC(year, month, 0)).getUTCDate() })
     start = end

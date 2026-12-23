@@ -8,7 +8,7 @@ import type { CatalogRow } from '~/shared/catalog-screen'
 
 type Chart = NonNullable<CatalogRow['chart']>
 /** A period's sources; `null` hides a month still to come. */
-type Period = { month: string; parts: Array<{ key: string; amount: number }> | null; summary?: string; total?: number }
+type Period = { month: string; parts: Array<{ key: string; amount: number }> | null }
 
 const { light, dark } = dashboardPresentation
 const tint = (accent: string, card: string, percent: number) => '#' + [1, 3, 5].map(offset => {
@@ -35,15 +35,13 @@ function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Cha
   return { top, bottom, drawn: { ...(bottom < 0 ? { zero: upper } : {}), bars: periods.map(period => ({
     height: above(period) || !below(period) ? Math.min(upper, Math.max(1, above(period) / range * 100)) : 0,
     ...(below(period) ? { below: Math.min(100 - upper, Math.max(1, below(period) / range * 100)) } : {}),
-    segments: positive(period).map(part => {
-      const percent = earningsSourceTint(part.key) ?? 100
-      return { height: part.amount / above(period) * 100, light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }
-    }),
+    segments: positive(period).map(part => ({ height: part.amount / above(period) * 100, ...earningsSourceColor(part.key)! })),
   })) } }
 }
 
-/** A source's step of the accent, as its part of a bar draws it; none for a source the bars don't show. */
+/** A source's step of the accent, as its part of a bar draws it, and what is still to come in the comparison accent; none for a source the bars don't show. */
 export function earningsSourceColor(key: string): { light: string; dark: string } | undefined {
+  if (key === 'upcoming') return { light: light.comparison_accent, dark: dark.comparison_accent }
   const percent = earningsSourceTint(key)
   return percent === null ? undefined : { light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }
 }
@@ -52,22 +50,21 @@ export function earningsSourceColor(key: string): { light: string; dark: string 
  * The months as Vue's earnings chart: each month's bar over its short name, the chosen month's name filled, months still to come faded, and the axis in compact money
  * down the right edge. Each bar opens its month.
  */
-export function monthsChart(periods: Period[], { locale, currency, current, selected, label, hidden, previous_label, next_label, table, open }: {
+export function monthsChart(periods: Period[], { locale, currency, current, selected, label, hidden, previous_label, next_label, open }: {
   /** The business's month now, after which months are still to come. */
-  locale: string; currency: string; current: string; selected: string; label: string; hidden: string; previous_label: string; next_label: string; table?: Chart['table']; open(month: string): { to: string; document: DashboardDocumentReference }
+  locale: string; currency: string; current: string; selected: string; label: string; hidden: string; previous_label: string; next_label: string; open(month: string): { to: string; document: DashboardDocumentReference }
 }): Chart {
   const { top, bottom, drawn } = bars(periods)
   const range = top - bottom
   const compact = (amount: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 0 })
     .format(Math.sign(amount) * Number(minorAmountToMajor(Math.abs(Math.round(amount)), currency as CurrencyCode)))
-  return { height: 224, gap: 8, label, previous_label, next_label, table, ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact), ...(drawn.zero === undefined ? {} : { zero: drawn.zero }),
+  return { height: 224, gap: 8, label, previous_label, next_label, ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact), ...(drawn.zero === undefined ? {} : { zero: drawn.zero }),
     bars: drawn.bars.map((bar, index) => {
       const period = periods[index]!
       const date = `${period.month}-01`
       const name = formatCalendarDate(date, locale, { month: 'short' })
       const amount = period.parts === null ? hidden : paymentMoney(net(period), currency, locale)
       return { ...bar, label: name, spoken: `${name} ${amount}`,
-        ...(table && period.parts !== null ? { table: { period: formatCalendarDate(date, locale, { month: 'long' }), amount: period.total === undefined ? amount : paymentMoney(period.total, currency, locale), detail: period.summary } } : {}),
         ...(period.month === selected ? { selected: true as const } : {}), ...(period.month > current ? { muted: true as const } : {}), ...open(period.month) }
     }) }
 }

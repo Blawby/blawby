@@ -265,7 +265,7 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   /** Each shown group's view by its id, for a row that jumps to it. */
   anchor?(id: string, view: React.ComponentRef<typeof View> | null): void
 }) {
-  const groups: { id?: string; label?: string; empty_label?: string; empty_illustration?: string; to?: string }[] = doc.groups?.filter(group => !group.list) ?? [{}]
+  const groups: { id?: string; label?: string; empty_label?: string; empty_illustration?: string; to?: string; summary?: string }[] = doc.groups?.filter(group => !group.list) ?? [{}]
   const link = useLink()
   const heading = (group: (typeof groups)[number]) => !group.label ? null : group.to
     ? <Pressable {...link(group.to, () => go(group.to!))} style={{ alignSelf: 'flex-start' }}><SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /></Pressable>
@@ -297,6 +297,7 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
     const list = rows.filter(row => !tiles.includes(row))
     return rows.length ? <View key={group.id ?? 'screen'} ref={group.id && anchor ? view => anchor(group.id!, view) : undefined}>
       {heading(group)}
+      {group.summary ? <Text style={{ color: ink.secondary, fontSize: 14, paddingBottom: 4 }}>{group.summary}</Text> : null}
       {tiles.length ? <TileGrid rows={tiles} ink={ink} press={row => { setAdding(false); press(row) }} /> : null}
       {list.map((row, index) => {
         if (editing || !row.pill_action) return button(row)

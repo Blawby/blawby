@@ -14,9 +14,9 @@ export interface EarningsMonth { month:string; paid:number; refunded:number; cha
 /** The step of the business's accent assigned to each source. */
 const earningsTints = { paid: 100, direct: 75, airbnb: 55, booking_com: 35, vrbo: 20 } satisfies Record<'paid' | StayChannel, number>
 export const earningsSourceTint = (key:string) => Object.hasOwn(earningsTints, key) ? earningsTints[key as keyof typeof earningsTints] : null
-/** A month's bar parts: payments kept (received less refunded) and each channel's reservations, those whose guests have arrived unless `future` adds the rest. */
+/** A month's bar parts: payments kept (received less refunded) and each channel's reservations, those whose guests have arrived; `future` adds what guests arriving later bring. */
 export function earningsParts(row:EarningsMonth, future = false):Array<{key:string;amount:number}> {
- return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount-(future?0:reservation.upcoming) }))].filter(part => part.amount !== 0)
+ return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount-reservation.upcoming })), { key:'upcoming', amount:future?row.upcoming:0 }].filter(part => part.amount !== 0)
 }
 /**
  * The one figure a screen shows for a month: the money that has arrived, and with `future` what guests arriving later bring too. Without `future`

@@ -8,7 +8,7 @@ import { preparePurchaseDetails } from '~/server/utils/dashboard-booking-details
 import { orderActionCapabilities, orderReceiptAccess, orderRecordFromRow, orderRecordQuery } from '~/server/domain/goods'
 import { membershipPaymentsQuery, recordedMembership } from '~/server/domain/memberships'
 import { refundScreen } from '~/server/utils/booking-leaf-screen'
-import { bookedDays, DISPUTE_STATUS } from '~/server/utils/earnings-screen'
+import { bookedDays, DISPUTE_STATUS, paidSubject } from '~/server/utils/earnings-screen'
 import { stripeDashboardRow } from '~/server/utils/payments-screen'
 import { paymentDestinationFrom, paymentDestinationQuery, type PaymentDestinationRow } from '~/server/domain/payments/earnings'
 import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
@@ -175,7 +175,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     ...(dispute.status.endsWith('needs_response') ? { status: 'error' as const } : {}) })
 
   const labels: Record<string, string> = { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info'), disputes: t('disputes') }
-  // Named by what was bought, as Vue's; who paid, and how much, are its Buyer and Payment info.
-  return { title: purchase.name, presentation: dashboardPresentation, fields: [], rows,
+  // Named by what was bought, and a month of rent by its home and days; who paid, and how much, are its Buyer and Payment info.
+  return { title: booked.period_start ? paidSubject(purchase.name, booked, locale) : purchase.name, presentation: dashboardPresentation, fields: [], rows,
     groups: Object.entries(labels).map(([id, label]) => ({ id, label })), back_to: `/dashboard/${org}` }
 }

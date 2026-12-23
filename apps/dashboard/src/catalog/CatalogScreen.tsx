@@ -132,7 +132,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const fillCards = () => {
     if (cardExtent.current.height > 0 && cardExtent.current.content > 0 && cardExtent.current.content <= cardExtent.current.height) moreCards()
   }
-  const [showChartTable, setShowChartTable] = useState(false)
   const [editing, setEditing] = useState(false)
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY)
   const [targets, setTargets] = useState<CatalogListEdit>()
@@ -416,7 +415,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       }} /> : null}
       {readingCards && cardPage ? <ActivityIndicator accessibilityLabel={cardPage.loading_label} /> : null}
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
-      <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
+      <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={goDay} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} reveal={revealAbove} hideTitle={Boolean(doc.business_calendar?.header)}
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} /> : undefined} />}

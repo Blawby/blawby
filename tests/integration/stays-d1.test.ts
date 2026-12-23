@@ -2481,6 +2481,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     await recordStayPayment(db, env, manager, lease.id, { idempotency_key: 'rent-first', amount_minor: 180_000, period_start: first, method: 'cash', paid_on: NOW.slice(0, 10) })
     for (const action of ['refund', 'cancel_booking']) await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES (?, ?, ?, 'rent-second', ?, NULL, '2999-01-01T00:00:00.000Z')").bind(`approve-${action}`, ORG, OWNER, action).run()
     assert.deepEqual((await screen(earningsScreenEndpoint(ORG, 'refunds'))).rows.filter(row => row.label === 'Grace Becker').map(row => row.summary).sort(), [month(second, third), month(third, end)].sort())
+    for (const [id, days] of [['rent-second', month(second, third)], ['rent-third', month(third, end)]] as const) assert.equal((await screen(purchaseScreenEndpoint(ORG, id, 'detail'))).title, days)
     // Transactions gives each payment its day, what happened and who paid in one line, and what was kept; the foot holds their total and the export. Two months of rent are one home's earnings.
     const paidOn = { year: NOW.slice(0, 4), month: NOW.slice(0, 7) }
     const transactions = await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))
@@ -2495,7 +2496,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     // The landing draws the year's months, each opening itself, and the chosen one's money in and out; it lists no payments.
     const landing = await screen(earningsScreenEndpoint(ORG, 'index', paidOn))
     const [card] = landing.cards!
-    assert.deepEqual([card!.value, card!.columns!.map(column => [column.label, column.value]), card!.to], ['$5,750.00', [['Payments received', '$5,850.00'], ['Refunds', '-$100.00']], `/dashboard/${ORG}/earnings/performance?month=${paidOn.month}`])
+    assert.deepEqual([card!.value, card!.columns!.map(column => [column.label, column.value]), card!.to], ['$5,750.00', [['Payments received', '$5,850.00'], ['Refunds', '-$100.00'], ['Total (USD)', '$5,750.00']], `/dashboard/${ORG}/earnings/performance?month=${paidOn.month}`])
     assert.deepEqual(card!.chart!.bars.map(bar => bar.to), Array.from({ length: 12 }, (_, index) => `/dashboard/${ORG}/earnings?month=${paidOn.year}-${String(index + 1).padStart(2, '0')}`))
     assert.deepEqual(card!.chart!.bars.filter(bar => bar.selected).map(bar => bar.spoken), ['Oct $5,750.00'])
     assert.deepEqual(landing.rows.filter(row => row.group !== 'help').map(row => [row.id, row.summary]), [['payments', undefined], ['booking-value', undefined], ['transactions', undefined], ['refunds', undefined]])

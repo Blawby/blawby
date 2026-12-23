@@ -19,3 +19,9 @@ export function compareAppVersions(a: number[], b: number[]): number {
 
 /** Whether a released iPhone build is asking (contract/1.9.6-74): it names its version on every request, and its own screens read a few answers in their earlier shape. */
 export const releasedApp = (event: H3Event) => event.context.iosAppVersion !== undefined
+
+/** Older iOS decoders require availability to equal the inverse of occupancy and manual closure. */
+export function calendarShowsBookingWindow(event: H3Event): boolean {
+  const version = event.context.iosAppVersion as number[] | undefined
+  return version === undefined || compareAppVersions(version, [1, 9, 8, 76, 0, 0]) >= 0
+}

@@ -187,6 +187,10 @@ function presentEntries(
     // An Instagram or Facebook comment says it is one, and links the post it is under.
     const comment = payload.comment && typeof payload.comment === 'object' ? payload.comment as { permalink?: unknown } : null
     if (comment) projected.comment = { label: platformText(locale, 'cms.commented_on_your_post'), permalink: typeof comment.permalink === 'string' ? comment.permalink : null }
+    if (payload.payment_request) {
+      const { label, url } = payload.payment_request as { label: string; url: string }
+      projected.payment_link = { label, url }
+    }
     if (side === 'business') {
       if (newestBusiness && !conversationDeliveryFailed(newestBusiness.deliveries)) newestBusiness.receipt = null
       newestBusiness = projected

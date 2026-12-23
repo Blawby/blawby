@@ -259,15 +259,16 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       const party = stay.adults + stay.children + stay.infants
       return form(t('request_money'), [
         { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: t('amount_value_1', { value_1: currency }), placeholder: t('amount_value_1', { value_1: currency }),
-          kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(ask.due_minor, currency),
+          kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(asked?.amount_minor ?? ask.due_minor, currency),
           min: ask.minimum_minor, max: ask.owed_minor,
           excluded_ranges: ask.gaps.map(({ from, to, below, above }) => { const least = formatMinorAmount(above, currency, locale); return { from, to,
             label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: least }) : t('request_money_at_least', { value_1: least }) } }),
           // What the amount covers, then its bounds. Less owed than Stripe's minimum leaves no amount that can be sent.
           note: [...ask.due.map(due => ask.reason === 'rent' && due.period_start && due.period_end
             ? t('value_1_value_2_left', { value_1: formatCalendarRange(due.period_start, due.period_end, locale), value_2: formatMinorAmount(due.owed_minor, currency, locale) }) : due.label),
-          [...(ask.owed_minor < ask.minimum_minor ? [t('request_money_minimum_help', { value_1: formatMinorAmount(ask.minimum_minor, currency, locale) })] : [t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) })]), ...(ask.autopay && ask.owed_minor >= ask.minimum_minor ? [t('request_money_autopay_help')] : [])].join(' ')].join('\n') },
-        { key: 'note', section_heading: t('note'), label: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: '', rows: 5, max_length: 1000,
+          ask.owed_minor < ask.minimum_minor ? t('request_money_minimum_help', { value_1: formatMinorAmount(ask.minimum_minor, currency, locale) }) : t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) })].join('\n'),
+          ...(ask.autopay ? { amount_note: { from: ask.due_minor, label: t('request_money_autopay_help', { value_1: guest }) } } : {}) },
+        { key: 'note', section_heading: t('note'), label: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: asked ? owing!.money_request_note ?? '' : '', rows: 5, max_length: 1000,
           character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true },
       ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },
       { save_label: t('send'), cancel_label: t('back'), intro: { title: t('request_money'), rows_label: t('request_from'), rows: [{ id: 'guest', avatar: true, image: stay.guest_image_url ?? null, label: guest,
@@ -336,7 +337,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     }
     if (ask) {
       const requestQuery = { rent_action: 'request' }
-      actions.push({ id: 'request-money', label: t('request_money'), to: childAddress(back, 'payment', requestQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', requestQuery) } })
+      actions.push({ id: 'request-money', label: t(asked ? 'change_the_amount' : 'request_money'), to: childAddress(back, 'payment', requestQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', requestQuery) } })
     }
     if (lease && overdue && !asked) {
       actions.push(request('copy-rent-link', t('copy_link'), { operation: 'payment_link', period_start: overdue.period_start }, { copy_response_value: 'pay_url', success_label: t('payment_link_copied') }))

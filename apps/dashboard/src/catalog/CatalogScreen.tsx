@@ -204,7 +204,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
     in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
-    owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
+    owns_header: Boolean(doc.thread), heading_in_content: doc.intro?.title === (retitled ?? doc.title), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act<T>(run: () => Promise<T>): Promise<boolean> {
     if (activeAction.current) return false
     const action = Symbol()
@@ -553,6 +553,7 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
 }) {
   const say = useMessage()
   const [title, setTitle] = useState<string>()
+  const [headed, setHeaded] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [failure, setFailure] = useState('')
   const returnTo = useRef<string | undefined>(undefined)
@@ -577,7 +578,7 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
   useLayoutEffect(() => { dismissal.current = dismiss }, [dismiss])
   useLayoutEffect(() => { titled(title) }, [title])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])
-  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => { setTitle(head.title); host.titled?.(head) }, closed: dismiss,
+  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => { setTitle(head.title); setHeaded(Boolean(head.heading_in_content)); host.titled?.(head) }, closed: dismiss,
     request: async (path, method, body, signal) => {
       if (!method || method === 'GET') return host.request(path, method, body, signal)
       sending.current++
@@ -585,7 +586,7 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
     },
     openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true) }), [host, shut, dismiss])
   return <>
-    {title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }}>{title}</Text> : null}
+    {headed ? <View style={{ height: 24 }} /> : title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }}>{title}</Text> : null}
     {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 24 }}>{failure}</Text> : null}
     <SurfaceInset.Provider value={24}><Suspense fallback={<ActivityIndicator />}><CatalogScreen key={endpoint} host={sheet} endpoint={endpoint} colorScheme={colorScheme} read={read} headless /></Suspense></SurfaceInset.Provider>
     {!loaded && closeLabel ? <View style={{ paddingHorizontal: 24 }}><SaveBar ink={ink} save={null}><TextStep ink={ink} label={closeLabel} onPress={() => { if (!sending.current) void shut() }} /></SaveBar></View> : null}

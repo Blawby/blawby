@@ -14,7 +14,7 @@ import type { Payment } from './index'
 import { MONEY_REQUEST_MESSAGE, moneyWithRequest, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, requestableMoney, stayDues, stayMoney, stayMoneyTaskQueries, ledgerStay, type StayMoneyFacts } from '~/server/domain/unpaid'
 import { rentState, rentBooking, rentSettings, rentSettingQuery, rentReviewKey, writeRentSetting, type RentBooking, type RentSettings } from '~/server/domain/rent-settings'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
-import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply } from '~/server/domain/guest-threads/operations'
+import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply, type PaymentRequestMessage } from '~/server/domain/guest-threads/operations'
 import { findMessageByDedupeKey } from '~/server/domain/conversations'
 import { getGuestRequest } from '~/server/domain/requests'
 import { creationRequestHash } from '~/server/utils/organization-events'
@@ -763,10 +763,10 @@ async function pendingEnrollment(env: Parameters<typeof paymentsStripe>[0], auto
 }
 
 /** Messages the guest a page to pay on; `queries` are saved with the message or not at all. */
-async function sendPaymentPage(db: DbClient, env: CloudflareEnv, input: { organizationId: string; booking: RentBooking; idempotencyKey: string; actorUserId?: string; body: string; queries?: BatchQuery[]; failure: string }) {
-  const { organizationId, booking, idempotencyKey, actorUserId, body, queries = [] } = input
+async function sendPaymentPage(db: DbClient, env: CloudflareEnv, input: { organizationId: string; booking: RentBooking; idempotencyKey: string; actorUserId?: string; body: string; paymentRequest?: PaymentRequestMessage; queries?: BatchQuery[]; failure: string }) {
+  const { organizationId, booking, idempotencyKey, actorUserId, body, paymentRequest, queries = [] } = input
   const threadId = booking.conversation_id
-  const { outcome } = await sendScheduledGuestReply(db, { env, organizationId, threadId, actorUserId, idempotencyKey, body,
+  const { outcome } = await sendScheduledGuestReply(db, { env, organizationId, threadId, actorUserId, idempotencyKey, body, paymentRequest,
     extra: queries.length ? [...queries, mustExist('SELECT 1 FROM messages WHERE dedupe_key=?', [operationDedupeKey({ threadId, idempotencyKey })])] : undefined })
   if (!outcome.ok) throw new HTTPError({ statusCode: 502, message: input.failure, data: outcome })
 }
@@ -774,7 +774,7 @@ async function sendPaymentPage(db: DbClient, env: CloudflareEnv, input: { organi
 export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input: {
   organizationId: string; bookingId: string; periodStart: string; idempotencyKey: string; reviewKey: string
   /** Money asked for with the invitation: Stripe charges it once the tenant saves a payment method. */
-  request?: { amountMinor: number; covers: Covered; owedMinor: number; message: string; actorUserId?: string }
+  request?: { amountMinor: number; covers: Covered; owedMinor: number; message: string; pay(url: string): PaymentRequestMessage; actorUserId?: string }
 }) {
   const { organizationId, bookingId, periodStart, idempotencyKey } = input
   const [state, setup] = await Promise.all([
@@ -823,9 +823,9 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
     : `Up to ${formatMinorAmount(maximum, stay.currency, 'en')} per rent period.`
   const dueText = requestMinor ? `${formatMinorAmount(requestMinor, stay.currency, 'en')} is charged today.` : 'Nothing is charged today.'
   const invite = (url: string, queries?: BatchQuery[]) => sendPaymentPage(db, env, { organizationId, booking, queries, failure: 'The automatic payment invitation could not be emailed.',
-    ...(input.request ? { actorUserId: input.request.actorUserId, idempotencyKey: MONEY_REQUEST_MESSAGE + idempotencyKey } : { idempotencyKey: `rent-autopay:${bookingId}:${idempotencyKey}:email` }),
+    ...(input.request ? { actorUserId: input.request.actorUserId, paymentRequest: input.request.pay(url), idempotencyKey: MONEY_REQUEST_MESSAGE + idempotencyKey } : { idempotencyKey: `rent-autopay:${bookingId}:${idempotencyKey}:email` }),
     body: input.request
-      ? `${input.request.message}\n\nPay through Stripe: ${url}\n\nStripe charges this when you save your payment method, then charges later rent on the date it is due. This link works for 24 hours.`
+      ? `${input.request.message}\n\n${input.request.pay(url).label}:\n${url}\n\nStripe charges this when you save your payment method, then charges later rent on the date it is due. This link works for 24 hours.`
       : `Set up automatic rent payments for ${booking.home_name} starting ${first.due_on}. Stripe will ask you to authorize future payments. Nothing is charged when you save your payment method.\n\n${url}` })
   if (session?.url) await invite(session.url)
   else {
@@ -921,9 +921,10 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
   const covered = stayDues(stay, ledger, now).filter(due => (after.get(due.key) ?? 0) < due.owed_minor)
   const covers = covered.map(due => ({ period_start: due.period_start, label: due.label }))
   const text = [input.note, `${booking.organization_name} requested ${money(amountMinor)} for ${booking.home_name}.\n${covers.map(due => due.label).join('\n')}`].filter(Boolean).join('\n\n')
+  const pay = (url: string): PaymentRequestMessage => ({ label: `Pay ${money(amountMinor)}`, url, ...(input.note ? { note: input.note } : {}) })
   if (lease) {
     await inviteRentAutopay(db, env, { organizationId, bookingId, periodStart: ask.due[0]!.period_start!, idempotencyKey, reviewKey: await rentReviewKey(booking.version, lease),
-      request: { amountMinor, covers, owedMinor: covered.reduce((sum, due) => sum + due.owed_minor, 0), message: text, actorUserId } })
+      request: { amountMinor, covers, owedMinor: covered.reduce((sum, due) => sum + due.owed_minor, 0), message: text, pay, actorUserId } })
   } else {
     // An invitation that asked for money too is replaced by this request; one for later rent alone stands.
     const pending = await pendingEnrollment(env, autopay?.activated_at ? undefined : autopay)
@@ -931,7 +932,7 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
     await rentInvoice(db, env, { organizationId, bookingId, periodStart: null, request: { key: idempotencyKey, amountMinor, covers, read: { booking, stay }, retire: async () => {
       if (replaced) await expireEnrollment(env, replaced, pending)
     }, commit: async (url, queries) => {
-      await sendPaymentPage(db, env, { ...page, actorUserId, body: `${text}\n\nPay through Stripe: ${url}`,
+      await sendPaymentPage(db, env, { ...page, actorUserId, body: `${text}\n\n${pay(url).label}:\n${url}`, paymentRequest: pay(url),
         queries: [...queries, ...(replaced ? [rentSettingQuery({ organizationId, bookingId, version: booking.version, key: 'autopay', value: null, expectedSession: replaced.session_id })] : [])] })
     } } })
   }

@@ -90,8 +90,9 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
 /** A moment as this device's wall clock, YYYY-MM-DDTHH:MM, which a date-and-time field shows and `new Date` reads back as local time. */
 const localNow = (at: string | number = Date.now()) => { const date = new Date(at); return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
 const initialOf = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '?'
-/** A web link in a message opens: text is split around https:// addresses, never rendered as markup. */
-const linkParts = (text: string) => text.split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: part, link: part.startsWith('https://') }))
+/** A web link in a message opens: text is split around https:// addresses, never rendered as markup. A payment page is drawn as its label. */
+const linkParts = (text: string, payment?: ConversationMessage['payment_link']) => (payment ? text.replace(`${payment.label}:\n${payment.url}`, () => payment.url) : text)
+  .split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: part === payment?.url ? payment.label : part, to: part.startsWith('https://') ? part : undefined }))
 
 /** A person's circle, as Vue's InboxAvatar: their photo or initial; an Airbnb Support case is Airbnb's own mark, its name on the inverted ground. */
 export function Avatar({ name, image, ink, size = 32, support = false }: { name: string; image: string | null; ink: CatalogInk; size?: number; support?: boolean }) {
@@ -469,8 +470,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })}
             open={at => setViewer({ photos: entry.photos.map(photo => Platform.OS === 'android' ? photo.preview_url ?? photo.url : photo.url), at })} ink={ink} /> : null}
         {entry.body && !entry.checklist ? <View testID={`conversation-bubble:${entry.id}`} style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? entry.id.startsWith('pending:') ? ink.secondary : ink.text : ink.secondary }}>
-          <Text selectable style={{ color: ink.background }}>{linkParts(entry.body).map((part, index) => part.link
-            ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.text, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
+          <Text selectable style={{ color: ink.background }}>{linkParts(entry.body, entry.payment_link).map((part, index) => part.to
+            ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.to!, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
         {entry.files.map(file => <Pressable key={file.id} testID="conversation-file" accessibilityRole="link" accessibilityLabel={file.name} onPress={() => void host.openRoute({ to: file.url, presentation: 'external' })}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
           <Text style={{ ...text, fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>{file.name}</Text>

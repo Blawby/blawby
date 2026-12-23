@@ -58,7 +58,7 @@ import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
 import { inviteRentAutopay, openStayRentInvoice, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
-import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
+import { readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
@@ -1748,7 +1748,8 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   const [part, ...more] = await messages()
   assert.deepEqual(more, [])
   assert.match(part!, /^Thanks for staying on\.\n\nPayments requested \$1,500\.00 for Garden flat\./)
-  assert.match(part!, /https:\/\/invoice\.stripe\.com\/i\/in_1$/)
+  assert.match(part!, /\n\nPay \$1,500\.00:\nhttps:\/\/invoice\.stripe\.com\/i\/in_1$/)
+  assert.equal((await readUnpaidRow(db, ORG, bookingId))?.money_request_note, 'Thanks for staying on.')
   assert.deepEqual(await owed(), [{ owed: 300000, requested: 150000 }])
   const requested = await card()
   assert.match(requested.title, /^Money requested · /)

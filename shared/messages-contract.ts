@@ -89,6 +89,8 @@ interface ConversationMessageFields {
   assigned_user_id?: string
   /** An Instagram or Facebook comment: what it is, and the post it is under. */
   comment?: { label: string; permalink: string | null }
+  /** The page a request for money is paid on: `body` holds `label:` and the address under it, which a thread that draws links shows as the label alone. */
+  payment_link?: { label: string; url: string }
   sent_at: string
   body: string | null
   photos: InboxPhoto[]

@@ -380,7 +380,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
       <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: head?.compact_sheet ? 8 : 12 }]}>
         {stepBack ?? close}
-        <Text {...titleProps} style={[heading, wholeTitle, { textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
+        <Text {...titleProps} aria-hidden={head?.heading_in_content} style={head?.heading_in_content ? hidden : [heading, wholeTitle, { textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
       </View>
       {head?.compact_sheet && head.date_chip ? <View style={{ maxWidth: '38%', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: ink.muted }}>
         <Text style={{ color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>

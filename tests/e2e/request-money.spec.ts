@@ -55,8 +55,12 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('today-before')
     await card.click()
     await expect(page.getByTestId('catalog-intro').getByRole('heading', { name: 'Request money', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Request money', exact: true })).toHaveCount(1)
     const amount = page.getByRole('textbox', { name: /^Amount/ })
     await expect(amount).toHaveValue(/^20,?000(\.00)?$/)
+    // Everything due also asks for later rent; the sheet says so only for such an amount.
+    const authorizes = page.getByText('This also asks Rent to authorize Stripe to charge later rent automatically.', { exact: true })
+    await expect(authorizes).toBeVisible()
     await picture('sheet')
     // Five baht of a month would be less than Stripe can charge.
     await amount.fill('19995')
@@ -64,6 +68,8 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
     await picture('sheet-too-little-left')
     await amount.fill('15000')
+    await expect(authorizes).toHaveCount(0)
+    await picture('sheet-part')
     await page.getByRole('textbox', { name: /know why you’re requesting money/ }).fill('Thank you for staying with us.')
     const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
     await page.getByRole('button', { name: 'Send', exact: true }).click()
@@ -71,6 +77,11 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     expect(answer.status(), await answer.text()).toBe(200)
     await expect(page.getByText(/Awaiting payment/)).toBeVisible()
     await picture('reservation-awaiting')
+    // The open request is changed from what it asks for now.
+    await page.getByTestId('catalog-request-money').getByText('Change the amount', { exact: true }).click()
+    await expect(amount).toHaveValue(/^15,?000(\.00)?$/)
+    await expect(page.getByRole('textbox', { name: /know why you’re requesting money/ })).toHaveValue('Thank you for staying with us.')
+    await picture('sheet-change')
     await page.goto(`/dashboard/${tenant.slug}`)
     await expect(card).toContainText('Money requested · ')
     await picture('today-after')
@@ -80,8 +91,10 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const conversationId = (await reservation.json()).booking.conversation_id as string
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
     await expect(page.getByText(/Thank you for staying with us\./).first()).toBeVisible()
-    // The whole message can be read: Stripe's long link wraps inside its bubble.
-    const bubble = page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'invoice.stripe.com' })
+    // Stripe's address is drawn as what it does.
+    const bubble = page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'Thank you for staying with us.' })
+    await expect(bubble.getByRole('link', { name: 'Pay THB 15,000.00', exact: true })).toBeVisible()
+    await expect(bubble).not.toContainText('https://')
     const { x, width } = (await bubble.boundingBox())!
     expect(x).toBeGreaterThanOrEqual(0)
     expect(x + width).toBeLessThanOrEqual(375)
@@ -90,7 +103,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const link = /https:\/\/invoice\.stripe\.com\/\S+/.exec(await (await page.request.get(`/api/messages/${conversationId}`)).text())?.[0].replace(/[\\"].*$/, '')
     expect(link).toBeTruthy()
     // Stripe chooses its phone layout by the browser's name, not its width, and scrolls inside the page: the window is tall enough for all of it.
-    for (const [suffix, options] of [['', { viewport: { width: 375, height: 1300 }, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent }], ['-1280', { viewport: { width: 1280, height: 1100 } }]] as const) {
+    for (const [suffix, options] of [['', { viewport: { width: 375, height: 1300 }, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent }], ['-1280', { viewport: { width: 1280, height: 1400 } }]] as const) {
       const guest = await context.browser()!.newPage(options)
       await guest.goto(link!)
       await expect(guest.getByText(/15,000/).first()).toBeVisible({ timeout: 30_000 })

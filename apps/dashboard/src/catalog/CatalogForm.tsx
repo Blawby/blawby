@@ -1105,6 +1105,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         {field.character_count.label.replace('{remaining}', Math.max(limit - length, 0).toLocaleString(field.character_count.locale)).replace('{length}', length.toLocaleString(field.character_count.locale)).replace('{limit}', limit.toLocaleString(field.character_count.locale))}
       </Text> : null}
       {choiceNote ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choiceNote}</Text> : null}
+      {field.amount_note && fieldValid(field) && minorAmount((draft[field.key] ?? '').trim(), field.minor_digits ?? 2)! >= field.amount_note.from ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.amount_note.label}</Text> : null}
       {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>
       </Pressable> : null}

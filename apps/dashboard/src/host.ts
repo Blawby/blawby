@@ -13,6 +13,8 @@ export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
 export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
+  /** The screen's content opens with this title as its heading, so the header around it holds only its controls. */
+  heading_in_content?: boolean
   step_heading?: boolean
   /** A form in steps: its header closes it at every width, since its footer's Back only returns to the step before. */
   in_steps?: boolean

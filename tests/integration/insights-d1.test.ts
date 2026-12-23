@@ -164,10 +164,10 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
 
     assert.deepEqual(metrics(await read('rates/cancellation-rate')), { cancellation_rate: '33.3%', cancelled: '1', bookings: '3' })
     assert.deepEqual(metrics(await read('rates/party-size')), { average_party: '2', largest_party: '2' })
-    assert.deepEqual(metrics(await read('rates/average-value')), { average_value: 'THB\u00a01,052.50', income: 'THB\u00a02,105.00' })
+    assert.deepEqual(metrics(await read('rates/average-value')), { average_value: '฿1,052.5', income: '฿2,105' })
     const income = await read('rates/income-by-channel')
-    assert.deepEqual(metrics(income), { income: 'THB\u00a02,105.00', direct: 'THB\u00a02,105.00', refunded: 'THB\u00a035.00' })
-    assert.deepEqual(rows(income), [['Direct', 'THB\u00a02,105.00']])
+    assert.deepEqual(metrics(income), { income: '฿2,105', direct: '฿2,105', refunded: '฿35' })
+    assert.deepEqual(rows(income), [['Direct', '฿2,105']])
 
     // The ad visitor calls the beach twice and follows a dish's order link once: each click's own write counts it.
     const click = (id: string, eventName: 'phone_click' | 'product_order_external_click') => recordOrganizationConversionEvent(db, ad, {

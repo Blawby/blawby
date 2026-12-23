@@ -116,6 +116,20 @@ export function pageTitle(id: InsightsPageId, booked: readonly InsightsKind[], k
 }
 
 
+/** What a page's charts say while its period has nothing in it: what will bring the first number. */
+export function emptyChart(page: InsightsPageDefinition, booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
+  const kinds = wordingKinds(booked, kind)
+  const first = page.section === 'quality' ? 'review'
+    : page.id === 'rates/occupancy-rate' ? 'night'
+      : page.id === 'rates/orders' ? 'order'
+        : page.id === 'marketing/instagram' ? 'post'
+          : page.id === 'marketing/google-ads' ? 'ad_click'
+            : page.id === 'marketing/youtube' ? 'video_view'
+              : page.id === 'conversion/booking-conversion' || page.filters === 'range' ? 'visit'
+                : only(kinds, 'service') ? 'consultation' : only(kinds, 'table') ? 'reservation' : 'booking'
+  return platformText(locale, `cms.insights_empty_until_${first}`, { value_1: pageTitle(page.id, booked, kind, locale) })
+}
+
 /** Localize known canonical channel IDs; preserve source/provider names outside that fixed vocabulary. */
 export function attributionChannelLabel(channel: string, locale = 'en'): string {
   switch (channel) {

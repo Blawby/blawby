@@ -133,7 +133,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     for (const length of ['7', '30', '365']) {
       const overview = await insightsOverview(db, reader, length, true)
       assert.equal((Date.parse(overview.range.end_date) - Date.parse(overview.range.start_date)) / 86_400_000 + 1, Number(length))
-      assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/bookings', 'confirmed'], ['rates/average-value', 'income'], ['quality/overall-rating', 'five_star']])
+      assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/bookings', 'confirmed'], ['rates/average-value', 'income']])
       assert.deepEqual(overview.sections.map(section => section.title), ['Quality', 'Reservations & rates', 'Conversion'])
       assert.equal(overview.sections[1]!.metrics[0]!.label, 'Reservations')
       assert.equal(overview.sections[2]!.metrics.at(-1)!.label, 'Returning diners')
@@ -361,7 +361,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     const read = (page: string) => readInsightsPage(db as never, reader, page, { start_date: today, end_date: addLocalDays(today, 19) }, env)
     const overview = await insightsOverview(db, reader, '30', true)
     assert.equal((Date.parse(overview.range.end_date) - Date.parse(overview.range.start_date)) / 86_400_000 + 1, 30)
-    assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/occupancy-rate', 'nights_booked'], ['rates/nightly-rate', 'income'], ['quality/overall-rating', 'five_star']])
+    assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/occupancy-rate', 'nights_booked'], ['rates/nightly-rate', 'income']])
     assert.equal(overview.sections[1]!.title, 'Occupancy & rates')
     assert.deepEqual(overview.sections[1]!.metrics.map(metric => metric.page), ['rates/occupancy-rate', 'rates/cancellation-rate', 'rates/length-of-stay', 'rates/nightly-rate'])
     for (const metric of overview.summary) {
@@ -380,7 +380,12 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual(rows(occupancy), [['Cabin', '27.8%', '5 nights']])
     assert.deepEqual(metrics(await read('rates/length-of-stay')), { average_nights: '2.5 nights', longest: '3 nights' })
     assert.deepEqual(metrics(await read('rates/nightly-rate')), { nightly_rate: '$120.00', income: '$600.00' })
+    assert.equal(occupancy.series.empty, undefined)
+    const quiet = async (page: string) => (await readInsightsPage(db as never, reader, page, { start_date: addLocalDays(today, 30), end_date: addLocalDays(today, 32) }, env)).series.empty
+    assert.equal(await quiet('rates/occupancy-rate'), 'Occupancy rate for this period will show here once a night is booked.')
+    assert.equal(await quiet('rates/length-of-stay'), 'Length of stay for this period will show here once a booking is made.')
     const sources = await read('conversion/sources')
+    assert.equal(sources.series.empty, 'Sources for this period will show here once someone visits your website.')
     // Sources are where website visitors came from: neither booking was made on a recorded visit, and the host's is not a source.
     assert.deepEqual([rows(sources), metrics(sources)], [[], { visits: '0', website_bookings: '0', search_bookings: '0' }])
     assert.deepEqual(sources.series.charts.visits?.points.map(point => point.value), Array(20).fill(0))
@@ -410,6 +415,6 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     await db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by) VALUES (?, 'org-stays', 'slot', 60, 4, 'business', 'stays-owner', 'stays-owner')").bind(tour.id).run()
     assert.deepEqual((await insightsOverview(db, reader, '30', true)).summary.map(metric => [metric.page, metric.key, metric.label]), [
       ['rates/occupancy-rate', 'nights_booked', 'Nights booked'], ['rates/bookings', 'confirmed', 'Experience bookings'],
-      ['rates/nightly-rate', 'income', 'Stay booking value'], ['rates/average-value', 'income', 'Experience booking income'], ['quality/overall-rating', 'five_star', '5-star ratings']])
+      ['rates/nightly-rate', 'income', 'Stay booking value'], ['rates/average-value', 'income', 'Experience booking income']])
   } finally { await runtime.dispose() }
 })

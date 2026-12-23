@@ -24,7 +24,7 @@ import { addLocalDays, formatCalendarDate, localDateAt } from '~/utils/timezone'
 import { paymentMoney } from '~/shared/payment-display'
 import { reviewCategoryLabel, type ReviewCategory } from '~/shared/review-questions'
 import {
-  INSIGHTS_CATEGORY_PAGES, INSIGHTS_CLICKS, INSIGHTS_KINDS, insightsKindLabels, INSIGHTS_PAGES, clickKey, insightsWording, mixedHeadlineLabels, insightsIndexSchema, insightsOverviewSchema, insightsPage, insightsPageSchema, offeringsWord, pageKinds, pageShown, pageTitle, sectionTitle,
+  INSIGHTS_CATEGORY_PAGES, INSIGHTS_CLICKS, INSIGHTS_KINDS, insightsKindLabels, INSIGHTS_PAGES, emptyChart, clickKey, insightsWording, mixedHeadlineLabels, insightsIndexSchema, insightsOverviewSchema, insightsPage, insightsPageSchema, offeringsWord, pageKinds, pageShown, pageTitle, sectionTitle,
   type InsightsIndex, type InsightsKind, type InsightsKindFilter, type InsightsPage, type InsightsPageDefinition, type InsightsStoredPageId,
 } from '~/shared/insights'
 
@@ -216,7 +216,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         summary: (agency ? [metric('conversion/page-views', 'page_views'), metric('conversion/page-views', 'contact_submissions')]
           // A business that books stays and something else leads with both, each number naming its kind.
           : [...(current.booked.length ? [metric('rates/occupancy-rate', 'nights_booked'), metric('rates/bookings', 'confirmed', mixed?.bookings)] : [metric('conversion/page-views', 'page_views')]),
-            metric('rates/nightly-rate', 'income', mixed?.stay_value), metric('rates/average-value', 'income', mixed?.income), metric('quality/overall-rating', 'five_star')]).filter(Boolean),
+            metric('rates/nightly-rate', 'income', mixed?.stay_value), metric('rates/average-value', 'income', mixed?.income)]).filter(Boolean),
         sections: (agency ? ['conversion'] : ['quality', 'rates', 'conversion']).map(section => ({
           id: section, title: sectionTitle(section as InsightsPageDefinition['section'], current.booked, 'all', reader.locale),
           ...(section === 'quality' && quality.ratingCounts ? { rating_counts: [
@@ -569,7 +569,7 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
         const aligned = previous?.daily ? { ...previous, daily: priorIndices.map(index => previous.daily![index] ?? null) } : previous
         return [metric.key, chart(metric, aligned, show(metric.format), locale)]
       })),
-      empty: list?.kind === 'reviews' && !list.reviews.length ? platformText(locale, 'cms.insights_ratings_for_this_period_will_show_here_once_a_review_comes_in') : undefined,
+      empty: nothingIn(definition, read) ? emptyChart(definition, kinds, kind, locale) : undefined,
     },
     list: !list ? null : list.kind === 'reviews' ? { ...list, empty: 'category' in definition
       ? platformText(context.reader.locale, 'cms.insights_no_category_ratings', { category: reviewCategoryLabel(definition.category, context.reader.locale) })
@@ -580,6 +580,13 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
 }
 
 /** A number's chart: five ticks from zero to a round top, the unit written on the bottom and top tick only, and each day as its bar reads. */
+/** Whether a page's period has nothing in it: a counted zero or no value on every day. Homes have nights in any period, so occupancy asks for a booked one. */
+function nothingIn(definition: InsightsPageDefinition, { list, metrics }: PageRead) {
+  if (definition.section === 'quality') return list?.kind === 'reviews' && !list.reviews.length
+  return metrics.filter(metric => definition.id !== 'rates/occupancy-rate' || metric.key === 'nights_booked')
+    .every(({ daily, has_data }) => !daily || daily.every(value => value === null || (value === 0 && has_data !== undefined)))
+}
+
 function periodLabel(start: string, end: string, locale: string, year: boolean) {
   const show = (date: string) => year ? formatCalendarDate(date, locale, { month: 'short', day: 'numeric', year: 'numeric' }) : shortDate(date, locale)
   return start === end ? show(start) : `${show(start)} – ${show(end)}`

@@ -1770,7 +1770,14 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-chart').getByText('Ratings for this period will show here once a review comes in.', { exact: true })).toBeVisible()
   await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-empty-375.png', fullPage: true })
 
+  const lastYear = new URLSearchParams({ start_date: addLocalDays(today, -400), end_date: addLocalDays(today, -398) })
+  await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${lastYear}`)
+  const unbooked = page.getByTestId('insights-chart').getByText('Occupancy rate for this period will show here once a night is booked.', { exact: true })
+  await expect(unbooked).toBeVisible()
+  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-empty-375.png', fullPage: true })
+
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate`)
+  await expect(unbooked).toHaveCount(0)
   await expect(page.getByTestId('insights-metric-nights_unbooked')).toContainText('Unbooked nights')
   await expect(page.getByTestId('insights-chart-days').getByRole('button')).toHaveCount(30)
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)

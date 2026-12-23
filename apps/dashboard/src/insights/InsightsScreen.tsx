@@ -224,7 +224,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
         </View>
         <Text style={{ color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
       </View>
-      <MetricRows key={`${width}:${data.range.label}`} metrics={data.summary} across={3} size={narrow ? 18 : 24} gap={16} colors={ink} open={openMetric} />
+      <MetricRows key={`${width}:${data.range.label}`} metrics={data.summary} across={wide ? data.summary.length : 2} size={narrow ? 18 : 24} gap={16} colors={ink} open={openMetric} />
     </View>
     <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'stretch' : undefined, gap: 16 }}>
       {data.sections.map(section => <View key={section.id} style={[card, wide ? { flex: 1, minWidth: 0 } : undefined]}>
@@ -501,7 +501,7 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
   return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.muted, borderWidth: 0 }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
     {comparison}
-    {page.series.empty ? <Text style={{ color: colors.secondary }}>{page.series.empty}</Text> : null}
+    {page.series.empty && !chart.points.some(point => point.value) ? <Text style={{ color: colors.secondary }}>{page.series.empty}</Text> : null}
     {periods.length ? <View style={[styles.row, { rowGap: 4 }]} testID="insights-period-legend">
       {periods.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <View style={{ width: 10, height: 10, backgroundColor: index ? colors.field_border : colors.text }} />

@@ -541,29 +541,42 @@ function Table({ table, colors }: { table: Pick<Extract<NonNullable<InsightsPage
   const image = useImage()
   const phone = useWindowDimensions().width < 768
   if (table.rate_label) {
-    // On a phone the numbers keep to the width they need, so what is under a home's name has a line of its own.
-    const change = { width: phone ? 64 : 76 }, rate = { width: table.rows.some(row => row.share === undefined) ? 88 : phone ? 56 : 76 }
-    const label = (words: string, column: { width: number }) => <Text style={[styles.offeringCell, column, { color: colors.secondary, fontSize: 12, textTransform: 'uppercase' }]}>{words}</Text>
+    const rate = { width: table.rows.some(row => row.share === undefined) ? 88 : phone ? 56 : 76 }
+    const label = (words: string, column?: { width: number }) => <Text style={[styles.offeringCell, column, { color: colors.secondary, fontSize: 12, textTransform: 'uppercase' }]}>{words}</Text>
+    // Every row's change is as wide as the widest one, which each cell holds unseen, so it keeps to one line and the column stays straight.
+    const widest = table.rows.reduce((longest, row) => (row.change?.length ?? 0) > longest.length ? row.change! : longest, '').replace(/\d/g, '0').replace(/^-/, '+')
+    const change = (content: React.ReactNode) => table.change_label ? <View style={phone ? { minWidth: 64, maxWidth: 104 } : { minWidth: 76 }}>
+      <View aria-hidden style={{ height: 0, overflow: 'hidden' }}>{label(table.change_label)}<Text>{widest}</Text></View>
+      {content}
+    </View> : null
     return <View accessibilityRole="table" testID="insights-list">
       <View style={[styles.offeringRow, phone && { gap: 8 }, { borderColor: colors.border, alignItems: 'flex-end' }]}>
         <Text accessibilityRole="header" style={[styles.listTitle, { flex: 1, color: colors.text }]}>{table.heading}</Text>
-        {table.change_label ? label(table.change_label, change) : null}
+        {table.change_label ? change(label(table.change_label)) : null}
         {label(table.rate_label, rate)}
       </View>
-      {table.rows.map(row => <View key={row.key} testID={`insights-offering-${row.key}`} style={[styles.offeringRow, phone && { gap: 8 }, { borderColor: colors.border }]}>
-        {row.image_url === undefined ? null : <View style={[styles.offeringPhoto, { backgroundColor: colors.muted }]}>
-          {row.image_url ? <Image accessibilityIgnoresInvertColors source={image(row.image_url)} resizeMode="cover" style={styles.offeringPhoto} /> : null}
-        </View>}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={2} style={{ color: colors.text, ...strongText }}>{row.label}</Text>
-          {table.columns.slice(1).map((column, index) => <Text key={column.label} style={{ color: colors.secondary, fontSize: 12 }}>{column.label} · {row.cells[index + 1]}</Text>)}
+      {table.rows.map(row => {
+        const details = table.columns.slice(1).map((column, index) => <Text key={column.label} style={{ color: colors.secondary, fontSize: 12 }}>{column.label} · {row.cells[index + 1]}</Text>)
+        return <View key={row.key} testID={`insights-offering-${row.key}`} style={[styles.offeringRow, phone && { gap: 8 }, { borderColor: colors.border }]}>
+          {row.image_url === undefined ? null : <View style={[styles.offeringPhoto, { backgroundColor: colors.muted }]}>
+            {row.image_url ? <Image accessibilityIgnoresInvertColors source={image(row.image_url)} resizeMode="cover" style={styles.offeringPhoto} /> : null}
+          </View>}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: phone ? 8 : 12 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={2} style={{ color: colors.text, ...strongText }}>{row.label}</Text>
+                {phone ? null : details}
+              </View>
+              {change(<Text style={[styles.offeringCell, { color: colors.text }]}>{row.change}</Text>)}
+            </View>
+            {phone ? details : null}
+          </View>
+          <View style={[rate, { alignItems: 'center' }]}>
+            {row.share === undefined ? <Text style={{ color: colors.text, textAlign: 'center', ...strongText }}>{row.cells[0]}</Text>
+              : <Ring share={row.share ?? 0} size={52} stroke={4} colors={colors}><Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{row.cells[0]}</Text></Ring>}
+          </View>
         </View>
-        {table.change_label ? <Text style={[styles.offeringCell, change, { color: colors.text }]}>{row.change}</Text> : null}
-        <View style={[rate, { alignItems: 'center' }]}>
-          {row.share === undefined ? <Text style={{ color: colors.text, textAlign: 'center', ...strongText }}>{row.cells[0]}</Text>
-            : <Ring share={row.share ?? 0} size={52} stroke={4} colors={colors}><Text style={{ color: colors.text, fontSize: 12, ...strongText }}>{row.cells[0]}</Text></Ring>}
-        </View>
-      </View>)}
+      })}
       {table.rows.length ? null : <Text style={{ color: colors.secondary, paddingVertical: 12 }}>{table.empty}</Text>}
     </View>
   }

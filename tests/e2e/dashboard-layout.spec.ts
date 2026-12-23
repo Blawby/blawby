@@ -1743,6 +1743,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   for (const [home, change, rate] of [['cabin-01', '-100.0 points', '0%'], ['cabin-02', '0.0 points', '100%']] as const) {
     const row = page.getByTestId(`insights-offering-${tenant.products[home]!.id}`)
     await expect(row.getByText(change, { exact: true })).toBeVisible()
+    expect((await row.getByText(change, { exact: true }).boundingBox())!.height).toBeLessThan(24)
     await expect(row.getByText(rate, { exact: true })).toBeVisible()
   }
   const unrated = page.getByTestId(`insights-offering-${tenant.products['cabin-03']!.id}`)

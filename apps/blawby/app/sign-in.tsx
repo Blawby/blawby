@@ -1,6 +1,6 @@
-import { inkOf } from '@blawby/dashboard/native'
+import { inkOf, KeyboardSpace } from '@blawby/dashboard/native'
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme } from 'react-native'
+import { ActivityIndicator, Image, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme } from 'react-native'
 import { Text, TextInput } from '@blawby/dashboard/typography'
 import Svg, { Path } from 'react-native-svg'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -103,7 +103,7 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   const radius = screen.presentation.corner_radius
   const submit = () => { if (!busy) void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password })) }
   return <SafeAreaView style={[styles.page, ink]}>
-    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardSpace>
       {/* A tap outside the fields puts the keyboard away; the first tap on a button still presses it. */}
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content} onLayout={event => { room.current = event.nativeEvent.layout.height; reveal() }}>
@@ -159,7 +159,7 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
           </Pressable>
         </Pressable>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardSpace>
   </SafeAreaView>
 }
 

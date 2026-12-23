@@ -414,7 +414,7 @@ function requireDeliveryMessage(delivery: ThreadDeliveryContext | null | undefin
 
 /** Open apps redraw the conversation a receipt changed. */
 async function publishReceipt(env: NotificationEnv, db: DbClient, delivery: ThreadDeliveryContext) {
-  if (delivery.conversationId && !delivery.publishWithMessage) await publishConversationEvent(env, db, { conversationId: delivery.conversationId, type: 'MESSAGE_UPDATE' })
+  if (delivery.conversationId && !delivery.publishWithMessage) await publishConversationEvent(env, db, { conversationId: delivery.conversationId, type: 'MESSAGE_UPDATE', chat: true })
 }
 
 async function isDemoNotificationOrganization(db: DbClient, organizationId: string) {

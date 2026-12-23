@@ -7,6 +7,7 @@ import { bytesFromBase64 } from './pdf'
 import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
 import { Button, Card, Failure, paper, type Ink } from './ui'
 import { Checkbox, PageSheet, TextField } from '../FormControls'
+import { FieldScroll } from '../KeyboardSpace'
 import { Said } from '../catalog/ink'
 import { isEmailAddress } from '../../../../shared/email-address'
 
@@ -159,9 +160,8 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
     setInvite({ name: '', email: '' })
     setError('')
   }
-  return <PageSheet visible={open} background={ink.background} close={close}>
-    <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12 }}>
-      <Text style={{ color: ink.text, fontSize: 20, fontWeight: '700' }}>{t('signers')}</Text>
+  return <PageSheet visible={open} title={t('signers')} ink={ink} close={close}>
+    <FieldScroll style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12 }}>
       <Text style={{ color: ink.secondary, fontSize: 14 }}>{t('each_guest_is_emailed_a_link_to_sign_you_sign_last')}</Text>
       {entries.map(entry => <Checkbox key={entry.key} ink={ink} checked={entry.on} label={entry.role === 'host' ? t('value_1_you', { value_1: entry.name }) : entry.name}
         description={entry.key.startsWith('email:') ? entry.key.slice(6) : undefined} setChecked={on => setEntries(entries.map(other => other === entry ? { ...entry, on } : other))} />)}
@@ -171,7 +171,7 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
       <Button ink={ink} label={t('add')} disabled={!invite.name.trim() || !isEmailAddress(invite.email.trim())} onPress={add} />
       {error ? <Failure ink={ink} message={error} /> : null}
       <Button ink={ink} primary label={t('done')} disabled={!entries.some(entry => entry.on && entry.role === 'guest')} onPress={() => save(entries.filter(entry => entry.on).map(({ key, name, role }) => ({ key, name, role })))} />
-    </ScrollView>
+    </FieldScroll>
   </PageSheet>
 }
 
@@ -203,12 +203,8 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
   const control = (label: string, onPress: () => void, disabled: boolean, glyph: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
     style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
     <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 20 }}>{glyph}</Text></Pressable>
-  return <PageSheet background={ink.background} close={close}>
+  return <PageSheet title={screen.title} ink={ink} busy={sending} close={close}>
     <View testID="fullscreen-field-workspace" style={{ flex: 1, backgroundColor: ink.background }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: ink.border }}>
-        <Text numberOfLines={1} style={{ flex: 1, color: ink.text, fontSize: 17, fontWeight: '700' }}>{screen.title}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('close')} disabled={sending} onPress={close}><Text style={{ color: ink.text, fontSize: 22 }}>×</Text></Pressable>
-      </View>
       <Text style={{ color: ink.secondary, fontSize: 13, paddingHorizontal: 16, paddingTop: 8 }}>{t('add_each_signer_s_signature_and_date_then_drag_them_onto_the')}</Text>
       <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, padding: 12 }}>
         {signers.flatMap(signer => KINDS.map(kind => <Pressable key={`${signer.key}:${kind}`} testID={`place-${kind}`} accessibilityRole="button" onPress={() => place(signer.key, kind)}

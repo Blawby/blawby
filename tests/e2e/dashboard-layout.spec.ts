@@ -3424,7 +3424,7 @@ test.describe('dashboard pane hierarchy', () => {
     }
   })
 
-  test('a law firm’s website booking screen offers its consultation choices, and Blawby’s own, a contact form, has none', async ({ page }) => {
+  test('website booking controls follow consultation choices rather than the service vertical', async ({ page }) => {
     const organizations = await page.request.get('/api/auth/organization/list')
     expect(organizations.status(), await organizations.text()).toBe(200)
     const platform = ((await organizations.json()) as Array<{ id: string; slug: string }>).find(row => row.id === seed().platformOrganizationId)
@@ -3435,7 +3435,7 @@ test.describe('dashboard pane hierarchy', () => {
       const response = await page.request.get(`/api/dashboard/settings?org=${slug}&view=website`)
       expect(response.status(), await response.text()).toBe(200)
       const { settings } = await response.json()
-      expect(settings.display.booking_title).toBe(legal ? 'Consultation settings' : 'Contact form')
+      expect(settings.display.booking_title).toBe(legal ? 'Consultation settings' : 'Booking settings')
       if (legal) expect(settings.consultation_choices.length).toBeGreaterThan(0)
       else expect(settings.consultation_choices).toBeNull()
       await open(page, `/dashboard/${slug}/website/booking`)

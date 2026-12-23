@@ -556,15 +556,14 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   assert.deepEqual([await found("omar's group"), await found('up group'), await found('up gro'), await found('gr'), await found('roup'), await found('gro up')], [[title], [title], [title], [], [], []])
 })
 
-test('Swift InboxRowView and ConversationHeader: a help-page case is its sender’s, in the words of Blawby’s own workspace', { timeout: 120_000 }, async (t) => {
+test('Swift InboxRowView and ConversationHeader: a help-page case is its sender’s, a client of Blawby’s own service workspace', { timeout: 120_000 }, async (t) => {
   const { db, env, run, call, send } = await boot(t)
   bindDatabaseEvents(db, env)
-  // Blawby's own workspace as production stored it, then as the migration leaves it.
+  // Blawby's own workspace as production stores it.
   await run(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
     VALUES ('blawby', 'Blawby', 'platform', 'blawby', '{}', 'blawby-theme-v1', 'USD', 'active', 'active', 'flat', 'service', ?, 'America/Los_Angeles')`, NOW)
   await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('blawby-en', 'blawby', 'en', 1, 'published')")
   await run("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-blawby', 'blawby', ?, 'owner', 0)", OWNER)
-  await run(readFileSync(new URL('../../migrations/0029_platform_workspace_vertical.sql', import.meta.url), 'utf8'))
   const sent = await send('POST', '/api/public/help/contact', {}, { name: 'Hana Host', email: 'hana@proof.example', topic: 'Calendar', message: 'My calendar is not connecting.' })
   assert.equal(sent.status, 201, await sent.clone().text())
   const { conversation_id: id } = await sent.json() as { conversation_id: string }
@@ -572,9 +571,9 @@ test('Swift InboxRowView and ConversationHeader: a help-page case is its sender�
     [conversation.kind, conversation.title, conversation.participants.filter(person => person.role === 'guest').map(person => [person.name, person.title])]
   const listed = async (from: 'app' | 'dashboard') => (await call('GET', '/api/messages?organization_id=blawby&kind=support', undefined, 200, from)).threads.map((thread: { id: string; kind: string; title: string }) => [thread.id, thread.kind, thread.title])
   for (const from of ['app', 'dashboard'] as const) assert.deepEqual(await listed(from), [[id, 'guest', 'Hana Host']])
-  assert.deepEqual(heading(await call('GET', `/api/messages/${id}`)), ['guest', 'Hana Host', [['Hana Host', 'Person']]])
+  assert.deepEqual(heading(await call('GET', `/api/messages/${id}`)), ['guest', 'Hana Host', [['Hana Host', 'Client']]])
   assert.deepEqual(heading(await call('GET', `/api/messages/${id}?view=thread`, undefined, 200, 'dashboard')), ['support', 'Hana Host', [['Hana Host', 'Support']]])
   const { title, thread } = await call('GET', `/api/messages/${id}/screen`, undefined, 200, 'dashboard')
-  assert.deepEqual([title, heading(thread.page), thread.party, thread.party_label, thread.labels['cms.block_this_guest']], ['Hana Host', ['support', 'Hana Host', [['Hana Host', 'Support']]], 'guests', 'people', 'Block person'])
+  assert.deepEqual([title, heading(thread.page), thread.party, thread.party_label, thread.labels['cms.block_this_guest']], ['Hana Host', ['support', 'Hana Host', [['Hana Host', 'Support']]], 'clients', 'clients', 'Block client'])
   assert.deepEqual((await readWorkspaceInbox(db, 'blawby', { locale: 'en', userId: OWNER, kind: 'support', limit: 10, offset: 0 })).threads.map(row => [row.id, row.kind, row.title]), [[id, 'support', 'Hana Host']])
 })

@@ -96,7 +96,7 @@ export function conversationParticipantsSql(conversation: string, viewerRole: st
              WHEN ${vertical} = 'service' AND m.id = (SELECT assigned_member_id FROM product_booking_configs
                WHERE organization_id = seat.organization_id AND product_id = ${product}) THEN '${t('cms.booking_attorney')}'
              WHEN ${conversation}.kind = 'team' OR ${vertical} = 'service' AND seat.role = 'member' THEN '${t('cms.team')}'
-             WHEN ${vertical} = 'agency' AND seat.role = 'guest' THEN '${t('vertical.agency.person').replace(/^./u, letter => letter.toUpperCase())}'
+             WHEN ${vertical} = 'agency' AND seat.role = 'guest' THEN '${t('vertical.agency.person')}'
              WHEN ${vertical} = 'agency' THEN '${t('cms.team')}'
              WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id IS seat.user_id THEN '${t('cms_metadata.messages.booker')}'
              WHEN seat.role = 'guest' THEN '${t('cms.guest')}' WHEN m.role = 'owner' THEN '${t('cms_metadata.messages.host')}' WHEN m.role = 'admin' THEN '${t('cms.co_host')}' ELSE '${t('cms.team')}' END AS title

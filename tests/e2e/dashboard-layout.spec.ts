@@ -1821,6 +1821,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
     const line = page.getByTestId('insights-chart').locator('polyline:not([stroke-dasharray])')
     await expect(line).toHaveCount(1)
     expect(await line.evaluate(element => (element as SVGPolylineElement).points.numberOfItems)).toBe(points(days))
+    await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
     await captureWholePage(page, `.github/pr-evidence/insights-airbnb-parity/insights-occupancy-${days}-days-375.png`)
   }
 })

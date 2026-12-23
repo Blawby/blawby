@@ -410,6 +410,8 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   const pendingRow = useRef(restored?.position.row)
   const opened = useRef(restored?.openAt)
   const listSize = useRef({ viewport: 0, content: 0 })
+  /** The list became shorter, or was measured for the first time, and the edited home has not been brought into it yet. */
+  const revealEdited = useRef(false)
   const dragStart = useRef<GridPosition | null>(null)
   const dragged = useRef(false)
   const setList = useCallback((next: FlatList<CalendarRow> | null) => {
@@ -573,12 +575,14 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     const measurement = listSize.current
     if (size <= 0 || measurement[axis] === size) return
     if (axis === 'viewport' && measurement.viewport > 0 && !pendingRow.current) pendingRow.current = rowPosition.current
+    if (axis === 'viewport' && (!measurement.viewport || size < measurement.viewport)) revealEdited.current = editing
     measurement[axis] = size
     restoreRow()
-    // On a phone the sheet over the grid takes its height from it, so the home whose nights it edits is brought back above it.
+    // On a phone the sheet over the grid takes its height from it, so the home whose nights it edits is brought back above it, once: homes read later leave the list where the host scrolled it.
     const index = editing && selected ? rows.findIndex(row => row.home.product_id === selected.ids[0]) : -1
     const { viewport, content } = measurement
-    if (index < 0 || pendingRow.current || viewport <= 0 || content + 1 < rows.length * rowHeight) return
+    if (!revealEdited.current || index < 0 || pendingRow.current || viewport <= 0 || content + 1 < rows.length * rowHeight) return
+    revealEdited.current = false
     const at = rowPosition.current
     const y = at ? (rows.findIndex(row => row.home.product_id === at.home) + at.fraction) * rowHeight : 0
     const shownAt = Math.max((index + 1) * rowHeight - viewport, Math.min(y, index * rowHeight))

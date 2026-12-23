@@ -2,7 +2,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -637,7 +637,7 @@ test('each calendar setting of a home opens from its settings list', async ({ pa
   ] as const) {
     await open(page, settings(path, category))
     await expect(page.getByTestId(control)).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath(`calendar-settings-${name}-375.png`), fullPage: true })
+    await captureWholePage(page, testInfo.outputPath(`calendar-settings-${name}-375.png`))
   }
 })
 
@@ -903,7 +903,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await edit.click()
   await expect(selected.getByRole('heading', { name: formatCalendarRange(night.date, night.date, 'en', today), exact: true })).toBeVisible()
   // While the nights are read the sheet names their date; Close is its only control, so the read takes none away.
-  await expect(selected.locator('[data-testid^="dashboard-menu-"], [role="link"]:not([data-testid="dashboard-navbar-close"]), [role="radio"]')).toHaveCount(0)
+  await expect(selected.getByRole('link').and(page.locator(':not([data-testid="dashboard-navbar-close"])')).or(selected.locator('[data-testid^="dashboard-menu-"], [role="radio"]'))).toHaveCount(0)
   expect(responseReleased).toBe(false)
   const selectedRead = await requested
   expect(selectedRead.status()).toBe(200)
@@ -935,7 +935,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await expect(homeRow).toBeVisible()
   await expect(homeRow.locator('img')).toHaveAttribute('src', /\S/)
   await expect(page.getByTestId('catalog-availability')).toBeVisible()
-  await shot('calendar-settings-homes-375')
+  await captureWholePage(page, testInfo.outputPath('calendar-settings-homes-375.png'))
   await homeRow.click()
   await expect(page.getByTestId('catalog-nightly')).toBeVisible()
 
@@ -3749,7 +3749,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect((await stored.json()).home.calendar_rules.max_days_notice).toBe(90)
       await open(page, path)
       await expect(page.getByRole('radio', { name: '3 months in advance', exact: true })).toBeChecked()
-      await page.screenshot({ path: testInfo.outputPath('calendar-111-airbnb-availability-window-expanded-375.png') })
+      await captureWholePage(page, testInfo.outputPath('calendar-111-airbnb-availability-window-expanded-375.png'))
     } finally {
       expect((await page.request.patch(api, { data: { calendar_rules: original.calendar_rules } })).status()).toBe(200)
       await release()
@@ -4181,7 +4181,7 @@ test.describe('dashboard pane hierarchy', () => {
       await row.click()
       await expect(arrival.getByRole('checkbox', { name: 'Sunday', exact: true })).toBeChecked()
       await expect(departure.getByRole('checkbox', { name: 'Saturday', exact: true })).toBeChecked()
-      await page.screenshot({ path: testInfo.outputPath('calendar-restricted-weekdays-375.png'), scale: 'css' })
+      await captureWholePage(page, testInfo.outputPath('calendar-restricted-weekdays-375.png'))
 
       const ahead = addLocalDays(localDateAt(new Date(), tenant.timezone), 180)
       const sunday = addLocalDays(ahead, (7 - new Date(ahead).getUTCDay()) % 7)

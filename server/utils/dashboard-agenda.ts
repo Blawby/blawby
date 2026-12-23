@@ -372,7 +372,9 @@ export function prepareAgenda(
     // turnover (`stayTurnover`) carries it; buyers read their whole stay interval
     // in Today and Calendar. The same bookings table, read by its nights; SQL
     // narrows by instants a day wider either side and each stay's days decide.
+    // A guest who left early left on that day: the nights after it were released.
     const stays = !requestedKinds.has('stay') || query.assignedMemberId ? [] : visible.filter(record => record.unit === 'nights')
+      .map(record => ({ ...record, ends_at: record.actual_check_out_date ?? record.ends_at }))
       .map(record => ({ ...record, conversation_id: record.conversation_id!, guest_image_url: isStaff || scope.buyerUserId ? null : record.guest_image_url,
         check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: bookingDay(record.ends_at, record.timezone) }))
       .filter(row => scope.buyerUserId || query.currentStaysAt && !isStaff ? row.check_in_date <= query.to && row.check_out_date >= query.from

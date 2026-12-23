@@ -4,6 +4,7 @@ import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-
 import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
+import { captureWholePage } from './helpers'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
@@ -179,7 +180,7 @@ test('a home saves its booking method and each request exception at 375 px', asy
     await page.goto(`${availability}/${path}`)
     await expect(exception).toBeChecked()
     await exception.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: `${evidence}/${path}-375.png`, animations: 'disabled' })
+    await captureWholePage(page, `${evidence}/${path}-375.png`)
   }
   await page.goto(`${availability}/maximum-nights`)
   await page.getByRole('spinbutton', { name: 'Maximum nights', exact: true }).fill('28')
@@ -190,7 +191,7 @@ test('a home saves its booking method and each request exception at 375 px', asy
   await page.goto(`${availability}/maximum-nights`)
   await expect(longer).toBeChecked()
   await longer.scrollIntoViewIfNeeded()
-  await page.screenshot({ path: `${evidence}/maximum-nights-instant-375.png`, animations: 'disabled' })
+  await captureWholePage(page, `${evidence}/maximum-nights-instant-375.png`)
   await allowRequests('advance-notice', 'Allow requests inside the advance notice period', 'At least 2 days')
   // The same day has the switch only with a cutoff before check-in to be inside.
   const inside = page.getByRole('switch', { name: 'Allow requests inside the advance notice period', exact: true })
@@ -216,7 +217,7 @@ test('a home saves its booking method and each request exception at 375 px', asy
   await expect(page.getByRole('link', { name: /^Booking settings.*Approve all reservations/ })).toBeVisible()
   await page.getByRole('link', { name: /^Booking settings/ }).click()
   await expect(review).toBeChecked()
-  await page.screenshot({ path: `${evidence}/booking-settings-375.png`, animations: 'disabled' })
+  await captureWholePage(page, `${evidence}/booking-settings-375.png`)
 
   await page.goto(`${availability}/maximum-nights`)
   await expect(longer).toBeChecked()
@@ -224,7 +225,7 @@ test('a home saves its booking method and each request exception at 375 px', asy
   await expect(page.getByRole('switch', { name: 'Allow requests inside the advance notice period', exact: true })).toBeChecked()
   await allowRequests('availability-window', 'Allow requests beyond the availability window', '3 months in advance')
   await page.goto(`${availability}/preparation-time`)
-  await page.screenshot({ path: `${evidence}/preparation-time-375.png`, animations: 'disabled' })
+  await captureWholePage(page, `${evidence}/preparation-time-375.png`)
 })
 
 // The editor's View mode wraps the real guest page in one iframe.
@@ -1575,7 +1576,7 @@ test('calendar settings show the home link and the reason an external calendar c
   expect(feed.status()).toBe(200)
   expect(feed.headers()['content-type']).toBe('text/calendar; charset=utf-8')
   expect(await feed.text()).toContain('BEGIN:VCALENDAR\r\n')
-  await page.screenshot({ path: testInfo.outputPath('calendar-import-375.png'), animations: 'disabled', mask: [link] })
+  await captureWholePage(page, testInfo.outputPath('calendar-import-375.png'))
   const input = page.getByRole('textbox', { name: 'Other website link' })
   const add = page.getByRole('button', { name: 'Add calendar', exact: true })
   await input.fill('http://other.example.test/calendar.ics')
@@ -1597,7 +1598,7 @@ test('calendar settings show the home link and the reason an external calendar c
   await expect(page.getByText('Other site', { exact: true })).toBeInViewport({ ratio: 1 })
   await expect(input).toHaveValue('')
   await expect(page.getByText('This field is required')).toHaveCount(0)
-  await page.screenshot({ path: testInfo.outputPath('calendar-import-saved-375.png'), animations: 'disabled' })
+  await captureWholePage(page, testInfo.outputPath('calendar-import-saved-375.png'))
 
   // The parser and scheduler are exercised on D1. This fixture supplies their saved
   // failure to the actual settings document and shared renderer.

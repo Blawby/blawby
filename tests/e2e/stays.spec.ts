@@ -1075,6 +1075,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.goto(setup)
   await addressSearch.fill('Ocean Avenue')
   await expect(page.getByRole('button', { name: 'Enter address manually', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('account-setup-home-address-suggestions-375.png'), animations: 'disabled' })
   await page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toBeVisible()

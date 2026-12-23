@@ -21,7 +21,7 @@ async function capture(body: unknown, run: () => Promise<unknown>) {
 test('autocomplete keeps well-formed predictions and drops malformed ones', async () => {
   const { result } = await capture({
     suggestions: [
-      { placePrediction: { placeId: 'ChIJ-a', text: { text: 'Kikuzuki, Ao Nang, Thailand' }, structuredFormat: { mainText: { text: 'Kikuzuki' }, secondaryText: { text: 'Ao Nang, Thailand' } } } },
+      { placePrediction: { placeId: 'ChIJ-a', types: ['restaurant', 'establishment'], text: { text: 'Kikuzuki, Ao Nang, Thailand' }, structuredFormat: { mainText: { text: 'Kikuzuki' }, secondaryText: { text: 'Ao Nang, Thailand' } } } },
       { placePrediction: { placeId: 'ChIJ-b', text: { text: 'Thailand' }, structuredFormat: { mainText: { text: 'Thailand' } } } },
       { placePrediction: { text: { text: 'No id' }, structuredFormat: { mainText: { text: 'No id' } } } },
       { placePrediction: { placeId: 'ChIJ-c', text: { text: 'No main text' }, structuredFormat: {} } },
@@ -30,8 +30,8 @@ test('autocomplete keeps well-formed predictions and drops malformed ones', asyn
     ],
   }, () => autocompletePlaces('key-1', 'Kikuzuki', SESSION))
   assert.deepEqual(result, [
-    { google_place_id: 'ChIJ-a', name: 'Kikuzuki', address_label: 'Ao Nang, Thailand', full_text: 'Kikuzuki, Ao Nang, Thailand' },
-    { google_place_id: 'ChIJ-b', name: 'Thailand', address_label: '', full_text: 'Thailand' },
+    { google_place_id: 'ChIJ-a', name: 'Kikuzuki', address_label: 'Ao Nang, Thailand', full_text: 'Kikuzuki, Ao Nang, Thailand', business: true },
+    { google_place_id: 'ChIJ-b', name: 'Thailand', address_label: '', full_text: 'Thailand', business: false },
   ])
   const empty = await capture({}, () => autocompletePlaces('key-1', 'zzzzzz', SESSION))
   assert.deepEqual(empty.result, [])

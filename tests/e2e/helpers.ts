@@ -103,12 +103,12 @@ export async function openTenantPage(page: Page, url: string, headers: Record<st
  * The document a dashboard page's HTML carries for its pane `panel` (server/routes/dashboard/[...path].ts), found under the endpoint the shared
  * route table gives that pane. It must be the document its endpoint answers, read back through the endpoint.
  */
-export async function embeddedDashboardDocument(page: Page, html: string | undefined, url: string, panel: string, organizationId: string): Promise<CatalogScreenDocument> {
+export async function embeddedDashboardDocument(page: Page, html: string | undefined, url: string, panel: string): Promise<CatalogScreenDocument> {
   const payload = html && /<script type="application\/json" id="dashboard-payload">([^<]*)<\/script>/.exec(html)?.[1]
   if (!payload) throw new Error(`${url} carries no dashboard payload`)
   const paint = (JSON.parse(payload) as DashboardPage).paint
   if (!paint) throw new Error(`${url} carries no first paint`)
-  const level = resolveDashboardLevels(url, organizationId).find(level => level.id === panel)
+  const level = resolveDashboardLevels(url).find(level => level.id === panel)
   if (!level) throw new Error(`${url} has no ${panel} pane`)
   const embedded = catalogScreenDocumentSchema.parse(paint.documents[level.documentPath])
   const response = await page.request.get(level.documentPath)

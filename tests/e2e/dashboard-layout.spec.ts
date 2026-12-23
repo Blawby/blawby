@@ -2361,7 +2361,7 @@ test('member hours conflict loads the saved hours and discards the draft', async
   const path = `/dashboard/account/profile/calendar/${tenant.organizationId}/hours/monday`
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
-  const opened = await embeddedDashboardDocument(page, await response?.text(), path, 'member-hours-field', tenant.organizationId)
+  const opened = await embeddedDashboardDocument(page, await response?.text(), path, 'member-hours-field')
   const { updated_at, weekly } = opened.availability_context!.scheduling!
   const pane = page.locator('#dashboard-panel-member-hours-field')
   const field = pane.getByRole('button', { name: 'Starts at', exact: true })
@@ -4766,7 +4766,7 @@ test.describe('dashboard pane hierarchy', () => {
       const document = await page.goto(`${services}/products`)
       expect(document?.status()).toBe(200)
       expect(document?.headers()['cache-control']).toContain('no-store')
-      const catalog = await embeddedDashboardDocument(page, await document?.text(), `${services}/products`, 'catalog', legal.organizationId)
+      const catalog = await embeddedDashboardDocument(page, await document?.text(), `${services}/products`, 'catalog')
       expect(catalog.title).toBe('Catalog')
       await expectPanes(page, ['catalog'])
       expect(initialReads).toEqual([])

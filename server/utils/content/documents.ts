@@ -151,6 +151,8 @@ function mediaFreeBlockData(type: ContentBlockType, value: unknown, field: strin
   // field on the page.
   if (type === 'markdown') {
     if (typeof data.markdown !== 'string') badRequest(`${field}.markdown is required`)
+    // Left out, the mode follows the text: tables and raw HTML open in source.
+    if (data.editor_mode === undefined) data = { ...data, editor_mode: markdownRequiresSourceMode(data.markdown) ? 'source' : 'rich' }
     if (data.editor_mode !== 'rich' && data.editor_mode !== 'source') {
       badRequest(`${field}.editor_mode must be rich or source`)
     }

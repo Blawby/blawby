@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:834b32a40121fb13547fd94680fd62a7fe75dff2ed861214b9a2d386e69cfdd5",
-  "documentationFingerprint": "sha256:c8c12ff038abc21d2894e7ae14229f1877e7e853abb2d80d6163e5dc9cc6b12c",
+  "fingerprint": "sha256:b3745a39abe81b62fb4a4d0b6f75833de24130d1eeffb5503d69c6c80a78472f",
+  "documentationFingerprint": "sha256:97612818b903cadb085d28116efb2aa578ff7273d496a2230991be2cd0f5fb62",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -425,8 +425,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -1502,9 +1501,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -1518,8 +1521,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -4246,8 +4248,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -5323,9 +5324,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -5339,8 +5344,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -16301,8 +16305,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -16661,9 +16664,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -16677,8 +16684,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -17871,8 +17877,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -18948,9 +18953,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -18964,8 +18973,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -24481,8 +24489,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -25558,9 +25565,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -25574,8 +25585,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -33832,8 +33842,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -34909,9 +34918,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -34925,8 +34938,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -37899,8 +37911,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -38976,9 +38987,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -38992,8 +39007,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -43084,8 +43098,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -44161,9 +44174,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -44177,8 +44194,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -48913,8 +48929,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -49990,9 +50005,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -50006,8 +50025,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -67367,8 +67385,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -68444,9 +68461,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -68460,8 +68481,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -72194,8 +72214,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -73271,9 +73290,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -73287,8 +73310,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -87794,8 +87816,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -88871,9 +88892,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -88887,8 +88912,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -93125,8 +93149,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -94202,9 +94225,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -94218,8 +94245,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -101680,8 +101706,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -102757,9 +102782,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -102773,8 +102802,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -103915,8 +103943,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -104992,9 +105019,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -105008,8 +105039,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -117274,8 +117304,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -117634,9 +117663,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -117650,8 +117683,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -118902,8 +118934,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -119979,9 +120010,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -119995,8 +120030,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -136109,8 +136143,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -137186,9 +137219,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -137202,8 +137239,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -140180,8 +140216,7 @@
               }
             },
             "required": [
-              "asset_id",
-              "slot"
+              "asset_id"
             ],
             "type": "object"
           },
@@ -141257,9 +141292,13 @@
               "editor_mode": {
                 "enum": [
                   "rich",
-                  "source"
+                  "source",
+                  null
                 ],
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "markdown": {
                 "description": "Markdown.",
@@ -141273,8 +141312,7 @@
               }
             },
             "required": [
-              "markdown",
-              "editor_mode"
+              "markdown"
             ],
             "type": "object"
           },
@@ -145281,7 +145319,7 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:91cc6b4bac68f636d409a2190cc4496654de893622333c819ede02c79ecba370",
+        "create_product": "sha256:8c4ec2337c7cca013b99b4e7437336d2e0c293bb0e665358ce02c27cff1033e2",
         "get_product": "sha256:7e0b9185792db6f6570ddca50d79f08fa409a3fa8441c54b2a7410ee521588b4",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:264c0e9fa97f51c09325cc476b87f15e4baeae115cf8c8fe5d72d40281a890aa",
@@ -145335,7 +145373,7 @@
       },
       "toolContracts": {
         "attach_media": "sha256:07f1f9444ab9145a227d00f97b1792f67d99483cbb0437aa80b69cfe02bdff12",
-        "create_product": "sha256:91cc6b4bac68f636d409a2190cc4496654de893622333c819ede02c79ecba370",
+        "create_product": "sha256:8c4ec2337c7cca013b99b4e7437336d2e0c293bb0e665358ce02c27cff1033e2",
         "get_product": "sha256:7e0b9185792db6f6570ddca50d79f08fa409a3fa8441c54b2a7410ee521588b4",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:089003b048f6fae35604baa828001a96970f0619d3fa3f0f83ded664c6cf6649",
@@ -145380,14 +145418,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:07f1f9444ab9145a227d00f97b1792f67d99483cbb0437aa80b69cfe02bdff12",
-        "get_site_page": "sha256:0d96509f45a796e23b0c1eae0152413052d9a033e343d775956699c407709ecc",
+        "get_site_page": "sha256:ace540091152619895ff3d1b1687a737ff76882c140155ce36079f3340c57b70",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:f794d6cbc30e039e9903e38b8d400023fe8236370df87a429e3e41a4e312e48b",
         "list_site_pages": "sha256:cb8c65406fed1498d849bfe8bc40a27ec6fae7ca651e612d759cca9f3c22fd94",
         "remove_media": "sha256:2631bc4d887669e12788d20d7c4d02dfbc28cdb04a1f0f87e78f549b35829b82",
         "reorder_media": "sha256:ac9bb0b61cbd4909a6458d48b0f6a2cfa0064629b46c0c0357936773feb3b806",
         "set_media": "sha256:a2064e07521fd1229c8e353996e574bf6bbc7b822c4baaccfb6048950882054d",
-        "update_site_page": "sha256:ab0b4f259417ad835acc84c8d217426f2d7e46c7770a5e2165062f818b2b3b1f"
+        "update_site_page": "sha256:208f9ccb1dd5e3a78b093d8f2e497cf70f7c6723ec0743dde28ad0f777fc4098"
       }
     },
     {
@@ -145403,7 +145441,7 @@
         "get_location": "sha256:928b15482adaf3caf6b866f0487682137eaaa23aa6d9b10dc19a7f7998d334cf",
         "get_post": "sha256:f6ab9824ebd0888c3236b8001c14920d4eddd991381d17910c0f36cd25d53799",
         "get_product": "sha256:7e0b9185792db6f6570ddca50d79f08fa409a3fa8441c54b2a7410ee521588b4",
-        "get_site_page": "sha256:0d96509f45a796e23b0c1eae0152413052d9a033e343d775956699c407709ecc",
+        "get_site_page": "sha256:ace540091152619895ff3d1b1687a737ff76882c140155ce36079f3340c57b70",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:027acbf690f417edab60dd9bb629f8c13b839df3030edf21331a0832e7704d23",
         "set_media": "sha256:a2064e07521fd1229c8e353996e574bf6bbc7b822c4baaccfb6048950882054d"
@@ -145418,9 +145456,9 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:91cc6b4bac68f636d409a2190cc4496654de893622333c819ede02c79ecba370",
+        "create_product": "sha256:8c4ec2337c7cca013b99b4e7437336d2e0c293bb0e665358ce02c27cff1033e2",
         "get_organization": "sha256:b4c24e316ab05e51a29429a44649df9ba9a57389cf1709256d7ae372a4b92eac",
-        "get_site_page": "sha256:0d96509f45a796e23b0c1eae0152413052d9a033e343d775956699c407709ecc",
+        "get_site_page": "sha256:ace540091152619895ff3d1b1687a737ff76882c140155ce36079f3340c57b70",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:089003b048f6fae35604baa828001a96970f0619d3fa3f0f83ded664c6cf6649",
@@ -145431,7 +145469,7 @@
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:010a00046a0795c4e7c9a3131d445c54756a8b5e4b46fdd40bfa863785df0793",
         "update_organization_settings": "sha256:91f8eff9ba255430ffbb721aed24ac486fad9167bb29b9b984de36feb874bc5e",
-        "update_site_page": "sha256:ab0b4f259417ad835acc84c8d217426f2d7e46c7770a5e2165062f818b2b3b1f"
+        "update_site_page": "sha256:208f9ccb1dd5e3a78b093d8f2e497cf70f7c6723ec0743dde28ad0f777fc4098"
       }
     },
     {
@@ -145464,14 +145502,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:07f1f9444ab9145a227d00f97b1792f67d99483cbb0437aa80b69cfe02bdff12",
-        "get_site_page": "sha256:0d96509f45a796e23b0c1eae0152413052d9a033e343d775956699c407709ecc",
+        "get_site_page": "sha256:ace540091152619895ff3d1b1687a737ff76882c140155ce36079f3340c57b70",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:f794d6cbc30e039e9903e38b8d400023fe8236370df87a429e3e41a4e312e48b",
         "list_products": "sha256:8c1bde2de030f925a3ff85ca7a515279e5a428eb2a83efcf254cc173bae0f31f",
         "list_site_pages": "sha256:cb8c65406fed1498d849bfe8bc40a27ec6fae7ca651e612d759cca9f3c22fd94",
         "set_media": "sha256:a2064e07521fd1229c8e353996e574bf6bbc7b822c4baaccfb6048950882054d",
         "update_product": "sha256:ca2d1efc30eea6e6de600cdef65ffc8cf2cea6c6bd9eedc25fb9521498558a2d",
-        "update_site_page": "sha256:ab0b4f259417ad835acc84c8d217426f2d7e46c7770a5e2165062f818b2b3b1f"
+        "update_site_page": "sha256:208f9ccb1dd5e3a78b093d8f2e497cf70f7c6723ec0743dde28ad0f777fc4098"
       }
     },
     {

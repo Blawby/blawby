@@ -65,8 +65,8 @@ type StaffStayPrivateField = Exclude<keyof StayDetail, keyof ReturnType<typeof o
 export type StaffStayDetail = Omit<StayDetail, StaffStayPrivateField> & Partial<Pick<StayDetail, StaffStayPrivateField>>
 
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
-export function dashboardCalendarNight({ minimum_gap: gap, ...night }: StayNight, locale: string) {
-  return { ...night, ...(night.sibling_closure ? { sibling_closure: { ...night.sibling_closure, reason: platformText(locale, `cms.${night.sibling_closure.internal_name ? (night.sibling_closure.code === 'booked' ? 'booked_on_home' : 'blocked_on_home') : (night.sibling_closure.code === 'booked' ? 'booked_on_unit' : 'blocked_on_unit')}`, { home: night.sibling_closure.internal_name ?? '' }) } } : {}), held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
+export function dashboardCalendarNight({ minimum_gap: gap, sibling_closure: sibling, ...night }: StayNight, locale: string) {
+  return { ...night, sibling_closure: sibling && { ...sibling, reason: platformText(locale, `cms.${sibling.internal_name ? (sibling.code === 'booked' ? 'booked_on_home' : 'blocked_on_home') : (sibling.code === 'booked' ? 'booked_on_unit' : 'blocked_on_unit')}`, { home: sibling.internal_name ?? '' }) }, held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
     detail: platformText(locale, 'cms.minimum_gap_explanation', { count: gap.nights, minimum: gap.first_minimum }) } } : {}) }
 }
 

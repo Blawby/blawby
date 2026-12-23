@@ -2,7 +2,7 @@ import { addLocalDays } from './calendar-date'
 import type { CalendarNight, CalendarPresentation, CalendarStay, HomeCalendarViewport } from './home-calendar-viewport'
 
 export function calendarNightSelects(night: CalendarNight, editable: boolean) {
-  return editable && !night.booking_id && night.sibling_closure?.code !== 'booked' && !night.connected_calendar
+  return editable && !night.booking_id && night.sibling_closure?.code !== 'booked'
 }
 
 export function calendarOpensReservation(destination: URL, calendar: URL) {

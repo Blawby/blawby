@@ -616,6 +616,7 @@ for (const collection of ['blog', 'docs'] as const) {
         await page.getByTestId('localize-save').click()
         await expect(page.getByRole('alert')).toHaveText('Translate “Name · Bring the letters” before saving.')
         await page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`).fill('Traiga las cartas')
+        await expect(page.getByRole('alert')).toHaveCount(0)
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-translate-375.png', true)
         await page.getByTestId('localize-save').click()
         await expect(page.getByTestId('translation-sheet')).toHaveCount(0)

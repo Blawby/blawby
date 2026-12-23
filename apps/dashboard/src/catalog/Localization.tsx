@@ -4,7 +4,7 @@ import { Text, TextInput } from '../Typography'
 import { ReadFailure } from '../ReadFailure'
 import { DocumentSheet } from '../DocumentSheet'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import type { DashboardHost } from '../host'
+import { refusedField, type DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'
 import { SaveBar, TextStep } from '../SaveBar'
 import { Button } from '../agreement/ui'
@@ -39,6 +39,8 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
   const [languagesAttempt, setLanguagesAttempt] = useState(0)
   const [valuesFailure, setValuesFailure] = useState('')
   const [failure, setFailure] = useState('')
+  // The text a save was refused for: the refusal is said until it has a value.
+  const [missing, setMissing] = useState<string>()
   const latest = useRef(0)
   const labels = control?.labels
   const mode = useCallback((next: Record<string, string | undefined>, replace = false) => {
@@ -82,29 +84,28 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
   const dirty = control.fields.some(field => show(draft[field.key]) !== show(baseline[field.key]))
   const close = () => { if (!saving) void mode({}, true).catch(cause => setFailure(say(cause))) }
   async function save() {
-    setSaving(true); setFailure('')
+    setSaving(true); setFailure(''); setMissing(undefined)
     try {
       await host.request(control!.endpoint!, 'PUT', { resource_type: control!.page ? 'page' : control!.resource_type, resource_id: control!.resource_id, locale, revision,
         fields: control!.fields.map(({ key, kind }) => ({ key, kind })), values: draft }, undefined)
       host.changed?.()
       await mode({}, true)
       await saved()
-    } catch (cause) { setFailure(say(cause)) } finally { setSaving(false) }
+    } catch (cause) { setFailure(say(cause)); setMissing(refusedField(cause)) } finally { setSaving(false) }
   }
   const title = labels?.title!.replace('{label}', control.resource_label) ?? ''
   return <>
     {!control.row_trigger && !header && labels ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton ink={ink} label={labels.open!} disabled={!control.resource_id} onPress={() => void mode({ editMode: 'translations' })} /></View> : null}
     <DocumentSheet visible={Boolean(open && labels)} sheet={labels && { id: 'translation-sheet', accessibility_label: title, close_label: labels.close!, compact_below: 768, max_width: 720, corner_radius: 20 }}
-      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={saving} dismiss={close} footer={() => <View style={{ paddingHorizontal: 24 }}>
-        {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingVertical: 12 }}>{failure}</Text> : null}
+      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={saving} dismiss={close} titled={ink} footer={() => <View style={{ paddingHorizontal: 24 }}>
+        {failure && !(missing && show(draft[missing]).trim()) ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingVertical: 12 }}>{failure}</Text> : null}
         <SaveBar ink={ink} save={<Button ink={ink} primary testID="localize-save" label={labels!.save!} busy={saving} disabled={!locale || loading || !loaded || !dirty || saving} onPress={() => void save()} />}>
           <TextStep ink={ink} label={labels!.cancel!} disabled={saving} onPress={close} />
         </SaveBar>
       </View>}>
       {() => {
         const words = labels!
-        return <View style={{ width: '100%', padding: 24, gap: 16 }}>
-          <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, lineHeight: 24, fontWeight: '600', paddingRight: 44 }}>{title}</Text>
+        return <View style={{ width: '100%', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 24, gap: 16 }}>
           {source ? <Text style={{ color: ink.secondary }}>{words.source!.replace('{language}', source)}</Text> : null}
           <Text style={{ color: ink.text }}>{words.language}</Text>
           {languageFailure ? <ReadFailure message={languageFailure} retry={() => setLanguagesAttempt(count => count + 1)} color={ink.accent} label={words.reload} /> : !languages ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{words.loading_languages}</Text></View>

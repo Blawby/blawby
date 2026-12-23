@@ -3677,7 +3677,7 @@ test.describe('dashboard pane hierarchy', () => {
     await saveDashboardFixesEvidence(page, testInfo, 'website-article-collection-375.png')
     const authorName = `Editorial byline ${crypto.randomUUID()}`
     await page.getByRole('textbox', { name: 'Author name', exact: true }).fill(authorName)
-    await page.getByRole('button', { name: 'Add author', exact: true }).last().click()
+    await page.getByRole('button', { name: 'Add author', exact: true }).click()
     await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toContainText(authorName)
     await page.getByRole('textbox', { name: 'Post title', exact: true }).fill('Documents to bring to a consultation')
     const articleBody = page.getByRole('textbox', { name: 'Article body', exact: true })

@@ -918,7 +918,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const renderField = (field: CatalogField) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}>
     {drawField(field)}
   </FieldFocus.Provider>
-  const select = (field: CatalogField, choices: NonNullable<CatalogField['choices']>, problem?: Problem) => <SelectField label={field.label} value={draft[field.key] ?? ''} choices={choices} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} frame={field.joined ? 'plain' : undefined} boxed={field.boxed} required={!field.optional} />
+  const select = (field: CatalogField, choices: NonNullable<CatalogField['choices']>, problem?: Problem) => <SelectField label={field.label} value={draft[field.key] ?? ''} choices={choices} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => { setAddingChoice(undefined); change(field, next) }} ink={ink} frame={field.joined ? 'plain' : undefined} boxed={field.boxed} required={!field.optional} />
   async function addChoice(field: CatalogField) {
     const add = field.add_choice!
     setBusy(true)
@@ -1057,12 +1057,12 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         : field.kind === 'radio' && field.pair ? <PairControl field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
           {plainSelect ? field.add_choice ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><View style={{ flex: 1, minWidth: 0 }}>{select(field, choices, problem)}</View>
-              <OutlineButton ink={ink} label={field.add_choice.label} disabled={busy} onPress={() => { setChoiceName(''); setAddingChoice(current => current === field.key ? undefined : field.key) }} /></View> : select(field, choices, problem)
+              {addingChoice === field.key ? null : <OutlineButton ink={ink} label={field.add_choice.label} disabled={busy} onPress={() => { setChoiceName(''); setAddingChoice(field.key) }} />}</View> : select(field, choices, problem)
             : groupedChoices ? <ChoiceGroups field={{ ...field, choices }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
             : <ChoiceCards field={{ ...field, choices }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem}
               choose={next => change(field, next)} ink={ink} origin={host.apiBaseUrl} go={go} />}
           {field.add_choice && addingChoice === field.key ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ flex: 1, minWidth: 0 }}><TextField ink={ink} accessibilityLabel={field.add_choice.name_label} placeholder={field.add_choice.name_label}
+            <View style={{ flex: 1, minWidth: 0 }}><TextField ink={ink} autoFocus accessibilityLabel={field.add_choice.name_label} placeholder={field.add_choice.name_label}
               value={choiceName} maxLength={field.add_choice.max_length} editable={!busy} onChangeText={setChoiceName} onSubmitEditing={() => { if (choiceName.trim()) void addChoice(field) }} /></View>
             <Button ink={ink} primary label={field.add_choice.label} disabled={busy || !choiceName.trim()} onPress={() => void addChoice(field)} />
           </View> : null}

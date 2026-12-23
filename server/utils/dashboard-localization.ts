@@ -192,7 +192,7 @@ function writtenArticleBlocks(read: DocumentTranslationRead, submitted: Translat
   return translatedArticleBlocks(read).map(({ source, block }) => {
     for (const field of articleTranslationFields(source, uiLocale)) {
       const value = submitted[field.key]
-      if (typeof value !== 'string' || !value.trim()) throw new HTTPError({ statusCode: 422, message: platformText(uiLocale, 'cms.translate_value_1_before_saving', { value_1: field.label }) })
+      if (typeof value !== 'string' || !value.trim()) throw new HTTPError({ statusCode: 422, message: platformText(uiLocale, 'cms.translate_value_1_before_saving', { value_1: field.label }), data: { field: field.key } })
       writeTenantPageLocalizedText(block, field.path, value)
       // A translated table is kept as its Markdown source, as the writer's own is.
       if (block.type === 'markdown' && field.path[0] === 'markdown') Object.assign(block.data, markdownData(value, block.data.editor_mode))

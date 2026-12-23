@@ -49,35 +49,34 @@ export const TENANT_PAGE_METADATA_SCHEMA = {
   sort_order: { type: 'number', description: 'Send it as last read.' },
 }
 
-/** A whole document's block array, offering only the block types that document may hold. A translation's blocks each name the block they translate. */
-function blockArraySchema(types: readonly ContentBlockType[], translation = false) {
+/** A whole document's block array, offering only the block types that document may hold. */
+function blockArraySchema(types: readonly ContentBlockType[]) {
   const properties = {
     id: { type: 'string' },
     type: { type: 'string', enum: [...types] },
-    source_block_id: translation ? { type: 'string' } : { type: ['string', 'null'] },
+    source_block_id: { type: ['string', 'null'] },
     parent_block_id: { type: ['string', 'null'] },
     level: { type: ['integer', 'null'], minimum: 1, maximum: 6 },
     data: { anyOf: types.map(type => ({ ...contentBlockDataSchema(type), title: type })) },
     media: { type: 'array', items: contentBlockMediaInputRef },
     updated_at: contentBlockUpdatedAtInput,
   }
-  const required = translation ? ['type', 'data', 'source_block_id'] : ['type', 'data']
   return {
     type: 'array',
     items: {
       type: 'object',
       properties,
-      required,
+      required: ['type', 'data'],
       additionalProperties: false,
-      anyOf: contentBlockTypeBranches({ properties, required, additionalProperties: false }, types),
+      anyOf: contentBlockTypeBranches({ properties, required: ['type', 'data'], additionalProperties: false }, types),
     },
     description: 'All the page’s blocks; keep each id. Omit a block’s media to keep its pictures.',
   }
 }
 
 export const TENANT_PAGE_BLOCKS_SCHEMA = blockArraySchema(pageContentBlockTypes())
-/** A translated document's blocks: of an article or a page. */
-export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(contentBlockTypes(), true)
+/** Any content document's blocks: a translation may be of an article or a page. */
+export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(contentBlockTypes())
 
 // One block, addressed by id, on any content document: a blog article, a tenant
 // page variant, a doc. Where it sits is a relationship to a neighbour, so an

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:983aef83b032fcefc490dd2ffa0fc88e35902cfc55a38ad35b4baaf1fd61c07f",
-  "documentationFingerprint": "sha256:2a75312d260febd6108bbc0548c4e5a060946a49482aeb15cdcd5064c6c2ff62",
+  "fingerprint": "sha256:7456773564c9015862d46089fb281a6188bf7b28617847ded740eefb32d91f6a",
+  "documentationFingerprint": "sha256:86ca20c5e4c80dd487c5fe5aaf0e265571eb6fa2e412634b3ec656c9a7d4724a",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -89995,7 +89995,7 @@
     {
       "name": "put_resource_localization",
       "title": "Put resource localization",
-      "description": "Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, each with the source_block_id it translates, and left out keeps the body; they show in the source’s order. A Q&A takes title (question) and summary (answer).",
+      "description": "Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, each with the source_block_id it translates; left out keeps the body. A Q&A takes title (question) and summary (answer).",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -92798,7 +92798,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "heading",
@@ -92814,8 +92817,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "heading",
                   "type": "object"
@@ -92850,7 +92852,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "markdown",
@@ -92866,8 +92871,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "markdown",
                   "type": "object"
@@ -92902,7 +92906,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "image",
@@ -92918,8 +92925,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "image",
                   "type": "object"
@@ -92954,7 +92960,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "gallery",
@@ -92970,8 +92979,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "gallery",
                   "type": "object"
@@ -93006,7 +93014,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "video",
@@ -93022,8 +93033,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "video",
                   "type": "object"
@@ -93058,7 +93068,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "faq",
@@ -93074,8 +93087,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "faq",
                   "type": "object"
@@ -93110,7 +93122,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "how_to",
@@ -93126,8 +93141,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "how_to",
                   "type": "object"
@@ -93162,7 +93176,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "divider",
@@ -93178,8 +93195,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "divider",
                   "type": "object"
@@ -93214,7 +93230,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "cta",
@@ -93230,8 +93249,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "cta",
                   "type": "object"
@@ -93266,7 +93284,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "contact_cta",
@@ -93282,8 +93303,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "contact_cta",
                   "type": "object"
@@ -93318,7 +93338,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "booking_cta",
@@ -93334,8 +93357,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "booking_cta",
                   "type": "object"
@@ -93370,7 +93392,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "callout",
@@ -93386,8 +93411,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "callout",
                   "type": "object"
@@ -93422,7 +93446,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "hero",
@@ -93438,8 +93465,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "hero",
                   "type": "object"
@@ -93474,7 +93500,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "button_group",
@@ -93490,8 +93519,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "button_group",
                   "type": "object"
@@ -93526,7 +93554,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "feature_grid",
@@ -93542,8 +93573,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "feature_grid",
                   "type": "object"
@@ -93578,7 +93608,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "comparison",
@@ -93594,8 +93627,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "comparison",
                   "type": "object"
@@ -93630,7 +93662,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "stat_grid",
@@ -93646,8 +93681,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "stat_grid",
                   "type": "object"
@@ -93682,7 +93716,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "workflow_grid",
@@ -93698,8 +93735,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "workflow_grid",
                   "type": "object"
@@ -93734,7 +93770,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "showcase",
@@ -93750,8 +93789,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "showcase",
                   "type": "object"
@@ -93786,7 +93824,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "language_reach",
@@ -93802,8 +93843,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "language_reach",
                   "type": "object"
@@ -93838,7 +93878,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "steps",
@@ -93854,8 +93897,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "steps",
                   "type": "object"
@@ -93890,7 +93932,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "video_feature",
@@ -93906,8 +93951,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "video_feature",
                   "type": "object"
@@ -93942,7 +93986,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "media_text",
@@ -93958,8 +94005,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "media_text",
                   "type": "object"
@@ -93994,7 +94040,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "contact_form",
@@ -94010,8 +94059,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "contact_form",
                   "type": "object"
@@ -94046,7 +94094,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "subscribe",
@@ -94062,8 +94113,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "subscribe",
                   "type": "object"
@@ -94098,7 +94148,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "team_grid",
@@ -94114,8 +94167,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "team_grid",
                   "type": "object"
@@ -94150,7 +94202,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "testimonial_grid",
@@ -94166,8 +94221,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "testimonial_grid",
                   "type": "object"
@@ -94202,7 +94256,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "donation_choices",
@@ -94218,8 +94275,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "donation_choices",
                   "type": "object"
@@ -94254,7 +94310,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "page_grid",
@@ -94270,8 +94329,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "page_grid",
                   "type": "object"
@@ -94306,7 +94364,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "product_grid",
@@ -94322,8 +94383,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "product_grid",
                   "type": "object"
@@ -94358,7 +94418,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "location_grid",
@@ -94374,8 +94437,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "location_grid",
                   "type": "object"
@@ -94410,7 +94472,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "social_posts",
@@ -94426,8 +94491,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "social_posts",
                   "type": "object"
@@ -94462,7 +94526,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "ai_assistance",
@@ -94478,8 +94545,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "ai_assistance",
                   "type": "object"
@@ -94514,7 +94580,10 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "type": {
                       "const": "transcript",
@@ -94530,8 +94599,7 @@
                   },
                   "required": [
                     "type",
-                    "data",
-                    "source_block_id"
+                    "data"
                   ],
                   "title": "transcript",
                   "type": "object"
@@ -94702,7 +94770,10 @@
                   ]
                 },
                 "source_block_id": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "type": {
                   "enum": [
@@ -94753,8 +94824,7 @@
               },
               "required": [
                 "type",
-                "data",
-                "source_block_id"
+                "data"
               ],
               "type": "object"
             },

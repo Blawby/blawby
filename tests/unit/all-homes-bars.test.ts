@@ -81,4 +81,7 @@ test('overlapping stays keep a lane each for their whole length, with the other 
   assert.deepEqual(third.parts.map(part => part.height), [26])
   assert.equal(third.parts[0]!.left, (6 + 1 / 3) * DAY)
   assert.equal(third.parts[0]!.right, third.right)
+  // One count over nights that different stays hold stands for each of them.
+  const merged = view([stay('a', '2026-12-22', '2026-12-30'), stay('b', '2026-12-22', '2026-12-30'), stay('c', '2026-12-22', '2026-12-24'), stay('d', '2026-12-24', '2026-12-26')], '2026-12-20')
+  assert.deepEqual(merged.crowds.map(crowd => [crowd.count, crowd.stays.map(({ booking_id }) => booking_id)]), [[1, ['c', 'd']]])
 })

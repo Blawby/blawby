@@ -214,9 +214,9 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   </Pressable>
 })
 
-/** More stays than the row can show on these nights: the count lists every stay that holds them. */
-function Crowd({ crowd, testID, label, stays, open, colors }: {
-  crowd: HomeStays['crowds'][number]; testID: string; label: string; stays: CalendarStay[]; open: (stay: CalendarStay) => void; colors: Colors
+/** More stays than the row can show on these nights: the count lists the stays it stands for. */
+function Crowd({ crowd, testID, label, open, colors }: {
+  crowd: HomeStays['crowds'][number]; testID: string; label: string; open: (stay: CalendarStay) => void; colors: Colors
 }) {
   const anchor = useRef<React.ComponentRef<typeof View>>(null)
   const [listed, setListed] = useState(false)
@@ -226,8 +226,8 @@ function Crowd({ crowd, testID, label, stays, open, colors }: {
       <Text style={{ color: colors.background, fontSize: 12, fontWeight: '600' }}>+{crowd.count}</Text>
     </Pressable>
     <AnchoredMenu anchor={anchor} open={listed} close={() => setListed(false)} ink={colors} testID={testID + '-stays'}
-      choices={stays.map(stay => ({ id: stay.booking_id, label: stay.label, to: stay.to, ...(stay.to ? {} : { disabled: true as const }) }))}
-      choose={choice => { setListed(false); open(stays.find(stay => stay.booking_id === choice.id)!) }} />
+      choices={crowd.stays.map(stay => ({ id: stay.booking_id, label: stay.label, to: stay.to, ...(stay.to ? {} : { disabled: true as const }) }))}
+      choose={choice => { setListed(false); open(crowd.stays.find(stay => stay.booking_id === choice.id)!) }} />
   </>
 }
 
@@ -254,7 +254,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
       onBlur={() => blurStay(bar.stay.booking_id)} /> : null)}{bars?.crowds.map((crowd) => {
       const column = columns[Math.min(columns.length - 1, Math.floor(crowd.at / cellWidth))]!
       return <Crowd key={crowd.left} crowd={crowd} testID={`stays-more-${home.product_id}-${column.date}`} label={[home.internal_name, column.label, `+${crowd.count}`].join(', ')}
-        stays={[...stays.values()].flat().filter(stay => stayCoversNight(stay, home.product_id, column.date))} open={stay => press(home.product_id, column.date, stay)} colors={colors} />
+        open={stay => press(home.product_id, column.date, stay)} colors={colors} />
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>

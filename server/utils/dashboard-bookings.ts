@@ -296,7 +296,8 @@ export async function dashboardBookingDetailsFrom(
     may_overbook: !access.operationalOnly }
 }
 
-interface CalendarScopeQuery { org?: unknown; from?: unknown; q?: unknown; pagination?: unknown }
+/** `location_id` is the Android app's: its All Homes opens at one location (CalendarScreen.kt), and refuses a scope whose window drops it. */
+interface CalendarScopeQuery { org?: unknown; location_id?: unknown; from?: unknown; q?: unknown; pagination?: unknown }
 interface BookingListQuery { org?: unknown; location_id?: unknown; product_id?: unknown; from?: unknown; unit?: unknown; to?: unknown; include_cancelled?: unknown; product_ids?: unknown; cursor?: unknown }
 
 function calendarScope(query: BookingListQuery) {
@@ -605,30 +606,35 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   if (orgSlug && query.org !== undefined && query.org !== orgSlug) throw new HTTPError({ statusCode: 400, message: 'Choose one calendar workspace' })
+  const { locationId } = calendarScope({ location_id: query.location_id })
   const from = query.from
   if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 200)) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters' })
   const search = typeof query.q === 'string' ? query.q.trim() : ''
   if (from !== undefined && !isValidCalendarDate(from)) throw new HTTPError({ statusCode: 422, message: 'Choose a valid calendar date' })
-  const ids = stayCalendarHomeIds({ productId: null })
+  const ids = stayCalendarHomeIds({ productId: null, locationId })
+  const location = locationId ? calendarLocationQuery(locationId) : null
   // Read the date envelope and all authorized home zones in the same batch, even when rows are paged.
   const now = requestNow(event)
   const desktop = desktopDashboardRequest(event)
   const visibleDays = desktop ? ALL_HOMES_VISIBLE_DESKTOP_DAYS : ALL_HOMES_VISIBLE_PHONE_DAYS
   const firstDays = paged ? visibleDays + (from ? 0 : 2) : desktop ? ALL_HOMES_FIRST_WINDOW_DAYS : ALL_HOMES_PHONE_FIRST_WINDOW_DAYS
   const read = from ? { from, to: addLocalDays(from, firstDays) } : allHomesFirstReadRange(now, firstDays)
-  const first = prepareHomesCalendar(event, { unit: 'nights', ...read, includeCancelled: false, coverPhotoOnly: true,
+  const first = prepareHomesCalendar(event, { unit: 'nights', ...read, locationId, includeCancelled: false, coverPhotoOnly: true,
     ...(paged ? { page: { size: ALL_HOMES_PAGE_SIZE }, search } : {}) }, slug)
   const scopeQueries = [
     { query: `SELECT DISTINCT l.timezone FROM (${ids.query}) home
         JOIN product_stay_configs c ON c.product_id = home.id AND c.organization_id = ${BATCH_VIEWER.organization}
         LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id`, params: ids.params },
-    calendarAirbnbSetupQuery(),
+    location ?? calendarAirbnbSetupQuery(),
   ]
   return { slug, statements: [...scopeQueries, ...first.queries], read: async ({ env, organization, userId, rows: all, session }: MemberResources) => {
     const rows = all.slice(0, scopeQueries.length)
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     // The first window's batch reads the calendar's capabilities as its last statement.
     const calendar = first.capabilities.read(all.at(-1)!)
+    if (location && !rows[0]!.results.length && !rows[1]!.results.length) {
+      throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
+    }
     const base = { has_places: calendar.has_places, calendar }
     if (!calendar.modes.some(mode => mode.id === 'all_homes')) return { ...base, all_homes: undefined }
     const zones = rows[0]!.results.map(row => {
@@ -644,10 +650,11 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     // The first window opens a day before the earliest date among the homes and the business, so every row's today and the anchor are in it.
     const earliest = [...zones, [timezone, localDateAt(now, timezone)] as const].reduce((first, zone) => zone[1] < first[1] ? zone : first)[0]
     const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
-    const settings = new URLSearchParams(from ? { from } : {})
+    const filters: Record<string, string> = locationId ? { location_id: locationId } : {}
+    const settings = new URLSearchParams({ ...filters, ...(from ? { from } : {}) })
     const locale = applicationLocale(event)
     const text = (key: string) => platformText(locale, `cms.${key}`)
-    const airbnbSetup = !zones.length ? rows.at(-1)!.results[0] as { started: 0 | 1 } | undefined : undefined
+    const airbnbSetup = !location && !zones.length ? rows.at(-1)!.results[0] as { started: 0 | 1 } | undefined : undefined
     const today = localDateAt(now, timezone)
     const all_homes = {
       organization_id: organization.id,
@@ -665,7 +672,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       ...(airbnbSetup ? { airbnb_setup: { to: `/dashboard/${encodeURIComponent(slug)}/integrations/airbnb`,
         label: text(airbnbSetup.started === 1 ? 'airbnb_sync' : 'continue_with_airbnb') } } : {}),
       viewport: {
-        endpoint: BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'nights', view: paged ? 'homes_page' : 'all_homes' }),
+        endpoint: BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'nights', view: paged ? 'homes_page' : 'all_homes', ...filters }),
         anchor: from ?? today,
         max_days: paged ? visibleDays : STAY_CALENDAR_DAYS,
       },

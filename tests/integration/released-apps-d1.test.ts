@@ -419,6 +419,11 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   }
   const endpoint = `/api/dashboard/bookings/search?org=${ORG}`
   assert.deepEqual(await opens('app'), { search: `/dashboard/${ORG}/bookings/id`, home: null, nights: `/dashboard/${ORG}/calendar`, add: `/dashboard/${ORG}/bookings/stay/new`, endpoint })
+  // The Android app opens All Homes at one location, and reads its later dates only at the address the scope gives for that location.
+  const located = (await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=scope&location_id=cabin&from=2026-12-01`))
+  assert.equal(new URL(located.all_homes.viewport.endpoint, 'https://proof.example').searchParams.get('location_id'), 'cabin')
+  assert.deepEqual(located.all_homes_window.homes.map((row: { home: { product_id: string } }) => row.home.product_id), [cabin.id])
+  await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=scope&location_id=elsewhere`, undefined, 404)
   assert.deepEqual(await opens('dashboard'), { search: `/dashboard/${ORG}/calendar/reservation/id`, home: 'homes', nights: `/dashboard/${ORG}/calendar/nights`, add: `/dashboard/${ORG}/calendar/stays/new`, endpoint })
 })
 

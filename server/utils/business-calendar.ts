@@ -159,8 +159,11 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const people = !offeringId && !day && !['availability', 'homes', 'places'].includes(requestedView ?? '') ? prepareMemberSchedulingList(organizationScope, member) : null
   // Whether the page draws the homes grid is known once the batch has read the capabilities, so the grid's scope and first window ride in the
   // same batch whenever the page may draw it.
+  // A link to another month opens at its first day; this month opens at today.
+  const thisMonth = localDateAt(now, viewerTimeZone(event) ?? 'UTC').slice(0, 7)
+  const homesFrom = params.from ?? params.date ?? (params.month && params.month !== thisMonth ? params.month + '-01' : undefined)
   const homes = !offeringId && !day && (requestedView === undefined || requestedView === 'homes') ? prepareCalendarPlacePresence(event, {
-    org: slug, from: params.from ?? params.date, q: params.q,
+    org: slug, from: homesFrom, q: params.q,
   }, slug, paged) : null
   // An offering's scheduled times over every window the page may draw.
   const slots = offeringId ? {
@@ -181,7 +184,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     ...(agenda?.queries.map(onlyWithAgenda) ?? []), ...(yearDays ? [yearDays.query] : []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
+  return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, homesFrom, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
     statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
 }
@@ -192,7 +195,7 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
-async function presentBusinessCalendar(event: H3Event, { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
+async function presentBusinessCalendar(event: H3Event, { homesFrom, slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
   const { env, organization } = source
   const rows = source.rows.slice(0, pages)
@@ -271,7 +274,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
   const bookingOperation = (mode: 'homes' | 'places') => {
     const query = mode === 'homes' ? new URLSearchParams({ view: 'scope', org: slug })
       : new URLSearchParams({ org: slug, from: anchor, to: addLocalDays(anchor, 14), unit: 'slot' })
-    if (mode === 'homes' && (params.from ?? params.date)) query.set('from', (params.from ?? params.date)!)
+    if (mode === 'homes' && homesFrom) query.set('from', homesFrom)
     if (mode === 'places' && params.location_id) {
       query.set('location_id', params.location_id)
       query.set('place_kind', 'location')

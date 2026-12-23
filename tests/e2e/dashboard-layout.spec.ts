@@ -2875,6 +2875,11 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'homes' && url.searchParams.get('product_id') === home.id)
   await expect(page.getByTestId('calendar-home-' + home.id)).toBeInViewport({ ratio: 1 })
   await saveDashboardFixesEvidence(page, testInfo, 'calendar-opened-at-home.png')
+  // A link that names another month opens at that home on the month's first night.
+  const month = addLocalDays(today.slice(0, 7) + '-01', 40).slice(0, 7)
+  await open(page, `${path}?${new URLSearchParams({ view: 'homes', product_id: home.id, month })}`)
+  await expect(page.getByTestId('calendar-home-' + home.id)).toBeInViewport({ ratio: 1 })
+  await expect(page.getByTestId(`night-${home.id}-${month}-01`)).toBeInViewport()
 
   // The night opens as the sheet its document fills, titled by its date over the home's name, with one read of it and the screens it reads ahead.
   await open(page, `${path}?${new URLSearchParams({ view: 'homes', product_id: home.id, date: night.date })}`)
@@ -2926,7 +2931,8 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
   const before = (await read(window)).map(row => ({ id: row.home.product_id, night: row.nights[0]! }))
   const digits = first[0]!.currency_fraction_digits
   const price = 210
-  const selectedTitle = formatCalendarRange(night.date, night.date, 'en', new Date().toISOString().slice(0, 10))
+  const today = localDateAt(new Date(), first[0]!.home.timezone)
+  const selectedTitle = formatCalendarRange(night.date, night.date, 'en', today)
   const edited = async () => Object.fromEntries((await read(window)).map(row => [row.home.product_id, { price_minor: row.nights[0]!.price_minor, min_stay_arrival: row.nights[0]!.min_stay_arrival, source: row.nights[0]!.source }]))
   try {
     await page.setViewportSize(WIDE)
@@ -2988,7 +2994,9 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByTestId('catalog-minimum')).toContainText('3 nights')
     await setting.getByRole('button', { name: 'Done', exact: true }).click()
     await page.setViewportSize(EVIDENCE_PHONE)
-    for (const [locale, expected] of [['en', 'Dec 17 – 19, 2027'], ['fr', '17–19 déc. 2027']] as const) {
+    // The title names the year unless it is the home's own current one.
+    const year = today.startsWith('2027') ? { en: '', fr: '' } : { en: ', 2027', fr: ' 2027' }
+    for (const [locale, expected] of [['en', 'Dec 17 – 19' + year.en], ['fr', '17–19 déc.' + year.fr]] as const) {
       await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
       await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
       await expect(page.locator('#dashboard-panel-stay-nights').getByRole('link', { name: expected, exact: true })).toBeVisible()

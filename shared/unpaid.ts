@@ -30,6 +30,8 @@ export interface UnpaidBooking {
   owed_minor: number
   /** The local day the oldest of it fell due. */
   owed_since: string
+  /** The request for money its guest has not paid yet; null when none is waiting. */
+  money_requested: { amount_minor: number; sent_at: string } | null
   items: UnpaidItem[]
 }
 

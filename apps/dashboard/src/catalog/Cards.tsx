@@ -6,7 +6,7 @@ import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Avatar } from './Rows'
-import { ToggleRow } from '../FormControls'
+import { SectionHeading, ToggleRow } from '../FormControls'
 import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, Ellipsis, ImagePlus } from '../ScreenGlyphs'
@@ -62,11 +62,12 @@ export function Intro({ doc, ink, go, press }: { doc: CatalogScreenDocument; ink
     {intro.icon ? <Picture name={intro.icon} size={36} color={ink.text} /> : null}
     {intro.title ? <Text accessibilityRole={intro.heading ? undefined : 'header'} style={{ color: intro.heading ? ink.secondary : ink.text, fontSize: intro.heading ? 16 : 24, fontWeight: intro.heading ? '400' : '600' }}>{intro.title}</Text> : null}
     {intro.heading ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{intro.heading}</Text> : null}
+    {intro.rows_label ? <SectionHeading label={intro.rows_label} ink={ink} /> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {
         // What a connection gives, as Vue's list: a line with its picture beside it. A choice that opens something is a card.
-        if (!choice.to && choice.icon) return <View key={choice.id} testID={`catalog-${choice.id}`} style={{ width: '100%', flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
-          <Picture name={choice.icon} size={24} color={ink.text} />
+        if (!choice.to && (choice.icon || choice.avatar)) return <View key={choice.id} testID={`catalog-${choice.id}`} style={{ width: '100%', flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
+          {choice.avatar ? <Avatar image={choice.image} label={choice.label} size={choice.image_size ?? 48} ink={ink} /> : <Picture name={choice.icon!} size={24} color={ink.text} />}
           <View style={{ flex: 1 }}>
             <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{choice.label}</Text>
             {choice.summary ? <Text style={{ color: ink.secondary, fontSize: 15, lineHeight: 22 }}>{choice.summary}</Text> : null}

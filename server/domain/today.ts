@@ -17,11 +17,13 @@ import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPa
 import { guestGroup, UPCOMING_RESERVATION_DAYS, todayIcon, type BusinessToday, type TodayItem } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
-import { bookingDues, ledgerStay, PAYMENT_TASK_KIND, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
+import { bookingDues, ledgerStay, moneyRequested, PAYMENT_TASK_KIND, requestableMoney, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
 import { viewerTimeZone } from '~/server/utils/request-scope'
 import type { CloudflareEnv } from '~/server/utils/auth'
+import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
+import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom } from '~/server/domain/stays'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
@@ -101,6 +103,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
         UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
           WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } })),
+    // Whether the business can take the money Today asks for.
+    withViewer(membership, checkoutSellerQuery({ query: range === 'today' ? management.sql : 'NULL', params: [] })),
     withViewer(membership, bookingWelcomesQuery(managed, { now })),
     // Only arrivals need readiness, and only departures need their following clean. The wide UTC window includes every home's local day.
     withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before,
@@ -130,7 +134,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 }
 
 async function presentToday(
-  [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
+  [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, sellerResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; connectedHome: boolean },
@@ -436,6 +440,9 @@ async function presentToday(
 
   // Who has to pay: a booking whose rent, balance or deposit fell due on or before today, as its open tasks say,
   // in the amounts its stored payments leave owing. The writes that cancel a booking or settle a debt close its tasks.
+  const paymentsEnv = (input.presentation ?? native)?.env
+  const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
+  const takesPayments = Boolean(paymentsEnv && seller && (await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller)).missing.length === 0)
   const owing = new Map((unpaidResult!.results as UnpaidRow[]).map(row => [row.id, row]))
   for (const [bookingId, tasks] of payments) {
     const work = tasks[0]!
@@ -463,17 +470,28 @@ async function presentToday(
       : oldest.reason === 'balance' ? platformText(locale, 'cms_metadata.today.guest_s_stay_balance_is_unpaid', { guest: debtor })
         : row.product_kind === 'service' ? platformText(locale, 'cms_metadata.today.guest_s_retainer_in_trust_hasn_t_been_received', { guest: debtor }) : platformText(locale, 'cms_metadata.today.guest_s_security_deposit_hasn_t_been_received', { guest: debtor })
     const total = due.reduce((sum, entry) => sum + entry.owed_minor, 0)
-    const amount = formatMinorAmount(total, row.currency as CurrencyCode, locale, total % (10 ** currencyFractionDigits(row.currency)) === 0 ? 0 : undefined)
+    const shown = (minor: number) => formatMinorAmount(minor, row.currency as CurrencyCode, locale, minor % (10 ** currencyFractionDigits(row.currency!)) === 0 ? 0 : undefined)
+    const amount = shown(total)
     const place = [row.product_name, row.unit === 'nights' ? null : row.location_id === null ? platformText(locale, 'cms.online') : row.location_title].filter(Boolean).join(' · ')
     const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
     const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
+    // A stay the business entered is paid through Stripe on request: the card opens the request, then says it was sent.
+    const ask = requestableMoney(row, now)
+    const asked = moneyRequested(row, now)
+    const rentScreen = `${bookingEditorPath(viewer.slug, bookingId)}/payment`
+    const askFor = ask && platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: shown(ask.due_minor) })
+    const collect = !ask ? null
+      : !takesPayments ? { action: { title: platformText(locale, 'cms_metadata.today.set_up_payments'), detail: askFor! }, to: `/dashboard/${encodeURIComponent(viewer.slug)}/payments` }
+        : asked ? { action: { title: platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }),
+            detail: shown(asked.amount_minor) }, to: rentScreen }
+          : { action: { title: platformText(locale, 'cms.request_money'), detail: askFor! }, to: `${rentScreen}?rent_action=request` }
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), icon: 'i-lucide-credit-card', headline,
-      line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, oldest.period_end, locale) : amount].filter(Boolean).join(' · '),
-      action: { title: rentPeriod ? platformText(locale, 'cms.send_payment_link') : opens && guest ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : platformText(locale, 'cms_metadata.today.open_the_reservation'),
-        detail: platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: rentPeriod ? formatMinorAmount(oldest.owed_minor, row.currency as CurrencyCode, locale) : amount }) },
-      to: rentPeriod ? `${bookingEditorPath(viewer.slug, bookingId)}/payment?period_start=${rentPeriod}` : recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
+      line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, due.findLast(entry => entry.reason === 'rent')!.period_end!, locale) : amount].filter(Boolean).join(' · '),
+      action: { title: opens && guest ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : platformText(locale, 'cms_metadata.today.open_the_reservation'),
+        detail: platformText(locale, 'cms_metadata.today.amount_to_collect', { amount }) },
+      to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null, ...collect })
   }
 
   let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS

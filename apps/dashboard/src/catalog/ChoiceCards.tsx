@@ -2,12 +2,41 @@ import React, { useId, useRef, useState } from 'react'
 import { Image, Platform, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
-import { problemProps, spacePresses, type Problem } from '../FormControls'
-import { ToggleRow } from '../FormControls'
+import { problemProps, SelectField, spacePresses, ToggleRow, type Problem } from '../FormControls'
+import { DocumentSheet } from '../DocumentSheet'
+import { SaveBar, TextStep } from '../SaveBar'
+import { Button } from '../agreement/ui'
 import { Check } from '../ScreenGlyphs'
 import { Picture } from '../Picture'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
+
+/** A select whose choices open in a sheet: a radio row for each, taken with the sheet's button and left as it was by Cancel, as Airbnb's "Select one". */
+export function ChoiceSheet({ field, value, disabled, problem, choose, ink }: {
+  field: CatalogField & { choice_sheet: NonNullable<CatalogField['choice_sheet']> }; value: string; disabled: boolean; problem?: Problem; choose(value: string): void; ink: CatalogInk
+}) {
+  const [picked, setPicked] = useState<string>()
+  const { title, select_label, cancel_label, close_label } = field.choice_sheet
+  const close = () => setPicked(undefined)
+  return <>
+    <SelectField label={field.label} value={value} choices={field.choices ?? []} disabled={disabled} problem={problem} setValue={choose} ink={ink} boxed={field.boxed} required={!field.optional} openSheet={() => setPicked(value)} />
+    <DocumentSheet visible={picked !== undefined} sheet={{ id: 'choice-sheet', accessibility_label: title, close_label, compact_below: 768, max_width: 532, corner_radius: 20 }}
+      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={close}
+      footer={() => <View style={{ paddingHorizontal: 24 }}><SaveBar ink={ink} save={<Button ink={ink} primary label={select_label} disabled={!picked} onPress={() => { choose(picked!); close() }} />}>
+        <TextStep ink={ink} label={cancel_label} onPress={close} /></SaveBar></View>}>
+      {() => <View style={{ width: '100%', padding: 24, paddingTop: 20, gap: 16 }}>
+        <Text accessibilityRole="header" style={{ color: ink.text, textAlign: 'center', paddingHorizontal: 36, fontSize: 16, lineHeight: 24, fontWeight: '600' as const }}>{title}</Text>
+        <View accessibilityRole="radiogroup" accessibilityLabel={title}>
+          {field.choices?.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={choice.value === picked} onPress={() => setPicked(choice.value)}
+            {...spacePresses(() => setPicked(choice.value))} style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <Text style={{ flex: 1, color: ink.text, fontSize: 16, lineHeight: 24 }}>{choice.label}</Text>
+            <View aria-hidden style={{ width: 24, height: 24, borderRadius: 12, borderWidth: choice.value === picked ? 7 : 1, borderColor: choice.value === picked ? ink.text : ink.field_border }} />
+          </Pressable>)}
+        </View>
+      </View>}
+    </DocumentSheet>
+  </>
+}
 
 export function ChoiceCards({ field, value, disabled, problem, choose, ink, origin, go }: {
   field: CatalogField; value: string; disabled: boolean; problem?: Problem; choose(value: string): void; ink: CatalogInk; origin: string; go(to: string): void

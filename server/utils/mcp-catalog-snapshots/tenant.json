@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:049e71a4d2d80a2d710e2e8f3eedb249dd4847b8159e7797cea45a03de37d477",
-  "documentationFingerprint": "sha256:07e1811482c23dd2d83179c45df508159ea7350303cec59261cab0b805549ac1",
+  "fingerprint": "sha256:28c543840671379851f25ef709dc21ee61cfe3652e319247ec902b92b8acb841",
+  "documentationFingerprint": "sha256:321d38e636124cc769f440aa1eb04571070afbe282e58ed54fd442f91b916d5d",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -64137,7 +64137,7 @@
                               "type": "string"
                             },
                             "period_start": {
-                              "description": "The month a monthly stay’s later payment paid; null for the checkout payment.",
+                              "description": "The month a monthly stay’s later payment paid; null for the checkout payment or a money request.",
                               "type": [
                                 "string",
                                 "null"
@@ -64151,6 +64151,9 @@
                             },
                             "refunded_minor": {
                               "type": "integer"
+                            },
+                            "requested": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -84765,7 +84768,7 @@
     {
       "name": "list_unpaid_bookings",
       "title": "List unpaid bookings",
-      "description": "List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask for payment in the booking’s conversation.",
+      "description": "List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask with request_money, or in the booking’s conversation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -84870,6 +84873,26 @@
                     "null"
                   ]
                 },
+                "money_requested": {
+                  "description": "The unpaid request, if any.",
+                  "properties": {
+                    "amount_minor": {
+                      "type": "integer"
+                    },
+                    "sent_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "amount_minor",
+                    "sent_at"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
                 "owed_minor": {
                   "description": "Everything owed now, in the smallest unit of currency.",
                   "minimum": 1,
@@ -84921,6 +84944,7 @@
                 "currency",
                 "owed_minor",
                 "owed_since",
+                "money_requested",
                 "items"
               ],
               "type": "object"
@@ -98078,7 +98102,7 @@
     {
       "name": "record_stay_payment",
       "title": "Record stay payment",
-      "description": "Record money received outside Blawby, such as cash or a bank transfer, for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.",
+      "description": "Record money received outside Blawby for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -108448,6 +108472,107 @@
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Replace stay calendar address"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "request_money",
+      "title": "Request money",
+      "description": "Message the guest of a host-entered stay a Stripe page to pay on, oldest month first. For everything due on a lease, also asks to charge later rent.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "description": "At most what the stay still owes. Omit for everything due.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "booking_id": {
+            "description": "booking_id from list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "description": "Reuse only to retry the identical call.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "amount_minor": {
+            "type": "integer"
+          },
+          "autopay_requested": {
+            "type": "boolean"
+          },
+          "booking_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "covers": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "money_requested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "booking_id",
+          "money_requested",
+          "amount_minor",
+          "currency",
+          "covers",
+          "autopay_requested"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Request money"
       },
       "securitySchemes": [
         {
@@ -145918,7 +146043,7 @@
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
-        "get_product_booking": "sha256:177a2ce9be42c692488e067fd30b5b6f190d00d2845c9a8a91341ab4d9e18bc0",
+        "get_product_booking": "sha256:8edf8f7c6bd7bbb5f01506af1b1d4e6dd907f74a40d2ddda4a14ed0ddd2fb822",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
         "list_conversations": "sha256:138f13fe379c9005527b2d7e336c746cb72f2b941392e83078147bba1edd657a",

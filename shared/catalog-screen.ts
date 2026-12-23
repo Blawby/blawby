@@ -204,6 +204,8 @@ const catalogRowSchema = z.object({
   switch_link: z.optional(z.object({ label: z.string(), value: z.boolean(), to: z.string() })),
   leading_icon: z.optional(z.literal(true)),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
+  /** The person an avatar's initial is for, where the row's label is a sentence about them. */
+  avatar_name: z.optional(z.string()),
   avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())), photo_summary: z.optional(z.string()),
   /** An avatar's corner mark, as the channel a stay was booked through, and the party beyond this person as "+N" beside it, as Vue's reservation. */
   avatar_mark: z.optional(z.object({ url: z.string(), label: z.string() })), avatar_more: z.optional(z.object({ text: z.string(), label: z.string() })),
@@ -337,6 +339,10 @@ const catalogFieldSchema = z.object({
   invalid_label: z.optional(z.string()),
   /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */
   suffix: z.optional(z.string()),
+  /** The currency's sign before the amount, inside the field. */
+  prefix: z.optional(z.string()),
+  /** A select whose choices are read in a sheet of their own and taken with its button, as Airbnb's "Select one". */
+  choice_sheet: z.optional(z.object({ title: z.string(), select_label: z.string(), cancel_label: z.string(), close_label: z.string() })),
   /** A phone field's country picker, as Vue's PhoneInput: its label, its search box's and its empty choice's names, and the country it starts on where the number names none. */
   phone: z.optional(z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.optional(z.string().check(z.length(2))) })),
   figure: z.optional(figureSchema),
@@ -635,7 +641,7 @@ const catalogScreenSchema = z.object({
     labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) })),
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
-  intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
+  intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows_label: z.optional(z.string()), rows: z.array(catalogRowSchema) })),
   /** A picture centred above the rows, as Airbnb's house over Listing status. */
   artwork: z.optional(z.string()),
   /** Photos shown across the top, one to a page. */

@@ -17,6 +17,9 @@ export const rentSettingsSchema = z.object({
     livemode: z.boolean(),
     period_start: z.string(),
     activated_at: z.string().optional(),
+    /** The money the invitation asked for now, and what the stay had paid when it did. */
+    requested_minor: z.number().int().positive().optional(),
+    requested_paid_minor: z.number().int().optional(),
     stopping_at: z.string().optional(),
   }).optional(),
 })
@@ -26,6 +29,7 @@ export function rentSettings(value: string | null): RentSettings {
   return value === null ? {} : rentSettingsSchema.parse(JSON.parse(value))
 }
 
+/** A stay as its guest is asked to pay for it: `home_name` is the home's own name, never the business's internal one. */
 export interface RentBooking {
   version: number
   location_id: string | null
@@ -44,10 +48,9 @@ export interface RentBooking {
 export function rentBooking(db: DbClient, organizationId: string, bookingId: string) {
   return queryFirst<RentBooking>(db, `SELECT b.version, b.location_id, b.user_id, b.status, b.owner, b.channel, b.rent_settings_json,
     c.id AS conversation_id, json_extract(c.payload_json,'$.guest.email') AS guest_email, json_extract(c.payload_json,'$.guest.name') AS guest_name,
-    coalesce(h.internal_name,p.name) AS home_name, o.name AS organization_name
+    p.name AS home_name, o.name AS organization_name
     FROM bookings b JOIN conversations c ON c.organization_id=b.organization_id AND c.booking_id=b.id AND c.kind='booking'
     JOIN organization o ON o.id=b.organization_id JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
-    LEFT JOIN product_stay_configs h ON h.product_id=b.product_id AND h.organization_id=b.organization_id
     WHERE b.organization_id=? AND b.id=? AND b.product_session_id IS NULL`, [organizationId, bookingId])
 }
 

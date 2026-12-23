@@ -1,3 +1,4 @@
+import { paidAtCheckout } from '~/server/domain/unpaid'
 import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { STAY_PRESENTATION } from '~/utils/product-presentation'
@@ -285,7 +286,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
 
   // What the team changes about it: one Manage destination on the record, as Airbnb's, holding each change and the cancellation.
   const manage: CatalogRow[] = []
-  if (withPayments && isCurrencyCode(withPayments.currency) && !isChannelManagedStay(withPayments) && !withPayments.request_status) manage.push({ id: 'record_payment', label: t(withPayments.installments && !withPayments.online_payments.some(payment => payment.period_start === null) ? 'rent_payment' : 'record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
+  if (withPayments && isCurrencyCode(withPayments.currency) && !isChannelManagedStay(withPayments) && !withPayments.request_status) manage.push({ id: 'record_payment', label: t(withPayments.installments && !paidAtCheckout(withPayments.online_payments) ? 'rent_payment' : 'record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
   if (managed && !isChannelManagedStay(managed)) {
     if (actions.includes('edit')) manage.push({ id: 'dates', label: t(withPayments ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), icon: 'i-lucide-pencil', ...link('dates') })
   }

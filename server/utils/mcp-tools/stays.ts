@@ -17,7 +17,7 @@ import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } fr
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
-import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStay, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail, type StayExtension } from '~/server/domain/stays'
+import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStay, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, requestStayMoney, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail, type StayExtension } from '~/server/domain/stays'
 import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, STAY_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
@@ -75,7 +75,7 @@ const stayProperties = {
 }
 const channelPush = { ...CHANNEL_PUSH_SCHEMA, description: "What the home's connected channel took from this change: null when no channel push is needed; pushed when delivery completed; pending, with the reason, while it waits out Channex's rate limit or an unconfirmed attempt it sends again. A refused channel update returns a committed error." }
 const onlinePayment = { type: 'object', description: 'A Stripe payment the guest made for this stay on the site: the checkout, then each month of a stay paid monthly. paid_minor counts each net of refunds.',
-  properties: { period_start: { ...nullableText, description: 'The month a monthly stay’s later payment paid; null for the checkout payment.' }, payment_id: text, currency: text, amount_minor: { type: 'integer' }, captured_minor: { type: 'integer' }, refunded_minor: { type: 'integer' }, receipt_url: nullableText, created_at: text },
+  properties: { period_start: { ...nullableText, description: 'The month a monthly stay’s later payment paid; null for the checkout payment or a money request.' }, requested: { type: 'boolean' }, payment_id: text, currency: text, amount_minor: { type: 'integer' }, captured_minor: { type: 'integer' }, refunded_minor: { type: 'integer' }, receipt_url: nullableText, created_at: text },
   required: ['period_start', 'payment_id', 'currency', 'amount_minor', 'captured_minor', 'refunded_minor', 'receipt_url', 'created_at'] }
 const stayTurnoverProperties = Object.fromEntries(STAY_TURNOVER_FIELDS.map(field => [field, stayProperties[field]]))
 /** What a member responsible for the home reads of a stay: dates, arrival, the guest's first name and party. */
@@ -280,9 +280,12 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'assign_home_photos_to_room', domain: 'stays', minimumRole: 'admin', description: 'Move home photos into a room (room_id), a new room (new_room_type), or Additional photos (room_id: null): exactly one of these. Photo IDs and their current rooms come from get_product. Blawby only; not sent to Airbnb.',
     inputSchema: { product_id: productId, room_id: { ...nullableText, minLength: 1, description: 'From get_product product.stay.photo_rooms; null for Additional photos. Not with new_room_type.' }, new_room_type: { ...roomType, description: 'Creates this room for the photos. Not with room_id.' }, photos: movePhotos,
       oneOf: [{ required: ['room_id'], not: { required: ['new_room_type'] } }, { required: ['new_room_type'], not: { required: ['room_id'] } }] }, required: ['product_id', 'photos'], outputSchema: photoAssignmentResult }),
-  organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby, such as cash or a bank transfer, for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.',
+  organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.',
     inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', not: { const: 0 }, description: 'In the stay’s minor units; negative is an offline refund.' }, method: { type: 'string', enum: [...STAY_PAYMENT_METHODS] }, paid_on: day, reference: { type: 'string', maxLength: 200 }, note: { type: 'string', maxLength: 1000 }, period_start: { ...day, description: 'Monthly stays: a period_start from record.installments.' }, idempotency_key: { ...key, description: 'Reuse only to retry the identical payment.' } },
     required: ['booking_id', 'amount_minor', 'method', 'paid_on', 'idempotency_key'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, payment: { type: 'object', properties: paymentReceiptProperties, required: Object.keys(paymentReceiptProperties), additionalProperties: false } }, required: [...Object.keys(paymentBalanceProperties), 'payment'], additionalProperties: false } }),
+  organizationTool({ name: 'request_money', domain: 'stays', minimumRole: 'admin', description: 'Message the guest of a host-entered stay a Stripe page to pay on, oldest month first. For everything due on a lease, also asks to charge later rent.',
+    inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', minimum: 1, description: 'At most what the stay still owes. Omit for everything due.' }, note: { type: 'string', maxLength: 1000 }, idempotency_key: key },
+    required: ['booking_id', 'idempotency_key'], outputSchema: { type: 'object', properties: { booking_id: text, money_requested: { type: 'boolean' }, amount_minor: { type: 'integer' }, currency: text, covers: { type: 'array', items: text }, autopay_requested: { type: 'boolean' } }, required: ['booking_id', 'money_requested', 'amount_minor', 'currency', 'covers', 'autopay_requested'], additionalProperties: false } }),
   organizationTool({ name: 'delete_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Remove an offline payment recorded by mistake; its ID is in get_product_booking. Refunds nothing.',
     inputSchema: { booking_id: stayId, payment_id: { ...text, description: 'From get_product_booking record.payments. Removes the offline record, not money.' } }, required: ['booking_id', 'payment_id'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, deleted_payment_id: text }, required: [...Object.keys(paymentBalanceProperties), 'deleted_payment_id'], additionalProperties: false } }),
   organizationTool({ name: 'set_stay_nights', domain: 'stays', minimumRole: 'admin', description: 'Change a range of a home’s nights: open or close, price, stay rules; weekdays picks days, reset clears the changes. price_change_percent adds up if sent twice. Sent to a connected Airbnb listing; after CHANNEL_PUSH_FAILED read the calendar before retrying.',
@@ -349,6 +352,8 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
       const { stay, payment: { created_by: _createdBy, ...payment } } = await recordStayPayment(db, env, access, bookingId, args)
       return { booking_id: stay.id, payment, currency: stay.currency, paid_minor: stay.paid_minor, payment_status: stay.payment_status }
     }
+    case 'request_money':
+      return requestStayMoney(db, env, access, requiredString(args, 'booking_id'), args)
     case 'delete_stay_payment': {
       const paymentId = requiredString(args, 'payment_id')
       const bookingId = requiredString(args, 'booking_id')

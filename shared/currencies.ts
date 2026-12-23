@@ -34,6 +34,15 @@ export function currencyFractionDigits(currency: CurrencyCode): 0 | 2 | 3 {
   return STRIPE_ZERO_DECIMAL.has(currency) ? 0 : STRIPE_THREE_DECIMAL.has(currency) ? 3 : 2
 }
 
+// Stripe's minimum charge amounts, in minor units: https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts
+const STRIPE_MINIMUM_CHARGE: Readonly<Record<string, number>> = Object.freeze({
+  USD: 50, AED: 200, ARS: 50, AUD: 50, BRL: 50, CAD: 50, CHF: 50, COP: 50, CZK: 1500, DKK: 250, EUR: 50, GBP: 30, HKD: 400, HUF: 17500, IDR: 50, ILS: 50, INR: 50,
+  JPY: 50, KRW: 50, MXN: 1000, MYR: 200, NOK: 300, NZD: 50, PHP: 50, PLN: 200, RON: 200, RUB: 50, SEK: 300, SGD: 50, THB: 1000, ZAR: 50,
+})
+
+/** The least Stripe charges in this currency; one unit of any it states none for. */
+export const stripeMinimumCharge = (currency: CurrencyCode): number => STRIPE_MINIMUM_CHARGE[currency] ?? 1
+
 let currencyOptions: Array<{ label: string; value: CurrencyCode }> | undefined
 
 /** Every currency as a labelled option, built on first read: naming the whole ISO list costs more than the Worker's startup can spend. */

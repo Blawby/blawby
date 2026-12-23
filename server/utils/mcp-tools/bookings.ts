@@ -69,8 +69,9 @@ const unpaidItem = { type: 'object', properties: {
 const unpaidBooking = { type: 'object', properties: {
   booking_id: text, unit: { type: 'string', enum: ['nights', 'slot'] }, conversation_id: nullableText, guest_name: nullableText, product_id: text, product_kind: productKind, product_name: text,
   location_id: nullableText, location_title: nullableText, currency: text, owed_minor: { type: 'integer', minimum: 1, description: 'Everything owed now, in the smallest unit of currency.' },
-  owed_since: { ...text, description: 'The local day the oldest of it fell due (YYYY-MM-DD).' }, items: { type: 'array', items: unpaidItem },
-}, required: ['booking_id', 'unit', 'conversation_id', 'guest_name', 'product_id', 'product_kind', 'product_name', 'location_id', 'location_title', 'currency', 'owed_minor', 'owed_since', 'items'] }
+  owed_since: { ...text, description: 'The local day the oldest of it fell due (YYYY-MM-DD).' },
+  money_requested: { type: ['object', 'null'], description: 'The unpaid request, if any.', properties: { amount_minor: { type: 'integer' }, sent_at: text }, required: ['amount_minor', 'sent_at'] }, items: { type: 'array', items: unpaidItem },
+}, required: ['booking_id', 'unit', 'conversation_id', 'guest_name', 'product_id', 'product_kind', 'product_name', 'location_id', 'location_title', 'currency', 'owed_minor', 'owed_since', 'money_requested', 'items'] }
 
 export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'create_product_session', domain: 'bookings', minimumRole: 'member', description: 'Add a dated session at a location to a bookable offering. Not for tables, which follow opening hours, or online offerings, which follow their provider’s hours.',
@@ -164,7 +165,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     required: ['booking_id', 'entry_id'], outputSchema: { type: 'object', properties: { deposit: depositOutput }, required: ['deposit'] },
   }),
   organizationTool({ name: 'list_unpaid_bookings', domain: 'bookings', minimumRole: 'admin',
-    description: 'List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask for payment in the booking’s conversation.',
+    description: 'List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask with request_money, or in the booking’s conversation.',
     inputSchema: {}, required: [],
     outputSchema: { type: 'object', properties: { bookings: { type: 'array', items: unpaidBooking } }, required: ['bookings'] },
   }),

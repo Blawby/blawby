@@ -1,0 +1,110 @@
+import { mkdir } from 'node:fs/promises'
+import { expect, test } from '@playwright/test'
+import Stripe from 'stripe'
+import { bookingEditorPath } from '../../shared/messages-contract'
+import { addLocalDays, localDateAt } from '../../utils/timezone'
+import { captureWholePage } from './helpers'
+import { loginAs } from './helpers/auth'
+import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
+import { seededTenant } from './seed/manifest'
+import { localSql } from './test-env'
+
+test('a host requests money for a hand-entered stay from Today, and the guest pays it through Stripe', async ({ page, context, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
+  const fixture = 'request-money-connected'
+  const directory = '.github/pr-evidence/dashboard-fixes-10'
+  const picture = (name: string, target = page) => captureWholePage(target, `${directory}/request-money-${name}.png`)
+  await mkdir(directory, { recursive: true })
+  let bookingId: string | undefined
+  try {
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+    const today = localDateAt(new Date(), tenant.timezone)
+    const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
+      product_id: tenant.products['cabin-41']!.id, check_in_date: addLocalDays(today, -40), check_out_date: addLocalDays(today, 80), guest_name: 'Rent Guest', guest_email: 'rent-guest@e2e.example.test',
+      adults: 1, children: 0, infants: 0, monthly_rate_minor: 1_000_000, idempotency_key: crypto.randomUUID(),
+    } })
+    expect(created.status(), await created.text()).toBe(201)
+    bookingId = (await created.json()).booking.booking_id as string
+    const card = page.getByTestId(`today-item:unpaid:${bookingId}`)
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(card).toContainText('Set up payments')
+    await picture('today-set-up-payments')
+
+    // The sandbox's own test-mode business, already able to take cards.
+    const seller = (await stripe.accounts.list({ limit: 100 })).data.find(account => account.charges_enabled && account.capabilities?.card_payments === 'active')
+    expect(seller, 'the Stripe sandbox has a connected account that can take charges').toBeTruthy()
+    const account = { stripeAccount: seller!.id }
+    localSql(baseURL!, `INSERT INTO subscription (id, plan, referenceId, status, seats) VALUES ('${fixture}', 'business', '${tenant.organizationId}', 'active', 1);
+      INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, fee_mode, status, card_payments_status, stripe_refreshed_at)
+      VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'ready', 'active', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
+
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(card).toContainText('Request money')
+    await picture('today-before')
+    await card.click()
+    await expect(page.getByTestId('catalog-intro').getByRole('heading', { name: 'Request money', exact: true })).toBeVisible()
+    const amount = page.getByRole('textbox', { name: /^Amount/ })
+    await expect(amount).toHaveValue(/^20,?000(\.00)?$/)
+    await picture('sheet')
+    await page.getByRole('combobox', { name: 'Choose an option', exact: true }).click()
+    await expect(page.getByTestId('choice-sheet').getByRole('radio', { name: 'Rent', exact: true })).toBeChecked()
+    await picture('select-one')
+    await page.getByTestId('choice-sheet').getByRole('button', { name: 'Select', exact: true }).click()
+    await amount.fill('15000')
+    await page.getByRole('textbox', { name: /know why you’re requesting money/ }).fill('Thank you for staying with us.')
+    const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    const answer = await sent
+    expect(answer.status(), await answer.text()).toBe(200)
+    await expect(page.getByText(/Awaiting payment/)).toBeVisible()
+    await picture('reservation-awaiting')
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(card).toContainText('Money requested · ')
+    await picture('today-after')
+
+    // The guest opens the link of the message they were sent.
+    const reservation = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+    const conversationId = (await reservation.json()).booking.conversation_id as string
+    await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
+    await expect(page.getByText(/Thank you for staying with us\./).first()).toBeVisible()
+    await picture('conversation')
+    const link = /https:\/\/invoice\.stripe\.com\/\S+/.exec(await (await page.request.get(`/api/messages/${conversationId}`)).text())?.[0].replace(/[\\"].*$/, '')
+    expect(link).toBeTruthy()
+    const guest = await context.browser()!.newPage({ viewport: { width: 375, height: 812 } })
+    await guest.goto(link!)
+    await expect(guest.getByText(/15,000/).first()).toBeVisible({ timeout: 30_000 })
+    await picture('stripe-page', guest)
+    await guest.close()
+
+    // Paid with Stripe's test card; Stripe's own event for it is delivered as Stripe signs it.
+    const invoice = (await stripe.invoices.list({ limit: 20, status: 'open' }, account)).data.find(entry => entry.metadata?.blawby_booking_id === bookingId)!
+    const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: typeof invoice.customer === 'string' ? invoice.customer : invoice.customer!.id }, account)
+    await stripe.invoices.pay(invoice.id, { payment_method: method.id }, account)
+    let paid: Stripe.Event | undefined
+    await expect.poll(async () => {
+      paid = (await stripe.events.list({ type: 'invoice.paid', limit: 20 }, account)).data.find(event => (event.data.object as Stripe.Invoice).id === invoice.id)
+      return Boolean(paid)
+    }, { timeout: 30_000 }).toBe(true)
+    const payload = JSON.stringify({ ...paid!, account: seller!.id })
+    const delivered = await page.request.post('/api/stripe/payments/webhook', { data: payload, headers: { 'content-type': 'application/json',
+      'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_PAYMENTS_WEBHOOK_SECRET! }) } })
+    expect(delivered.status(), await delivered.text()).toBe(200)
+    await page.goto(`${bookingEditorPath(tenant.slug, bookingId)}/payment`)
+    await expect(page.getByText(/^Paid · /)).toBeVisible()
+    await picture('reservation-paid')
+    await page.getByRole('link', { name: 'Review details', exact: true }).click()
+    await expect(page).toHaveURL(/\/bookings\/payment\//)
+    const { booking } = await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })).json() as { booking: { installments: Array<{ paid_minor: number }> } }
+    expect(booking.installments.map(month => month.paid_minor).slice(0, 2)).toEqual([1_000_000, 500_000])
+  } finally {
+    try {
+      localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
+        bookingId ? `; UPDATE bookings SET status = 'cancelled' WHERE id = '${bookingId}'; DELETE FROM tasks WHERE subject_id = '${bookingId}'` : ''}`)
+    } finally { await release() }
+  }
+})

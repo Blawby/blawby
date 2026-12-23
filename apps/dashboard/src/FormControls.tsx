@@ -50,15 +50,16 @@ export const problemProps = (problem?: Problem, hint?: string) => ({
  * starts three lines high (84 px) unless it asks for more, its text starting at the top, and grows with its text so all of it is read without an
  * inner scroll. A problem is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, onLayout, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle; mark?: React.ReactNode }
+export function TextField({ ink, style, multiline, rows = 3, problem, prefix, suffix, display, frame: variant, onFocus, onBlur, onLayout, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle; mark?: React.ReactNode }
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
-  suffix?: string }) {
+  suffix?: string; /** The currency's sign before the value, inside the frame. */ prefix?: string }) {
   const [focused, setFocused] = useState(false)
   const trackFocus = useContext(FieldFocus)
   const grow = Boolean(multiline)
   const web = Platform.OS === 'web'
-  // A suffix's frame is drawn around the input and the unit, so the input itself has no edge.
-  const borderHeight = suffix ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
+  // A unit's frame is drawn around the input and the unit, so the input itself has no edge.
+  const framed = Boolean(prefix || suffix)
+  const borderHeight = framed ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   const plain = variant === 'plain' && {
@@ -90,10 +91,11 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
     onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
-    style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
+    style={framed ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42, ...prefix && { paddingLeft: 0 } }, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
       : [inputStyle(ink), grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
-  return suffix ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
-    {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text></View>
+  return framed ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12, ...prefix && { paddingLeft: 12 } }, fieldFrame(ink), ...frame]}>
+    {prefix ? <Text aria-hidden style={{ color: props.editable === false ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20 }}>{prefix}</Text> : null}
+    {input}{suffix ? <Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text> : null}</View>
     : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>
       {input}
       {/* The value at rest, and beside it the mark that says it can be changed, as Airbnb's pencil by its price: a tap on either reaches the field under them. */}
@@ -202,8 +204,10 @@ export function BoxedTextField({ label, boxed, ...props }: Omit<React.ComponentP
 }
 
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
-export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, listWidth, ink, frame, boxed, required }: {
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, listWidth, ink, frame, boxed, required, openSheet }: {
   label: string; value: string; choices: Array<{ value: string; label: string; description?: string; icon?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean; problem?: Problem
+  /** Opens the choices in a sheet of the caller's in place of the list. */
+  openSheet?(): void
   /** The list's width where the field is narrower than its choices read: a country's name beside its calling code. */
   listWidth?: number
   frame?: 'plain'
@@ -223,9 +227,10 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   const words = query.trim().toLowerCase()
   const shown = words ? choices.filter(choice => choice.label.toLowerCase().includes(words)) : choices
   const close = () => { setOpen(false); setQuery('') }
+  const toggle = () => openSheet ? openSheet() : open ? close() : setOpen(true)
   return <View ref={anchor}>
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
-      disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
+      disabled={disabled} onPress={toggle} {...spacePresses(toggle, disabled)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: frame ? 36 : pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)),
         ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : chosen?.icon ? <Picture name={chosen.icon} required size={20} color={ink.text} /> : null}

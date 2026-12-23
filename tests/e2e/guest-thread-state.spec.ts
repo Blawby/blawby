@@ -6,7 +6,7 @@ import type {
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { devLoginHeaders, seededSiteHeaders, testBaseUrl } from './test-env'
-import type { ConversationEntry, ConversationHeader, ConversationPage } from '../../shared/messages-contract'
+import { HELP_FORM_SOURCE, type ConversationEntry, type ConversationHeader, type ConversationPage } from '../../shared/messages-contract'
 
 interface DeliveryView {
   id: string
@@ -188,6 +188,45 @@ test('guest thread state stays source-owned, per-user, tenant-isolated, and idem
   }
 })
 
+
+test('a case sent from the help page is under Support, and its sender reads the reply in their own Messages', async ({ playwright }) => {
+  test.skip(!writable, 'Guest-thread writes require disposable local or preview data')
+  const owner = await playwright.request.newContext({ baseURL })
+  const guest = await playwright.request.newContext({ baseURL })
+  // The host of another business, asking for help while signed in.
+  const host = await playwright.request.newContext({ baseURL })
+  try {
+    await Promise.all([loginAs(owner, baseURL, ownerId), loginAs(host, baseURL, foreignOwnerId)])
+    const nonce = crypto.randomUUID().slice(0, 8)
+    const send = async (from: APIRequestContext, name: string, source: string) => {
+      const sent = await from.post('/api/public/contact', { headers: seededSiteHeaders('experience'),
+        data: { name, email: `support-${nonce}@playwright.example`, topic: 'Calendar', message: `Support filter proof ${nonce}`, source } })
+      await expectStatus(sent, 201)
+      return (await sent.json() as { conversation_id: string }).conversation_id
+    }
+    const helped = await send(host, `Hana ${nonce}`, HELP_FORM_SOURCE)
+    const asked = await send(guest, `Gus ${nonce}`, 'contact_page')
+    const listed = async (request: APIRequestContext, params: Record<string, string>) => {
+      const response = await request.get('/api/messages', { params })
+      await expectStatus(response, 200)
+      return (await response.json() as { threads: InboxRow[] }).threads.filter(thread => [helped, asked].includes(thread.id)).map(thread => [thread.id, thread.title, thread.kind])
+    }
+    const inbox = (kind: string) => listed(owner, { organization_id: organizationId(), kind, q: nonce })
+    expect(await inbox('support')).toEqual([[helped, `Hana ${nonce}`, 'guest']])
+    expect(await inbox('guests')).toEqual([[asked, `Gus ${nonce}`, 'guest']])
+    // A person sent it, who can be blocked as any contact can.
+    const details = await owner.get(`/api/messages/${helped}/details`)
+    await expectStatus(details, 200)
+    expect((await details.json()).actions).toMatchObject({ report: true, block: true })
+
+    const body = `Your calendar is connected again ${nonce}`
+    await expectStatus(await owner.post(`/api/messages/${helped}`, { headers: authRequestHeaders(baseURL), data: { body, idempotency_key: crypto.randomUUID() } }), 200)
+    expect((await listed(host, { limit: '100' })).map(([id]) => id)).toEqual([helped])
+    expect(streamMessages(await loadThreadDetail(host, helped)).map(entry => [entry.side, entry.body])).toEqual([['guest', `Support filter proof ${nonce}`], ['business', body]])
+  } finally {
+    await Promise.all([owner.dispose(), guest.dispose(), host.dispose()])
+  }
+})
 
 test('an older-messages read can fail and retry without losing the draft reply', async ({ page, request }, testInfo) => {
   test.skip(!writable, 'Message history writes require disposable local or preview data')

@@ -19,7 +19,7 @@ const alignment = z.enum(['start', 'center', 'end', 'stretch'])
 export const dashboardLayoutStyleSchema = z.strictObject({
   gap: z.optional(length), padding_x: z.optional(length), padding_y: z.optional(length),
   align: z.optional(alignment), justify: z.optional(z.enum(['start', 'center', 'end', 'between'])),
-  fill_width: z.optional(z.boolean()), grow: z.optional(z.boolean()), wrap: z.optional(z.boolean()),
+  fill_width: z.optional(z.boolean()), grow: z.optional(z.boolean()), shrink: z.optional(z.boolean()), wrap: z.optional(z.boolean()),
   /** A row wider than its place scrolls sideways, as Airbnb's filter chips do, rather than wrapping. */
   scroll_x: z.optional(z.boolean()),
   width: z.optional(length), height: z.optional(length), min_height: z.optional(length), max_width: z.optional(length),

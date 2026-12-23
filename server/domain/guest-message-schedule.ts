@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import { STAY_CHANNELS, type StayChannel } from '~/shared/stay-channels'
 import { platformText } from '~/shared/platform-locales'
-import { automaticMessagesLink } from '~/shared/inbox-screen'
+import { quickRepliesLink } from '~/shared/inbox-screen'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { addLocalDays, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant, localPartsAt, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 
@@ -187,7 +187,7 @@ export function scheduledFailureRemedy(row: { started_at: string | null; convers
 /** The control that fixes a failed message's cause, in the reader's words, or none when its reason is all there is. */
 export function scheduledFailureFix(locale: string, slug: string, remedy: ScheduledFailureRemedy, row: { template_id: string | null; product_id: string | null; booking_id: string | null }): { label: string; to: string } | undefined {
   const org = encodeURIComponent(slug)
-  if (remedy === 'edit_automatic_message' && row.template_id) return { label: platformText(locale, 'cms.edit_automatic_message'), to: `${automaticMessagesLink(slug).to}/${encodeURIComponent(row.template_id)}` }
+  if (remedy === 'edit_automatic_message' && row.template_id) return { label: platformText(locale, 'cms.edit_quick_reply'), to: `${quickRepliesLink(slug).to}/${encodeURIComponent(row.template_id)}` }
   if (remedy === 'open_listing' && row.product_id) return { label: platformText(locale, 'cms.open_listing'), to: `/dashboard/${org}/products/${encodeURIComponent(row.product_id)}` }
   if (remedy === 'open_booking' && row.booking_id) return { label: platformText(locale, 'cms_metadata.today.open_booking'), to: bookingEditorPath(slug, row.booking_id) }
   if (remedy === 'open_connections') return { label: platformText(locale, 'cms.connections'), to: `/dashboard/${org}/integrations/airbnb` }

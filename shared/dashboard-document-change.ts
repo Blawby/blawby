@@ -138,10 +138,7 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   if (level.path === root + '/website' || level.path === root + '/website/preferences/status')
     related.push('/website/preferences', '/website/preferences/status')
   if (review) related.push('/website/reviews')
-  if (template) {
-    if (target.searchParams.get('kind') === 'quick_reply') related.push('/messages/settings/quick-replies')
-    else related.push('/messages/automatic', '/messages/scheduled')
-  }
+  if (template) related.push('/messages/settings/quick-replies', '/messages/scheduled')
   if (payment) related.push('', '/menu', '/earnings', '/earnings/transactions', '/earnings/refunds', '/earnings/performance', '/earnings/booking-value', '/payments', '/payments/unpaid')
   if (booking || payment) {
     related.push('/insights')

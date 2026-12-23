@@ -4,6 +4,8 @@ import type { ChecklistSubmissionView } from './turnover-checklist-types'
 export type GuestThreadDeliveryChannel = 'email' | 'whatsapp' | 'airbnb' | 'instagram' | 'facebook' | 'push'
 export type GuestThreadDeliveryStatus = 'pending' | 'sending' | 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'skipped'
 export type InboxThreadKind = 'guest' | 'support' | 'team'
+/** What Blawby's help page names itself as when it sends a support case. */
+export const HELP_FORM_SOURCE = 'help_agent'
 export interface InboxPhoto {
   id: string
   url: string

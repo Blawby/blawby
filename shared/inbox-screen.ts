@@ -67,19 +67,6 @@ export function messagingSettingsLink(slug: string, inbox: InboxScreenQuery = {}
     document: { kind: 'layout', endpoint: '/api/messages?' + new URLSearchParams([...new URLSearchParams(filters), ['view', 'screen'], ['settings', '1'], ['org', slug]]) } }
 }
 
-export function automaticMessagesReference(path: string): DashboardDocumentLink['document'] {
-  return { kind: 'layout', endpoint: '/api/dashboard/message-templates?' + new URLSearchParams({ path }) }
-}
-
-export function automaticMessagesLink(slug: string, productId?: string, offset = 0, fromSettings?: string): DashboardDocumentLink {
-  const query = new URLSearchParams()
-  if (fromSettings) query.set('from_settings', fromSettings)
-  if (productId) query.set('product_id', productId)
-  if (offset) query.set('offset', String(offset))
-  const to = mailboxPath(slug) + '/automatic' + (query.size ? '?' + query : '')
-  return { to, document: automaticMessagesReference(to) }
-}
-
 /**
  * Quick replies: the business's list under Messaging settings, or, under a conversation, the ones to send in it and (`manage`) the list opened from
  * there. Each is a page under where it was opened, so Back and Save return there.
@@ -90,29 +77,12 @@ export function quickRepliesLink(slug: string, { conversationId, mailbox, manage
   const query = new URLSearchParams(conversationId ? '' : inboxFilterQuery(slug, inbox))
   if (offset) query.set('offset', String(offset))
   const to = path + (query.size ? '?' + query : '')
-  return { to, document: automaticMessagesReference(to) }
+  return { to, document: { kind: 'layout', endpoint: '/api/dashboard/message-templates?' + new URLSearchParams({ path: to }) } }
 }
 
-export function automaticMessagesPattern(slug: string) {
-  return { path_template: mailboxPath(slug) + '/automatic', path_parameter: 'path', query_parameters: ['from_settings', 'product_id', 'offset'],
-    document: { kind: 'layout', endpoint: '/api/dashboard/message-templates' } } as const
-}
-
-export function automaticMessageReader(slug: string, id: string, productId?: string): DashboardDocumentLink {
-  const query = new URLSearchParams({ view: 'screen' })
-  if (productId) query.set('product_id', productId)
-  return {
-    to: mailboxPath(slug) + '/automatic/' + encodeURIComponent(id) + '?' + query,
-    document: { kind: 'layout', endpoint: '/api/dashboard/message-templates/' + encodeURIComponent(id) + '?' + new URLSearchParams({ org: slug, view: 'screen' }) },
-  }
-}
-
-/** The form that creates (`new`) or edits one automatic message, opened over the automatic messages list. */
-export function automaticMessageFormReference(slug: string, id: string, productId?: string, quickReply = false, under?: { conversationId: string; mailbox?: ConversationMailbox }, fromSettings?: string): DashboardDocumentLink['document'] {
+/** The form that creates (`new`) or edits one quick reply, opened over the list it was opened from: Messaging settings', or a conversation's Manage list. */
+export function quickReplyFormReference(slug: string, id: string, { under, fromSettings }: { under?: { conversationId: string; mailbox?: ConversationMailbox }; fromSettings?: string } = {}): DashboardDocumentLink['document'] {
   const query = new URLSearchParams({ org: slug, view: 'form' })
-  if (productId) query.set('product_id', productId)
-  if (quickReply) query.set('kind', 'quick_reply')
-  // A quick reply edited from a conversation's list returns to it.
   if (under) query.set('conversation_id', under.conversationId)
   if (under?.mailbox) query.set('mailbox', under.mailbox)
   if (fromSettings) query.set('from_settings', fromSettings)
@@ -126,6 +96,6 @@ export function scheduledMessagesLink(slug: string, query: URLSearchParams = new
 }
 
 export function scheduledMessagesPattern(slug: string) {
-  return { path_template: mailboxPath(slug) + '/scheduled', path_parameter: 'path', query_parameters: ['from_settings', 'conversation_id', 'product_id', 'offset'],
+  return { path_template: mailboxPath(slug) + '/scheduled', path_parameter: 'path', query_parameters: ['from_settings', 'conversation_id', 'offset'],
     document: { kind: 'layout', endpoint: '/api/dashboard/scheduled-guest-messages' } } as const
 }

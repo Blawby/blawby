@@ -7,7 +7,7 @@ import type { MessagePhotoInput } from './guest-threads/attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import type { GuestThreadDeliveryChannel, GuestThreadDeliveryProvider, GuestThreadDeliveryPurpose } from './guest-threads/types'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, type PLATFORM_MESSAGE_AUTHOR_KINDS, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationParticipant } from '~/shared/messages-contract'
+import { HELP_FORM_SOURCE, PLATFORM_MESSAGE_AUTHOR_KIND, type PLATFORM_MESSAGE_AUTHOR_KINDS, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationParticipant } from '~/shared/messages-contract'
 import { PUBLISHED_PROFILE_SQL } from '~/shared/member-scheduling'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, workspaceGuestMessagingRoles } from '~/utils/organization-access'
@@ -698,9 +698,13 @@ export async function assertConversationAccess(db: DbClient, principal: MemberAc
   return row
 }
 
-/** An Airbnb Support case: Airbnb's agents wrote and no guest did. */
-export const SUPPORT_CONVERSATION_SQL = (alias: string) => `(${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM messages support_message WHERE support_message.conversation_id = ${alias}.id AND support_message.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND support_message.event_name = '${MIRRORED_EVENT}')
+/** An Airbnb Support case: Airbnb's agents wrote and no guest did. It is titled "Airbnb Support", and nobody is behind it to report or block. */
+export const AIRBNB_SUPPORT_CONVERSATION_SQL = (alias: string) => `(${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM messages support_message WHERE support_message.conversation_id = ${alias}.id AND support_message.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND support_message.event_name = '${MIRRORED_EVENT}')
   AND NOT EXISTS (SELECT 1 FROM messages guest_message WHERE guest_message.conversation_id = ${alias}.id AND guest_message.author_kind = 'guest'))`
+
+/** What the Support filter holds: Airbnb Support's cases, and those sent from Blawby's help page, each its sender's own conversation. */
+export const SUPPORT_CONVERSATION_SQL = (alias: string) => `(${AIRBNB_SUPPORT_CONVERSATION_SQL(alias)}
+  OR (${alias}.kind = 'contact' AND json_extract(${alias}.payload_json, '$.source') IS '${HELP_FORM_SOURCE}'))`
 
 export async function listUnreadIds(db: DbClient, conversationIds: string[], userId: string): Promise<Set<string>> {
   if (!conversationIds.length) return new Set()

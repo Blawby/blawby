@@ -166,7 +166,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.deepEqual((await failedSends(dee.conversation_id)).failed_sends?.map(send => [send.id, send.remedy, send.fix]),
       [[failed.id, 'fix', { label: 'Open booking', to: bookingEditorPath('org', dee.id) }]])
     await db.prepare('UPDATE message_templates SET version = version + 1 WHERE id = ?').bind(welcome.id).run()
-    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.remedy, send.fix?.label]), [['fix', 'Edit automatic message']])
+    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.remedy, send.fix?.label]), [['fix', 'Edit quick reply']])
     await db.prepare('UPDATE message_templates SET version = version - 1 WHERE id = ?').bind(welcome.id).run()
     // Past twenty, the thread shows the newest twenty and its line to Sent and upcoming, which lists them all.
     await db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20)

@@ -8,7 +8,7 @@ import type { HistoryDelivery } from './deliveries'
 import { resolveGuestThreadMailbox } from './mailbox'
 import { participantLabel, type GuestRequest } from '~/server/domain/requests'
 import { providerTimestamp } from '~/server/integrations/channex/messages'
-import { conversationAccessDenied, fromSomeoneElseSql, guestVisibleSql, isEventMessage, MIRRORED_EVENT, participantGuard, SUPPORT_CONVERSATION_SQL, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { conversationAccessDenied, fromSomeoneElseSql, guestVisibleSql, isEventMessage, MIRRORED_EVENT, participantGuard, AIRBNB_SUPPORT_CONVERSATION_SQL, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { firstName, providerInstant } from './presentation'
 
 export function conversationGuestName(thread: GuestRequest, support: boolean, airbnb: boolean): string {
@@ -49,7 +49,7 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
   const { id, organization_id: organizationId } = conversation
   const guard = participantGuard('c', userId, role)
   const [factsResult, photosResult] = await executeBatch(db, [
-    { query: `SELECT c.blocked_at, c.last_message_at, seat.archived_at, seat.muted_at, COALESCE(b.ends_at, s.ends_at) AS ends_at, ${SUPPORT_CONVERSATION_SQL('c')} AS support,
+    { query: `SELECT c.blocked_at, c.last_message_at, seat.archived_at, seat.muted_at, COALESCE(b.ends_at, s.ends_at) AS ends_at, ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')} AS support,
         EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND ${fromSomeoneElseSql('m', 'c')}) AS someone_else_wrote
         FROM conversations c
         LEFT JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.user_id = ?

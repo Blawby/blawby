@@ -350,7 +350,7 @@ export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testI
   icon?: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
 }) {
   return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} hitSlop={2}
-    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12,
+    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingVertical: 9, paddingHorizontal: 12,
       borderRadius: 8, borderWidth: 1, borderColor: disabled ? ink.disabled_fill : ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined })}>
     {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
     <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20, fontWeight: '500' as const }}>{label}</Text>

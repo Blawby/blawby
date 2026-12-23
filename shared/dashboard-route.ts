@@ -9,7 +9,7 @@ import {
   locationsScreenEndpoint, productCreateEndpoint, purchaseScreenEndpoint, stayHomeSetupEndpoint, websiteScreenEndpoint,
 } from './catalog-routes'
 import {
-  automaticMessageFormReference, automaticMessageReader, automaticMessagesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, quickRepliesLink, scheduledMessagesLink,
+  inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, quickRepliesLink, quickReplyFormReference, scheduledMessagesLink,
 } from './inbox-screen'
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
@@ -141,7 +141,6 @@ export const NIGHTS_SELECTION = ['product_ids', 'from', 'to', 'ranges', 'weekday
 const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   '': { id: 'today', index: false, tab: 'today' },
   messages: { id: 'organization-messages', index: true, tab: 'messages' },
-  'messages/automatic': { id: 'automatic-messages', index: true },
   // Messaging settings is a panel over the inbox, closed by its ✕, as Airbnb's, until what it opens takes the frame.
   'messages/settings': { id: 'messaging-settings', index: 'when-open', aside: true },
   // The lists it opens and the mailboxes under Messages are pages of their own; a static segment beats `:conversation_id`.
@@ -149,8 +148,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'messages/settings/quick-replies/:template_id': { id: 'quick-reply', index: false },
   'messages/past': { id: 'messages-past', index: true, frame: true },
   'messages/blocked': { id: 'messages-blocked', index: true, frame: true },
-  'messages/scheduled': { id: 'scheduled-guest-messages', index: false, aside: true, query: ['conversation_id', 'product_id', 'offset', 'from_settings'] },
-  'messages/automatic/:template_id': { id: 'automatic-message-detail', index: false },
+  'messages/scheduled': { id: 'scheduled-guest-messages', index: false, aside: true, query: ['conversation_id', 'offset', 'from_settings'] },
   // A conversation and what it opens are the same screens under each mailbox it is opened from.
   ...Object.fromEntries(CONVERSATION_ROOTS.flatMap(([root]) => [
     [`${root}/:conversation_id/quick-replies`, { id: 'conversation-quick-replies', index: false, aside: true }],
@@ -197,24 +195,20 @@ const SPECIAL = ([
   ['messages', (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
   ['messages/settings', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
   ['messages/settings/quick-replies', (context, slug) => layout(quickRepliesLink(slug, { offset: Number(context.query.offset ?? 0), inbox: inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>)) }).document.endpoint, slug)],
-  ['messages/settings/quick-replies/:template_id', (context, slug) => catalog(automaticMessageFormReference(slug, context.params.template_id!, undefined, true, undefined, inboxFilterQuery(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>)))).endpoint, slug)],
+  ['messages/settings/quick-replies/:template_id', (context, slug) => catalog(quickReplyFormReference(slug, context.params.template_id!, { fromSettings: inboxFilterQuery(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))) }).endpoint, slug)],
   ...(['past', 'blocked'] as const).map(mailbox =>
     [`messages/${mailbox}`, (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>), mailbox)).document.endpoint, slug)] satisfies [string, Special]),
-  ['messages/automatic', (context, slug) => layout(automaticMessagesLink(slug, context.query.product_id, Number(context.query.offset ?? 0), context.query.from_settings).document.endpoint, slug)],
   ...CONVERSATION_ROOTS.flatMap(([root, mailbox]) => {
     const under = (context: RouteContext) => ({ conversationId: context.params.conversation_id!, ...mailbox && { mailbox } })
     return [
       [`${root}/:conversation_id/quick-replies`, (context, slug) => layout(quickRepliesLink(slug, { ...under(context), offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
       [`${root}/:conversation_id/quick-replies/manage`, (context, slug) => layout(quickRepliesLink(slug, { ...under(context), manage: true, offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
-      [`${root}/:conversation_id/quick-replies/manage/:template_id`, (context, slug) => catalog(automaticMessageFormReference(slug, context.params.template_id!, undefined, true, under(context)).endpoint, slug)],
+      [`${root}/:conversation_id/quick-replies/manage/:template_id`, (context, slug) => catalog(quickReplyFormReference(slug, context.params.template_id!, { under: under(context) }).endpoint, slug)],
       [`${root}/:conversation_id/scheduled`, (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams({ ...context.query as Record<string, string>, conversation_id: context.params.conversation_id! })).document.endpoint, slug)],
       [`${root}/:conversation_id`, (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...mailbox && { mailbox }, ...context.query.intent ? { intent: context.query.intent } : {} }), slug)],
     ] satisfies Array<[string, Special]>
   }),
   ['messages/scheduled', (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams(context.query as Record<string, string>)).document.endpoint, slug)],
-  ['messages/automatic/:template_id', (context, slug) => context.query.view === 'screen'
-    ? layout(automaticMessageReader(slug, context.params.template_id!, context.query.product_id).document.endpoint, slug)
-    : catalog(automaticMessageFormReference(slug, context.params.template_id!, context.query.product_id, false, undefined, context.query.from_settings).endpoint, slug)],
   // A calendar with a day open beside it is that day's month, with the day as its date.
   ['calendar', (context, slug) => {
     const day = /\/calendar\/((\d{4}-\d{2})-\d{2})$/.exec(context.open ?? '')

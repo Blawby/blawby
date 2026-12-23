@@ -1,4 +1,4 @@
-import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVariables, type GuestMessageBooking, readGuestMessageBooking, renderGuestMessage } from './guest-message-variables'
+import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVariables, type GuestMessageBooking } from './guest-message-variables'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
@@ -42,7 +42,7 @@ export interface MessageTemplate {
 }
 
 function manager(access: StayAccess): void {
-  if (!access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
+  if (!access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change quick replies', 'permissions.operations.update')
 }
 
 function messageTemplateNotFound(): never {
@@ -149,19 +149,6 @@ export function readMessageOfferings(offerings: MessageOfferingRow[]) {
 /** The whole-day offsets this workspace's messages hold at the booking's own time, past the hours an editor offers. */
 export const storedMessageDaysQuery = (organization: string): BatchQuery => ({ query: `SELECT DISTINCT json_extract(schedule_json, '$.offset_days') AS days FROM message_templates
     WHERE organization_id = ${organization} AND json_extract(schedule_json, '$.local_time') IS NULL AND abs(json_extract(schedule_json, '$.offset_days')) * 24 > ?`, params: [SCHEDULE_LIMITS.hours] })
-
-/** Preview a draft against the next confirmed reservation of the selected home. */
-export async function previewMessageTemplate(db: DbClient, access: StayAccess, product_id: unknown, value: unknown, now = new Date().toISOString()): Promise<string | null> {
-  manager(access)
-  const product = messageText(product_id, 'product_id', 200)
-  const body = messageText(value, 'body', 5000)
-  guestMessageVariables(body)
-  const context = await readGuestMessageBooking(db, access.organizationId, {
-    query: "br.product_id = ? AND br.product_session_id IS NULL AND br.status = 'confirmed' AND br.starts_at > ? ORDER BY br.starts_at, br.id LIMIT 1",
-    params: [product, now],
-  })
-  return context ? renderGuestMessage(body, context.booking, context.locale) : null
-}
 
 /** A full write names the message's text and its schedule; every automatic message has one. */
 export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString()): Promise<MessageTemplate> {

@@ -258,7 +258,7 @@ test('workspace writers expire their dependent panes and preserve unrelated reco
   check('/bookings/booking/refund', ['/menu', '/payments/unpaid', '/earnings/booking-value', '/insights', '/insights/rates/nightly-rate?kind=stay'], ['/products/home'])
   check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/products/home', '/website'], ['/earnings', '/messages'])
   check('/website/preferences/status', ['/website', '/website/preferences'], ['/locations', '/messages'])
-  check('/messages/automatic/example', ['/messages/automatic?product_id=home', '/messages/scheduled?offset=20', '/messages/thread/scheduled'], ['/messages/thread', '/earnings'])
+  check('/messages/settings/quick-replies/example', ['/messages/settings/quick-replies?unread=1', '/messages/thread/quick-replies', '/messages/scheduled?offset=20', '/messages/thread/scheduled'], ['/messages/thread', '/earnings'])
   check('/website/reviews/review', ['/website', '/website/reviews?location_id=venue'], ['/website/reviews/other', '/earnings'])
   check('/earnings/refunds/approve?id=approval', ['', '/earnings/transactions?months=3', '/bookings/booking'],
     ['/bookings/other', '/website'], [doc(root + '/bookings/booking')])

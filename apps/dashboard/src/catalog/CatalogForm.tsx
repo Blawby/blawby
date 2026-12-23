@@ -884,11 +884,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         return new Intl.DateTimeFormat(summary.locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, hour, minute)))
       }
       const choice = source?.choices?.find(candidate => candidate.value === value)
-      // Inside a sentence a choice reads in its sentence form; parts side by side keep their labels.
-      return choice ? (template && choice.sentence_label) || choice.label : value
+      return choice ? choice.sentence_label || choice.label : value
     })
-    const sentence = template ? template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '') : values.filter(Boolean).join(summary.separator)
-    return sentence + (summary.suffix && doc.fields.some(field => field.key === summary.suffix!.field && shown(field)) && draft[summary.suffix.field] === summary.suffix.value ? summary.suffix.text : '')
+    return template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '')
   }
   const trackFocus = (key: string, active: boolean) => setFocused(current => active ? key : current === key ? undefined : current)
   const renderField = (field: CatalogField) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}>
@@ -926,11 +924,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       </View>
       const focus = { onFocus: () => trackFocus(field.key, true), onBlur: () => trackFocus(field.key, false) }
       return <View key={field.key} {...Platform.OS === 'web' && focus} style={{ gap: 4, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
-      {doc.field_summary?.before === field.key && (doc.field_summary.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true) ? <View style={{ paddingBottom: 12, gap: 4 }}>
-        <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.field_summary.label}</Text>
-        <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text>
-        {doc.field_summary.note ? <Text style={{ color: ink.secondary }}>{doc.field_summary.note}</Text> : null}
-      </View> : null}
       {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}
       {example && 'document' in example ? <View style={{ height: 235, overflow: 'hidden', borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
         <WebsitePreview staticDocument interactive testID="choice-document-preview" url={new URL(example.document, host.apiBaseUrl).href}
@@ -1091,14 +1084,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
     <GroupedFields fields={(introduction ? [] : fields).filter(field => !fieldSheet?.fields.includes(field.key))} ink={ink} render={renderField} />
     {fieldSheet ? (() => {
-      const summary = doc.fields.find(field => field.key === fieldSheet.summary_field)
-      const value = summary?.choices?.find(choice => choice.value === draft[summary.key])?.label
-      const detail = fieldSheet.detail && draft[fieldSheet.detail.field] === fieldSheet.detail.value ? fieldSheet.detail : undefined
-      const sheetTitle = detail?.title ?? fieldSheet.title
-      const sheetFields = fields.filter(field => fieldSheet.fields.includes(field.key) && field.key !== detail?.field)
+      const sheetFields = fields.filter(field => fieldSheet.fields.includes(field.key))
       return <>
-        <OutlineButton ink={ink} label={value ? `${fieldSheet.title} · ${value}` : fieldSheet.title} disabled={busy} onPress={() => setSheetDraft({ draft, lists })} />
-        <DocumentSheet visible={Boolean(sheetDraft)} sheet={{ id: 'catalog-field-sheet', accessibility_label: sheetTitle, close_label: fieldSheet.close_label,
+        <OutlineButton ink={ink} label={[fieldSheet.title, summaryText()].filter(Boolean).join(' · ')} disabled={busy} onPress={() => setSheetDraft({ draft, lists })} />
+        <DocumentSheet visible={Boolean(sheetDraft)} sheet={{ id: 'catalog-field-sheet', accessibility_label: fieldSheet.title, close_label: fieldSheet.close_label,
           compact_below: 768, max_width: 560, corner_radius: 20 }} colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }}
           busy={busy} dismiss={cancelFieldSheet} footer={() => <View style={{ paddingHorizontal: 24 }}>
             <SaveBar ink={ink} save={<Button ink={ink} primary label={fieldSheet.apply_label}
@@ -1107,9 +1096,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             </SaveBar>
           </View>}>
           {() => <View style={{ width: '100%', padding: 24, gap: 24 }}>
-            <SectionHeading ink={ink} label={sheetTitle} />
+            <SectionHeading ink={ink} label={fieldSheet.title} />
             {sheetFields.map(renderField)}
-            {detail && doc.field_summary?.template ? <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text> : null}
           </View>}
         </DocumentSheet>
       </>

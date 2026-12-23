@@ -10,7 +10,7 @@ import type { Product, CatalogProduct } from '../../server/types/products'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
-import { seed, seededTenant } from './seed/manifest'
+import { daysSinceSeed, seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
 import { addLocalDays, calendarDayOffset, lastYearBoundary } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarScopeSchema, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
@@ -745,7 +745,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   console.log('[64-home Today]', ...['x-total-duration-ms', 'x-d1-duration-ms'].map(key => timing.headers()[key]))
   const home = tenant.products['cabin-01']!
   const root = `/dashboard/${tenant.slug}`
-  const today = localDateAt(new Date(), tenant.timezone)
+  const today = tenant.seedDay
   const response = await page.request.get('/api/dashboard/bookings/calendar', { params: {
     org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: home.id, from: today, to: addLocalDays(today, 30),
   } })
@@ -1151,7 +1151,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const home = tenant.products['cabin-01']!
   const otherHome = tenant.products['cabin-04']!
   const root = `/dashboard/${tenant.slug}`
-  const today = localDateAt(new Date(), tenant.timezone)
+  const today = tenant.seedDay
   const response = await page.request.get('/api/dashboard/bookings/calendar', { params: {
     org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([home.id, otherHome.id]), from: today, to: addLocalDays(today, 30),
   } })
@@ -1247,6 +1247,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   let reservationPath = ''
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
+    // Today is drawn for the day it is read: Eva leaves Cabin 05 two days after the seed's day, and each day has its own arrival.
+    const { more, left, cabin, letter } = [
+      { more: 'stays for 2 more days', left: 'Currently hosting · 2 days left', cabin: 'Cabin 28', letter: 'M' },
+      { more: 'stays for 1 more day', left: 'Currently hosting · 1 day left', cabin: 'Cabin 08', letter: 'T' },
+    ][daysSinceSeed(tenant)]!
     const response = await page.goto(root)
     expect(response?.status()).toBe(200)
     const html = await response!.text()
@@ -1254,11 +1259,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(prefix[0]).toMatch(/^today-item:arrival:/)
     const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 05', { exact: true }) })
     await expect(staying).toContainText('All day')
-    await expect(staying).toContainText('stays for 2 more days')
+    await expect(staying).toContainText(more)
     // A card shows its guest: their photo, or the initial of their name.
     await expect(staying.locator('[data-testid^="guest-letter:"]')).toHaveCount(0)
-    const arriving = page.locator('[data-testid^="today-item:arrival:"]').filter({ has: page.getByText('Cabin 28', { exact: true }) })
-    await expect(arriving.locator('[data-testid^="guest-letter:"]')).toHaveText('M')
+    const arriving = page.locator('[data-testid^="today-item:arrival:"]').filter({ has: page.getByText(cabin, { exact: true }) })
+    await expect(arriving.locator('[data-testid^="guest-letter:"]')).toHaveText(letter)
     const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid^="today-section:"])')
       .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
     expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
@@ -1276,7 +1281,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     // On desktop the same conversation can restore the reservation pane opened on the previous visit.
     if (new URL(page.url()).pathname === thread) {
       await page.getByRole('button', { name: 'Details', exact: true }).click()
-      const today = localDateAt(new Date(), tenant.timezone)
+      const today = tenant.seedDay
       const booked = await page.request.get('/api/dashboard/bookings/calendar', { params: {
         org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-05']!.id]),
         from: addLocalDays(today, -1), to: addLocalDays(today, 3),
@@ -1316,7 +1321,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
       reservationPath = new URL(page.url()).pathname
-      await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+      await expect(page.locator('#dashboard-panel-booking-details').getByText(left, { exact: true })).toBeVisible()
       const reservation = resolveDashboardRoute(reservationPath)!.documentPath
       // The third pane on wide screens has already read the reservation beside the thread.
       const expected = width === 375 ? ['/api/analytics/interactions', reservation, ...reservationAhead.map(to => resolveDashboardRoute(to)!.documentPath)] : []
@@ -1326,7 +1331,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(width === 375 ? 3 : 0)
     }
     const record = page.locator('#dashboard-panel-booking-details')
-    await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+    await expect(record.getByText(left, { exact: true })).toBeVisible()
     page.off('request', observeJourney)
     const bookingId = reservationPath.split('/').at(-1)
     expect(journeyRequests.filter(path => {
@@ -1335,7 +1340,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     })).toHaveLength(width === 375 ? 2 : 1)
     await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
 
-    await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+    await expect(record.getByText(left, { exact: true })).toBeVisible()
     // Check-in and checkout name the home's zone as Today does, never its offset.
     await expect(record.getByText(/\d{1,2}:\d{2}\s[AP]M Thailand Time$/)).toHaveCount(2)
     await expect(record.getByText(/GMT[+\u2212-]\d/)).toHaveCount(0)
@@ -1359,7 +1364,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     // A leaf of the reservation opened from All Homes closes back to that reservation over All Homes, the calendar's view and month kept and the
     // leaf's own query left behind.
     const overAllHomes = `${root}/calendar/reservation/${reservationPath.split('/').at(-1)}`
-    const month = localDateAt(new Date(), tenant.timezone).slice(0, 7)
+    const month = tenant.seedDay.slice(0, 7)
     const calendarKept = (url: URL, path: string) => url.pathname === path && url.searchParams.get('view') === 'homes' && url.searchParams.get('month') === month
     await open(page, `${overAllHomes}?${new URLSearchParams({ view: 'homes', month })}`)
     await page.locator('#dashboard-panel-booking-details').getByTestId('catalog-manage').click()
@@ -1371,7 +1376,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(page.locator('#dashboard-panel-booking-details')).toBeVisible()
     await page.goto(reservationPath)
     if (width === 375) {
-      await record.getByText('Currently hosting · 2 days left', { exact: true }).scrollIntoViewIfNeeded()
+      await record.getByText(left, { exact: true }).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-top-375.png') })
       await record.getByTestId('catalog-manage').scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-actions-375.png') })
@@ -1399,7 +1404,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(destination.getByRole('heading', { level: 1, name: 'Cove Cabin 05', exact: true })).toBeVisible()
     await destination.close()
     await page.bringToFront()
-    await expectDashboardFont(record.getByText('Currently hosting · 2 days left', { exact: true }))
+    await expectDashboardFont(record.getByText(left, { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
 
@@ -1526,7 +1531,7 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const missing = '00000000-0000-0000-0000-000000000000'
-  const today = localDateAt(new Date(), tenant.timezone)
+  const today = tenant.seedDay
   const inventory = await page.request.get('/api/dashboard/bookings/calendar', { params: {
     org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-01']!.id]), from: today, to: addLocalDays(today, 30),
   } })
@@ -1677,7 +1682,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
   test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-63']!
-  const day = addLocalDays(localDateAt(new Date(), tenant.timezone), -62)
+  const day = addLocalDays(tenant.seedDay, -62)
   const filters = new URLSearchParams({ start_date: day, end_date: day })
   const path = '/insights/quality/overall-rating'
   const providerId = crypto.randomUUID()
@@ -1746,8 +1751,8 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     for (const label of ['Nights booked', 'Experience bookings', 'Stay booking value', 'Experience booking income']) {
       await expect(page.getByText(label, { exact: true })).toBeVisible()
     }
-    await expect(page.getByText('฿31,300', { exact: true })).toBeVisible()
-    await expect(page.getByText('฿2,845.45', { exact: true })).toBeVisible()
+    // The overview's ranges end on the day they are read: three seeded stays have arrived on the seed's day, five the day after.
+    for (const amount of [['฿31,300', '฿2,845.45'], ['฿49,600', '฿2,917.65']][daysSinceSeed(tenant)]!) await expect(page.getByText(amount, { exact: true })).toBeVisible()
     await expect(page.getByTestId('insights-rating-counts')).toHaveText(/^Ratings3\s*5 stars★★★★★2\s*Below 5 stars★★★★★$/)
     const ranges = (await page.getByRole('tablist', { name: 'Performance date range' }).boundingBox())!
     expect(ranges.x + ranges.width).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 16)
@@ -1906,7 +1911,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-metric-five_star')).toContainText('50%')
   await expect(page.getByTestId('insights-change')).toHaveText('“5-star cleanliness ratings” went down 50.0 points compared to the previous 30 days.')
   // Under four weeks a chart has a point a day: two rated days in each period, a line for each.
-  const today = localDateAt(new Date(), tenant.timezone)
+  const today = tenant.seedDay
   await open(page, `/dashboard/${tenant.slug}/insights/quality/cleanliness?${new URLSearchParams({ start_date: addLocalDays(today, -26), end_date: today })}`)
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
@@ -1943,9 +1948,10 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   const booked = page.getByTestId(`insights-offering-${tenant.products['cabin-01']!.id}`).getByText(/^Nights booked · /)
   expect((await booked.boundingBox())!.height).toBeLessThan(24)
   // From four weeks up a point is a week from Monday, the first cut to the range.
-  const points = (days: number) => days < 28 ? days : Array.from({ length: days }, (_, back) => addLocalDays(today, -back))
+  const points = (days: number, end = today) => days < 28 ? days : Array.from({ length: days }, (_, back) => addLocalDays(end, -back))
     .filter((date, back) => back === days - 1 || new Date(`${date}T00:00:00Z`).getUTCDay() === 1).length
-  await expect(page.getByTestId('insights-chart-days').getByRole('button')).toHaveCount(points(30))
+  // The page was opened without dates, so its thirty days end on the day it is read.
+  await expect(page.getByTestId('insights-chart-days').getByRole('button')).toHaveCount(points(30, addLocalDays(today, daysSinceSeed(tenant))))
   await expect(page.getByTestId('insights-period-legend').locator('> *')).toHaveCount(2)
   // Every range is the same chart: one line through every point of the period, dotted for the earlier one.
   for (const days of [7, 30, 365]) {
@@ -1963,7 +1969,7 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize({ ...EVIDENCE_PHONE, height: 980 })
   await page.emulateMedia({ colorScheme: 'light' })
-  const today = localDateAt(new Date(), tenant.timezone)
+  const today = tenant.seedDay
   const range = new URLSearchParams({ start_date: today, end_date: addLocalDays(today, 2) })
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${range}`)
 
@@ -2723,7 +2729,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
 
     const cabinInventory = opening.last.homes.find(row => row.home.product_id === cabin.id)
     if (!cabinInventory?.night_editor) throw new Error('The signed calendar did not authorize editing Cabin 64')
-    const cabinToday = localDateAt(new Date(), cabinInventory.home.timezone)
+    const cabinToday = tenant.seedDay
     const pastRange = { from: addLocalDays(cabinToday, -1), to: cabinToday }
     const readback = cabinInventory.night_editor.readback
     async function readPastNight() {
@@ -3037,7 +3043,7 @@ test('A host moves a guest to another free home from the reservation, and All Ho
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     const [from, to] = ['cabin-03', 'cabin-04'].map(key => tenant.products[key] ?? (() => { throw new Error(`The lodging fixture is missing ${key}`) })())
     // Two nights both homes have open, and the night after them open in Cabin 04, read from the calendar that draws them.
-    const start = addLocalDays(new Date().toISOString().slice(0, 10), 120)
+    const start = addLocalDays(tenant.seedDay, 120)
     const nights = async (home: { id: string }) => {
       const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: home.id, from: start, to: addLocalDays(start, 45) } })
       expect(response.status(), await response.text()).toBe(200)
@@ -3116,7 +3122,7 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   if (!home) throw new Error('The lodging fixture is missing a home past the first page')
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = tenant.seedDay
   const response = await page.request.get('/api/dashboard/bookings/calendar', { params: {
     org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: home.id, from: today, to: addLocalDays(today, 45),
   } })
@@ -3152,7 +3158,7 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   page.on('request', countRead)
   await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
   const nights = page.locator('#dashboard-panel-stay-nights')
-  const title = formatCalendarRange(night.date, night.date, 'en', localDateAt(new Date(), calendar.homes[0]!.home.timezone))
+  const title = formatCalendarRange(night.date, night.date, 'en', tenant.seedDay)
   await expect(nights.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect.poll(() => nightReads.map(url => url.searchParams.get('concern'))).toEqual([null, 'price', 'minimum'])
   page.off('request', countRead)
@@ -3203,14 +3209,14 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     return homeCalendarSelectionSchema.parse(await response.json()).homes
   }
   // A night both homes leave open, after today in both homes' timezones.
-  const first = (await read({ from: addLocalDays(new Date().toISOString().slice(0, 10), 2), to: addLocalDays(new Date().toISOString().slice(0, 10), 40) }))
+  const first = (await read({ from: addLocalDays(tenant.seedDay, 2), to: addLocalDays(tenant.seedDay, 40) }))
   const night = first[0]!.nights.find(candidate => first.every(row => row.nights.find(other => other.date === candidate.date && !other.booking_id && other.available && other.source !== 'host')))
   if (!night) throw new Error('The lodging fixture has no night open at both homes')
   const window = { from: night.date, to: addLocalDays(night.date, 1) }
   const before = (await read(window)).map(row => ({ id: row.home.product_id, night: row.nights[0]! }))
   const digits = first[0]!.currency_fraction_digits
   const price = 210
-  const today = localDateAt(new Date(), first[0]!.home.timezone)
+  const today = tenant.seedDay
   const selectedTitle = formatCalendarRange(night.date, night.date, 'en', today)
   const edited = async () => Object.fromEntries((await read(window)).map(row => [row.home.product_id, { price_minor: row.nights[0]!.price_minor, min_stay_arrival: row.nights[0]!.min_stay_arrival, source: row.nights[0]!.source }]))
   try {
@@ -4174,7 +4180,7 @@ test.describe('dashboard pane hierarchy', () => {
       created.version = stored.version
       // From a conversation: its quick replies, Manage, an edit and Save return to that conversation's Manage list; Back steps to the quick replies,
       // then to the conversation.
-      const today = localDateAt(new Date(), tenant.timezone)
+      const today = tenant.seedDay
       const inventory = await page.request.get('/api/dashboard/bookings/calendar', { params: {
         org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-01']!.id]), from: today, to: addLocalDays(today, 30),
       } })
@@ -4434,7 +4440,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(departure.getByRole('checkbox', { name: 'Saturday', exact: true })).toBeChecked()
       await captureWholePage(page, testInfo.outputPath('calendar-restricted-weekdays-375.png'))
 
-      const ahead = addLocalDays(localDateAt(new Date(), tenant.timezone), 180)
+      const ahead = addLocalDays(tenant.seedDay, 180)
       const sunday = addLocalDays(ahead, (7 - new Date(ahead).getUTCDay()) % 7)
       await open(page, `/dashboard/${tenant.slug}/calendar/nights/arrival?${new URLSearchParams({
         product_ids: JSON.stringify([home.id]), product_id: home.id, view: 'homes',
@@ -4853,7 +4859,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await dismissPreviewToolbar(page)
   await page.setViewportSize({ width: 375, height: 812 })
-  const today = localDateAt(new Date(), tenant.timezone)
+  const today = tenant.seedDay
   const bookingsResponse = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-05']!.id]), from: addLocalDays(today, -1), to: addLocalDays(today, 10) } })
   expect(bookingsResponse.status()).toBe(200)
   const { bookings } = homeCalendarWindowSchema.parse(await bookingsResponse.json())

@@ -75,8 +75,10 @@ function textOf(content: Fragment): string {
  * Plain text with variables, as Airbnb's quick reply editor: the variables are chips inside the text, and `insert` puts one at the caret.
  * TipTap with a paragraph a line and one inline node, no marks and no Markdown. An Expo DOM component: the page on web and a web view on iOS and Android run this one editor.
  */
-export default function TokenText({ label, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, insert, onChange, onFocusChange, onFailure, fontCss }: {
+export default function TokenText({ label, canvas, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, insert, onChange, onFocusChange, onFailure, fontCss }: {
   label: string
+  /** Part of a writing canvas: drawn without a frame, as RichText's. */
+  canvas?: boolean
   required: boolean
   describedBy?: string
   invalid: boolean
@@ -222,11 +224,11 @@ export default function TokenText({ label, invalid, required, describedBy, value
 
   return <div style={{ color: ink.text, fontFamily: dashboardFontFamily }}>
     <style>{`${fontCss ?? ''}
-      .token-text .ProseMirror { outline: none; min-height: 128px; padding: 11px 12px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
+      .token-text .ProseMirror { outline: none; min-height: 128px; padding: ${canvas ? '0' : '11px 12px'}; font-size: 16px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
       .token-text .ProseMirror p { margin: 0; min-height: 1.5em; }
       .token-text .ProseMirror .variable { display: inline-block; padding: 0 8px; margin: 0 1px; border-radius: 999px; background: ${ink.muted}; color: ${ink.text}; font-weight: 500; line-height: 1.4; user-select: none; }
       .token-text .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: ${ink.secondary}; float: left; height: 0; pointer-events: none; }
     `}</style>
-    <div ref={element} className="token-text" style={{ border: `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: ink.card }} />
+    <div ref={element} className="token-text" style={{ border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card }} />
   </div>
 }

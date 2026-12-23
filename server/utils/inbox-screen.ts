@@ -159,8 +159,8 @@ const styles: DashboardLayout['styles'] = {
     card: { fill_width: true, align: 'stretch', gap: 4, padding_x: 20, padding_y: 16, radius: 12, border_width: 1, border_color: 'border' },
     cards: { fill_width: true, align: 'stretch', gap: p.gap },
     preview_line: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, max_lines: 1 },
+    about_page: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20 },
     coverage: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
-    scheduledCoverage: { foreground: 'success_accent', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
     create: { background: 'text', height: 56, padding_x: 24, gap: 8, justify: 'center', align: 'center', radius: 28, shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } },
     createIcon: { width: 18, height: 18, foreground: 'background' }, createLabel: { foreground: 'background', font_family: 'Poppins', font_weight: 600, font_size: 16, line_height: 24 },
   }
@@ -376,8 +376,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   const card = (template: typeof templates[number]): Node => {
     const id = 'quick-reply-schedule:' + template.id
     const count = t(`schedule_${scope}_scope_count`, { count: template.schedule?.product_ids.length ?? offered }) + ' · '
-    const schedule: Node | null = template.schedule
-      ? { ...label(id, count, 'coverage'), children: [label(id + ':when', t('scheduled') + ' · ' + messageScheduleLabel(template.schedule, organization.vertical, locale), 'scheduledCoverage')] }
+    const schedule: Node | null = template.schedule ? label(id, count + t('scheduled') + ' · ' + messageScheduleLabel(template.schedule, organization.vertical, locale), 'coverage')
       : offered ? label(id, count + t('quick_reply_not_scheduled'), 'coverage') : null
     return { ...group('column', 'quick-reply:' + template.id, 'card', [
       label('quick-reply-name:' + template.id, template.title, 'title'),
@@ -393,7 +392,8 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
       draft === null ? label('quick-reply-unavailable:' + template.id, t('quick_reply_variables_unavailable'), 'detail') : label('quick-reply-body:' + template.id, draft),
     ]), role: 'listitem', ...draft === null ? {} : { action: { ...link(conversationPath(slug, conversationId!, mailbox), 'conversation'), draft, replace: true } } }
   }
-  const body: Node[] = [{ ...group('column', 'quick-replies-list', conversationId ? 'list' : 'cards', templates.map(conversationId ? choice : card)), role: 'list' }]
+  // What the page is for, as Airbnb's; a business with nothing to book has no schedule to speak of.
+  const body: Node[] = [...!conversationId && offered ? [label('quick-replies-about', t('customize_and_schedule_replies'), 'about_page')] : [], { ...group('column', 'quick-replies-list', conversationId ? 'list' : 'cards', templates.map(conversationId ? choice : card)), role: 'list' }]
   if (!templates.length) body.push(group('column', 'quick-replies-empty', 'center', [
     { kind: 'image', id: 'quick-replies-empty-image', style: 'empty', url: '/images/empty-states/messages.webp' },
     label('quick-replies-empty-title', t('no_quick_replies_yet'), 'bold'),
@@ -511,8 +511,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId)) + '?' + new URLSearchParams({ org: slug })
   // It returns to the list it was opened from: under Messaging settings, or the conversation's Manage list.
   const returnTo = quickRepliesLink(slug, under ? { ...under, manage: true } : { inbox: inboxScreenFilters(new URLSearchParams(fromSettings)) }).to
-  const remove = text('delete_quick_reply')
-  const title = text(creating ? 'new_quick_reply' : 'edit_quick_reply')
+  const remove = text('delete_template')
+  const title = text(creating ? 'new_quick_reply' : 'edit_template')
   const field = (key: string, label: string, kind: CatalogField['kind'], value: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value, kind, optional: false, ...extra })
   const vertical = organization.vertical
   const lodging = vertical === 'lodging'
@@ -520,8 +520,9 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const variableKeys = GUEST_MESSAGE_VARIABLES.filter(key => vertical === 'agency' ? key === 'guest_first_name' || key === 'guest_name'
     : key === 'nights' ? lodging : key === 'attorney_name' ? vertical === 'service' : key === 'party_size' ? vertical === 'restaurant' : true)
   const writing = [
-    field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100 }),
-    field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000, rows: 7,
+    // The message is written as it reads: its name as the heading, then its text.
+    field('title', text('name'), 'text', template?.title ?? '', { canvas: 'heading', placeholder: text('name'), trim: true, max_length: 100 }),
+    field('body', text('message'), 'textarea', template?.body ?? '', { canvas: 'body', placeholder: text('message'), trim: true, max_length: 5000, rows: 7,
       insertions: { choices: variableKeys.map(key => ({ label: text(variableLabels[key]), value: '{{' + key + '}}' })), add_label: text('add_details'), close_label: text('close'), unavailable: text('editor_unavailable') } }),
   ]
   const common: CatalogScreenDocument = {
@@ -595,7 +596,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     ] }
   return finishCatalogDocument(event, { ...form, fields, steps: [
     { id: 'edit', title, progress: '', next_label: text('next'), fields: writing.map(item => item.key) },
-    { id: 'review', title: text('review_quick_reply'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
+    { id: 'review', title: text('review_template'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
       review: { edit_label: text('edit'), apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close'), rows: [
         { id: 'template', label: text('quick_reply'), step: 'edit', value: { field: 'title' } },
         // Which homes and channels a reply is for is part of its schedule: without one it is for all of them.

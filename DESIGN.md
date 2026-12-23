@@ -303,8 +303,8 @@ Themes own nothing. A theme renders what these hold and adds no route, editor,
 writer or authorization.
 
 Quick replies use the message-template operations. One list holds them all, and
-one editor edits a reply in two steps: Edit quick reply holds its name and text,
-Review quick reply holds what it is for, its booking channels and when it is sent,
+one editor edits a reply in two steps: Edit template holds its name and text,
+Review template holds what it is for, its booking channels and when it is sent,
 each with Edit. It serves every
 vertical; managers create, change and delete them. Every confirmed stay also gets its home's check-in instructions from the
 server, with no template. The outbox holds automatic delivery snapshots for

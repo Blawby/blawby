@@ -342,14 +342,14 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
   </View>
 }
 
-/** The text with its variables and, under it, the button that lists the variables to add. */
-function TokenField({ insertions, chrome, ...editor }: Omit<React.ComponentProps<typeof TokenText>, 'variables' | 'insert'> & { insertions: NonNullable<CatalogField['insertions']>; chrome: CatalogInk }) {
-  const [open, setOpen] = useState(false)
+/** The text with its variables and the list of the variables to add, opened from the button under it or, on a writing canvas, from the form's footer. */
+function TokenField({ insertions, chrome, open, setOpen, ...editor }: Omit<React.ComponentProps<typeof TokenText>, 'variables' | 'insert'> & {
+  insertions: NonNullable<CatalogField['insertions']>; chrome: CatalogInk; open: boolean; setOpen(open: boolean): void }) {
   const [insert, setInsert] = useState<React.ComponentProps<typeof TokenText>['insert']>()
   const { value, maxLength, editable } = editor
   return <View style={{ gap: 12 }}>
     <TokenText {...editor} variables={insertions.choices} insert={insert} />
-    <OutlineButton ink={chrome} icon={Plus} label={insertions.add_label} disabled={!editable} onPress={() => setOpen(true)} />
+    {editor.canvas ? null : <OutlineButton ink={chrome} icon={Plus} label={insertions.add_label} disabled={!editable} onPress={() => setOpen(true)} />}
     <DocumentSheet visible={open} sheet={{ id: 'token-choices', accessibility_label: insertions.add_label, close_label: insertions.close_label, compact_below: 768, max_width: 560, corner_radius: 20 }}
       colors={{ background: chrome.background, foreground: chrome.text, scrim: chrome.scrim }} busy={false} dismiss={() => setOpen(false)}>
       {() => <View style={{ width: '100%', padding: 24, gap: 12 }}>
@@ -447,6 +447,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, true>>({})
+  const [addingTo, setAddingTo] = useState<string>()
   function editorFailed(key: string, cause: unknown) {
     void host.reportError(cause, 'Rich text editor')
     setBroken(current => ({ ...current, [key]: true }))
@@ -929,6 +930,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     if (value.count) return value.count.replace('{count}', String(chosen.length))
     return doc.fields.find(field => field.key === value.field)?.choices?.filter(choice => chosen.includes(choice.value)).map(choice => choice.label).join(', ') || value.empty || ''
   }
+  const canvasTokens = review ? undefined : fields.find(field => field.insertions && field.canvas === 'body' && !(field.key in broken))
   const trackFocus = (key: string, active: boolean) => setFocused(current => active ? key : current === key ? undefined : current)
   const renderField = (field: CatalogField) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}>
     {drawField(field)}
@@ -979,7 +981,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.kind === 'number' || field.pair || field.canvas || field.joined || field.boxed || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - length}/{limit} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
+      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor compact={Boolean(canvasTokens)} previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)}
           disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />
@@ -1004,7 +1006,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         // Variables are chips inside the text, stored as their tokens (as Airbnb's quick reply editor); the limit is the stored text's, checked with the form.
         : field.insertions ? field.key in broken ? null : <EditorBoundary failed={cause => editorFailed(field.key, cause)}>
           <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-            <TokenField insertions={field.insertions} chrome={ink} onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
+            <TokenField insertions={field.insertions} chrome={ink} canvas={field.canvas === 'body'} open={addingTo === field.key} setOpen={open => setAddingTo(open ? field.key : undefined)} onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
               placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} maxLength={field.max_length}
               ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card, disabled: ink.disabled }}
               echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
@@ -1124,16 +1126,17 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     {!introduction && toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
     <GroupedFields fields={introduction || review ? [] : fields} ink={ink} render={renderField} />
-    {review ? <View>{review.rows.map(row => {
+    {review ? <View style={{ gap: 16 }}>{review.rows.map(row => {
       const sheetFields = fields.filter(field => row.sheet?.fields.includes(field.key))
-      return <View key={row.id} testID={`review-${row.id}`} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 20, borderBottomWidth: 1, borderColor: ink.border }}>
+      return <View key={row.id} testID={`review-${row.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, borderWidth: 1, borderRadius: 12, borderColor: ink.border }}>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{row.label}</Text>
-          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{answer(row)}</Text>
+          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{row.label}</Text>
+          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{answer(row)}</Text>
         </View>
-        {row.fixed && holds(row.fixed.when) ? null : <Pressable accessibilityRole="button" accessibilityLabel={`${review.edit_label}, ${row.label}`} disabled={busy} hitSlop={12}
+        {row.fixed && holds(row.fixed.when) ? null : <Pressable accessibilityRole="button" accessibilityLabel={`${review.edit_label}, ${row.label}`} disabled={busy} hitSlop={6}
+          style={{ borderRadius: 8, paddingHorizontal: 24, paddingVertical: 6, backgroundColor: ink.muted }}
           onPress={() => { setFailure(''); if (row.step) setStepId(row.step); else setSheetDraft({ row: row.id, draft, lists }) }}>
-          <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const, textDecorationLine: 'underline' }}>{review.edit_label}</Text></Pressable>}
+          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{review.edit_label}</Text></Pressable>}
         {row.sheet ? <DocumentSheet visible={sheetDraft?.row === row.id} sheet={{ id: `review-sheet-${row.id}`, accessibility_label: row.sheet.title, close_label: review.close_label,
           compact_below: 768, max_width: 560, corner_radius: 20 }} colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }}
           busy={busy} dismiss={cancelFieldSheet} footer={() => <View style={{ paddingHorizontal: 24 }}>
@@ -1179,6 +1182,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
     save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={!introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>
+      {canvasTokens ? <Pressable accessibilityRole="button" accessibilityLabel={canvasTokens.insertions!.add_label} disabled={busy} onPress={() => setAddingTo(canvasTokens.key)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
+        <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Plus size={18} color={ink.text} /></View>
+        <View style={{ borderRadius: 999, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: ink.muted }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{canvasTokens.insertions!.add_label}</Text></View>
+      </Pressable> : null}
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={catalogExitIsEmpty(commit.exit.empty, { ...draft, ...lists }) ? commit.exit.empty?.label ?? commit.exit.label : commit.exit.label} onPress={() => void save(true)} /> : null}

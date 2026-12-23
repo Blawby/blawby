@@ -8,7 +8,8 @@ import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
 import { dialogSurface, Modal } from '../Dialog'
-import { OutlineButton, SelectField } from '../FormControls'
+import { IconButton, OutlineButton, SelectField } from '../FormControls'
+import { Menu } from '../Glyphs'
 import { Chip, ChipRow } from '../Chips'
 import { DocumentSheet } from '../DocumentSheet'
 import { EmptyPanel } from '../catalog/Chrome'
@@ -338,19 +339,14 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   return <View style={[styles.row, { alignItems: 'flex-start' }]} testID={`insights-${url.pathname.split('/').slice(-2).join('-')}`}>
     {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /></View> : null}
     <View style={[styles.column, { flex: 1, minWidth: 0 }]}>
-      {/* On a phone Performance and Insights pages share one line drawn as a segmented control. Performance is a link back to the overview; Insights pages,
-        drawn as the chosen one because the host is on one, is a button that opens or closes their list. Wider, the list is beside the page. */}
-      {!wide && data.index ? <View style={{ flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: colors.muted }}>
-        <Pressable accessibilityRole="link" onPress={() => void back()} style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center' }}>
-          <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{data.labels.performance}</Text></Pressable>
-        <Pressable accessibilityRole="button" aria-expanded={listOpen} accessibilityState={{ expanded: listOpen }} onPress={() => setListOpen(!listOpen)}
-          style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card,
-            shadowColor: colors.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 }}>
-          <Text numberOfLines={1} style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{data.labels.pages}</Text></Pressable>
+      {/* The page's title is in the header bar. On a phone the glyph opens the page list; wider, the list is beside the page. */}
+      <View style={styles.row}>
+        <Pressable accessibilityRole="link" onPress={() => void back()}>
+          <Text style={{ color: colors.text, fontSize: 14, textDecorationLine: 'underline' }}>{data.labels.performance}</Text>
+        </Pressable>
+        {!wide && data.index ? <IconButton icon={Menu} label={data.labels.pages} expanded={listOpen} onPress={() => setListOpen(!listOpen)} ink={colors} /> : null}
       </View>
-        : <View style={styles.row}><Link colors={colors} label={data.labels.performance} onPress={() => void back()} /></View>}
       {listOpen && data.index ? <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /> : null}
-      {wide ? <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text> : null}
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <ChipRow>
         {data.filters.offering ? <Link pill colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
@@ -544,7 +540,6 @@ const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 48, maxWidth: 1100, width: '100%', alignSelf: 'center' },
   column: { gap: 16 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' },
-  title: { fontSize: 28, ...strongText },
   section: { marginBottom: 12 },
   sectionTitle: { fontSize: 17, ...strongText, paddingVertical: 8 },
   figure: { minWidth: 120, gap: 4 },

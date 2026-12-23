@@ -494,10 +494,11 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
   }
   const compare = context.compare ?? 'previous_period'
   const priorDates = previousDates(range)
+  // The two periods name their years only when they are not all in one.
+  const years = range.previousStartDate.slice(0, 4) !== range.endDate.slice(0, 4)
   const priorIndex = new Map(priorDates.map((date, index) => [date, index]))
   const priorIndices = range.dates.map((date, index) => compare === 'last_year'
     ? priorIndex.get(date === range.startDate ? lastYearBoundary(date) : lastYear(date)) ?? -1 : index)
-  const currentPeriodLabel = periodLabel(range.startDate, range.endDate, locale)
   // A page is there only for a business that books what it reads; the refusal names what this one books and its pages.
   const booksWords = booked.length ? `books ${booked.join(', ')}` : 'books nothing yet'
   if (!pageShown(definition, booked, takesOrders)) throw new HTTPError({ statusCode: 404, message: `${definition.id} reads ${definition.kinds?.join(', ')}; this business ${booksWords}. Its pages: ${INSIGHTS_PAGES.filter(page => pageShown(page, booked, takesOrders)).map(page => page.id).join(', ')}`, data: { code: 'INSIGHTS_PAGE_NOT_FOUND', field: 'page' } })
@@ -556,10 +557,10 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
     })),
     series: {
       dates: range.dates.map(date => ({ date, label: shortDate(date, locale) })),
-      current_period_label: currentPeriodLabel,
+      current_period_label: periodLabel(range.startDate, range.endDate, locale),
       ...(prior || read.metrics.some(metric => metric.previous) ? { previous_date_labels: priorIndices.map(index => priorDates[index] ? shortDate(priorDates[index], locale) : ''), period_labels: [
-        currentPeriodLabel,
-        periodLabel(range.previousStartDate, range.previousEndDate, locale),
+        periodLabel(range.startDate, range.endDate, locale, years),
+        periodLabel(range.previousStartDate, range.previousEndDate, locale, years),
       ] } : {}),
       charts: Object.fromEntries(read.metrics.filter(metric => metric.daily).map(metric => {
         const historical = prior?.metrics.find(candidate => candidate.key === metric.key)
@@ -578,8 +579,8 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
 }
 
 /** A number's chart: five ticks from zero to a round top, the unit written on the bottom and top tick only, and each day as its bar reads. */
-function periodLabel(start: string, end: string, locale: string) {
-  const show = (date: string) => formatCalendarDate(date, locale, { month: 'short', day: 'numeric', year: 'numeric' })
+function periodLabel(start: string, end: string, locale: string, year = false) {
+  const show = (date: string) => year ? formatCalendarDate(date, locale, { month: 'short', day: 'numeric', year: 'numeric' }) : shortDate(date, locale)
   return start === end ? show(start) : `${show(start)} – ${show(end)}`
 }
 

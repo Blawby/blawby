@@ -417,11 +417,11 @@ const AIRBNB_LABELS = {
   connect_another: 'cms.connect_another_airbnb_account', account: 'cms.account', accounts: 'cms.accounts', linked: 'cms.value_1_linked', select_all: 'cms.select_all',
   select_none: 'cms.select_none', status_syncing: 'cms.syncing', status_not_syncing: 'cms.not_syncing', status_waiting: 'cms.waiting_to_sync', status_attention: 'cms.needs_attention', backup: 'cms.looks_like_a_backup_listing', selected_count: 'cms.value_1_of_value_2_selected', disconnect: 'cms.disconnect', retry_disconnecting: 'cms.retry_disconnecting', airbnb: 'cms.airbnb', missing_title: 'cms.missing_from_airbnb',
   missing_detail: 'cms.airbnb_no_longer_lists_these_homes_on_this_account_stopping_airbnb_sync', stop_sync: 'cms.stop_airbnb_sync', checked_lead: 'cms.checked_listings_keep_their_calendar_prices_and_guest_messages_in_sync_with',
-  empty: 'cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your', add_details: 'cms.add_details', sync_full_calendar: 'cms_semantics.sync_full_calendar', draft: 'cms.draft', done: 'cms.done',
+  empty: 'cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your', add_details: 'cms.add_details', draft: 'cms.draft', done: 'cms.done',
   cancel: 'cms.cancel', retry: 'cms.retry', details_intro: 'cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved', location: 'cms.location', contact: 'cms.contact', team: 'cms.team',
   syncing_count: 'cms.value_1_of_value_2_syncing', updating: 'cms.updating_value_1', needs_attention: 'cms.needs_attention_value_1', sync_items: 'cms_metadata.integrations.sync_items',
   read_connection: 'cms.the_airbnb_connection_could_not_be_read', read_progress: 'cms.the_sync_progress_could_not_be_read', read_details: 'cms.the_listing_details_could_not_be_read',
-  start_change: 'cms.the_change_could_not_be_started', send_calendar: 'cms.the_calendar_could_not_be_sent', disconnect_failed: 'cms.airbnb_could_not_be_disconnected', stop_items: 'cms_metadata.integrations.stop_syncing_items',
+  start_change: 'cms.the_change_could_not_be_started', disconnect_failed: 'cms.airbnb_could_not_be_disconnected', stop_items: 'cms_metadata.integrations.stop_syncing_items',
   update_items: 'cms_metadata.integrations.update_items', reviews_imported: 'cms.airbnb_reviews_imported',
   reviews_updated: 'cms.airbnb_reviews_updated', reviews_failed: 'cms.airbnb_reviews_failed',
 } as const

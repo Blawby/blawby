@@ -2136,6 +2136,12 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
         ? stayHomesFrom(rows[0]!, rows[1]!, calendarHome) : homesWithPhotosFrom(rows, calendarHome)
       const fields = STAY_CALENDAR_HOME_FIELDS.filter(field => input.stays !== false || field !== 'photos')
       const nights = homeNightsFrom(listed, nightData, input.from, input.to, input.explainMinimumGaps) as StayNight[][]
+      listed.forEach((home, index) => {
+        const window = home.calendar_rules?.max_days_notice ?? -1
+        if (window === -1) return
+        const withinWindow = stayAvailabilityWindow(window, homeToday(home.timezone))
+        for (const night of nights[index]!) if (!withinWindow(night.date)) night.available = false
+      })
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
       const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
@@ -2859,6 +2865,8 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
   return sections.booking || sections.cancellation || sections.non_refundable || sections.availability || sections.discounts || sections.listing ? sections : null
 }
 
+export const AIRBNB_CLOSED_WINDOW_MESSAGE = 'Choose an availability window before syncing with Airbnb. To close specific dates, block them in the calendar.'
+
 type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option' | 'calendar_rules'>
 
 /**
@@ -2870,6 +2878,9 @@ type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' |
  * Airbnb with the nightly calendar.
  */
 function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['details'], sections: AirbnbSettingSections, locale: string): { booking: Record<string, unknown> } | { refusal: string; field: string } {
+  if (sections.listing && home.calendar_rules?.max_days_notice === 0) {
+    return { refusal: AIRBNB_CLOSED_WINDOW_MESSAGE, field: 'calendar_rules.max_days_notice' }
+  }
   if (sections.discounts) {
     for (const rule of home.calendar_rules?.pricing_rules ?? []) {
       if (rule.rule_type === 'STAYED_AT_LEAST_X_DAYS') continue
@@ -5273,14 +5284,18 @@ export interface PublicStayCalendar {
   nights: PublicStayNight[]
 }
 
+function stayAvailabilityWindow(window: number, today: string) {
+  const last = window > 0 ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
+  return (day: string) => window !== 0 && (last === null || day <= last)
+}
+
 /** The listing's effective direct limits, shared by the calendar and quote. */
 function directStayLimits(home: StayHomeCore, now: Date, today: string, results: D1Result[]) {
   const rules = home.calendar_rules
   const review = home.confirmation_mode === 'review'
   const hours = rules?.booking_lead_time ?? 0
   const window = rules?.max_days_notice ?? -1
-  const lastAvailableNight = window > 0 && !(review && rules?.allow_rtb_beyond_max_days_notice) ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
-  const withinWindow = (day: string) => window !== 0 && (lastAvailableNight === null || day <= lastAvailableNight)
+  const withinWindow = stayAvailabilityWindow(window > 0 && review && rules?.allow_rtb_beyond_max_days_notice ? -1 : window, today)
   const maximum = rules?.default_max_nights ?? null
   const longerRequests = maximum !== null && maximum >= LONG_TERM_STAY_NIGHTS && rules?.allow_rtb_above_max_nights === true
   const buffer = rules?.turnover_days ?? 0

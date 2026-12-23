@@ -145,6 +145,25 @@ async function createStayHome(page: Page, baseURL: string, options: { selectDiff
 }
 
 
+test('selected nights show the booking window without turning it into a manual block', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(120_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization in isolated local D1')
+  const { slug, productId } = await createStayHome(page, baseURL!)
+  const editor = `/dashboard/${slug}/products/${productId}/availability`
+  await page.goto(`${editor}/availability-window`)
+  await page.getByRole('radio', { name: 'Dates unavailable by default', exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === editor)
+  const date = localDay(2)
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&date=${date}`)
+  await page.getByTestId(`night-${productId}-${date}`).click()
+  await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+  const availability = page.locator('#dashboard-panel-stay-nights').getByTestId('catalog-availability')
+  await expect(availability).toContainText('Unavailable')
+  await expect(availability.getByRole('switch')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('calendar-unavailable-booking-window.png'), animations: 'disabled' })
+})
+
 test('a home saves its booking method and each request exception at 375 px', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')

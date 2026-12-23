@@ -84,7 +84,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
   </View>
   // A footnote is the card above's small print, its link underlined at the end, as Airbnb's Learn more.
-  if (row.footnote) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginTop: card ? -8 : 0, marginBottom: 16 }}>
+  if (row.footnote) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginTop: card ? -8 : 12, marginBottom: 16 }}>
     <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.label}</Text>
     {row.value && row.external_url ? <Pressable testID={`catalog-${row.id}`} {...link(row.external_url, () => press(row))}>
       <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.value}</Text></Pressable> : null}

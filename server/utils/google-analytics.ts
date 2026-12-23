@@ -172,39 +172,6 @@ export async function runGa4Report(accessToken: string, property_id: string, inp
   }
 }
 
-export interface Ga4RealtimeReportInput {
-  dimensions: string[]
-  metrics: string[]
-  filters: Ga4Filter[]
-  minuteRanges?: Array<{ startMinutesAgo?: number; endMinutesAgo?: number; name?: string }>
-  limit: number
-}
-
-/** Reads live GA4 activity from the last 30 minutes via `properties.runRealtimeReport`. */
-export async function runGa4RealtimeReport(accessToken: string, property_id: string, input: Ga4RealtimeReportInput) {
-  if (!/^\d+$/u.test(property_id)) throw new Error(`GA4 property id must be numeric: ${property_id}`)
-  const dimensionFilter = buildGa4DimensionFilter(input.filters)
-  const response = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${property_id}:runRealtimeReport`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'content-type': 'application/json' },
-    body: JSON.stringify({
-      dimensions: input.dimensions.map(name => ({ name })),
-      metrics: input.metrics.map(name => ({ name })),
-      ...(dimensionFilter ? { dimensionFilter } : {}),
-      ...(input.minuteRanges?.length ? { minuteRanges: input.minuteRanges } : {}),
-      limit: input.limit,
-      returnPropertyQuota: true,
-    }),
-  })
-  if (!response.ok) throw new Error(`Google Analytics realtime report failed (${response.status}): ${(await response.text()).slice(0, 300)}`)
-  const data = await response.json() as RawGa4ReportResponse
-  return {
-    rows: parseGa4Rows(property_id, data),
-    rowCount: data.rowCount ?? (data.rows?.length ?? 0),
-    propertyQuota: data.propertyQuota ?? null,
-  }
-}
-
 /** Reads the connected GA4 property's metadata, web data streams, key events and Google Ads links. */
 export async function getGa4PropertyConfig(accessToken: string, property_id: string) {
   if (!/^\d+$/u.test(property_id)) throw new Error(`GA4 property id must be numeric: ${property_id}`)

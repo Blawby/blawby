@@ -94,7 +94,7 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
     { cabin: '30', arrival: 14, nights: 4, guest: 'Nina Cruz' },
     { cabin: '34', arrival: 13, nights: 2, guest: 'Suki Han' },
     { cabin: '38', arrival: 1, nights: 4, guest: 'Jo Santos' },
-    { cabin: '42', arrival: 3, nights: 3, guest: 'Arun Patel' },
+    { cabin: '42', arrival: 3, nights: 3, guest: 'Arun Patel', email: 'arun-patel@playwright.example' },
     { cabin: '46', arrival: 23, nights: 4, guest: 'Amira Noor' },
     { cabin: '50', arrival: 11, nights: 6, guest: 'Nico Gray' },
     { cabin: '53', arrival: 15, nights: 2, guest: 'Eli Brooks' },

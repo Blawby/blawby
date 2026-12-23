@@ -3,7 +3,7 @@ import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardL
 import { HTTPError } from 'nitro'
 import { placesPresenceSql } from '~/server/domain/places'
 import { stayHomeMemberScope } from '~/server/domain/stays'
-import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { roleMatchesSql, rolesAllowing, workspaceCalendarRoles } from '~/utils/organization-access'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { calendarPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -33,7 +33,7 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
   const places = placesPresenceSql('workspace.id', 'membership')
   const manages = roleMatchesSql('membership.role', rolesAllowing({ operations: ['update'] }))
-  const opens = roleMatchesSql('membership.role', [...rolesAllowing({ operations: ['update'] }), ...rolesAllowing({ operations: ['assigned'] }), ...rolesAllowing({ operations: ['listing_calendar'] })])
+  const opens = roleMatchesSql('membership.role', workspaceCalendarRoles)
   const catalog = roleMatchesSql('membership.role', [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })])
   const hasHomes = `EXISTS (SELECT 1 FROM product_stay_configs home WHERE home.organization_id = workspace.id
     AND (${manages} OR ${stayHomeMemberScope('home', 'membership.id', 'membership.role')}))`

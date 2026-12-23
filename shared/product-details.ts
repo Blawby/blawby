@@ -168,17 +168,17 @@ const DEFAULT_LIST_MAX_ITEMS = 100
 export function productDetailsSchema(kind?: ProductKind, localizableOnly = false, clearable = false): Record<string, unknown> {
   const fields = kind ? productDetailFields(kind) : allProductDetailFields()
   return { type: 'object', additionalProperties: false, properties: Object.fromEntries(fields.filter(field => !localizableOnly || field.localizable).map(field => {
-    if (field.value_type === 'boolean') return [field.key, { type: clearable ? ['boolean', 'null'] : 'boolean', description: field.description }]
+    if (field.value_type === 'boolean') return [field.key, { type: clearable ? ['boolean', 'null'] : 'boolean' }]
     const multiline = field.value_type === 'multi_line_text'
     const text = { type: 'string', minLength: 1,
       maxLength: field.validations.max_length ?? (multiline ? DEFAULT_MULTILINE_MAX_LENGTH : DEFAULT_TEXT_MAX_LENGTH),
       pattern: multiline ? '^[\\s\\S]*\\S[\\s\\S]*$' : '^(?=[\\s\\S]*\\S)[^\\r\\n]*$',
       ...(field.validations.choices ? { enum: field.validations.choices } : {}),
     }
-    const value = { ...(field.value_type === 'list.single_line_text'
+    const value = field.value_type === 'list.single_line_text'
       ? { type: 'array', maxItems: field.validations.max_items ?? DEFAULT_LIST_MAX_ITEMS, uniqueItems: true, items: text }
-      : text), description: field.description }
-    return [field.key, clearable ? { anyOf: [value, { type: 'null' }], description: field.description } : value]
+      : text
+    return [field.key, clearable ? { anyOf: [value, { type: 'null' }] } : value]
   })) }
 }
 

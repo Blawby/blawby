@@ -31,7 +31,7 @@ async function resolveMetaAdsCredentials(ctx: McpExecutorContext) {
 export const META_ADS_TOOLS: McpToolDefinition[] = [
   organizationTool({
     name: 'list_meta_ads_campaigns',
-    description: 'List up to 100 campaigns in the connected Meta Ad Account, with status, objective, and daily budget.',
+    description: 'List up to 100 Meta campaigns with status, objective and daily budget.',
     domain: 'meta_ads',
     minimumRole: 'admin',
     inputSchema: {},
@@ -60,7 +60,7 @@ export const META_ADS_TOOLS: McpToolDefinition[] = [
 
   organizationTool({
     name: 'query_meta_ads_report',
-    description: 'Query Meta Ads performance summary (spend, impressions, reach, clicks, conversions) for a given date range.',
+    description: 'Read Meta Ads spend, impressions, reach, clicks and conversions for a date range.',
     domain: 'meta_ads',
     minimumRole: 'admin',
     inputSchema: {
@@ -86,7 +86,7 @@ export const META_ADS_TOOLS: McpToolDefinition[] = [
 
   organizationTool({
     name: 'create_meta_ads_campaign',
-    description: 'Create a new campaign in PAUSED status in the connected Meta Ad Account.',
+    description: 'Create a paused campaign in the connected Meta ad account.',
     domain: 'meta_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
@@ -107,7 +107,7 @@ export const META_ADS_TOOLS: McpToolDefinition[] = [
 
   organizationTool({
     name: 'update_meta_ads_campaign',
-    description: 'Update the status or daily budget of an existing Meta Ads campaign.',
+    description: 'Change a Meta campaign’s status or daily budget.',
     domain: 'meta_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',

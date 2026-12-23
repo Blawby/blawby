@@ -35,6 +35,7 @@ import { activateOnboardingDraft, saveOnboardingDraft } from '~/server/utils/onb
 import { mcpProtocolError, MCP_ERROR } from '~/server/utils/mcp-protocol'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { fromJsonSchema, type JsonSchemaType } from '@modelcontextprotocol/server'
+import { whyRefused } from '~/server/utils/mcp-listing'
 import { paginateMcpCollection } from '~/server/utils/mcp-pagination'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
@@ -109,6 +110,13 @@ export function getMcpTool(name: string) {
   return MCP_TOOLS.find((tool) => tool.name === name) ?? null
 }
 
+const validators = new WeakMap<object, ReturnType<typeof fromJsonSchema>>()
+// Whether one part of a call fits its part of the tool's schema, to say where a refused call went wrong.
+async function fits(value: unknown, schema: Record<string, unknown>, root: Record<string, unknown>) {
+  if (!validators.has(schema)) validators.set(schema, fromJsonSchema({ ...schema, $defs: root.$defs } as JsonSchemaType))
+  return !(await validators.get(schema)!['~standard'].validate(value)).issues
+}
+
 const inputSchemas = new Map(MCP_TOOLS.map(tool => [tool.name, fromJsonSchema<Record<string, unknown>>(tool.inputSchema as JsonSchemaType)]))
 
 // Workspace selection is a domain default. The SDK still validates every
@@ -120,7 +128,10 @@ export function mcpToolInputSchema(event: H3Event, tool: McpToolDefinition, user
     validate: async (value: unknown) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return schema['~standard'].validate(value)
       const args = await normalizeWorkspaceArguments(event, tool.name, tool.inputSchema, value as Record<string, unknown>, user)
-      return schema['~standard'].validate(args)
+      const result = await schema['~standard'].validate(args)
+      if (!result.issues) return result
+      const wrong = await whyRefused(args, tool.inputSchema, (part, schema) => fits(part, schema, tool.inputSchema))
+      return wrong.length ? { issues: [{ message: `${wrong.join('. ')}. Nothing was saved.` }] } : result
     },
   } }
 }

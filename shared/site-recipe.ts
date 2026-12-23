@@ -25,16 +25,16 @@ export const SITE_RECIPE_KEYS = Object.keys(SITE_RECIPE_OPTIONS) as SiteRecipeKe
 
 /** What MCP and the dashboard say each choice does. */
 export const SITE_RECIPE_DESCRIPTIONS: Record<SiteRecipeKey, string> = {
-  button_shape: 'Button corner styling: pill (fully rounded), rounded (subtle radius), or sharp (square corners).',
-  button_casing: 'Button text casing: uppercase or none (natural case).',
-  button_color: "Button fill: action (the palette's action color) or accent (the palette's accent color).",
-  heading_casing: 'Display heading casing: uppercase or none (natural case).',
-  heading_weight: 'Display heading weight: regular (light and open) or bold (heavy and tight).',
-  heading_size: 'Section heading size: large (display-sized) or compact (about half, for dense pages).',
-  heading_color: "Heading and name color: action (the palette's action color) or text (the palette's text color).",
-  chrome_tone: "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section).",
-  nav_casing: 'Header link casing: uppercase or none (natural case).',
-  card_style: 'Feature and picture cards: outlined (bordered cards, the section button below) or plain (no border, the section link beside its title).',
+  button_shape: 'rounded has a subtle radius, sharp square corners.',
+  button_casing: 'none is natural case.',
+  button_color: 'Palette color.',
+  heading_casing: 'none is natural case.',
+  heading_weight: 'regular is light and open, bold heavy and tight.',
+  heading_size: 'compact is about half, for dense pages.',
+  heading_color: 'Palette color.',
+  chrome_tone: 'Header and footer.',
+  nav_casing: 'Header links; none is natural case.',
+  card_style: 'Feature and picture cards; plain has no border.',
 }
 
 export function isSiteRecipeKey(key: string): key is SiteRecipeKey {

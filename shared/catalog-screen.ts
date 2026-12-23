@@ -502,8 +502,8 @@ export type CatalogField = z.infer<typeof catalogFieldSchema>
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
 const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
-  /** The date the grid marks as today: a home's own, or the reader's when the server knows their zone. Absent, the screen marks the reader's device date and the first frame marks none. */
-  today: z.optional(calendarDate),
+  /** The date the grid marks as today: the business's, or the reader's own on their account's calendar. */
+  today: calendarDate,
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
     days: z.array(z.object({ to: z.optional(z.string()), date: z.string(), label: z.string(), accessibility_label: z.string(),
       in_month: z.boolean(), entries: z.array(z.string()), cancelled_entry_indexes: z.optional(z.array(z.int().check(z.nonnegative()))),
@@ -518,8 +518,8 @@ const dateGridSchema = z.object({
 const monthDay = z.int().check(z.gte(1)).check(z.lte(31))
 const yearGridSchema = z.object({
   title: z.string(), locale: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
-  /** As the date grid's: absent, the screen marks the reader's device date and the first frame marks none. */
-  today: z.optional(calendarDate),
+  /** As the date grid's. */
+  today: calendarDate,
   /** Each day's address, with YYYY-MM-DD for the day and YYYY-MM for its month. */
   day_to: z.string(), labels: z.object({ booked: z.string(), scheduled: z.string(), blocked: z.string() }),
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),

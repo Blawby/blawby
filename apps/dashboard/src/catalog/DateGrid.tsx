@@ -1,6 +1,6 @@
 import React, { memo, useState } from 'react'
 import { Pressable, useWindowDimensions, View } from 'react-native'
-import { markedToday, yearColumns, yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '../../../../shared/year-calendar'
+import { yearColumns, yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '../../../../shared/year-calendar'
 import { Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
@@ -13,7 +13,6 @@ type Year = NonNullable<CatalogScreenDocument['year_grid']>
 function YearMonths({ year, ink, go, activeDay }: { year: Year; ink: CatalogInk; go(to: string): void; activeDay?: string }) {
   const link = useLink()
   const columns = yearColumns(useWindowDimensions().width)
-  const today = markedToday(year.today)
   const { day: cell, booked: line, scheduled: dot } = yearVisual
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: yearVisual.monthGap, marginHorizontal: -yearVisual.monthGutter }}>
     {year.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ width: `${100 / columns}%`, paddingHorizontal: yearVisual.monthGutter, gap: yearVisual.monthRowGap }}>
@@ -26,7 +25,7 @@ function YearMonths({ year, ink, go, activeDay }: { year: Year; ink: CatalogInk;
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
         {yearMonthDays(month).map(day => {
           const to = yearDayAddress(year.day_to, day.date)
-          const marked = day.in_month && day.date === today
+          const marked = day.in_month && day.date === year.today
           const picked = day.in_month && day.date === activeDay
           return <Pressable key={day.date} testID={`day-${day.date}`} accessibilityLabel={yearDayLabel(day.date, year.locale, day, year.labels)}
             aria-current={picked ? 'page' : marked ? 'date' : undefined}
@@ -54,7 +53,6 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
   const link = useLink()
   const [width, setWidth] = useState(0)
   const months = grid?.months ?? []
-  const today = markedToday(grid?.today)
   const narrow = width < 500
   const measuresWidth = months.some(month => month.days.some(day => day.booking_count))
   return <View accessibilityLabel={(grid ?? year)?.title} role="group" style={{ gap: 16, minWidth: 0 }} onLayout={measuresWidth ? event => setWidth(event.nativeEvent.layout.width) : undefined}>
@@ -74,7 +72,7 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
               const tint = day.in_month ? ink.text : ink.secondary
               const picked = activeDay === day.date || Boolean(selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
               const open = day.to ? link(day.to, () => go(day.to!)) : {}
-              const marked = day.in_month && day.date === today
+              const marked = day.in_month && day.date === grid?.today
               return <View key={day.date} testID={`day-${day.date}`} style={{ width: `${100 / 7}%`, paddingHorizontal: 2 }}>
                 <Pressable accessibilityLabel={day.accessibility_label}
                   {...(selection?.selecting ? { 'aria-pressed': picked } : { 'aria-current': activeDay === day.date ? 'page' as const : marked ? 'date' as const : undefined })}

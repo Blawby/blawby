@@ -22,7 +22,7 @@ import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp,
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
 import { agendaStaff, prepareAgenda, prepareAgendaDays, type AgendaItem, type AgendaKind } from './dashboard-agenda'
-import { requestNow, viewerTimeZone } from './request-scope'
+import { requestNow } from './request-scope'
 import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
@@ -221,11 +221,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
     requestedView === 'places' && !capabilities.has_places) throw new HTTPError({ statusCode: 404, message: 'This calendar view is unavailable for the workspace' })
   const view: View = requestedView ?? (allHomes && !product && !day ? 'homes' : 'month')
   const timezone = organization.timezone
-  // All Homes opens on the business's today, and a home's nights mark that home's. Every other view's is the reader's own (viewerTimeZone), or the business's when the caller names no zone.
-  // A grid marks the reader's today only when the request named their zone: without one the first frame marks none, and the screen marks the device's.
-  const readerZone = view === 'homes' ? null : viewerTimeZone(event)
-  const today = localDateAt(now, readerZone ?? timezone)
-  const markedToday = readerZone ? today : undefined
+  // Today is the business's day in every view; a home's nights mark that home's.
+  const today = localDateAt(now, timezone)
   const month = day?.slice(0, 7) ?? params.month ?? (params.date ?? params.from ?? today).slice(0, 7)
   const anchor = day ?? params.date ?? params.from ?? (params.month && month !== today.slice(0, 7) ? month + '-01' : today)
   const window = rangeFor(view, month)
@@ -349,7 +346,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
   // A year carries, for each month, the days of it with a timed booking or post, and unavailable; every day's date, label
   // and address follow from its month.
   const yearGrid = (scheduled: ReadonlySet<string>): NonNullable<CatalogScreenDocument['year_grid']> => ({
-    title: periodTitle, locale, weekdays: shortWeekdays(locale, 'narrow'), ...(markedToday ? { today: markedToday } : {}),
+    title: periodTitle, locale, weekdays: shortWeekdays(locale, 'narrow'), today,
     day_to: root({ view: 'month', month: 'YYYY-MM', date: 'YYYY-MM-DD', from: undefined }).to,
     labels: { booked: platformText(locale, 'cms_metadata.stay.booked'), scheduled: text('scheduled'), blocked: text('blocked') },
     months: window.grids.map(({ date, cells }) => {
@@ -515,7 +512,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
   } else if ((payload || sessions) && !operation && !day && window.grids.length) {
     const number = new Intl.NumberFormat(locale)
     screen.date_grid = {
-      title: periodTitle, weekdays, ...(markedToday ? { today: markedToday } : {}),
+      title: periodTitle, weekdays, today,
       months: window.grids.map(({ date, cells }) => {
         const key = date.toString().slice(0, 7)
         return { key, label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...root({ view: 'month', month: key, date: undefined, from: undefined }),

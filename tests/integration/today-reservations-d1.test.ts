@@ -480,7 +480,7 @@ test('Today retains the preceding clean on a same-day arrival before and after i
   } finally { await runtime.dispose() }
 })
 
-test('All Homes opens on the business’s today and marks each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
+test('The calendar opens on the business’s today in every view, and All Homes marks each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
   const clock = new Date('2026-12-15T19:35:00Z')
   const { runtime, db, env, app, token, metrics } = await boot(clock)
   try {
@@ -493,8 +493,8 @@ test('All Homes opens on the business’s today and marks each home’s civil da
     } })
     await create('inn-east', 'Eastern home')
     // The reader is in Tokyo, a day ahead of the business in Los Angeles; `zone` is null for a reader whose zone the request does not name.
-    const request = (month = '', zone: string | null = 'Asia/Tokyo') => {
-      const query = new URLSearchParams({ view: 'screen', path: '/dashboard/inn/calendar?view=homes' + (month && '&month=' + month), pagination: 'grid' })
+    const request = (month = '', zone: string | null = 'Asia/Tokyo', path = '/dashboard/inn/calendar?view=homes' + (month && '&month=' + month)) => {
+      const query = new URLSearchParams({ view: 'screen', path, pagination: 'grid' })
       return app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + query, {
         headers: { authorization: `Bearer ${token}`, ...(zone ? { 'x-blawby-timezone': zone } : {}) },
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
@@ -533,6 +533,11 @@ test('All Homes opens on the business’s today and marks each home’s civil da
       assert.equal(opening.from, anchor === today ? addLocalDays(today, -1) : anchor)
       assert.deepEqual(opening.homes.map(row => [row.home.timezone, row.nights[0]?.date, addLocalDays(row.nights.at(-1)!.date, 1)]),
         ['Asia/Bangkok', 'America/Los_Angeles'].map(site => [site, opening.from, opening.to]))
+      // The firm's agenda, opened on no month, opens on the business's and marks the same day.
+      const agenda = await request('', zone, '/dashboard/law/calendar?view=month')
+      assert.equal(agenda.status, 200, await agenda.clone().text())
+      const { date_grid, business_calendar } = catalogScreenDocumentSchema.parse(await agenda.json())
+      assert.deepEqual([date_grid?.today, business_calendar?.month, business_calendar?.date], [today, today.slice(0, 7), today])
     }
     clock.setTime(Date.parse('2026-12-15T19:35:00Z'))
     await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()

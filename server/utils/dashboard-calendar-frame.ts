@@ -219,7 +219,7 @@ ${root} .cf-crowd{display:flex;align-items:center;justify-content:center;border-
 
 /**
  * A year's first frame, drawn from the document the page carries: its header and twelve mini-months, three to a row on a phone and four on a
- * desktop window, with the live screen's sizes (yearVisual). It marks the document's today and none when the request named no zone.
+ * desktop window, with the live screen's sizes (yearVisual). It marks the document's today.
  */
 /** The header's round button, one rule for every calendar frame, as the live header's one RoundButton. */
 const roundButtonRule = `${root} .cf-control.cf-round{display:flex;align-items:center;justify-content:center;background:var(--ink-border);border-radius:50%;padding:0;width:${dashboardHeaderButton.size}px;height:${dashboardHeaderButton.size}px;min-width:0;min-height:0}`

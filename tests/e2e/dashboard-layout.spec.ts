@@ -1614,6 +1614,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
       await expect(page.getByText(label, { exact: true })).toBeVisible()
     }
     await expect(page.getByText('฿31,300', { exact: true })).toBeVisible()
+    await expect(page.getByText('฿2,845.45', { exact: true })).toBeVisible()
     await expect(page.getByTestId('insights-rating-counts')).toHaveText(/^Ratings3\s*5 stars★★★★★2\s*Below 5 stars★★★★★$/)
     const ranges = (await page.getByRole('tablist', { name: 'Performance date range' }).boundingBox())!
     expect(ranges.x + ranges.width).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 16)

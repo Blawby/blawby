@@ -22,8 +22,6 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { conversionSnapshotAttribution, type ConversionOriginSnapshot } from '~/server/utils/organization-conversions'
 import { attributionChannel, ATTRIBUTION_CHANNELS } from '~/utils/analytics-attribution'
 import { addLocalDays, formatCalendarDate, localDateAt } from '~/utils/timezone'
-import { formatMinorAmount } from '~/shared/prices'
-import type { CurrencyCode } from '~/shared/currencies'
 import { paymentMoney } from '~/shared/payment-display'
 import { reviewCategoryLabel, type ReviewCategory } from '~/shared/review-questions'
 import {
@@ -203,18 +201,11 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         context.window = { from: localDateBounds(range.startDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }
         return (reader.analytics || definition.section === 'quality') && pageShown(definition, current.booked, current.takesOrders) ? [{ definition, read: plan.read(values) }] : []
       })
+      // An amount here is written short, as "฿31,300", so three numbers share a phone's width.
       const metric = (page: string, key?: string, label?: string) => {
         const result = reads.find(result => result.definition.id === page)
         const value = key ? result?.read.metrics.find(metric => metric.key === key) : result?.read.metrics[0]
-        return value && result ? { page, key: value.key, label: label ?? value.label, display: value.value === null ? '—' : formatter(value.format, result.read.currency ?? null, reader.locale)(value.value) } : null
-      }
-      // A headline amount is written short, as "฿31,300", so three numbers share a phone's width.
-      const income = (page: string, label?: string) => {
-        const amount = metric(page, 'income', label)
-        if (!amount) return null
-        const { metrics, currency } = reads.find(result => result.definition.id === page)!.read
-        const { value } = metrics.find(metric => metric.key === 'income')!
-        return { ...amount, display: formatMinorAmount(value!, currency as CurrencyCode, reader.locale, 'compact') }
+        return value && result ? { page, key: value.key, label: label ?? value.label, display: value.value === null ? '—' : formatter(value.format, result.read.currency ?? null, reader.locale, 'compact')(value.value) } : null
       }
       const agency = current.vertical === 'agency'
       const mixed = current.booked.includes('stay') && current.booked.some(kind => kind !== 'stay') ? mixedHeadlineLabels(current.booked, reader.locale) : undefined
@@ -226,7 +217,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         summary: (agency ? [metric('conversion/page-views', 'page_views'), metric('conversion/page-views', 'contact_submissions')]
           // A business that books stays and something else leads with both, each number naming its kind.
           : [...(current.booked.length ? [metric('rates/occupancy-rate', 'nights_booked'), metric('rates/bookings', 'confirmed', mixed?.bookings)] : [metric('conversion/page-views', 'page_views')]),
-            income('rates/nightly-rate', mixed?.stay_value), income('rates/average-value', mixed?.income),
+            metric('rates/nightly-rate', 'income', mixed?.stay_value), metric('rates/average-value', 'income', mixed?.income),
             // Four headline numbers fill their rows; the Quality card has this one too.
             mixed ? null : metric('quality/overall-rating', 'five_star')]).filter(Boolean),
         sections: (agency ? ['conversion'] : ['quality', 'rates', 'conversion']).map(section => ({
@@ -266,11 +257,11 @@ function insightsCurrency(currencies: string[], context: PageContext) {
 /** How a number reads. Money is in the minor units of the page's currency; micros are Google Ads'. */
 type Format = 'count' | 'percent' | 'rating' | 'category_rating' | 'money' | 'micros' | 'nights' | 'days' | 'people' | 'seconds' | 'text'
 const count = (value: number, locale: string) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)
-function formatter(format: Format, currency: string | null, locale: string): (value: number) => string {
+function formatter(format: Format, currency: string | null, locale: string, amounts?: 'compact'): (value: number) => string {
   if (format === 'percent') return value => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(value / 100)
   if (format === 'category_rating') return new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format
   if (format === 'rating') return value => new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(value)
-  if (format === 'money') return value => paymentMoney(Math.round(value), currency, locale)
+  if (format === 'money') return value => paymentMoney(Math.round(value), currency, locale, amounts)
   if (format === 'micros') return value => new Intl.NumberFormat(locale, { style: 'currency', currency: currency! }).format(value / 1_000_000)
   if (format === 'nights') return value => value === 1 ? platformText(locale, 'stay.one_night') : platformText(locale, 'stay.nights_count', { count: count(value, locale) })
   if (format === 'days') return value => new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'long', maximumFractionDigits: 1 }).format(value)

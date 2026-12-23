@@ -137,7 +137,10 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       assert.deepEqual(overview.sections.map(section => section.title), ['Quality', 'Reservations & rates', 'Conversion'])
       assert.equal(overview.sections[1]!.metrics[0]!.label, 'Reservations')
       assert.equal(overview.sections[2]!.metrics.at(-1)!.label, 'Returning diners')
-      for (const metric of [...overview.summary.filter(metric => metric.key !== 'income'), ...overview.sections.flatMap(section => section.metrics)]) {
+      const shown = [...overview.summary, ...overview.sections.flatMap(section => section.metrics)], amounts = ['income', 'average_value']
+      // An amount on the overview is short, in the currency's symbol. These tables are booked for the coming days, so nothing is counted yet.
+      assert.deepEqual(shown.filter(metric => amounts.includes(metric.key)).map(metric => metric.display), ['฿0', '—'])
+      for (const metric of shown.filter(metric => !amounts.includes(metric.key))) {
         const detail = await readInsightsPage(db as never, reader, metric.page, overview.range, env)
         assert.equal(metric.display, detail.metrics.find(value => value.key === metric.key)!.display)
       }

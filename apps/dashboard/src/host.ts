@@ -12,7 +12,7 @@ export { isUnreachable, message, readRefused, Said } from './catalog/ink'
 export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'title_in_body' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
   step_heading?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }

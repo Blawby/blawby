@@ -187,7 +187,7 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
     </View> : null}
   </View>
   if (!chart.bars.some(bar => bar.label)) return <View accessibilityElementsHidden aria-hidden style={{ flexDirection: 'row', justifyContent: 'center', height: chart.height, gap: chart.gap }}>
-    {chart.bars.map((bar, index) => <View key={index} style={{ width: 64, height: '100%' }}>{column(bar)}</View>)}
+    {chart.bars.map((bar, index) => <View key={index} style={{ flex: 1, maxWidth: 64, height: '100%' }}>{column(bar)}</View>)}
   </View>
   const PERIODS = 48, ARROW = 28
   const plot = chart.height - PERIODS

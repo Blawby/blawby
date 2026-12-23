@@ -8,15 +8,17 @@ import { STAY_PAYMENT_METHODS, stayPaymentMethodLabels } from './bookings'
 /** `upcoming` and `upcoming_count` are the part of `amount` and `count` whose guests arrive after today. */
 export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; upcoming:number; count:number; upcoming_count:number }
 export const channelReservationLabelKey = (channel: StayChannel) => channel === 'direct' ? 'cms.direct_booking_channel' : `cms.${channel}_reservations`
-/** Payments and refunds by payment month, and stored channel reservation amounts by arrival month. */
-export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; upcoming:number; total:number; channel_reservations:ChannelReservation[] }
+/** Payments, refunds and the fees taken from them by payment month, and stored channel reservation amounts by arrival month. */
+export interface EarningsMonth { month:string; paid:number; refunded:number; fees:number; channels:number; upcoming:number; total:number; channel_reservations:ChannelReservation[] }
 
 /** The step of the business's accent assigned to each source: what was paid here is solid, what a channel collects is pale, and what is still to come palest. */
 const earningsTints = { paid: 100, direct: 75, vrbo: 55, booking_com: 40, airbnb: 25, upcoming: 10 } satisfies Record<'paid' | 'upcoming' | StayChannel, number>
 export const earningsSourceTint = (key:string) => Object.hasOwn(earningsTints, key) ? earningsTints[key as keyof typeof earningsTints] : null
-/** A month's bar parts: payments kept (received less refunded) and each channel's reservations, those whose guests have arrived; `future` adds what guests arriving later bring. */
+/** What the business receives of a month's payments: what was paid, less refunds and fees, as each payment's own line and page show it. */
+export const paidEarnings = (row:Pick<EarningsMonth,'paid'|'refunded'|'fees'>) => row.paid-row.refunded-row.fees
+/** A month's bar parts: what is received of its payments and each channel's reservations, those whose guests have arrived; `future` adds what guests arriving later bring. */
 export function earningsParts(row:EarningsMonth, future = false):Array<{key:string;amount:number}> {
- return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount-reservation.upcoming })), { key:'upcoming', amount:future?row.upcoming:0 }].filter(part => part.amount !== 0)
+ return [{ key:'paid', amount:paidEarnings(row) }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount-reservation.upcoming })), { key:'upcoming', amount:future?row.upcoming:0 }].filter(part => part.amount !== 0)
 }
 /**
  * The one figure a screen shows for a month: the money that has arrived, and with `future` what guests arriving later bring too. Without `future`
@@ -59,7 +61,7 @@ export interface CaptureBalance { currency: CurrencyCode; amount: number; deduct
 export interface PaymentFeeCredit { amount: number; currency: CurrencyCode }
 /** What a payment is for, as a screen names it: its booking's home and days, and the month it covers of a stay paid monthly. */
 export type PaidFor = { booked_name: string | null; booked_from: string | null; booked_until: string | null; timezone: string | null; period_start: string | null; period_end: string | null }
-export interface TransactionRow { id:string; kind:'payment'|'offline'; day:string; created_at:string|null; method:string|null; currency:string; amount:number; captured_amount:number; refunded_amount:number; capture_balance?: CaptureBalance | null; separately_billed_costs?: Array<{ currency: CurrencyCode; amount: number }>; fee_credits?: PaymentFeeCredit[]; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
+export interface TransactionRow { id:string; kind:'payment'|'offline'; day:string; created_at:string|null; method:string|null; currency:string; amount:number; captured_amount:number; refunded_amount:number; net_amount:number; capture_balance?: CaptureBalance | null; separately_billed_costs?: Array<{ currency: CurrencyCode; amount: number }>; fee_credits?: PaymentFeeCredit[]; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
 /** What happened to a line's money: a Blawby payment's state, how a recorded payment was paid, or a deposit kept. */
 export function transactionStateLabel(row: Pick<TransactionRow, 'kind' | 'method' | 'captured_amount' | 'refunded_amount'>, locale = 'en') {
   if (row.kind === 'payment') return paymentStateLabel(row, locale)

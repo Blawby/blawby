@@ -9,7 +9,7 @@ import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboar
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
-import { channelReservationLabelKey, earningsParts, shownEarnings, transactionStateLabel, type BookingValueReport, type EarningsOverview, type EarningsMonth, type EarningsPerformance, type PaidFor, type TransactionsScreen } from '~/shared/earnings-display'
+import { channelReservationLabelKey, earningsParts, paidEarnings, shownEarnings, transactionStateLabel, type BookingValueReport, type EarningsOverview, type EarningsMonth, type EarningsPerformance, type PaidFor, type TransactionsScreen } from '~/shared/earnings-display'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, isValidCalendarDate } from '~/utils/timezone'
@@ -131,7 +131,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     presentation: dashboardPresentation, fields: [], ...doc, rows: [...doc.rows.map(row => row.group ? row : { ...row, group: 'main' }), ...help.rows], groups: [{ id: 'main', label: '' }, ...doc.groups ?? [], { id: 'help', label: help.group.label }] })
   const monthTitle = (month: string, options: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' }) => formatCalendarDate(`${month}-01`, locale, options)
   /** A month by source, as both screens name it: what was paid and kept, each channel's stays that have arrived, and with `future` what is still to come. */
-  const sources = (row: EarningsMonth, future = false) => [{ key: 'paid', amount: row.paid - row.refunded }, ...earningsParts(row).filter(part => part.key !== 'paid'), ...(future ? [{ key: 'upcoming', amount: row.upcoming }] : [])]
+  const sources = (row: EarningsMonth, future = false) => [{ key: 'paid', amount: paidEarnings(row) }, ...earningsParts(row).filter(part => part.key !== 'paid'), ...(future ? [{ key: 'upcoming', amount: row.upcoming }] : [])]
     .map(part => ({ ...part, label: part.key === 'paid' || part.key === 'upcoming' ? t(`cms.${part.key}`) : t(channelReservationLabelKey(part.key as StayChannel)) }))
   const longDate = (day: string) => formatCalendarDate(day, locale, { month: 'long', day: 'numeric', ...(day.startsWith(current.slice(0, 4)) ? {} : { year: 'numeric' }) })
   const shortDate = (day: string) => formatCalendarDate(day, locale, { month: 'short', day: 'numeric' })
@@ -187,8 +187,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         { id: 'selected-month', label: monthTitle(month), card_style: 'report', columns: [
           ...sources(selected, future).map(source => ({ label: source.label, value: value(later(selected) ? null : source.amount, data.currency), ...earningsSourceColor(source.key) })),
           { label: `${t('cms.total')} (${data.currency})`, value: value(shown(selected), data.currency), total: true as const }],
-          details: [{ label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) },
-            { label: t('cms.total_paid'), value: money(selected.paid - selected.refunded, data.currency), total: true as const }, { label: t('cms.tax_included_in_gross'), value: money(data.tax, data.currency) }],
+          details: [{ label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) }, { label: t('cms.service_fee'), value: money(-selected.fees, data.currency) },
+            { label: t('cms.total_paid'), value: money(paidEarnings(selected), data.currency), total: true as const }, { label: t('cms.tax_included_in_gross'), value: money(data.tax, data.currency) }],
             link: { label: t('cms.view_transactions'), to: route('transactions', monthDays(month)).to } },
           { label: t('cms.performance_stats'), rows: data.statistics.map(row => ({ label: row.label, value: row.display })) }] },
         // Vue's earnings comparison: the two years as lines over the months, and the chosen month's amount for each, or "Not yet reported" for one still to come.
@@ -319,14 +319,14 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
     groups: ['transactions', 'more'].map(id => ({ id, label: '' })),
     rows: [
-      // As Airbnb's Paid: the day, then in one line what happened and who paid, and what was kept at the end. What it was for and its fees are on the payment.
+      // As Airbnb's Paid: the day, then in one line what happened and who paid, and what the business receives of it at the end, as the payment's own page totals it.
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', label: row.day.startsWith(current.slice(0, 4)) ? shortDate(row.day) : date(row.day), label_lines: 1, summary_lines: 1, value_align: 'end' as const,
         summary: [row.kind === 'payment' && row.refunded_amount ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : transactionStateLabel(row, locale), row.buyer_name].filter(Boolean).join(' · '),
-        value: money(row.captured_amount - row.refunded_amount, row.currency), to: row.to })),
+        value: money(row.net_amount, row.currency), to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
     ],
-    // Kept at the foot of the list, as Airbnb's: what the whole period kept in each currency, and the export of every line.
+    // Kept at the foot of the list, as Airbnb's: what the whole period's lines add up to in each currency, and the export of every line.
     ...(data.payments.length ? { footer_action: { id: 'export', label: t('cms.export_csv'), lines: data.totals.map(total => { const kept = money(total.net, total.currency); return kept.includes(total.currency) ? kept : `${kept} ${total.currency}` }), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
       path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } } } : {}) }
 }

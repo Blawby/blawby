@@ -713,7 +713,7 @@ test('earnings performance expands the selected month and preserves the future e
     await expect(breakdown).toHaveAttribute('aria-expanded', 'false')
     await breakdown.click()
     await expect(breakdown).toHaveAttribute('aria-expanded', 'true')
-    for (const label of ['Gross earnings', 'Adjustments', 'Tax included in gross', 'Total paid']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    for (const label of ['Gross earnings', 'Adjustments', 'Service fee', 'Tax included in gross', 'Total paid']) await expect(card.getByText(label, { exact: true })).toBeVisible()
     await card.scrollIntoViewIfNeeded()
     await picture(page, info, `earnings-${vertical}-expanded`)
     await breakdown.click()

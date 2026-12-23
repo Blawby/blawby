@@ -17,7 +17,7 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentMoney, paymentRows, paymentStateLabel, refundsReturned } from '~/shared/payment-display'
+import { paymentMoney, paymentReceiptLabel, paymentRows, paymentStateLabel, refundsReturned } from '~/shared/payment-display'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
@@ -101,15 +101,19 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) =>
     formatCalendarDate(isValidCalendarDate(at) ? at : localDateAt(new Date(at), purchase.timezone), locale, options)
   const paid = purchase.payments?.[0]
-  const state = [paid ? paymentStateLabel(paid.payment, locale) : null, formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })].filter(Boolean).join(' · ')
-  // A booking's payment reads as Airbnb's: its amount and state name the screen, then the guest, when and where they stay, and the confirmation code that opens the booking.
+  const state = paid ? paymentStateLabel(paid.payment, locale) : null, madeOn = formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })
+  // A booking's payment reads as Airbnb's payout: what the business receives of it, then a card of its state and receipt, and one of the guest, when and where they stay, the confirmation code that opens the booking, and what the amount is made of.
   const booking = booked.booking_id
-  if (booking) {
+  const received = paid && paymentMoney(paid.payment.captured_amount ? booked.net_amount : paid.payment.amount, paid.payment.currency, locale)
+  if (booking && paid) {
+    const whole = paid.payment.captured_amount > 0 && paid.payment.refunded_amount === paid.payment.captured_amount
+    add({ id: 'amount', group: 'amount', heading: true, portrait: true, label: received!, icon: whole ? 'i-lucide-undo-2' : 'i-lucide-credit-card', ...(paid.payment.captured_amount && !whole ? { status: 'success' as const } : {}) })
+    add({ id: 'state', group: 'state', label: state!, summary: madeOn, ...(paid.payment.receipt_url ? { external_url: paid.payment.receipt_url, open_label: paymentReceiptLabel(locale) } : {}) })
     const guest = booked.guest_name ?? purchase.guest_name, home = booked.booked_name ?? purchase.name
-    add({ id: 'summary', group: 'summary', heading: true, portrait: true, label: guest ?? home, summary: [booked.booked_kind === 'stay' ? t('home') : null, bookedDays(booked, locale)].filter(Boolean).join(' · '),
+    add({ id: 'summary', group: 'summary', heading: true, portrait: true, image_size: 64, label: guest ?? home, summary: [booked.booked_kind === 'stay' ? t('home') : null, bookedDays(booked, locale)].filter(Boolean).join(' · '),
       ...(guest ? { lines: [home], avatars: [{ label: guest, image: guest === purchase.guest_name ? purchase.guest_image_url : null }] } : {}) })
-    add({ id: 'booking', group: 'summary', label: t('confirmation_code'), summary: booked.channel_booking_id ?? booking.slice(0, 8).toUpperCase(), value: t('details'), value_align: 'end', to: destination.to })
-  } else add({ id: 'summary', group: 'summary', label: state })
+    add({ id: 'booking', group: 'summary', label: t('confirmation_code'), summary: booked.channel_booking_id ?? booking.slice(0, 8).toUpperCase(), open_label: t('details'), to: destination.to })
+  } else add({ id: 'summary', group: 'summary', label: [state, madeOn].filter(Boolean).join(' · ') })
   // Who paid, when the screen does not already open with them.
   if (purchase.guest_name && !(booking && purchase.guest_name === (booked.guest_name ?? purchase.guest_name))) {
     add({ id: 'buyer', group: 'buyer', label: purchase.guest_name, avatar: true })
@@ -185,17 +189,17 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const refunds = rest.filter(row => row.value).map(row => entry.refunds.some(refund => row.id === `${payment.id}-${refund.id}` && !returned.has(refund.id)) ? row : { ...row, value: `-${row.value}` })
     const balance = booked.capture_balance_json ? JSON.parse(booked.capture_balance_json) as CaptureBalance : null
     const fees = [...balance ? [{ id: 'deducted', label: t('service_fee'), amount: -balance.deducted_fee_amount, currency: balance.currency }] : [],
-      ...(JSON.parse(booked.billed_costs_json) as PaymentFeeCredit[]).map(cost => ({ id: `billed-${cost.currency}`, label: t('processing_fees_billed_separately'), amount: -cost.amount, currency: cost.currency })),
       ...(readFeeReturns(booked.fee_returns_json) ?? []).map(credit => ({ id: `returned-${credit.currency}`, label: t('blawby_payment_fee_returned'), amount: credit.amount, currency: credit.currency }))]
-    // A fee settled in another currency cannot be part of this one's total, so it follows it.
+    const billed = (JSON.parse(booked.billed_costs_json) as PaymentFeeCredit[]).map(cost => line(`fee-billed-${cost.currency}`, t('processing_fees_billed_separately'), -cost.amount, cost.currency))
+    // A fee settled in another currency, or billed apart from the payment, is no part of what is received of it, so it follows the total.
     const [own, other] = [fees.filter(fee => fee.currency === payment.currency), fees.filter(fee => fee.currency !== payment.currency)]
       .map(part => part.map(fee => line(`fee-${fee.id}`, fee.label, fee.amount, fee.currency))) as [CatalogRow[], CatalogRow[]]
     const changes = [...refunds, ...own]
     // The amount alone is already said: by the title of a booking's payment, or by its own line on any other purchase.
     const lines = [...(made.length ? made : booking && !changes.length ? [] : [amountPaid!]), ...changes]
-    rows.push(...lines, ...(payment.captured_amount && (booking || lines.length > 1) ? [line('total', `${t('total')} (${payment.currency})`,
-      held + fees.filter(fee => fee.currency === payment.currency).reduce((sum, fee) => sum + fee.amount, 0))] : []), ...other, ...rest.filter(row => !row.value))
-    if (held > 0) add({ id: `${payment.id}-refund`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: payment.id }) })
+    rows.push(...[...lines, ...(payment.captured_amount && (booking || lines.length > 1) ? [line('total', `${t('total')} (${payment.currency})`,
+      booked.net_amount)] : []), ...other, ...billed].map(row => booking ? { ...row, ledger: row.id === `${payment.id}-total` ? 'total' as const : 'line' as const } : row), ...booking ? [] : rest.filter(row => !row.value))
+    if (held > 0) add({ id: `${payment.id}-refund`, label: t('send_a_refund'), ...(booking ? { group: 'refund', button: 'quiet' as const } : { group: 'payments', icon: 'i-lucide-undo-2' }), ...link('refund', { payment: payment.id }) })
   }
 
   for (const dispute of disputes) add({ id: `dispute-${dispute.id}`, group: 'disputes', label: formatMinorAmount(dispute.amount, dispute.currency.toUpperCase() as never, locale),
@@ -203,7 +207,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       dispute.evidence_due_at && dispute.status.endsWith('needs_response') ? t('due_value_1', { value_1: day(dispute.evidence_due_at) }) : null].filter(Boolean).join(' · '),
     ...(dispute.status.endsWith('needs_response') ? { status: 'error' as const } : {}) })
 
-  const labels: Record<string, string> = { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t(booking ? 'earnings' : 'payment_info'), disputes: t('disputes') }
-  return { ...(booking && paid ? { title: paymentMoney(paid.payment.captured_amount || paid.payment.amount, paid.payment.currency, locale), lead: state } : { title: purchase.name }), presentation: dashboardPresentation, fields: [], rows,
-    groups: Object.entries(labels).map(([id, label]) => ({ id, label })), back_to: `/dashboard/${org}` }
+  const labels: Record<string, string> = booking ? { amount: '', state: '', summary: '', payments: t('earnings'), refund: '', buyer: t('buyer'), disputes: t('disputes') } : { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info'), disputes: t('disputes') }
+  return { ...(booking && received ? { title: received, title_in_body: true as const } : { title: purchase.name }), presentation: dashboardPresentation, fields: [], rows,
+    groups: Object.entries(labels).map(([id, label]) => ({ id, label, ...(booking && id === 'state' ? { card: 'state' } : booking && (id === 'summary' || id === 'payments') ? { card: 'booking' } : {}) })), back_to: `/dashboard/${org}` }
 }

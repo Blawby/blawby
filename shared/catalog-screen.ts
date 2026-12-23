@@ -176,8 +176,10 @@ const catalogRowSchema = z.object({
   footnote: z.optional(z.literal(true)),
   /** A heading's people as overlapping round pictures (a name's first letter without one), then how many more there are. */
   avatars: z.optional(z.array(z.object({ label: z.string(), image: z.nullable(z.string()) }))), avatars_more: z.optional(z.object({ label: z.string(), spoken: z.string() })),
-  /** The heading opens a person's record: their picture large and centred, then their name, as Airbnb's reservation. */
+  /** The heading opens a person's record: their picture large and centred, then their name, as Airbnb's reservation. With an `icon` it opens a sum of money instead: the mark, checked when its status is success, over the amount. */
   portrait: z.optional(z.literal(true)),
+  /** One line of a sum of money: small, its amount at the end; the `total` closes it under a rule. */
+  ledger: z.optional(z.enum(['line', 'total'])),
   /** Pressing the row scrolls the screen to the group with this id. */
   jump: z.optional(z.string()),
   /** This instant is shown in the viewer's device time zone, in the document's locale. */
@@ -228,7 +230,7 @@ const catalogRowSchema = z.object({
   /** The summary as labelled values side by side, such as check-in beside checkout. */
   /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
   columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor), outlined: z.optional(z.literal(true)), total: z.optional(z.literal(true)) }))),
-  /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link. */
+  /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link; on a row, the small grey button at its end. */
   open_label: z.optional(z.string()),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
   /** A feature with a summary is a record's preview, as Vue's recent articles: its picture, or its icon (a Nuxt UI class) on a muted tile, beside its title over its summary. */
@@ -607,6 +609,8 @@ const catalogStepSchema = z.object({
 export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1))
 
 const catalogScreenSchema = z.object({
+  /** The screen's own first row draws its title, so the pane's header holds only its controls. */
+  title_in_body: z.optional(z.literal(true)),
   compact_sheet: z.optional(z.literal(true)),
   /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
   fit_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
@@ -683,6 +687,8 @@ const catalogScreenSchema = z.object({
     empty_illustration: z.optional(z.string()),
     /** Where the heading leads, as a calendar list's day opens that day. */
     to: z.optional(z.string()),
+    /** Groups in a row with the same `card` share one raised card. */
+    card: z.optional(z.string()),
     /** The line under the heading, as the month a list is for. */
     summary: z.optional(z.string()),
     /** Said under the heading while the group has no rows; a group without it is left out. */

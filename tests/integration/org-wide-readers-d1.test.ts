@@ -297,7 +297,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     const channels = march.screen as unknown as { groups: Array<{ id: string; label: string; summary?: string }>; rows: Array<{ group: string; label: string; summary?: string; value?: string }> }
     assert.deepEqual(channels.groups.filter(group => group.id === 'channels'), [{ id: 'channels', label: 'Channel reservations', summary: 'Arriving in March 2026' }])
     assert.deepEqual(channels.rows.filter(row => row.group === 'channels').map(row => [row.label, row.summary, row.value]), [['Airbnb reservations', '1 reservation', '$500.00']])
-    assert.deepEqual(march.month.details![0]!.rows.map(row => [row.label, row.value]), [['Gross earnings', '$200.00'], ['Adjustments', '$0.00'], ['Total paid', '$200.00'], ['Tax included in gross', '$10.00']])
+    assert.deepEqual(march.month.details![0]!.rows.map(row => [row.label, row.value]), [['Gross earnings', '$200.00'], ['Adjustments', '$0.00'], ['Service fee', '$0.00'], ['Total paid', '$200.00'], ['Tax included in gross', '$10.00']])
     assert.equal(march.comparison.columns![0]!.value, '$700.00')
     // A stay arriving in a month still to come is upcoming: with future earnings off no figure on the page carries it, and on, every one does.
     const later = await performance('2099-06', false)

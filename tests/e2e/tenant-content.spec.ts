@@ -546,6 +546,8 @@ for (const collection of ['blog', 'docs'] as const) {
       const body = page.getByRole('textbox', { name: 'Article body', exact: true })
       const save = page.getByRole('button', { name: 'Save draft', exact: true })
       const insert = page.getByTestId('editor-insert')
+      // The editor takes focus back a frame after a tool ran, and reads a cursor the browser moved once the browser says so: a hand is slower than both.
+      const cursorRead = () => page.evaluate(() => new Promise<void>(resolve => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve))) }))
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
       await expect(save).toBeDisabled()
@@ -558,7 +560,9 @@ for (const collection of ['blog', 'docs'] as const) {
       await bold.click()
       await expect(body.locator('strong')).toHaveCount(0)
       // A letter typed at the end and taken back shows the editor has read the cursor there, before Enter acts on it.
+      await cursorRead()
       await body.press('End')
+      await cursorRead()
       await body.press('x')
       await expect(body).toHaveText('Article keyword editing evidence.x')
       await body.press('Backspace')
@@ -615,7 +619,9 @@ for (const collection of ['blog', 'docs'] as const) {
         // Backspace at the start of its text runs it on into the block above, the cursor staying between the two; undo takes back the letter typed there, then takes the two apart again.
         const copy = page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })
         await copy.click()
+        await cursorRead()
         await copy.press('Home')
+        await cursorRead()
         await copy.press('x')
         await expect(copy).toHaveText('xArticle keyword editing evidence.')
         await copy.press('Backspace')
@@ -766,6 +772,9 @@ for (const collection of ['blog', 'docs'] as const) {
         await expect(page.getByTestId('catalog-publish')).toBeDisabled()
         land()
         const { asset_id } = await (await uploaded).json() as { asset_id: string }
+        // The writing chose the message; a gallery's photos are removed while it is the chosen block.
+        await expect(settings).toBeEnabled()
+        await gallery.click({ position: { x: 20, y: 20 } })
         await expect(gallery.getByRole('button', { name: 'Remove photo', exact: true })).toHaveCount(3)
         await page.unroute(uploads)
         await settings.click()

@@ -4,7 +4,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { homeCalendarToday, parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
-import { releasedApp } from '~/server/utils/app-version'
+import { calendarShowsBookingWindow, releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
@@ -470,7 +470,7 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
 
 /** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
 function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string, includeHomes = false) {
-  const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null,
+  const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null, showBookingWindow: calendarShowsBookingWindow(event),
     cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights', explainMinimumGaps: window.unit === 'nights' })
   const context = includeHomes ? prepareStayHomesDocument(plan.homes) : null
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
@@ -694,7 +694,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       labels: {
         night_sheet: nightSheetWords(text),
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
-        available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'),
+        available: text('available'), unavailable: text('unavailable'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'),
         payment_states: { unknown: text('payment_status_unavailable'), paid: text('paid_in_full'), paid_through: text('paid_through'), upcoming: text('payment_upcoming'), overdue: text('payment_overdue') }, edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
         empty: text('no_homes_yet'), no_price: text('no_price'), select_nights: text('select_nights'),

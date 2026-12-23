@@ -121,7 +121,8 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
       await nameConversationBooking(db, T[id]!, `${id}-record`)
     }
 
-    await reservation('dinner', 'g-dinner', 'room', at(-25 * HOUR))
+    // Dinner two evenings ago, 7 to 9 PM at the restaurant: one date, whatever the hour this runs at.
+    await reservation('dinner', 'g-dinner', 'room', localDateTimeToInstant(addLocalDays(localDateAt(new Date(), 'Asia/Bangkok'), -2), '21:00', 'Asia/Bangkok').toISOString())
     await reservation('early', 'g-early', 'room', at(-2 * HOUR))
     await reservation('cancelled', 'g-cancelled', 'room', at(-25 * HOUR), 'cancelled')
     await reservation('old', 'g-old', 'patio', at(-40 * 24 * HOUR))

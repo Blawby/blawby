@@ -126,8 +126,7 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo, detail }
   const pathname = usePathname()
   const scope = pathname.split('/')[2]
   const session = authClient.useSession()
-  const active = (session.data?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId
-  const { workspace, ready, failure } = useWorkspace(businessMissing || scope === 'account' ? null : scope ?? null, businessMissing ? null : active)
+  const { workspace, ready, failure } = useWorkspace(businessMissing || scope === 'account' ? null : scope ?? null, session.data?.session && { ...session.data.session, ...businessMissing && { activeOrganizationId: null } })
   const ink = useInk()
   if (failure) throw failure.cause
   const to = returnTo ?? (businessMissing ? '/dashboard/select-organization' : scope && scope !== 'account' ? `/dashboard/${scope}` : workspace?.sections[0]?.to ?? '/dashboard/account')

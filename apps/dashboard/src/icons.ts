@@ -1,4 +1,4 @@
-import { Bookmark, CalendarDays, ChevronRight, CircleCheck, LayoutGrid, Menu, MessageSquare, Plus } from './Glyphs'
+import { Bookmark, BrushCleaning, CalendarCheck, CalendarDays, ChevronRight, CircleCheck, CreditCard, LayoutGrid, ListChecks, Menu, MessageSquare, MessagesSquare, Package, Pencil, Plus, Star, Wrench } from './Glyphs'
 
 /** Workspace tabs and inline Today glyphs, keyed by the server document's icon names. */
 export const icons = {
@@ -10,4 +10,13 @@ export const icons = {
   'i-lucide-menu': Menu,
   'i-lucide-message-square': MessageSquare,
   'i-lucide-plus': Plus,
+  'i-lucide-messages-square': MessagesSquare,
+  'i-lucide-pencil': Pencil,
+  'i-lucide-credit-card': CreditCard,
+  'i-lucide-calendar-check': CalendarCheck,
+  'i-lucide-brush-cleaning': BrushCleaning,
+  'i-lucide-star': Star,
+  'i-lucide-wrench': Wrench,
+  'i-lucide-list-checks': ListChecks,
+  'i-lucide-package': Package,
 } as const

@@ -10,7 +10,7 @@ import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
 import { reportExpoError } from './error-report'
 import { platform } from './platform'
-import { invalidateWorkspaceRead } from './workspace'
+import { readWorkspaces } from './workspace'
 
 /** A file chosen on this device: `part` is what a form posts, `preview` a URL the device can draw. */
 export interface PickedFile { name: string; part: Blob; preview: string; bytes(): Promise<Uint8Array> }
@@ -136,7 +136,8 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       if (typeof invitationId !== 'string' || !invitationId) throw new Error('Choose an invitation')
       if (decline) return authClient.organization.rejectInvitation({ invitationId }, { throw: true, signal })
       const answer = await authClient.organization.acceptInvitation({ invitationId }, { throw: true, signal })
-      invalidateWorkspaceRead()
+      // The joined business is not in the list held so far.
+      await readWorkspaces(true)
       // Better Auth activates the joined organization. Read it past the cookie cache before opening the returned page.
       await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
       return answer
@@ -165,7 +166,11 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     subscribeRefresh: platform.subscribeRefresh,
     connectivity: platform.connectivity,
     subscribeConversation: platform.subscribeConversation,
-    changed: platform.changed,
+    // A write can finish the last thing due today, or add one, whichever screen it was made on: the tabs read again whether any is left.
+    changed(scope) {
+      platform.changed(scope)
+      void readWorkspaces()
+    },
     printItinerary: platform.printItinerary,
     ...platform.extras(context),
     pickTextFile: platform.pickTextFile,
@@ -253,10 +258,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
         if (invitationId !== null && !validInvitationId(invitationId)) throw new Error('Choose an invitation')
         await authClient.signOut(undefined, { throw: true })
         if (invitationId === null) await platform.ended(buildLoginUrl({ redirect: returnPath }))
-        else {
-          invalidateWorkspaceRead()
-          await platform.land(nativeInvitationRoute(invitationId))
-        }
+        else await platform.land(nativeInvitationRoute(invitationId))
       },
       ...platform.authorize && { authorize: platform.authorize },
       navigate: async (to) => {

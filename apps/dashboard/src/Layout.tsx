@@ -141,7 +141,8 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     // An image's children stand in for it until it has drawn, as a photo's initial in the inbox; once drawn the image is shown alone, so a transparent one shows nothing through it.
     return node.children?.length ? <View style={frame}>{drawnImage === node.url ? null : node.children.map(child => renderChild(child))}{picture}</View> : picture
   }
-  const glyph = () => <Picture name={node.icon} size={s.width ?? s.font_size ?? 20} color={label.color as string} required />
+  // Beside a long line an icon keeps its size.
+  const glyph = () => <View style={{ flexShrink: 0 }}><Picture name={node.icon} size={s.width ?? s.font_size ?? 20} color={label.color as string} required /></View>
   // A pending action's check turns to a spinner of the same size, as Vue's card.
   if (node.kind === 'icon') {
     if (node.action) return <Pressable {...aria} role="button" disabled={busy} onPress={() => props.action(node.action!, node.id, item)}

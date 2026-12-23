@@ -71,7 +71,7 @@ export interface YouTubeVideoSummary {
   url: string
 }
 
-export const videoSummary = (video: VideoResource): YouTubeVideoSummary => ({
+const videoSummary = (video: VideoResource): YouTubeVideoSummary => ({
   video_id: video.id, title: video.snippet.title, published_at: video.snippet.publishedAt, duration: video.contentDetails.duration,
   privacy_status: video.status.privacyStatus, thumbnail_url: thumbnail(video.snippet.thumbnails), url: youTubeWatchUrl(video.id),
 })
@@ -116,7 +116,7 @@ export async function listCaptions(accessToken: string, videoId: string): Promis
 }
 
 /** One of the channel's videos, or null when it is not the channel's. */
-export async function channelVideo(accessToken: string, channelId: string, videoId: string) {
+async function channelVideo(accessToken: string, channelId: string, videoId: string) {
   const [video] = await readVideos(accessToken, [videoId])
   return video && video.snippet.channelId === channelId ? video : null
 }

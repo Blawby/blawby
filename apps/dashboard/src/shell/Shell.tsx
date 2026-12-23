@@ -46,7 +46,7 @@ const PaneSpace = ({ children }: { children: React.ReactNode }) => <KeyboardSpac
  * description and the documents the panes read. It draws again only for props of its own: the router and the session refreshing above it do not
  * redraw it.
  */
-export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, todayWork, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
   useLayoutEffect(finishDashboardFrame, [])
   const at = useAt()
   const systemScheme = useColorScheme()
@@ -333,7 +333,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
 
   // One bar for every width: the page's CSS sets it under the panes below the tablet width on the web; the apps draw it where their width has it.
   // Before its workspace is described the bar is its frame alone.
-  const nav = workspace ? <ShellNav workspace={workspace} tabs={tabs} active={active} unread={unread} ink={ink} account={account} origin={host.apiBaseUrl} go={go} intent={intent} />
+  const nav = workspace ? <ShellNav workspace={workspace} tabs={tabs} active={active} unread={unread} todayWork={todayWork} ink={ink} account={account} origin={host.apiBaseUrl} go={go} intent={intent} />
     : <View testID="dashboard-nav" style={{ height: 72, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }} />
   const navFirst = web || at('md', !tabs.length, true)
 

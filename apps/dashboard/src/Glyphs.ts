@@ -1,1 +1,1 @@
-export { ArrowLeft, Bookmark, CalendarDays, ChevronRight, CircleAlert, CircleCheck, Languages, LayoutGrid, Menu, MessageSquare, Plus, Search, X } from 'lucide-react-native'
+export { ArrowLeft, Bookmark, BrushCleaning, CalendarCheck, CalendarDays, ChevronRight, CircleAlert, CircleCheck, CreditCard, Languages, LayoutGrid, ListChecks, Menu, MessageSquare, MessagesSquare, Package, Pencil, Plus, Search, Star, Wrench, X } from 'lucide-react-native'

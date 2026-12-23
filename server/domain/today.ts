@@ -6,7 +6,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -183,6 +183,8 @@ async function presentToday(
 
 
   const turnovers = new Map((readinessResult!.results as Array<{ id: string; before: string | null; after: string | null }>).map(row => [row.id, row]))
+  const works = workResult!.results as OpenWorkRow[]
+  const requests = new Set(works.filter(work => work.kind === 'booking_review' && work.viewer_does).map(work => work.booking_id))
   const cards: Card[] = []
   const byBooking = new Map<string, Card>()
   const byClass = new Map<string, { card: Card; party: number }>()
@@ -213,8 +215,8 @@ async function presentToday(
     const action = welcome && opens ? message(welcome.title) : named
     const base = { image_url: image, guest: portrait(guest, record.guest_image_url), icon: todayIcon(record.product_kind), line, to, draft: welcome && opens ? welcome.message : null, bookings: [record.id], day: start }
     if (record.status === 'pending') {
-      // A request waits for a decision whenever it is for; Today shows it until it is answered.
-      if (range === 'today') add({ ...base, id: `booking:${record.id}`, noun: 'request', draft: null,
+      // A request waits for a decision whenever it is for; Today shows it, to whoever may answer it, until it is answered.
+      if (range === 'today' && requests.has(record.id)) add({ ...base, id: `booking:${record.id}`, noun: 'request', draft: null,
         order: [2, record.starts_at], when: record.unit === 'nights' ? nights(record) : dayTime(record.starts_at, zone), headline: platformText(locale, 'cms_metadata.today.group_wants_to_book', { group: Group }),
         action: taskNextStep({ kind: 'booking_review', manage, assignee: null, service: legal }, locale) })
       continue
@@ -307,7 +309,8 @@ async function presentToday(
 
   const payments = new Map<string, OpenWorkRow[]>()
   const cleaningAssignments = new Map<string, { label: string; homes: Array<{ id: string; label: string }> }>()
-  for (const work of workResult!.results as OpenWorkRow[]) {
+  for (const work of works) {
+    if (work.kind === 'booking_review') continue
     if (work.kind === PAYMENT_TASK_KIND) {
       // One card for everything a booking has to pay, built below once every task is read.
       if (range === 'today' && administration && work.booking_id) payments.set(work.booking_id, [...payments.get(work.booking_id) ?? [], work])
@@ -316,9 +319,8 @@ async function presentToday(
     const job = work.kind === 'turnover' || work.kind === 'maintenance'
     const bookingZone = work.booking_timezone ?? work.timezone
     const at = work.starts_at ?? work.due_at
-    // An untimed job is on its booking's day: a clean on the checkout.
-    const untimed = work.booking_ends_at
-    const day = at ? localDateAt(new Date(at), work.timezone) : untimed ? bookingDay(untimed, bookingZone) : null
+    const day = workDay(work)
+    const listed = range === 'today' ? isTodaysWork(work, now) : day !== null && shows(day, work.timezone)
     const guest = first(work.guest_name)
     const group = work.party_size === null ? guestGroup(null, 1, locale, legal) : guestGroup(work.guest_name, work.party_size, locale, legal)
     const to = work.booking_id ? recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated) : null
@@ -326,8 +328,7 @@ async function presentToday(
     if (work.kind === 'custom') {
       // A task someone added: the viewer's, or nobody's for an owner or admin; closed in one tap from its card.
       const available = !manage && work.claim_role !== null && work.assigned_member_id === null
-      if (!work.viewer_does) continue
-      if (day === null ? range !== 'today' : range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone)) continue
+      if (!work.viewer_does || !listed) continue
       if (!work.title) throw new Error(`Task ${work.id} has no title`)
       const late = range === 'today' && day !== null && day < today(work.timezone)
       add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late,
@@ -357,8 +358,7 @@ async function presentToday(
     }
     if (work.kind === 'maintenance') {
       // A repair: its person's card, which they close in one tap, and every repair for the people who manage the business.
-      if (!work.viewer_does) continue
-      if (day === null ? range !== 'today' : range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone)) continue
+      if (!work.viewer_does || !listed) continue
       if (!work.title) throw new Error(`Maintenance job ${work.id} has no title`)
       const formatCalendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
       // The deadline is its due day, whichever day it starts.
@@ -398,7 +398,8 @@ async function presentToday(
       }
       continue
     }
-    if (day === null || (range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone))) continue
+    if (!listed) continue
+    if (day === null) throw new Error(`Turnover ${work.id} has no day`)
     // A job always has someone. Another person's clean is the action of its booking's card on that day ("Casey accepted");
     // the viewer's own job is its own card, which opens the job's conversation, where its Done is.
     const confirmed = work.accepted_member_id !== null && work.accepted_member_id === work.assigned_member_id
@@ -416,7 +417,7 @@ async function presentToday(
     }
     // A clean left from an earlier day is still today's work, labelled overdue and listed with the other overdue work.
     const lateClean = range === 'today' && day < today(work.timezone)
-    const cleanOrder: Card['order'] = [0, at ?? untimed ?? '']
+    const cleanOrder: Card['order'] = [0, at ?? day]
     const cleanWhen = lateClean ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) })
       : at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' })
     if (offered && work.can_claim) {
@@ -451,7 +452,7 @@ async function presentToday(
     const row = owing.get(bookingId)
     const zone = row?.timezone ?? work.booking_timezone ?? work.timezone
     const guest = first(row?.guest_name ?? work.guest_name)
-    const fallen = tasks.filter(task => task.due_at && localDateAt(new Date(task.due_at), zone) <= today(zone))
+    const fallen = tasks.filter(task => isTodaysWork(task, now))
     const due = (row ? bookingDues(row, row, now) : []).filter(entry => fallen.some(task => task.dedupe_key === `payment:${bookingId}:${entry.key}`))
       .sort((left, right) => left.due_at.localeCompare(right.due_at))
     if (!due.length || !row) continue

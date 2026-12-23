@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { rentState, rentBooking, rentSettings, writeRentSetting } from '~/server/domain/rent-settings'
+import { rentSettingQuery, rentSettingRefused, rentState, rentBooking, rentSettings, writeRentSetting } from '~/server/domain/rent-settings'
 import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { hmacHex, timingSafeEqual } from '~/server/utils/reply-address'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
@@ -12,7 +12,8 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { refreshRentAutopay, rentReminderPayment, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
 
 import { contractualRentPeriods, nextRentMonth, rentProjectionEnd } from '~/shared/stay-installments'
-import { receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
+import { receiptsAre, receiptsChanged, stayMoneyTaskQueries } from '~/server/domain/unpaid'
+import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
 
 const TITLE = 'Rent reminder'
 export const rentReminderPrefix = (bookingId: string) => `rent-reminder:${bookingId}:`
@@ -150,13 +151,21 @@ export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizat
   for (const period of periods) {
     if (period.due_on > stoppedOn) await voidStayRentInvoices(db, env, organizationId, bookingId, period.period_start)
   }
-  if (!schedule.stopped_on) {
-    await writeRentSetting(db, { organizationId, bookingId, version: state.booking.version, key: 'rent_schedule',
-      value: { ...schedule, stopped_on: stoppedOn }, expectedSession: null })
+  // Read once the invoices are void: the schedule stops and the months it no longer has close in one batch.
+  const current = await rentState(db, organizationId, bookingId, new Date(now))
+  if (!current) throw rentSettingRefused()
+  const ended = { ...schedule, stopped_on: stoppedOn }
+  try {
+    await executeBatch(db, [
+      receiptsAre(organizationId, bookingId, current.money.payments),
+      rentSettingQuery({ organizationId, bookingId, version: current.booking.version, key: 'rent_schedule', value: ended, expectedSession: null }),
+      assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
+      ...stayMoneyTaskQueries(organizationId, { ...current.stay, rent_schedule_json: JSON.stringify(ended) }, now),
+    ], { operation: 'End month-to-month rent' })
+  } catch (error) {
+    if (bookingBatchWriteRefused(error) || receiptsChanged(error)) throw rentSettingRefused()
+    throw error
   }
-  const updated = await rentState(db, organizationId, bookingId, new Date(now))
-  if (!updated) throw new Error('Could not read the rent ledger after ending collection')
-  await executeBatch(db, stayMoneyTaskQueries(organizationId, updated.stay, now), { operation: 'Close future rent tasks' })
   await planRentReminders(db, organizationId, bookingId, now)
   return { stopped_on: stoppedOn }
 }

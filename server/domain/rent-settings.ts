@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { execute, queryFirst, type DbClient } from '~/server/db'
+import { execute, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
 import { rentScheduleSchema } from '~/shared/stay-installments'
 import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
@@ -66,16 +66,24 @@ export async function rentReviewKey(version: number, periods: NonNullable<Return
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export async function writeRentSetting(db: DbClient, input: {
+type RentSettingWrite = {
   organizationId: string; bookingId: string; version: number; key: keyof RentSettings;
   value: NonNullable<RentSettings[keyof RentSettings]> | null; expectedSession?: string | null
-}) {
+}
+export const rentSettingRefused = () => new HTTPError({ statusCode: 409, message: 'The reservation changed. Reload it and try again.' })
+
+/** One rent setting as a statement for the batch of the operation that changes it; it writes no row when the reservation changed. */
+export function rentSettingQuery(input: RentSettingWrite): BatchQuery {
   const key = '$.' + input.key
-  const result = await execute(db, `UPDATE bookings SET rent_settings_json=CASE WHEN ? IS NULL
+  return { query: `UPDATE bookings SET rent_settings_json=CASE WHEN ? IS NULL
     THEN json_remove(coalesce(rent_settings_json,'{}'), ?) ELSE json_set(coalesce(rent_settings_json,'{}'), ?, json(?)) END
     WHERE organization_id=? AND id=? AND version=? AND status='confirmed'
     ${input.expectedSession === undefined ? '' : "AND json_extract(rent_settings_json,'$.autopay.session_id') IS ?"}`,
-  [input.value === null ? null : JSON.stringify(input.value), key, key, JSON.stringify(input.value),
-    input.organizationId, input.bookingId, input.version, ...(input.expectedSession === undefined ? [] : [input.expectedSession])])
-  if (result.meta.changes !== 1) throw new HTTPError({ statusCode: 409, message: 'The reservation changed. Reload it and try again.' })
+  params: [input.value === null ? null : JSON.stringify(input.value), key, key, JSON.stringify(input.value),
+    input.organizationId, input.bookingId, input.version, ...(input.expectedSession === undefined ? [] : [input.expectedSession])] }
+}
+
+export async function writeRentSetting(db: DbClient, input: RentSettingWrite) {
+  const { query, params } = rentSettingQuery(input)
+  if ((await execute(db, query, params)).meta.changes !== 1) throw rentSettingRefused()
 }

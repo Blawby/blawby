@@ -16,7 +16,7 @@ import { authClient } from '../../src/auth'
 import { createHost, dashboardAddress } from '../../src/host'
 import { platform } from '../../src/platform'
 import { readDashboardPage } from '../../src/page'
-import { readTodayWork, useTodayWork, useWorkspace } from '../../src/workspace'
+import { readTodayWork, useWorkspace } from '../../src/workspace'
 
 const web = Platform.OS === 'web'
 
@@ -57,9 +57,7 @@ function DashboardRoute({ top }: { top: string }) {
   const query = Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
   const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
   const scope = pathname.split('/')[2]
-  const activeOrganizationId = (session.data?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId
-  const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, activeOrganizationId)
-  const todayWork = useTodayWork(business)
+  const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, session.data?.session)
   const levels = useMemo(() => resolveDashboardLevels(url), [url])
   const user = session.data?.user
   const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id })
@@ -95,7 +93,7 @@ function DashboardRoute({ top }: { top: string }) {
   return <View style={{ flex: 1, backgroundColor: workspace && inkOf(workspace.presentation, shell.colorScheme ?? 'light').background }}>
     {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
-      {card || ready && !problem ? <ModalScope.Provider value={modalScope}><DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread} todayWork={todayWork}
+      {card || ready && !problem ? <ModalScope.Provider value={modalScope}><DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread} todayWork={business?.has_today_work}
         initialDocuments={shell.initialDocuments} account={account} impersonating={impersonated ? user?.email : undefined} /></ModalScope.Provider>
         : problem ? <Text accessibilityRole="alert">{problem}</Text> : <ActivityIndicator />}
     </SafeAreaInsetsContext.Provider></SafeAreaView>

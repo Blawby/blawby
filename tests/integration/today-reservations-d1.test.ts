@@ -5,11 +5,14 @@ import { Miniflare } from 'miniflare'
 import { hashPassword } from 'better-auth/crypto'
 import { H3, H3Event } from 'h3'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
-import { createProduct } from '../../server/utils/product-management.ts'
+import { createProduct, setProductPublication } from '../../server/utils/product-management.ts'
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { createTables } from './support/table-product.ts'
-import { cancelStay, createStay, recordStayPayment, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, createStayRequest, quoteStay, readPublicStayHome, recordStayPayment, stayCheckoutPolicy, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
+import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
@@ -667,5 +670,58 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.equal(done.status, 200, await done.clone().text())
     const closedAt = await db.prepare('SELECT closed_at FROM tasks WHERE id = ?').bind(clean).first('closed_at')
     assert.deepEqual((await answer('today'))?.outcome, { note: 'Left the spare key inside.', photos: [], closed_at: closedAt, closed_by: 'Mia Torres' })
+  } finally { await runtime.dispose() }
+})
+
+test('the dot is on exactly when Today gives the member work', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, events } = await boot()
+  try {
+    const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
+    const day = localDateAt(new Date(), ZONE)
+    const noon = (offset: number) => localDateTimeToInstant(addLocalDays(day, offset), '12:00', ZONE)
+    for (const [id, role] of [['mia', 'cleaner'], ['hana', 'host']]) {
+      await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(id, id, `${id}@proof.example`).run()
+      await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, 'inn', ?, ?, 0)").bind(`inn-${id}`, id, role).run()
+    }
+    // One read of Today at `now`: its cards, after checking its dot says the same.
+    const today = async (userId: string, now = new Date()) => {
+      const plan = prepareToday({ slug: 'inn', userId, range: 'today', now, document: true })
+      const { cards, document } = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+      assert.equal(document?.has_today_work, cards.length > 0, JSON.stringify(cards.map(card => card.id)))
+      return cards.map(card => card.id)
+    }
+    const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Seaview Cottage', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'inn-site', check_in_time: null, check_out_time: null, max_guests: 6, min_nights: 1, assigned_member_id: 'inn-mia' },
+    } })
+
+    // A home with no checkout time: its clean is on the checkout day, not the evening before that day begins in UTC.
+    const stay = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'diana', check_in_date: addLocalDays(day, 4), check_out_date: addLocalDays(day, 6), adults: 2, guest_name: 'Diana Lee', total_minor: 0 })
+    await events.drain(env, 'stay.changed')
+    const clean = `task:${await db.prepare("SELECT id FROM tasks WHERE kind = 'turnover' AND subject_id = ?").bind(stay.id).first('id')}`
+    assert.deepEqual(await today('mia', noon(5)), [])
+    assert.deepEqual(await today('mia', noon(6)), [clean])
+
+    // A deposit is work until it is received.
+    await setBookingDeposit(db, env, manager, stay.id, 20_000)
+    assert.deepEqual(await today(OWNER), [`unpaid:${stay.id}`])
+    await recordDepositEntry(db, env, manager, stay.id, { kind: 'received', amount_minor: 20_000, method: 'cash', paid_on: day, idempotency_key: 'diana-deposit' })
+    assert.deepEqual(await today(OWNER), [])
+
+    // A request is work for whoever may answer it, until its dates have passed.
+    await addHomePhotos(db, 'inn', home.id)
+    await writeMemberScheduling({ env, userId: OWNER, organizationId: 'inn' }, 'inn-mia', { updated_at: null, public_name: 'Mia', public_approved: true })
+    await setProductPublication(db, { env, organizationId: 'inn', productId: home.id, published: true, actor: { actorId: OWNER } })
+    const listing = await readPublicStayHome(db, 'inn', home.id)
+    const quote = await quoteStay(db, 'inn', listing, { check_in_date: addLocalDays(day, 10), check_out_date: addLocalDays(day, 12), adults: 2 })
+    const request = await createStayRequest(db, env, { organizationId: 'inn', buyerUserId: 'hana', key: 'ana', fingerprint: 'ana', home: listing, quote, policy: stayCheckoutPolicy(listing.guestTerms, quote),
+      guest: { name: 'Ana Ruiz', email: 'ana@proof.example', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
+    const owner = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
+    const grant = (access: 'calendar_and_messaging' | 'operations') => setListingAccess(db, env, { ...owner!, env }, { listingId: home.id, memberId: 'inn-hana', access })
+    await grant('calendar_and_messaging')
+    assert.deepEqual([await today(OWNER), await today('hana')], [[`booking:${request.id}`], []])
+    await grant('operations')
+    assert.deepEqual(await today('hana'), [`booking:${request.id}`])
+    assert.deepEqual([await today(OWNER, noon(13)), await today('hana', noon(13))], [[], []])
   } finally { await runtime.dispose() }
 })

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:18d5d064122a025b8adade946afe9c924f550159f3301fcda48e624e0d0c6815",
-  "documentationFingerprint": "sha256:87a1e6459da89877bc2b264b0f309cbc19167139e9a2f4c806f8f78fdf7c41fc",
+  "fingerprint": "sha256:b83989ce9d1a5214afa72253991fd6e2ba4bbf2be37732f50706bd7fcdf6dc45",
+  "documentationFingerprint": "sha256:8e9f8ab939679a8f63a88612c44fdd609b5f140d7020cd4ec99070aad58a054d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -55412,7 +55412,7 @@
     {
       "name": "get_home_team",
       "title": "Get home team",
-      "description": "Read a home’s team: members, roles, access, cleaners in order, and the host.",
+      "description": "Read a home’s team: members, roles, access, cleaners in order, and the host. product_ids reads up to 50 homes in one call, as teams.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -55425,11 +55425,20 @@
           "product_id": {
             "minLength": 1,
             "type": "string"
+          },
+          "product_ids": {
+            "description": "Instead of product_id.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
           }
         },
-        "required": [
-          "product_id"
-        ],
+        "required": [],
         "type": "object"
       },
       "outputSchema": {
@@ -55509,11 +55518,85 @@
               "offer_cleans_on_decline"
             ],
             "type": "object"
+          },
+          "teams": {
+            "items": {
+              "properties": {
+                "cleaner_ids": {
+                  "description": "The home’s cleaners, first first.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "host": {
+                  "properties": {
+                    "member_id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "member_id",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "members": {
+                  "items": {
+                    "properties": {
+                      "access": {
+                        "type": "string"
+                      },
+                      "cleaner": {
+                        "type": "boolean"
+                      },
+                      "member_id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "member_id",
+                      "name",
+                      "role",
+                      "access",
+                      "cleaner"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "offer_cleans_on_decline": {
+                  "type": "boolean"
+                },
+                "offer_cleans_to_all": {
+                  "type": "boolean"
+                },
+                "product_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "product_id",
+                "host",
+                "members",
+                "cleaner_ids",
+                "offer_cleans_to_all",
+                "offer_cleans_on_decline"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
-        "required": [
-          "team"
-        ],
         "type": "object"
       },
       "annotations": {

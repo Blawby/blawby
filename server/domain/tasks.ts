@@ -153,11 +153,13 @@ function stayIs(organizationId: string, stay: StayWindow, timezone: string): Bat
  * A home's cleaners, first first (#2091): its team members with the cleaner role and task access,
  * in the order the host set, then in the order they joined the home. `home` names a product_stay_configs row.
  */
-export const homeCleanersSql = (organization: string, product: string) => `SELECT g.member_id FROM listing_message_members g
+/** A home's cleaners as rows of `listing_message_members g`, first first; `homes` is a condition on g.listing_id. */
+export const homeCleanerRowsSql = (organization: string, homes: string, columns = 'g.member_id') => `SELECT ${columns} FROM listing_message_members g
   JOIN member cm ON cm.id = g.member_id AND cm.organizationId = g.organization_id
-  WHERE g.organization_id = ${organization} AND g.listing_id = ${product} AND g.access IN ('tasks', 'operations')
+  WHERE g.organization_id = ${organization} AND g.listing_id ${homes} AND g.access IN ('tasks', 'operations')
     AND ${roleMatchesSql('cm.role', ['cleaner'])}
-  ORDER BY g.cleaning_order IS NULL, g.cleaning_order, g.created_at, g.member_id`
+  ORDER BY g.listing_id, g.cleaning_order IS NULL, g.cleaning_order, g.created_at, g.member_id`
+export const homeCleanersSql = (organization: string, product: string) => homeCleanerRowsSql(organization, `= ${product}`)
 
 /**
  * Who a home's new clean goes to: its first cleaner, or, when the home offers cleans to all its

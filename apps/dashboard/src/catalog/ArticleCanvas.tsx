@@ -228,6 +228,8 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
     const open = inserting === key
     const active = focused === key && !disabled
     const watch = web ? {
+      // Focusing the block draws its bin above it where there is no room beside, which would move a button out from under the press on it.
+      onMouseDown: (event: { target: unknown; preventDefault(): void }) => { if ((event.target as Element).closest('button, [role="button"]')) event.preventDefault() },
       onFocus: () => setFocused(key),
       onBlur: (event: { currentTarget: unknown; relatedTarget?: unknown; nativeEvent?: { relatedTarget?: unknown } }) => {
         const to = (event.relatedTarget ?? event.nativeEvent?.relatedTarget) as Node | null

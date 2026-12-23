@@ -489,7 +489,7 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
 })
 
 for (const collection of ['blog', 'docs'] as const) {
-  test(`${collection} SEO keywords persist between the new article editor, metadata editor and MCP`, async ({ page, baseURL }) => {
+  test(`${collection} SEO keywords persist between the new article editor, metadata editor and MCP`, async ({ page, baseURL }, testInfo) => {
     test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
     await page.setViewportSize({ width: 1440, height: 900 })
     const tenant = seededTenant('legal')
@@ -505,8 +505,8 @@ for (const collection of ['blog', 'docs'] as const) {
     let id: string | undefined
     try {
       expect((await page.goto(`${root}/new?collection=${collection}`))?.status()).toBe(200)
-      await page.getByLabel('Title', { exact: true }).fill(title)
-      await page.getByLabel('Article body', { exact: true }).fill('Article keyword editing evidence.')
+      await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(title)
+      await page.getByRole('textbox', { name: 'Article body', exact: true }).fill('Article keyword editing evidence.')
       await page.getByLabel('SEO keywords', { exact: true }).fill('Consultation requests, school law')
       await page.getByRole('button', { name: 'Save draft', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`${root}/(?!new)[^/?]+$`))
@@ -514,7 +514,7 @@ for (const collection of ['blog', 'docs'] as const) {
       expect(await call('get_blog_post', { post_id: id })).toMatchObject({ id, collection, seo_keywords: 'Consultation requests, school law' })
 
       // A saved article's keywords are one of its settings, opened from the header's settings menu.
-      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('button', { name: 'Article settings', exact: true }).click()
       await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
       await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
       const keywords = page.getByLabel('SEO keywords', { exact: true })
@@ -532,15 +532,37 @@ for (const collection of ['blog', 'docs'] as const) {
       expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
       await expect(keywords).toHaveValue('')
 
-      // While an edit is unsaved a block's move row waits for it, and its name says the block, the move, where the block is and why it waits.
-      const saved = await call('get_blog_post', { post_id: id }) as Post & { updated_at: string }
-      await call('update_blog_post', { post_id: id, updated_at: saved.updated_at, content_blocks: [
-        { type: 'markdown', data: { markdown: 'Article keyword editing evidence.', editor_mode: 'rich' } },
-        { type: 'markdown', data: { markdown: '## Documents to bring\n\nThe letters and forms about the case.', editor_mode: 'rich' } },
-      ] })
+      // The article is written in place: "/" puts a block at the cursor, an empty line offers the blocks by their pictures, and the keyboard moves the block it is on.
+      type Written = Post & { title: string; excerpt: string | null; content_blocks: Array<{ id: string; type: string; data: Record<string, unknown> }> }
+      const article = async () => await call('get_blog_post', { post_id: id! }) as Written
+      const body = page.getByRole('textbox', { name: 'Article body', exact: true })
+      const save = page.getByRole('button', { name: 'Save', exact: true })
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
-      await page.getByLabel('Title', { exact: true }).fill(`${title} edited`)
-      await expect(page.getByRole('button', { name: 'Documents to bring: Move up, 2 of 2 Save changes', exact: true })).toBeDisabled()
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await expect(save).toBeDisabled()
+      await body.click()
+      await body.press('End')
+      await body.press('Enter')
+      await body.pressSequentially('/how')
+      await page.getByRole('option').first().click()
+      await page.getByRole('textbox', { name: 'Step name', exact: true }).fill('Bring the letters')
+      await body.last().click()
+      await page.getByRole('button', { name: /^Insert an image, video/ }).click()
+      await page.getByRole('button', { name: 'Divider', exact: true }).click()
+      await page.keyboard.press('ControlOrMeta+Shift+ArrowUp')
+      await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+      await save.click()
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      const composed = await article()
+      expect(composed.content_blocks.map(block => block.type)).toEqual(['markdown', 'divider', 'how_to', 'markdown'])
+      expect(composed.content_blocks[0]!.data.markdown).toBe('Article keyword editing evidence.')
+      expect(composed.content_blocks[2]!.data).toMatchObject({ steps: [{ name: 'Bring the letters' }] })
+
+      // Saving again changes the same blocks: the canvas took the ids the first save gave them.
+      await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(`${title} edited`)
+      await save.click()
+      await expect.poll(async () => (await article()).title).toBe(`${title} edited`)
+      expect((await article()).content_blocks.map(block => block.id)).toEqual(composed.content_blocks.map(block => block.id))
 
       // On a phone the article's header reads its title whole, its actions moving to a row under it where both cannot share one; the actions past the first
       // are under More, the settings as their own named group, and each still opens what it opened.
@@ -557,18 +579,54 @@ for (const collection of ['blog', 'docs'] as const) {
       expect(drawn.width).toBeGreaterThanOrEqual(80)
       const more = page.getByTestId('dashboard-action-more')
       await more.click()
-      const settings = page.getByRole('group', { name: 'Settings', exact: true })
-      for (const name of ['Category', 'SEO keywords', 'Visibility']) await expect(settings.getByRole('menuitem', { name, exact: true })).toBeVisible()
+      const settings = page.getByRole('group', { name: 'Article settings', exact: true })
+      for (const name of ['Category · Not set', 'Excerpt', 'SEO keywords', 'Visibility · Draft']) await expect(settings.getByRole('menuitem', { name, exact: true })).toBeVisible()
       // Translate is under More with the rest, so the title keeps its width.
       await expect(page.getByRole('menuitem', { name: 'Translations', exact: true })).toBeVisible()
-      await page.getByRole('menuitem', { name: 'Choose a cover photo', exact: true }).click()
-      await expect(page).toHaveURL(`${root}/${id}?add=image&at=-1`)
+      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-menu-375.png')
+      await page.getByRole('menuitem', { name: 'Excerpt', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}/excerpt`)
+      // An article with no excerpt of its own is introduced by how it opens.
+      const excerpt = page.getByRole('textbox', { name: 'Excerpt', exact: true })
+      await expect(excerpt).toHaveAttribute('placeholder', 'Article keyword editing evidence.')
+      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-excerpt-375.png')
+      await excerpt.fill('What to bring to a school law consultation.')
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect.poll(async () => (await article()).excerpt).toBe('What to bring to a school law consultation.')
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      await expect(page.getByTestId('article-canvas').getByText('What to bring to a school law consultation.', { exact: true })).toBeVisible()
+      if (collection === 'blog') {
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-article-375.png')
+        // Its first translation carries every section's words; one left blank is named and nothing is saved.
+        await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'add_organization_language', args: { organization_id: tenant.organizationId, locale: 'es' } })
+        expect((await page.goto(`${root}/${id}?editMode=translations&locale=es`))?.status()).toBe(200)
+        await page.getByTestId('localize-field-title').fill('Palabras clave')
+        await page.getByTestId('localize-field-content:0:markdown').fill('Pruebas de edición.')
+        await page.getByTestId('localize-save').click()
+        await expect(page.getByRole('alert')).toHaveText('Translate Name in article section 3 before saving.')
+        await page.getByTestId('localize-field-content:2:steps.0.name').fill('Traiga las cartas')
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-translate-375.png')
+        await page.getByTestId('localize-save').click()
+        await expect(page.getByTestId('translation-sheet')).toHaveCount(0)
+        const translated = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_resource_localization', args: { organization_id: tenant.organizationId, resource_type: 'content_document', resource_id: id, locale: 'es' } })
+        expect(translated.status(), await translated.text()).toBe(200)
+        expect(mcpData<{ localization: { title: string; content_blocks: Array<{ type: string; data: unknown }> } }>(await translated.json()).localization).toMatchObject({ title: 'Palabras clave', content_blocks: [
+          { type: 'markdown', data: { markdown: 'Pruebas de edición.' } }, { type: 'divider' }, { type: 'how_to', data: { steps: [{ name: 'Traiga las cartas' }] } }, { type: 'markdown' },
+        ] })
+        await page.getByRole('textbox', { name: 'Article body', exact: true }).last().click()
+        await page.getByRole('button', { name: /^Insert an image, video/ }).click()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-insert-menu-375.png')
+        expect((await page.goto(`${root}/${id}/category`))?.status()).toBe(200)
+        await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeVisible()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-category-375.png')
+        expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      }
       await more.click()
       await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
       await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
       // On a phone the keywords screen is a sheet named as its field is, so the field is found as the text box it is.
       await expect(page.getByRole('textbox', { name: 'SEO keywords', exact: true })).toHaveValue('')
+      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-seo-keywords-375.png')
     } finally {
       if (id) {
         const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)

@@ -523,7 +523,9 @@ any level. It has no Cancel/Save footer; its title is in the canvas, and Save,
 Preview and metadata stay in its header.
 
 Category, tags, excerpt, publishing time, visibility and search appearance
-describe the article, so they are rows opening their own leaves. A new article
+describe the article, so each opens its own leaf from the header's settings
+menu. An article's canvas is `apps/dashboard/src/catalog/ArticleCanvas.tsx` and
+its block operations are `shared/article-blocks.ts`. A new article
 shows required publishing facts, such as category, beside the writing. The test:
 editing the artifact is canvas; describing it is a field.
 

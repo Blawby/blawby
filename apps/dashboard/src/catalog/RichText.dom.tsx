@@ -2,8 +2,11 @@
 import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../shared/error-telemetry'
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { DOMProps } from 'expo/dom'
-import { Editor } from '@tiptap/core'
+import { Editor, Extension } from '@tiptap/core'
+import { BubbleMenu } from '@tiptap/extension-bubble-menu'
+import { Suggestion } from '@tiptap/suggestion'
 import type { SplitBlockType } from '../../../../shared/catalog-screen'
 import { richTextExtensions } from './rich-text-extensions'
 import type { LucideIcon } from 'lucide-react'
@@ -26,6 +29,12 @@ export interface RichTextLabels {
 }
 export interface RichTextInk { text: string; secondary: string; border: string; accent: string; muted: string; card: string }
 
+/** Where the keyboard moves the whole block, or removes it once it is empty. */
+export type BlockKey = 'up' | 'down' | 'back' | 'forward'
+type SlashItem = { label: string; icon: LucideIcon; run(): void }
+/** The "/" menu while it is open: what matches what was typed after the slash, and where it hangs. */
+type Slash = { items: SlashItem[]; at: number; left: number; top: number; choose(item: SlashItem): void }
+
 /** The block a writer can put at the cursor: the text after the cursor moves below it. */
 const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq: MessagesSquare, how_to: ListOrdered, subscribe: MailPlus }
 
@@ -34,9 +43,12 @@ const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq:
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss }: {
+export default function RichText({ label, canvas, menus, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss }: {
   label: string
   canvas?: boolean
+  /** The formatting shows over selected text, and "/" lists what can be added at the cursor, in place of a toolbar. */
+  menus?: boolean
+  onBlockKey?(key: BlockKey): Promise<void>
   required: boolean
   /** The id of the words said under the field: its error. */
   describedBy?: string
@@ -68,11 +80,43 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const [, redraw] = useState(0)
   const [linking, setLinking] = useState<string | null>(null)
   const placedCursor = useRef(false)
-  const latest = useRef({ onChange, onFocusChange, onSplit })
-  latest.current = { onChange, onFocusChange, onSplit }
+  const [bubble] = useState(() => menus ? document.createElement('div') : null)
+  const [slash, setSlash] = useState<Slash | null>(null)
+  const slashItems = useRef<SlashItem[]>([])
+  const latest = useRef({ onChange, onFocusChange, onSplit, onBlockKey, slash })
+  latest.current = { onChange, onFocusChange, onSplit, onBlockKey, slash }
 
   const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
     ...describedBy ? { 'aria-describedby': describedBy } : {} })
+  const editorProps = () => ({ attributes: attributes(), handleKeyDown: (view: { state: { doc: { textContent: string; childCount: number; firstChild: { isTextblock: boolean } | null } } }, event: KeyboardEvent) => {
+    const send = latest.current.onBlockKey
+    if (!send) return false
+    const { doc } = view.state
+    const key = (event.metaKey || event.ctrlKey) && event.shiftKey ? event.key === 'ArrowUp' ? 'up' : event.key === 'ArrowDown' ? 'down' : undefined
+      : !event.metaKey && !event.ctrlKey && !event.altKey && !doc.textContent && doc.childCount === 1 && doc.firstChild?.isTextblock ? event.key === 'Backspace' ? 'back' : event.key === 'Delete' ? 'forward' : undefined : undefined
+    if (!key) return false
+    void send(key)
+    return true
+  } })
+  /** The "/" menu, drawn by this component where the suggestion says the cursor is. */
+  const slashMenu = () => Extension.create({ name: 'slashMenu', addProseMirrorPlugins() {
+    const place = (props: { items: SlashItem[]; command(item: SlashItem): void; clientRect?: (() => DOMRect | null) | null }) => {
+      const cursor = props.clientRect?.(), frame = element.current?.getBoundingClientRect()
+      setSlash(cursor && frame && props.items.length ? { items: props.items, at: 0, choose: props.command, top: cursor.bottom - frame.top + 4, left: Math.max(0, Math.min(cursor.left - frame.left, frame.width - 224)) } : null)
+    }
+    return [Suggestion<SlashItem, SlashItem>({ editor: this.editor, char: '/',
+      items: ({ query }) => slashItems.current.filter(item => item.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())),
+      command: ({ editor: current, range, props }) => { current.chain().focus().deleteRange(range).run(); props.run() },
+      render: () => ({ onStart: place, onUpdate: place, onExit: () => setSlash(null), onKeyDown: ({ event }) => {
+        const open = latest.current.slash
+        if (!open) return false
+        const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+        if (step) { setSlash({ ...open, at: (open.at + step + open.items.length) % open.items.length }); return true }
+        if (event.key !== 'Enter' && event.key !== 'Tab') return false
+        open.choose(open.items[open.at]!)
+        return true
+      } }) })]
+  } })
   useEffect(() => {
     let created: Editor
     try { created = new Editor({
@@ -80,8 +124,8 @@ export default function RichText({ label, canvas, invalid, required, describedBy
       content: value,
       contentType: 'markdown',
       editable,
-      editorProps: { attributes: attributes() },
-      extensions: richTextExtensions({ accent: ink.accent, placeholder }),
+      editorProps: editorProps(),
+      extensions: [...richTextExtensions({ accent: ink.accent, placeholder }), ...bubble ? [BubbleMenu.configure({ element: bubble, updateDelay: 0, options: { placement: 'top', offset: 8, flip: true, shift: true } }), slashMenu()] : []],
       onUpdate: ({ editor: current, transaction, appendedTransactions }) => {
         if (!transaction.docChanged && !appendedTransactions.some(appended => appended.docChanged)) return
         const markdown = current.getMarkdown()
@@ -110,7 +154,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
     reported.current = [value]
   }, [editor, value])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
-  useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, describedBy])
+  useEffect(() => { editor?.setOptions({ editorProps: editorProps() }) }, [editor, label, invalid, required, describedBy])
 
   async function split(block: SplitBlockType) {
     if (!editor) return
@@ -139,9 +183,35 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const on = (name: string, attributes?: Record<string, unknown>) => Boolean(editor?.isActive(name, attributes))
   const chain = () => editor!.chain().focus()
 
-  return <div style={{ border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: dashboardFontFamily }}>
+  if (editor && menus) slashItems.current = [
+    { label: labels.heading_2, icon: Heading2, run: () => chain().toggleHeading({ level: 2 }).run() },
+    { label: labels.heading_3, icon: Heading3, run: () => chain().toggleHeading({ level: 3 }).run() },
+    { label: labels.quote, icon: Quote, run: () => chain().toggleBlockquote().run() },
+    { label: labels.bulleted_list, icon: List, run: () => chain().toggleBulletList().run() },
+    { label: labels.numbered_list, icon: ListOrdered, run: () => chain().toggleOrderedList().run() },
+    { label: labels.divider, icon: Minus, run: () => chain().setHorizontalRule().run() },
+    ...inserts.map(insert => ({ label: insert.label, icon: BLOCK_ICONS[insert.value], run: () => void split(insert.value) })),
+  ]
+  const marks = <>
+    {button(labels.bold, Bold, on('bold'), () => chain().toggleBold().run())}
+    {button(labels.italic, Italic, on('italic'), () => chain().toggleItalic().run())}
+    {button(labels.link, Link, on('link') || linking !== null, () => setLinking(linking === null ? String(editor?.getAttributes('link').href ?? '') : null))}
+    {button(labels.heading_2, Heading2, on('heading', { level: 2 }), () => chain().toggleHeading({ level: 2 }).run())}
+    {button(labels.heading_3, Heading3, on('heading', { level: 3 }), () => chain().toggleHeading({ level: 3 }).run())}
+    {button(labels.quote, Quote, on('blockquote'), () => chain().toggleBlockquote().run())}
+  </>
+  const linkForm = linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, ...menus ? {} : { borderBottom: `1px solid ${ink.border}` } }}>
+    <input autoFocus type="url" inputMode="url" aria-label={labels.link_url} placeholder="https://" value={linking} onChange={event => setLinking(event.target.value)}
+      style={{ flex: 1, minWidth: 0, height: 32, padding: '0 8px', border: `1px solid ${ink.border}`, borderRadius: 6, background: ink.card, color: ink.text, font: 'inherit', fontSize: 16 }} />
+    <button type="submit" style={{ height: 32, padding: '0 12px', border: 0, borderRadius: 6, background: ink.text, color: ink.card, font: 'inherit', fontSize: 14, cursor: 'pointer' }}>{labels.apply}</button>
+    {on('link') ? <button type="button" onClick={() => { editor!.chain().focus().extendMarkRange('link').unsetLink().run(); setLinking(null) }}
+      style={{ height: 32, padding: '0 12px', border: `1px solid ${ink.border}`, borderRadius: 6, background: 'transparent', color: ink.text, font: 'inherit', fontSize: 14, cursor: 'pointer' }}>{labels.remove_link}</button> : null}
+  </form> : null
+  const floating = { background: ink.card, color: ink.text, border: `1px solid ${ink.border}`, borderRadius: 8, fontFamily: dashboardFontFamily, zIndex: 3 }
+
+  return <div style={{ position: 'relative', border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: dashboardFontFamily }}>
     <style>{`${fontCss ?? ''}
-      .rich-text .ProseMirror { outline: none; min-height: 128px; padding: ${canvas ? '12px 0' : '12px 16px'}; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
+      .rich-text .ProseMirror { outline: none; min-height: ${menus ? '28px' : '128px'}; padding: ${menus ? 0 : canvas ? '12px 0' : '12px 16px'}; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
       .rich-text .ProseMirror > * + * { margin-top: 0.75em; }
       .rich-text .ProseMirror p { margin: 0; }
       .rich-text .ProseMirror h2 { font-size: 1.5em; line-height: 1.3; margin: 1em 0 0; font-weight: 700; }
@@ -156,26 +226,23 @@ export default function RichText({ label, canvas, invalid, required, describedBy
       .rich-text .ProseMirror hr { border: 0; border-top: 1px solid ${ink.border}; margin: 1em 0; }
       .rich-text .ProseMirror .is-empty::before { content: attr(data-placeholder); color: ${ink.secondary}; float: left; height: 0; pointer-events: none; }
     `}</style>
-    {editable ? <div role="toolbar" aria-label={labels.insert} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, padding: 4, borderBottom: `1px solid ${ink.border}` }}>
-      {button(labels.bold, Bold, on('bold'), () => chain().toggleBold().run())}
-      {button(labels.italic, Italic, on('italic'), () => chain().toggleItalic().run())}
-      {button(labels.link, Link, on('link') || linking !== null, () => setLinking(linking === null ? String(editor?.getAttributes('link').href ?? '') : null))}
-      {button(labels.heading_2, Heading2, on('heading', { level: 2 }), () => chain().toggleHeading({ level: 2 }).run())}
-      {button(labels.heading_3, Heading3, on('heading', { level: 3 }), () => chain().toggleHeading({ level: 3 }).run())}
-      {button(labels.quote, Quote, on('blockquote'), () => chain().toggleBlockquote().run())}
+    {editable && !menus ? <div role="toolbar" aria-label={labels.insert} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, padding: 4, borderBottom: `1px solid ${ink.border}` }}>
+      {marks}
       {button(labels.bulleted_list, List, on('bulletList'), () => chain().toggleBulletList().run())}
       {button(labels.numbered_list, ListOrdered, on('orderedList'), () => chain().toggleOrderedList().run())}
       {button(labels.divider, Minus, false, () => chain().setHorizontalRule().run())}
       {inserts.length ? <span aria-hidden style={{ width: 1, height: 20, margin: '0 4px', background: ink.border }} /> : null}
       {inserts.map(insert => button(insert.label, BLOCK_ICONS[insert.value], false, () => void split(insert.value), insert.label))}
     </div> : null}
-    {editable && linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: `1px solid ${ink.border}` }}>
-      <input autoFocus type="url" inputMode="url" aria-label={labels.link_url} placeholder="https://" value={linking} onChange={event => setLinking(event.target.value)}
-        style={{ flex: 1, minWidth: 0, height: 32, padding: '0 8px', border: `1px solid ${ink.border}`, borderRadius: 6, background: ink.card, color: ink.text, font: 'inherit', fontSize: 16 }} />
-      <button type="submit" style={{ height: 32, padding: '0 12px', border: 0, borderRadius: 6, background: ink.text, color: ink.card, font: 'inherit', fontSize: 14, cursor: 'pointer' }}>{labels.apply}</button>
-      {on('link') ? <button type="button" onClick={() => { editor!.chain().focus().extendMarkRange('link').unsetLink().run(); setLinking(null) }}
-        style={{ height: 32, padding: '0 12px', border: `1px solid ${ink.border}`, borderRadius: 6, background: 'transparent', color: ink.text, font: 'inherit', fontSize: 14, cursor: 'pointer' }}>{labels.remove_link}</button> : null}
-    </form> : null}
+    {editable && !menus ? linkForm : null}
+    {bubble && editable ? createPortal(<div role="toolbar" aria-label={labels.insert} style={floating}>
+      <div style={{ display: 'flex', gap: 2, padding: 4 }}>{marks}</div>{linkForm}
+    </div>, bubble) : null}
     <div ref={element} className="rich-text" />
+    {slash ? <div role="listbox" aria-label={labels.insert} style={{ ...floating, position: 'absolute', left: slash.left, top: slash.top, width: 224, maxHeight: 288, overflowY: 'auto', padding: 4, boxSizing: 'border-box' }}>
+      {slash.items.map((item, at) => <button key={item.label} type="button" role="option" aria-selected={at === slash.at} onMouseDown={event => event.preventDefault()} onClick={() => slash.choose(item)}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 8px', border: 0, borderRadius: 6, cursor: 'pointer', textAlign: 'left', background: at === slash.at ? ink.muted : 'transparent', color: ink.text, font: 'inherit', fontSize: 14 }}>
+        <item.icon size={16} strokeWidth={2} aria-hidden />{item.label}</button>)}
+    </div> : null}
   </div>
 }

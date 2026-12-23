@@ -7,6 +7,7 @@ import type { DashboardPresentation } from '../../../shared/dashboard-presentati
 import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
 import { menuWidth } from './MenuPopover'
+import { useLink } from './catalog/link'
 
 type Ink = DashboardPresentation['light']
 
@@ -106,8 +107,8 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
 
 /** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */
 /** A section's heading over its rows, Vue's `h2` `text-lg font-semibold text-highlighted`: Poppins 600 at 18/28 in the text colour. */
-export function SectionHeading({ label, accessibilityLabel, ink, style }: { label: string; accessibilityLabel?: string; ink: Ink; style?: React.ComponentProps<typeof Text>['style'] }) {
-  return <Text accessibilityRole="header" aria-level={2} accessibilityLabel={accessibilityLabel} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, fontWeight: '600' as const }, style]}>{label}</Text>
+export function SectionHeading({ label, ink, style }: { label: string; ink: Ink; style?: React.ComponentProps<typeof Text>['style'] }) {
+  return <Text accessibilityRole="header" aria-level={2} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, fontWeight: '600' as const }, style]}>{label}</Text>
 }
 
 export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
@@ -358,10 +359,15 @@ export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testI
 }
 
 /** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
-export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
+export function FieldLabel({ label, required, hint, link, ink }: { label: string; required: boolean; hint?: string; ink: Ink
+  /** Opposite the label, the screen its choices are managed on. */
+  link?: { label: string; to: string; new_tab?: string; open(): void } }) {
+  const anchor = useLink()
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
     <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
     {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+    {link ? <Pressable {...anchor(link.to, link.open)} accessibilityLabel={link.new_tab ?? link.label} hitSlop={8}>
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline' }}>{link.label}</Text></Pressable> : null}
   </View>
 }
 

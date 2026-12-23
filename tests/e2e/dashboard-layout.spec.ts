@@ -3667,7 +3667,7 @@ test.describe('dashboard pane hierarchy', () => {
     const articleList = `/dashboard/${legal.slug}/website/blog`
     await open(page, `${articleList}/new`)
     await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
-    await expect(page.getByRole('textbox', { name: 'Excerpt', exact: true })).toHaveCSS('font-family', 'Poppins')
+    await expect(page.getByRole('textbox', { name: 'Post title', exact: true })).toHaveCSS('font-family', 'Poppins')
     await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeAttached()
     await page.getByRole('button', { name: 'Add author', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Author name', exact: true })).toBeVisible()
@@ -3677,9 +3677,9 @@ test.describe('dashboard pane hierarchy', () => {
     await saveDashboardFixesEvidence(page, testInfo, 'website-article-collection-375.png')
     const authorName = `Editorial byline ${crypto.randomUUID()}`
     await page.getByRole('textbox', { name: 'Author name', exact: true }).fill(authorName)
-    await page.getByRole('button', { name: 'Add author', exact: true }).click()
+    await page.getByRole('button', { name: 'Add author', exact: true }).last().click()
     await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toContainText(authorName)
-    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Documents to bring to a consultation')
+    await page.getByRole('textbox', { name: 'Post title', exact: true }).fill('Documents to bring to a consultation')
     const articleBody = page.getByRole('textbox', { name: 'Article body', exact: true })
     await articleBody.fill('Bring the letters and forms you have received about your case.')
     await expectDashboardFont(articleBody)
@@ -3693,14 +3693,13 @@ test.describe('dashboard pane hierarchy', () => {
     const { id } = await response.json()
     try {
       await expect(page).toHaveURL(`${articleList}/${id}`)
-      // The article's own screen reads it with its author, and its visibility screen says it is published.
+      // The article's own screen reads it with its author, and its settings menu says it is published.
       const read = await page.request.get(resolveDashboardRoute(`${articleList}/${id}`)!.documentPath)
       expect(read.status(), await read.text()).toBe(200)
-      const author = catalogScreenDocumentSchema.parse(await read.json()).fields.find(field => field.key === 'site_author_id')
+      const article = catalogScreenDocumentSchema.parse(await read.json())
+      const author = article.fields.find(field => field.key === 'site_author_id')
       expect(author?.choices?.find(choice => choice.value === author.value)?.label).toBe(authorName)
-      const visibility = await page.request.get(resolveDashboardRoute(`${articleList}/${id}/visibility`)!.documentPath)
-      expect(visibility.status(), await visibility.text()).toBe(200)
-      expect(catalogScreenDocumentSchema.parse(await visibility.json()).fields.find(field => field.key === 'status')?.value).toBe('Published')
+      expect(article.header_actions?.flatMap(action => action.menu ?? []).find(item => item.id === 'setting-publishing')?.label).toBe('Visibility · Published')
     } finally {
       expect((await page.request.delete(`${articleAPI}/${id}`)).status()).toBe(200)
     }

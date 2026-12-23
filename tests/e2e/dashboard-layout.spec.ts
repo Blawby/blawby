@@ -4058,6 +4058,8 @@ test.describe('dashboard pane hierarchy', () => {
       'Home informationHome nameCityAddressWifi networkWifi passwordBedroomsBedsBathroomsHost first nameHost last nameHost phone numberDirectionsGetting aroundNeighborhood descriptionCheck-in methodCheckout instructionsHouse rulesHouse manualGuest accessInteraction with guests',
     ])
     await expect(details.getByRole('textbox')).toHaveCount(0)
+    // The longest detail and its note stay inside the sheet.
+    expect(await details.getByRole('group').getByRole('button').evaluateAll(buttons => Math.max(...buttons.map(button => button.getBoundingClientRect().right)))).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 24)
     await captureWholePage(page, testInfo.outputPath('messages-add-details-375.png'))
     // Chosen details are put in the text on Done, in the order chosen; Cancel puts none.
     const message = page.getByRole('textbox', { name: 'Message', exact: true })

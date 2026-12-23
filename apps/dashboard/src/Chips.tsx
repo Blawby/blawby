@@ -6,10 +6,10 @@ import { documentFont } from './fonts'
 
 type Ink = DashboardPresentation['light']
 
-/** A filter chip, the one every screen draws: an outlined pill, filled in the text colour when it is the chosen one. `tinted`, a detail to put in a message: filled in the tint its text there has, with no line round it. */
+/** A filter chip, the one every screen draws: an outlined pill, filled in the text colour when it is the chosen one. `tinted`, a detail to put in a message: filled in the tint its text there has, with no line round it, and never wider than what holds it. */
 export function chipStyle(ink: Ink, selected: boolean, tinted = false): { box: ViewStyle; label: TextStyle } {
   return {
-    box: { minHeight: filter.min_height, paddingHorizontal: filter.padding_x, borderRadius: filter.radius, borderWidth: tinted ? 0 : filter.border_width, alignItems: 'center', justifyContent: 'center',
+    box: { minHeight: filter.min_height, paddingHorizontal: filter.padding_x, borderRadius: filter.radius, borderWidth: tinted ? 0 : filter.border_width, maxWidth: tinted ? '100%' : undefined, alignItems: 'center', justifyContent: 'center',
       borderColor: selected ? ink.text : ink.border, backgroundColor: selected ? ink.text : tinted ? ink.today_fill : ink.background },
     label: { color: selected ? ink.background : ink.text, fontSize: filter.font_size, lineHeight: filter.line_height, textAlign: 'center', ...documentFont(filter) },
   }

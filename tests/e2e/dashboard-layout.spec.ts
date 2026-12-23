@@ -1812,6 +1812,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
 })
 
 test('Insights compares the current and previous periods on a phone', async ({ page, baseURL }) => {
+  test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize(EVIDENCE_PHONE)
@@ -1832,8 +1833,6 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   const unrated = page.getByTestId(`insights-offering-${tenant.products['cabin-03']!.id}`)
   await expect(unrated.getByText('—', { exact: true })).toHaveCount(2)
   await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png')
-  await page.getByTestId('insights-offering-pill').click()
-  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overall-offerings-375.png')
   // The change keeps to one line in the languages that spell its unit out.
   for (const value of ['de', 'fr', 'it', 'vi', 'th', 'es']) {
     await page.context().addCookies([{ name: 'blawby-language', value, url: baseURL! }])
@@ -1932,6 +1931,18 @@ test('Insights compares the current and previous periods on a phone', async ({ p
     await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
     await captureWholePage(page, `.github/pr-evidence/insights-airbnb-parity/insights-occupancy-${days}-days-375.png`)
   }
+
+  // A business that takes tables and classes at two locations chooses what a page reads from its first chip.
+  const restaurant = seededTenant('restaurant')
+  const branch = restaurant.locations['west-village']!
+  await loginAs(page.request, baseURL!, undefined, restaurant.organizationId)
+  await open(page, `/dashboard/${restaurant.slug}/insights/rates/bookings`)
+  await page.getByTestId('insights-offering-pill').click()
+  await page.getByRole('link', { name: branch.title, exact: true }).click()
+  await expect(page).toHaveURL(url => url.searchParams.get('location_id') === branch.id)
+  await page.reload()
+  await page.getByTestId('insights-offering-pill').filter({ hasText: branch.title }).click()
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-bookings-offerings-375.png')
 })
 
 test('Insights restores a comparison and listing scope from the URL', async ({ page, baseURL }) => {

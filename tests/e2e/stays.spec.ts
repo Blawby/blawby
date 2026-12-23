@@ -1414,13 +1414,13 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   })
   expect(prior.error).toBeNull()
   const arrival = await call<{ booking_id: string }>('create_product_booking', {
-    product_id: productId, idempotency_key: `${slug}-arriving`, check_in_date: localDay(0), check_out_date: localDay(2), arrival_time: '01:00', adults: 2, guest_name: 'Ana Torres', guest_email: 'ana.torres@playwright.example', total_minor: 10000,
+    product_id: productId, idempotency_key: `${slug}-arriving`, check_in_date: localDay(0), check_out_date: localDay(2), arrival_time: '00:00', adults: 2, guest_name: 'Ana Torres', guest_email: 'ana.torres@playwright.example', total_minor: 10000,
   })
   expect(arrival.error).toBeNull()
   const detail = await call<{ record: { starts_at: string; timezone: string; readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
   expect(detail.error).toBeNull()
   expect(detail.data!.record.timezone).toBe(TIME_ZONE)
-  expect(detail.data!.record.starts_at).toBe(`${localDay(-1)}T18:00:00.000Z`)
+  expect(detail.data!.record.starts_at).toBe(`${localDay(-1)}T17:00:00.000Z`)
   expect(detail.data!.record.readiness).not.toBeNull()
   const task = await request.get(`/api/organizations/${organizationId}/tasks/${detail.data!.record.readiness!.task_id}`)
   await expectStatus(task, 200)

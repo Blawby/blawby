@@ -204,10 +204,8 @@ export function BoxedTextField({ label, boxed, ...props }: Omit<React.ComponentP
 }
 
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
-export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, listWidth, ink, frame, boxed, required, openSheet }: {
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, listWidth, ink, frame, boxed, required }: {
   label: string; value: string; choices: Array<{ value: string; label: string; description?: string; icon?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean; problem?: Problem
-  /** Opens the choices in a sheet of the caller's in place of the list. */
-  openSheet?(): void
   /** The list's width where the field is narrower than its choices read: a country's name beside its calling code. */
   listWidth?: number
   frame?: 'plain'
@@ -227,10 +225,9 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   const words = query.trim().toLowerCase()
   const shown = words ? choices.filter(choice => choice.label.toLowerCase().includes(words)) : choices
   const close = () => { setOpen(false); setQuery('') }
-  const toggle = () => openSheet ? openSheet() : open ? close() : setOpen(true)
   return <View ref={anchor}>
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
-      disabled={disabled} onPress={toggle} {...spacePresses(toggle, disabled)}
+      disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: frame ? 36 : pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)),
         ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : chosen?.icon ? <Picture name={chosen.icon} required size={20} color={ink.text} /> : null}

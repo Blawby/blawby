@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import Stripe from 'stripe'
 import { bookingEditorPath } from '../../shared/messages-contract'
-import { addLocalDays, localDateAt } from '../../utils/timezone'
+import { localDateAt } from '../../utils/timezone'
 import { captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -23,9 +23,11 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.setViewportSize({ width: 375, height: 812 })
     await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
-    const today = localDateAt(new Date(), tenant.timezone)
+    // Rent falls due on the 1st: from the 1st of last month, two whole months are due today and two are still to come.
+    const [year, month] = localDateAt(new Date(), tenant.timezone).split('-').map(Number) as [number, number]
+    const firstOfMonth = (offset: number) => new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 10)
     const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
-      product_id: tenant.products['cabin-41']!.id, check_in_date: addLocalDays(today, -40), check_out_date: addLocalDays(today, 80), guest_name: 'Rent Guest', guest_email: 'rent-guest@e2e.example.test',
+      product_id: tenant.products['cabin-41']!.id, check_in_date: firstOfMonth(-1), check_out_date: firstOfMonth(3), guest_name: 'Rent Guest', guest_email: 'rent-guest@e2e.example.test',
       adults: 1, children: 0, infants: 0, monthly_rate_minor: 1_000_000, idempotency_key: crypto.randomUUID(),
     } })
     expect(created.status(), await created.text()).toBe(201)
@@ -51,10 +53,6 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const amount = page.getByRole('textbox', { name: /^Amount/ })
     await expect(amount).toHaveValue(/^20,?000(\.00)?$/)
     await picture('sheet')
-    await page.getByRole('combobox', { name: 'Choose an option', exact: true }).click()
-    await expect(page.getByTestId('choice-sheet').getByRole('radio', { name: 'Rent', exact: true })).toBeChecked()
-    await picture('select-one')
-    await page.getByTestId('choice-sheet').getByRole('button', { name: 'Select', exact: true }).click()
     await amount.fill('15000')
     await page.getByRole('textbox', { name: /know why you’re requesting money/ }).fill('Thank you for staying with us.')
     const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))

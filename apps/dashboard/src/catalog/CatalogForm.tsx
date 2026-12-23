@@ -24,7 +24,7 @@ import { TextLeafEditor, textCount } from './TextLeafEditor'
 import { enteredFigureAmount, HeroValueEditor } from './HeroValueEditor'
 import { localizeMajorAmount, minorAmount, minorAmountToMajor } from '../../../../shared/prices'
 import { isCurrencyCode } from '../../../../shared/currencies'
-import { ChoiceCards, ChoiceSheet } from './ChoiceCards'
+import { ChoiceCards } from './ChoiceCards'
 import { GroupedFields } from './GroupedFields'
 import { ColorField } from '../ColorField'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
@@ -1008,8 +1008,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'radio' && field.pair ? <PairControl field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
-          {plainSelect && field.choice_sheet ? <ChoiceSheet field={{ ...field, choices, choice_sheet: field.choice_sheet }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
-            : plainSelect ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={choices} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} frame={field.joined ? 'plain' : undefined} boxed={field.boxed} required={!field.optional} />
+          {plainSelect ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={choices} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} frame={field.joined ? 'plain' : undefined} boxed={field.boxed} required={!field.optional} />
             : groupedChoices ? <ChoiceGroups field={{ ...field, choices }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
             : <ChoiceCards field={{ ...field, choices }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem}
               choose={next => change(field, next)} ink={ink} origin={host.apiBaseUrl} go={go} />}

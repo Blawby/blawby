@@ -256,16 +256,14 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       if (!stay || !ask) throw notFound(t('no_future_rent_to_collect'))
       const guest = stayGuestFirstName(stay.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest')
       const party = stay.adults + stay.children + stay.infants
-      const purpose = t(ask.reason === 'rent' ? 'rent' : 'balance')
       return form(t('request_money'), [
-        { key: 'purpose', section_heading: t('what_is_this_request_for'), label: t('choose_an_option'), boxed: 'alone', kind: 'select', value: ask.reason, display_only: true, choices: [{ value: ask.reason, label: purpose }],
-          choice_sheet: { title: t('select_one'), select_label: t('select'), cancel_label: t('cancel'), close_label: t('close') },
-          hint: ask.due.map(due => ask.reason === 'rent' && due.period_start && due.period_end
-            ? t('value_1_value_2_left', { value_1: formatCalendarRange(due.period_start, due.period_end, locale), value_2: formatMinorAmount(due.owed_minor, currency, locale) }) : due.label).join('\n') },
         { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: t('amount_value_1', { value_1: currency }), placeholder: t('amount_value_1', { value_1: currency }),
           kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(ask.due_minor, currency),
           min: Math.min(stripeMinimumCharge(currency), ask.owed_minor), max: ask.owed_minor,
-          note: [t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) }), ...(ask.autopay ? [t('request_money_autopay_help')] : [])].join(' ') },
+          // What the amount covers, then its bounds.
+          note: [...ask.due.map(due => ask.reason === 'rent' && due.period_start && due.period_end
+            ? t('value_1_value_2_left', { value_1: formatCalendarRange(due.period_start, due.period_end, locale), value_2: formatMinorAmount(due.owed_minor, currency, locale) }) : due.label),
+          [t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) }), ...(ask.autopay ? [t('request_money_autopay_help')] : [])].join(' ')].join('\n') },
         { key: 'note', section_heading: t('note'), label: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: '', rows: 5, max_length: 1000,
           character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true },
       ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },

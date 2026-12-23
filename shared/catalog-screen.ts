@@ -341,8 +341,6 @@ const catalogFieldSchema = z.object({
   suffix: z.optional(z.string()),
   /** The currency's sign before the amount, inside the field. */
   prefix: z.optional(z.string()),
-  /** A select whose choices are read in a sheet of their own and taken with its button, as Airbnb's "Select one". */
-  choice_sheet: z.optional(z.object({ title: z.string(), select_label: z.string(), cancel_label: z.string(), close_label: z.string() })),
   /** A phone field's country picker, as Vue's PhoneInput: its label, its search box's and its empty choice's names, and the country it starts on where the number names none. */
   phone: z.optional(z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.optional(z.string().check(z.length(2))) })),
   figure: z.optional(figureSchema),

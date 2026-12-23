@@ -225,7 +225,7 @@ async function normalizeEditorContentBlocks(
     // An image block with no image is nothing: it used to be written anyway,
     // and a post that took fifteen such blocks came back fifteen times from
     // the cover join.
-    if (block.type === 'image' && !placementMedia.length) badRequest('Image blocks require one media asset')
+    if (block.type === 'image' && !placementMedia.length) badRequest('An image block needs one saved picture in its media: an asset_id from list_media_assets, or upload it with save_media_attachment first. Steps: https://blawby.com/docs/add-photos-and-video')
     return { ...block, id, data: { ...block.data }, media: placementMedia }
   }))
 }

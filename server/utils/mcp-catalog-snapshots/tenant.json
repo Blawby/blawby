@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:7ece5299a15de977fe6d91b91309bc8d0a608ed83c9686432a535df6440083a4",
-  "documentationFingerprint": "sha256:f6a0a28f29fe9a8ffab85b6dd5761c9a18b39b2a63d410219145ff4d771496db",
+  "fingerprint": "sha256:644edfea277d54d83f92d0eee4439c1b9d9b9a9ef931845cfd017f1a9c54b516",
+  "documentationFingerprint": "sha256:33241bfd4cc2ed40e052a332b545d7e3445360523e8e87d0ce46a39898b17fd9",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -95457,7 +95457,7 @@
                   "type": "string"
                 },
                 "name": {
-                  "description": "Shown in dateRange.",
+                  "description": "Each row names its range in dateRange.",
                   "maxLength": 40,
                   "type": "string"
                 },
@@ -95477,7 +95477,7 @@
             "type": "array"
           },
           "dimensions": {
-            "description": "GA4 API dimension names.",
+            "description": "GA4 API dimension names; never dateRange.",
             "items": {
               "pattern": "^[A-Za-z0-9_:]+$",
               "type": "string"

@@ -1456,7 +1456,8 @@ export function isTodaysWork(work: WorkTime, now: Date): boolean {
 }
 
 /**
- * The businesses where a person has work overdue or due today: the dot on the Today tab. It is the work Today's own cards list, by the same
+ * The businesses where a person has a task due today or earlier: the dot on the Today tab. It counts tasks, which close when they are done, and
+ * not a guest arriving, leaving or to be reviewed, which is information and would keep it on every day. Today's task cards list them by the same
  * scope (`openWorkSql`), the same rule of whose it is (`viewerDoesSql`) and the same day (`isTodaysWork`). `members` is SQL over the member
  * row `worker`.
  */

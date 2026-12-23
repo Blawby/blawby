@@ -108,6 +108,12 @@ export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, orga
 }
 
 
+/** What a booking's online payments come to is still what was read. */
+const onlinePaidIs = (organizationId: string, bookingId: string, payments: readonly { captured_minor: number; refunded_minor: number }[]) => ({
+  query: `?=(SELECT COALESCE(SUM(captured_amount-refunded_amount),0) FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=?)`,
+  params: [payments.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0), organizationId, bookingId],
+})
+
 /** Wake the same business outbox at the start of a month, even when the host collects rent outside Blawby. */
 export async function maintainOngoingRent(db: DbClient, env: CloudflareEnv, organizationId: string, now: string): Promise<string | null> {
   const bookings = await queryAll<{ id: string; timezone: string }>(db, `SELECT id,timezone FROM bookings
@@ -118,13 +124,13 @@ export async function maintainOngoingRent(db: DbClient, env: CloudflareEnv, orga
   for (const { id, timezone } of bookings) {
     const state = await rentState(db, organizationId, id, new Date(now))
     if (!state || state.settings.rent_schedule?.last_due_on !== null || state.settings.rent_schedule.stopped_on) continue
+    const online = onlinePaidIs(organizationId, id, state.money.online_payments)
     await executeBatch(db, [
       receiptsAre(organizationId, id, state.money.payments),
       ...stayMoneyTaskQueries(organizationId, state.stay, now, {
         query: `EXISTS (SELECT 1 FROM bookings WHERE organization_id=? AND id=? AND status='confirmed' AND version=? AND rent_settings_json IS ?)
-          AND ?=(SELECT COALESCE(SUM(captured_amount-refunded_amount),0) FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=?)`,
-        params: [organizationId, id, state.booking.version, state.booking.rent_settings_json,
-          state.money.online_payments.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0), organizationId, id],
+          AND ${online.query}`,
+        params: [organizationId, id, state.booking.version, state.booking.rent_settings_json, ...online.params],
       }),
     ], { operation: 'Plan month-to-month rent tasks' })
     if (state.settings.autopay?.activated_at) await refreshRentAutopay(db, env, organizationId, id, null)
@@ -155,11 +161,12 @@ export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizat
   const current = await rentState(db, organizationId, bookingId, new Date(now))
   if (!current) throw rentSettingRefused()
   const ended = { ...schedule, stopped_on: stoppedOn }
+  const online = onlinePaidIs(organizationId, bookingId, current.money.online_payments)
   try {
     await executeBatch(db, [
       receiptsAre(organizationId, bookingId, current.money.payments),
       rentSettingQuery({ organizationId, bookingId, version: state.booking.version, key: 'rent_schedule', value: ended, expectedSession: null }),
-      assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
+      assertBookingBatchWrite({ query: `changes() = 1 AND ${online.query}`, params: online.params }),
       ...stayMoneyTaskQueries(organizationId, { ...current.stay, rent_schedule_json: JSON.stringify(ended) }, now),
     ], { operation: 'End month-to-month rent' })
   } catch (error) {

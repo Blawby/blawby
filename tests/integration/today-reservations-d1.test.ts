@@ -673,7 +673,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
   } finally { await runtime.dispose() }
 })
 
-test('the dot is on exactly when Today gives the member work', { timeout: 180_000 }, async () => {
+test('the dot is on exactly when the member has a task due today or earlier', { timeout: 180_000 }, async () => {
   const { runtime, db, env, events } = await boot()
   try {
     const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
@@ -683,11 +683,11 @@ test('the dot is on exactly when Today gives the member work', { timeout: 180_00
       await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(id, id, `${id}@proof.example`).run()
       await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, 'inn', ?, ?, 0)").bind(`inn-${id}`, id, role).run()
     }
-    // One read of Today at `now`: its cards, after checking its dot says the same.
-    const today = async (userId: string, now = new Date()) => {
+    // One read of Today at `now`: its cards, after checking its dot. Every card here is a task unless `dot` says otherwise.
+    const today = async (userId: string, now = new Date(), dot?: boolean) => {
       const plan = prepareToday({ slug: 'inn', userId, range: 'today', now, document: true })
       const { cards, document } = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
-      assert.equal(document?.has_today_work, cards.length > 0, JSON.stringify(cards.map(card => card.id)))
+      assert.equal(document?.has_today_work, dot ?? cards.length > 0, JSON.stringify(cards.map(card => card.id)))
       return cards.map(card => card.id)
     }
     const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
@@ -701,6 +701,8 @@ test('the dot is on exactly when Today gives the member work', { timeout: 180_00
     const clean = `task:${await db.prepare("SELECT id FROM tasks WHERE kind = 'turnover' AND subject_id = ?").bind(stay.id).first('id')}`
     assert.deepEqual(await today('mia', noon(5)), [])
     assert.deepEqual(await today('mia', noon(6)), [clean])
+    // The host sees the guest leave, which is information; the clean is Mia's task, so the host has no dot.
+    assert.deepEqual(await today(OWNER, noon(6), false), [`departure:${stay.id}`])
 
     // A deposit is work until it is received.
     await setBookingDeposit(db, env, manager, stay.id, 20_000)

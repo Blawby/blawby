@@ -346,12 +346,12 @@ export function IconButton({ icon: Icon, label, onPress, disabled, soft, ink, te
 }
 
 /** A secondary action, Vue's outline `UButton` at `lg`: 40 px high, rounded 8, a 1 px edge in the field colour, an optional 20 px icon before 16 px text. */
-export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testID }: {
-  icon?: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
+export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testID, pill }: {
+  icon?: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string; pill?: boolean
 }) {
   return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} hitSlop={2}
-    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12,
-      borderRadius: 8, borderWidth: 1, borderColor: disabled ? ink.disabled_fill : ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined })}>
+    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: pill ? 16 : 12,
+      borderRadius: pill ? 999 : 8, borderWidth: 1, borderColor: disabled ? ink.disabled_fill : pill ? ink.border : ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined })}>
     {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
     <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20, fontWeight: '500' as const }}>{label}</Text>
   </Pressable>

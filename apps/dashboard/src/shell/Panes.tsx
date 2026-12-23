@@ -20,6 +20,7 @@ import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { FailureCard, NotFound } from '../FailureCard'
 import { SheetCover, SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
+import { OutlineButton } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
@@ -79,9 +80,9 @@ function Round({ ink, label, testID, to, disabled, expanded, onPress, children }
 }
 
 /** An action with no picture in a compact header: its label, as Vue's All photos. */
-function Label({ ink, label, testID, to, disabled, onPress }: { ink: Ink; label: string; testID?: string; to?: string; disabled?: boolean; onPress(): void }) {
+function Label({ ink, label, testID, to, disabled, onPress }: { ink: Ink; label: string; testID?: string; to: string; disabled?: boolean; onPress(): void }) {
   const link = useLink()
-  return <Pressable accessibilityLabel={label} testID={testID} disabled={disabled} {...(to && !disabled ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
+  return <Pressable accessibilityLabel={label} testID={testID} disabled={disabled} {...(disabled ? { role: 'button' as const } : link(to, onPress))}
     style={({ hovered }: { hovered?: boolean }) => ({ height: 40, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 999, backgroundColor: hovered ? ink.muted : ink.card })}>
     <Text numberOfLines={1} style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}</Text></Pressable>
 }
@@ -373,7 +374,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
   // A setup's step names itself over its fields, so its header holds only Save & exit, at its end. Its height is kept while the form is read.
   const header = head?.step_heading ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
-    {formExit ? <Label ink={ink} testID="catalog-exit" label={formExit.label} disabled={formExit.disabled} onPress={formExit.run} /> : null}
+    {formExit ? <OutlineButton pill ink={ink} testID="catalog-exit" label={formExit.label} disabled={formExit.disabled} onPress={formExit.run} /> : null}
   </View> : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
     : leaf ? <View style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8, paddingHorizontal: gutter, ...(head?.compact_sheet
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>

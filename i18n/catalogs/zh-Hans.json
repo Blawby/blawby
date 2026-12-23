@@ -2943,6 +2943,8 @@
   "cms.stay_setup_amenities": "告诉房客您的房源提供哪些设施",
   "cms.stay_setup_photos": "添加房源照片",
   "cms.stay_setup_photos_detail": "需要 {count} 张照片才能继续。之后可以添加更多或更改。",
+  "cms.homes_need_photos": "发布前请至少添加 {count} 张照片：{homes}",
+  "cms.homes_need_nightly_price": "发布前请设置每晚价格：{homes}",
   "cms.stay_setup_title": "为房源起个标题",
   "cms.stay_setup_title_detail": "选择一个简短的标题，方便房客识别您的房源。",
   "cms.stay_setup_highlights": "您的房源有哪些亮点？",
@@ -3390,7 +3392,7 @@
   "cms.value_1_items": "{value_1}项",
   "cms.value_1_linked": "已关联{value_1}",
   "cms.value_1_logo": "{value_1}标志",
-  "cms.value_1_made_to_order": "· {value_1}件按单制作",
+  "cms.value_1_made_to_order": "{value_1}件按单制作",
   "cms.value_1_menu": "{value_1}菜单",
   "cms.value_1_more": "另有{value_1}个",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1}必须是大小不超过10 MB的 JPEG、PNG、WebP、GIF 或 AVIF 照片。",
@@ -6301,5 +6303,12 @@
   "vertical.experience.page_empty": "此页面是空的。添加栏目，让客户了解您的业务和服务。",
   "vertical.lodging.page_empty": "此页面是空的。添加栏目，让房客了解您的房源。",
   "vertical.service.page_empty": "此页面是空的。添加栏目，让访客了解您的律所和服务。",
-  "vertical.agency.page_empty": "此页面是空的。添加栏目，让客户了解您的作品和服务。"
+  "vertical.agency.page_empty": "此页面是空的。添加栏目，让客户了解您的作品和服务。",
+  "cms.cancellation_reason_guest_cancelled": "由房客取消",
+  "cms.cancellation_reason_guest_withdrew": "房客撤回了申请",
+  "cms.cancellation_reason_stay_request_expired": "申请已过期",
+  "cms.cancellation_reason_host_rejected": "由房东拒绝",
+  "cms.cancellation_reason_host_cancelled": "由房东取消",
+  "cms.cancellation_reason_payment_failed": "付款未成功",
+  "cms.add_count_photos": "添加 {count} 张照片"
 }

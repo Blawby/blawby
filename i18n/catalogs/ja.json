@@ -2978,6 +2978,8 @@
   "cms.stay_setup_amenities": "宿泊先の設備をゲストに知らせる",
   "cms.stay_setup_photos": "宿泊先の写真を追加",
   "cms.stay_setup_photos_detail": "続けるには写真が{count}枚必要です。後から追加や変更ができます。",
+  "cms.homes_need_photos": "公開するには写真を{count}枚以上追加してください：{homes}",
+  "cms.homes_need_nightly_price": "公開するには1泊の料金を設定してください：{homes}",
   "cms.stay_setup_title": "リスティングのタイトルを付ける",
   "cms.stay_setup_title_detail": "宿泊先がわかりやすい短いタイトルを付けましょう。",
   "cms.stay_setup_highlights": "宿泊先の魅力は何ですか？",
@@ -3425,7 +3427,7 @@
   "cms.value_1_items": "{value_1}件",
   "cms.value_1_linked": "{value_1}件リンク済み",
   "cms.value_1_logo": "{value_1}のロゴ",
-  "cms.value_1_made_to_order": "・{value_1}件は受注生産",
+  "cms.value_1_made_to_order": "{value_1}件は受注生産",
   "cms.value_1_menu": "{value_1}のメニュー",
   "cms.value_1_more": "ほか{value_1}件",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1}は、10MB以下のJPEG、PNG、WebP、GIF、AVIFの写真にしてください。",
@@ -6301,5 +6303,12 @@
   "vertical.experience.page_empty": "このページは空です。お客様がビジネスと提供内容を知れるよう、セクションを追加してください。",
   "vertical.lodging.page_empty": "このページは空です。ゲストが宿泊先を知れるよう、セクションを追加してください。",
   "vertical.service.page_empty": "このページは空です。訪問者が事務所とサービスを知れるよう、セクションを追加してください。",
-  "vertical.agency.page_empty": "このページは空です。クライアントが実績と提供内容を知れるよう、セクションを追加してください。"
+  "vertical.agency.page_empty": "このページは空です。クライアントが実績と提供内容を知れるよう、セクションを追加してください。",
+  "cms.cancellation_reason_guest_cancelled": "ゲストがキャンセルしました",
+  "cms.cancellation_reason_guest_withdrew": "ゲストがリクエストを取り下げました",
+  "cms.cancellation_reason_stay_request_expired": "リクエストの期限が切れました",
+  "cms.cancellation_reason_host_rejected": "ホストが辞退しました",
+  "cms.cancellation_reason_host_cancelled": "ホストがキャンセルしました",
+  "cms.cancellation_reason_payment_failed": "お支払いが完了しませんでした",
+  "cms.add_count_photos": "写真を{count}枚追加"
 }

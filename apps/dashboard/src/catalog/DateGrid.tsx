@@ -67,7 +67,7 @@ function YearMonths({ year, ink, go, activeDay }: { year: Year; ink: CatalogInk;
 }
 
 export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay, selection, selectedNights, aside, hideTitle, reveal }: {
-  grid?: Grid; year?: Year; ink: CatalogInk; go(to: string): void; activeDay?: string
+  grid?: Grid; year?: Year; ink: CatalogInk; go(to: string, day?: string): void; activeDay?: string
   selection?: { selecting: boolean; range: { from: string; to: string } | null; choose(day: string): void }
   selectedNights?: { from: string; to: string }
   aside?: React.ReactNode; hideTitle?: boolean
@@ -131,7 +131,7 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
                     selectedNights && day.date >= selectedNights.from && day.date < selectedNights.to ||
                     selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
                   const selectable = Boolean(day.to && day.selectable !== false)
-                  const open = day.to ? link(day.to, () => go(day.to!)) : {}
+                  const open = day.to ? link(day.to, () => go(day.to!, day.date)) : {}
                   const marked = day.in_month && day.date === today
                   return <View key={day.date} testID={`day-${day.date}`} style={{ width: `${100 / 7}%`, paddingHorizontal: 2 }}>
                     <Pressable accessibilityLabel={day.accessibility_label}

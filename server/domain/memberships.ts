@@ -20,6 +20,7 @@ import { getProduct, organizationDefaultCurrency } from '~/server/utils/product-
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import { requestInsertQueries } from '~/server/domain/requests'
 import { recordPaidInvoice } from '~/server/domain/payments/installments'
+import { paymentTimezoneSql } from '~/server/domain/payments'
 import { formatBillingTerms, isMembershipProduct, membershipPrice, type Membership, type MembershipState } from '~/shared/memberships'
 import { AmbiguousPriceError, formatMinorAmount, type PriceRecurringInterval } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
@@ -201,22 +202,22 @@ export function prepareBuyerMemberships(userId: string | BatchQuery) {
 
 /** A business's members, optionally of one offering, as Stripe has them now; `organization` is SQL naming the business, for a caller's batch. */
 export function prepareOrganizationMemberships(organization: BatchQuery, productId: string | null) {
-  return { query: { query: `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership'
+  return { query: { query: `SELECT ${PAYMENT_COLUMNS}, ${paymentTimezoneSql('payments')} AS timezone FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership'
       AND subject_id IN (SELECT subject_id FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership' ${productId ? "AND json_extract(price_snapshot_json, '$.product_id') = ?" : ''})
     ORDER BY created_at DESC, id DESC LIMIT 2000`, params: [...organization.params ?? [], ...organization.params ?? [], ...(productId ? [productId] : [])] } satisfies BatchQuery,
   read: (result: D1Result, env: CloudflareEnv) => readMemberships(env, result.results as MembershipPaymentRow[]) }
 }
 
 /** A business's members as their recorded payments name them, read from the newest payment of each: Stripe holds each subscription's state. */
-export function readPaidMembers(result: D1Result): Array<{ id: string; member_name: string; payment_id: string; amount: number; currency: CurrencyCode; paid_through: string }> {
-  const members = new Map<string, { id: string; member_name: string; payment_id: string; amount: number; currency: CurrencyCode; paid_through: string }>()
-  for (const row of result.results as MembershipPaymentRow[]) {
+export function readPaidMembers(result: D1Result): Array<{ id: string; member_name: string; payment_id: string; amount: number; currency: CurrencyCode; paid_through: string; timezone: string }> {
+  const members = new Map<string, { id: string; member_name: string; payment_id: string; amount: number; currency: CurrencyCode; paid_through: string; timezone: string }>()
+  for (const row of result.results as Array<MembershipPaymentRow & { timezone: string }>) {
     if (members.has(row.subject_id)) continue
     const { membership } = JSON.parse(row.price_snapshot_json) as { membership?: { member_name?: unknown; period_end?: unknown } }
     if (typeof membership?.member_name !== 'string' || typeof membership.period_end !== 'string') throw new Error(`Membership ${row.subject_id} has no recorded member or period`)
     const currency = row.currency.toUpperCase()
     if (!isCurrencyCode(currency)) throw new Error(`Membership payment ${row.id} is in an unsupported currency`)
-    members.set(row.subject_id, { id: row.subject_id, member_name: membership.member_name, payment_id: row.id, amount: row.amount, currency, paid_through: membership.period_end })
+    members.set(row.subject_id, { id: row.subject_id, member_name: membership.member_name, payment_id: row.id, amount: row.amount, currency, paid_through: membership.period_end, timezone: row.timezone })
   }
   return [...members.values()]
 }
@@ -297,7 +298,7 @@ export async function readOrganizationMembership(db: DbClient, env: CloudflareEn
 
 /** One membership's recorded payments at a business, newest first; `organization` and `subscription` are SQL, for a caller's batch. */
 export function membershipPaymentsQuery(organization: BatchQuery, subscription: BatchQuery): BatchQuery {
-  return { query: `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership' AND subject_id = ${subscription.query} ORDER BY created_at DESC, id DESC`,
+  return { query: `SELECT ${PAYMENT_COLUMNS}, ${paymentTimezoneSql('payments')} AS timezone FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership' AND subject_id = ${subscription.query} ORDER BY created_at DESC, id DESC`,
     params: [...organization.params ?? [], ...subscription.params ?? []] }
 }
 

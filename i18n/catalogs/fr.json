@@ -2943,6 +2943,8 @@
   "cms.stay_setup_amenities": "Indiquez les équipements de votre logement",
   "cms.stay_setup_photos": "Ajoutez des photos de votre logement",
   "cms.stay_setup_photos_detail": "Il vous faut {count} photos pour continuer. Vous pourrez en ajouter ou les modifier plus tard.",
+  "cms.homes_need_photos": "Ajoutez au moins {count} photos pour publier : {homes}.",
+  "cms.homes_need_nightly_price": "Définissez un prix par nuit pour publier : {homes}.",
   "cms.stay_setup_title": "Donnez un titre à votre annonce",
   "cms.stay_setup_title_detail": "Choisissez un titre court qui aide les voyageurs à reconnaître votre logement.",
   "cms.stay_setup_highlights": "Qu’est-ce qui distingue votre logement ?",
@@ -3390,7 +3392,7 @@
   "cms.value_1_items": "{value_1} articles",
   "cms.value_1_linked": "{value_1} associé",
   "cms.value_1_logo": "Logo de {value_1}",
-  "cms.value_1_made_to_order": "· {value_1} fabriqués sur commande",
+  "cms.value_1_made_to_order": "{value_1} fabriqués sur commande",
   "cms.value_1_menu": "Menu de {value_1}",
   "cms.value_1_more": "+ {value_1} autres",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1} doit être une photo JPEG, PNG, WebP, GIF ou AVIF de 10 Mo maximum.",
@@ -6301,5 +6303,12 @@
   "vertical.experience.page_empty": "Cette page est vide. Ajoutez des sections pour que les clients découvrent votre entreprise et votre offre.",
   "vertical.lodging.page_empty": "Cette page est vide. Ajoutez des sections pour que les voyageurs découvrent vos logements.",
   "vertical.service.page_empty": "Cette page est vide. Ajoutez des sections pour que les visiteurs découvrent votre cabinet et vos services.",
-  "vertical.agency.page_empty": "Cette page est vide. Ajoutez des sections pour que les clients découvrent votre travail et votre offre."
+  "vertical.agency.page_empty": "Cette page est vide. Ajoutez des sections pour que les clients découvrent votre travail et votre offre.",
+  "cms.cancellation_reason_guest_cancelled": "Annulée par le voyageur",
+  "cms.cancellation_reason_guest_withdrew": "Le voyageur a retiré sa demande",
+  "cms.cancellation_reason_stay_request_expired": "La demande a expiré",
+  "cms.cancellation_reason_host_rejected": "Refusée par l’hôte",
+  "cms.cancellation_reason_host_cancelled": "Annulée par l’hôte",
+  "cms.cancellation_reason_payment_failed": "Le paiement n’a pas abouti",
+  "cms.add_count_photos": "Ajoutez {count} photos"
 }

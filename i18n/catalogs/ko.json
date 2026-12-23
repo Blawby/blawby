@@ -2943,6 +2943,8 @@
   "cms.stay_setup_amenities": "숙소에 어떤 편의시설이 있는지 알려주세요",
   "cms.stay_setup_photos": "숙소 사진 추가",
   "cms.stay_setup_photos_detail": "계속하려면 사진 {count}장이 필요합니다. 나중에 더 추가하거나 변경할 수 있습니다.",
+  "cms.homes_need_photos": "게시하려면 사진을 {count}장 이상 추가하세요: {homes}",
+  "cms.homes_need_nightly_price": "게시하려면 1박 요금을 설정하세요: {homes}",
   "cms.stay_setup_title": "숙소 제목 정하기",
   "cms.stay_setup_title_detail": "게스트가 숙소를 알아보기 쉬운 짧은 제목을 정하세요.",
   "cms.stay_setup_highlights": "숙소의 특별한 점은 무엇인가요?",
@@ -3390,7 +3392,7 @@
   "cms.value_1_items": "항목 {value_1}개",
   "cms.value_1_linked": "{value_1} 연결됨",
   "cms.value_1_logo": "{value_1} 로고",
-  "cms.value_1_made_to_order": "· 주문 제작 {value_1}개",
+  "cms.value_1_made_to_order": "주문 제작 {value_1}개",
   "cms.value_1_menu": "{value_1} 메뉴",
   "cms.value_1_more": "+ {value_1}개 더 보기",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1}은(는) 10 MB 이하의 JPEG, PNG, WebP, GIF 또는 AVIF 사진이어야 합니다.",
@@ -6301,5 +6303,12 @@
   "vertical.experience.page_empty": "이 페이지는 비어 있습니다. 고객이 비즈니스와 제공 내용을 알 수 있도록 섹션을 추가하세요.",
   "vertical.lodging.page_empty": "이 페이지는 비어 있습니다. 게스트가 숙소를 알 수 있도록 섹션을 추가하세요.",
   "vertical.service.page_empty": "이 페이지는 비어 있습니다. 방문자가 사무소와 서비스를 알 수 있도록 섹션을 추가하세요.",
-  "vertical.agency.page_empty": "이 페이지는 비어 있습니다. 클라이언트가 작업과 제공 내용을 알 수 있도록 섹션을 추가하세요."
+  "vertical.agency.page_empty": "이 페이지는 비어 있습니다. 클라이언트가 작업과 제공 내용을 알 수 있도록 섹션을 추가하세요.",
+  "cms.cancellation_reason_guest_cancelled": "게스트가 취소함",
+  "cms.cancellation_reason_guest_withdrew": "게스트가 요청을 철회함",
+  "cms.cancellation_reason_stay_request_expired": "요청이 만료됨",
+  "cms.cancellation_reason_host_rejected": "호스트가 거절함",
+  "cms.cancellation_reason_host_cancelled": "호스트가 취소함",
+  "cms.cancellation_reason_payment_failed": "결제가 완료되지 않음",
+  "cms.add_count_photos": "사진 {count}장 추가"
 }

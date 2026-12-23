@@ -2943,6 +2943,8 @@
   "cms.stay_setup_amenities": "Zeige Gästen, was deine Unterkunft bietet",
   "cms.stay_setup_photos": "Fotos deiner Unterkunft hinzufügen",
   "cms.stay_setup_photos_detail": "Du brauchst {count} Fotos, um fortzufahren. Du kannst später weitere hinzufügen oder sie ändern.",
+  "cms.homes_need_photos": "Füge zum Veröffentlichen mindestens {count} Fotos hinzu: {homes}.",
+  "cms.homes_need_nightly_price": "Lege zum Veröffentlichen einen Preis pro Nacht fest: {homes}.",
   "cms.stay_setup_title": "Gib deinem Inserat einen Titel",
   "cms.stay_setup_title_detail": "Wähle einen kurzen Titel, an dem Gäste deine Unterkunft erkennen.",
   "cms.stay_setup_highlights": "Was zeichnet deine Unterkunft aus?",
@@ -3390,7 +3392,7 @@
   "cms.value_1_items": "{value_1} Artikel",
   "cms.value_1_linked": "{value_1} verknüpft",
   "cms.value_1_logo": "Logo von {value_1}",
-  "cms.value_1_made_to_order": "· {value_1} auf Bestellung gefertigt",
+  "cms.value_1_made_to_order": "{value_1} auf Bestellung gefertigt",
   "cms.value_1_menu": "Speisekarte {value_1}",
   "cms.value_1_more": "+ {value_1} weitere",
   "cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo": "{value_1} muss ein JPEG-, PNG-, WebP-, GIF- oder AVIF-Foto mit höchstens 10 MB sein.",
@@ -6301,5 +6303,12 @@
   "vertical.experience.page_empty": "Diese Seite ist leer. Fügen Sie Abschnitte hinzu, damit Kunden Ihr Unternehmen und Ihr Angebot kennenlernen.",
   "vertical.lodging.page_empty": "Diese Seite ist leer. Fügen Sie Abschnitte hinzu, damit Gäste Ihre Unterkünfte kennenlernen.",
   "vertical.service.page_empty": "Diese Seite ist leer. Fügen Sie Abschnitte hinzu, damit Besucher Ihre Kanzlei und Ihr Angebot kennenlernen.",
-  "vertical.agency.page_empty": "Diese Seite ist leer. Fügen Sie Abschnitte hinzu, damit Kunden Ihre Arbeit und Ihr Angebot kennenlernen."
+  "vertical.agency.page_empty": "Diese Seite ist leer. Fügen Sie Abschnitte hinzu, damit Kunden Ihre Arbeit und Ihr Angebot kennenlernen.",
+  "cms.cancellation_reason_guest_cancelled": "Vom Gast storniert",
+  "cms.cancellation_reason_guest_withdrew": "Der Gast hat die Anfrage zurückgezogen",
+  "cms.cancellation_reason_stay_request_expired": "Die Anfrage ist abgelaufen",
+  "cms.cancellation_reason_host_rejected": "Vom Gastgeber abgelehnt",
+  "cms.cancellation_reason_host_cancelled": "Vom Gastgeber storniert",
+  "cms.cancellation_reason_payment_failed": "Die Zahlung ist fehlgeschlagen",
+  "cms.add_count_photos": "{count} Fotos hinzufügen"
 }

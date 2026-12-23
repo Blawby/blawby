@@ -2065,7 +2065,7 @@ export async function notifyOrganizationInvited(
     eventType: 'member.invited', entityType: 'invitation', entityId: opts.invitationId,
     dedupeKey: eventKey, metadata: { role: opts.role } })
   await execute(db, `${audit.query} ON CONFLICT(dedupe_key) DO NOTHING`, audit.params)
-  const entry = await queryFirst<{ id: string }>(db, 'SELECT id FROM activity_entries WHERE dedupe_key = ? AND organization_id = ?', [eventKey, opts.organizationId])
+  const entry = await queryFirst<{ id: string; timezone: string }>(db, 'SELECT a.id, o.timezone FROM activity_entries a JOIN organization o ON o.id = a.organization_id WHERE a.dedupe_key = ? AND a.organization_id = ?', [eventKey, opts.organizationId])
   if (!entry) throw new Error('Invitation delivery has no organization receipt')
 
   const rendered = await (await loadEmailRender()).renderNotificationEmail(organizationInviteMessage({
@@ -2073,7 +2073,7 @@ export async function notifyOrganizationInvited(
     inviterName: opts.inviterName,
     role: opts.role,
     inviteUrl,
-    expires: formatTimestamp(opts.expiresAt, 'en-US', 'UTC', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
+    expires: formatTimestamp(opts.expiresAt, 'en-US', entry.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
   }), { platformDomain })
 
   await sendEmailNotification(env, db, {

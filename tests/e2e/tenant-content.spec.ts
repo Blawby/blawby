@@ -566,25 +566,27 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect.poll(async () => (await article()).title).toBe(`${title} edited`)
       expect((await article()).content_blocks.map(block => block.id)).toEqual(composed.content_blocks.map(block => block.id))
 
-      // On a phone the article's header reads its title whole, its actions moving to a row under it where both cannot share one; the actions past the first
-      // are under More, the settings as their own named group, and each still opens what it opened.
+      // On a phone the article's header reads its title whole beside its actions: two, so they stay there with Translate and the settings open from their own button.
       await page.setViewportSize({ width: 375, height: 844 })
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       const heading = page.getByRole('heading', { name: 'Article', level: 1, exact: true })
       await expect(heading).toBeVisible()
       const drawn = await heading.evaluate(element => {
         const style = getComputedStyle(element)
-        return { opacity: style.opacity, whole: element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight, width: element.getBoundingClientRect().width }
+        const letters = document.createRange()
+        letters.selectNodeContents(element)
+        const box = element.getBoundingClientRect(), text = letters.getBoundingClientRect()
+        return { opacity: style.opacity, whole: element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight, inside: text.left >= box.left - 1 && text.right <= box.right + 1, right: box.right }
       })
       expect(drawn.opacity).toBe('1')
       expect(drawn.whole).toBe(true)
-      expect(drawn.width).toBeGreaterThanOrEqual(80)
-      const more = page.getByTestId('dashboard-action-more')
-      await more.click()
-      const settings = page.getByRole('group', { name: 'Article settings', exact: true })
-      for (const name of ['Category · Not set', 'Excerpt', 'SEO keywords', 'Visibility · Draft']) await expect(settings.getByRole('menuitem', { name, exact: true })).toBeVisible()
-      // Translate is under More with the rest, so the title keeps its width.
-      await expect(page.getByRole('menuitem', { name: 'Translations', exact: true })).toBeVisible()
+      expect(drawn.inside).toBe(true)
+      const translations = page.getByTestId('dashboard-translate')
+      await expect(translations).toBeVisible()
+      expect(drawn.right).toBeLessThanOrEqual((await translations.boundingBox())!.x)
+      const settings = page.getByRole('button', { name: 'Article settings', exact: true })
+      await settings.click()
+      for (const name of ['Category · Not set', 'Excerpt', 'SEO keywords', 'Visibility · Draft']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible()
       if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-menu-375.png')
       await page.getByRole('menuitem', { name: 'Excerpt', exact: true }).click()
       await expect(page).toHaveURL(`${root}/${id}/excerpt`)
@@ -623,7 +625,7 @@ for (const collection of ['blog', 'docs'] as const) {
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-category-375.png')
         expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       }
-      await more.click()
+      await settings.click()
       await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
       await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
       // On a phone the keywords screen is a sheet named as its field is, so the field is found as the text box it is.

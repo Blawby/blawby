@@ -4,6 +4,7 @@ import { parseSiteNavigation } from '~/utils/site-navigation'
 import { parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
 import { executeBatch, mergeStatements, type BatchQuery, type DbClient } from '~/server/db'
 import { publicReviewListQuery } from '~/server/utils/organization-reviews'
+import { publicReviewAggregateQuery } from '~/server/utils/public-review-aggregate'
 import type { PublicBase } from '~/server/utils/public-base'
 import { projectPublicLocation } from '~/shared/location-sharing'
 import { publicLocationPrivacySql } from '~/server/utils/public-location-privacy'
@@ -52,6 +53,7 @@ export interface PublicShellQueryIndexes {
   media: number
   pageLinks?: number
   reviews?: number
+  reviewsAggregate?: number
   careerJobs: number
 }
 
@@ -152,8 +154,7 @@ function appendPublicShellQueries(
   return {
     locations: push(`SELECT bl.id, bl.slug, bl.title, bl.address, bl.phone, bl.email,
                      bl.website_url, bl.maps_url, bl.latitude, bl.longitude, ${publicLocationPrivacySql('bl')},
-                     bl.opening_hours, bl.special_hours, bl.timezone, bl.rating,
-                     bl.review_count, bl.status,
+                     bl.opening_hours, bl.special_hours, bl.timezone, bl.status,
                      bl.description, bl.short_description,
                      bl.last_synced_at, bl.seo_title, bl.seo_description,
                      bl.canonical_url,
@@ -226,7 +227,10 @@ export function preparePublicShellRows(
   const queries: BatchQuery[] = []
   const indexes = appendPublicShellQueries(queries, organizationId, previewMenu)
   indexes.pageLinks = queries.push(publishedTenantPagePathsQuery(organizationId, locale)) - 1
-  if (includeReviews) indexes.reviews = queries.push(publicReviewListQuery(organizationId)) - 1
+  if (includeReviews) {
+    indexes.reviews = queries.push(publicReviewListQuery(organizationId)) - 1
+    indexes.reviewsAggregate = queries.push(publicReviewAggregateQuery('organization_id = ?', [organizationId])) - 1
+  }
   const collection = collectionKind ? preparePublicCollectionRows(organizationId, collectionKind, previewMenu) : null
   const experiences = preparePublicExperiences(organizationId)
   const shellLength = queries.length
@@ -323,8 +327,6 @@ export function buildPublicShellPayload(
       opening_hours: parseOpeningHours(location.opening_hours ? JSON.parse(String(location.opening_hours)) : null),
       special_hours: parseSpecialHours(location.special_hours ? JSON.parse(String(location.special_hours)) : null),
       timezone: requireLocationString(location.timezone, 'timezone'),
-      rating: location.rating,
-      review_count: location.review_count,
       status: location.status,
       media: locationMedia.media,
       social_image: locationMedia.social_image,
@@ -374,12 +376,6 @@ export function buildPublicShellPayload(
     },
     locations,
     config,
-    google_maps: {
-      business: null,
-      reviews: [],
-      media: [],
-      synced_at: null,
-    },
     sections: sections.site,
     consultation: extra?.consultation ?? null,
     can_schedule: extra?.can_schedule ?? false,

@@ -28,25 +28,23 @@
           </p>
         </div>
       </header>
-      <!-- Aggregate band — only shown when there are actual reviews -->
-      <section v-if="reviews.length > 0" class="border-b border-default border-t bg-elevated">
+      <section v-if="aggregate" class="border-b border-default border-t bg-elevated">
         <div class="tenant-container grid items-center gap-20 py-14 lg:grid-cols-[1fr_1.4fr]">
           <!-- Big score -->
           <div>
             <div class="tenant-display tenant-italic text-default" style="font-size: clamp(72px, 10vw, 96px); line-height: 0.9; letter-spacing: -0.03em">
-              {{ aggregate?.rating ? Number(aggregate.rating).toFixed(1) : '—' }}
+              {{ aggregate.rating.toFixed(1) }}
             </div>
             <div class="mt-3 flex gap-1">
               <TenantIcon
                 v-for="s in 5"
                 :key="s"
                 name="star"
-                :solid="s <= Math.round(aggregate?.rating ?? 0)"
+                :solid="s <= Math.round(aggregate.rating)"
                 class="size-5"
               />
             </div>
-            <p class="mt-4 text-sm text-default">{{ t('site.reviews_page.based_on', { count: aggregate?.review_count?.toLocaleString() ?? 0 }) }}</p>
-            <a v-if="location.maps_url" :href="location.maps_url" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs tracking-wide text-muted no-underline hover:underline">{{ t('site.reviews_page.synced_live') }}</a>
+            <p class="mt-4 text-sm text-default">{{ t('site.reviews_page.based_on', { count: aggregate.review_count.toLocaleString() }) }}</p>
           </div>
 
           <!-- Star distribution -->
@@ -81,19 +79,8 @@
       </nav>
 
       <section class="mx-auto max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
-        <!-- Aggregate-only: verified Google rating exists, but no individual review rows yet -->
-        <div v-if="reviews.length === 0 && aggregate?.rating" class="flex flex-col items-center justify-center rounded-3xl border border-dashed border-default py-20 text-center">
-          <div class="flex gap-1" aria-hidden="true">
-            <TenantIcon v-for="s in 5" :key="s" name="star" :solid="s <= Math.round(aggregate.rating)" class="size-5" />
-          </div>
-          <div class="mt-4 tenant-display tenant-italic text-3xl text-default">
-            {{ t('site.reviews_page.aggregate_only_title', { rating: Number(aggregate.rating).toFixed(1), count: aggregate.review_count ?? 0 }) }}
-          </div>
-          <p class="mt-2 max-w-sm text-sm text-muted">{{ t('site.reviews_page.aggregate_only_desc') }}</p>
-        </div>
-
-        <!-- True empty: no reviews, no verified aggregate -->
-        <div v-else-if="reviews.length === 0" class="flex flex-col items-center justify-center rounded-3xl border border-dashed border-default py-20 text-center">
+        <!-- True empty: no approved reviews -->
+        <div v-if="reviews.length === 0" class="flex flex-col items-center justify-center rounded-3xl border border-dashed border-default py-20 text-center">
           <div class="flex size-14 items-center justify-center rounded-full bg-elevated text-muted">
             <TenantIcon name="star" class="size-7" />
           </div>
@@ -164,14 +151,14 @@ const filtered = computed(() => {
 })
 
 const maxBarCount = computed(() =>
-  Math.max(...(aggregate.value?.distribution ?? []).map((d: ApiValue) => d.count), 1)
+  Math.max(...(aggregate.value?.distribution ?? []).map(d => d.count), 1)
 )
 function barPct(star: number) {
-  const row = aggregate.value?.distribution?.find((d: ApiValue) => d.star === star)
+  const row = aggregate.value?.distribution.find(d => d.star === star)
   return row ? (row.count / maxBarCount.value) * 100 : 0
 }
 function distCount(star: number) {
-  return aggregate.value?.distribution?.find((d: ApiValue) => d.star === star)?.count ?? 0
+  return aggregate.value?.distribution.find(d => d.star === star)?.count ?? 0
 }
 
 
@@ -196,12 +183,8 @@ useSchemaOrg(computed(() => {
   return [{
     '@type': getBusinessSchemaTypes(vertical),
     name: `${organizationName.value} — ${location.value?.title ?? ''}`,
-    ...(aggregate.value?.rating ? {
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: aggregate.value.rating,
-        reviewCount: aggregate.value.review_count ?? 0
-      }
+    ...(aggregate.value ? {
+      aggregateRating: { '@type': 'AggregateRating', ratingValue: aggregate.value.rating, reviewCount: aggregate.value.review_count },
     } : {}),
     review: reviews.value.slice(0, 10).map((r: ApiValue) => ({
       '@type': 'Review',

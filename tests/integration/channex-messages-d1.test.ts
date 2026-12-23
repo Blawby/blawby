@@ -293,6 +293,9 @@ test('a guest who wrote before booking keeps one conversation: the reservation\'
     assert(request.kind === 'booking')
     assert(detail.kind === 'guest')
     assert.deepEqual([request.payload.guest.name, request.payload.participant?.title, detail.booking_id], ['Actual Guest', 'Conversation supplied by Airbnb', stay.id])
+    // The guest has no account here and is listed all the same, under the name the conversation gives them.
+    assert.deepEqual(detail.participants.filter(person => person.role === 'guest'), [{ id: null, name: detail.customer_name, image: null, role: 'guest', title: 'Booker', can_remove: false }])
+    assert.deepEqual(detail.participants.filter(person => person.id === OWNER).map(person => person.title), ['Host'])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

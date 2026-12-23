@@ -999,7 +999,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.goto(`${setup}&${new URLSearchParams({ return_to: calendar })}`)
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(new URL(calendar, baseURL).href)
-  await expect(page.getByRole('button', { name: 'Cliff Cabin', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Cliff Cabin', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-calendar-exit-375.png') })
   const read = async () => {
     const response = await request.post(api, { headers, data: {} })

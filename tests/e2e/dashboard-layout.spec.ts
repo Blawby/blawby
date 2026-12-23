@@ -798,7 +798,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await ordinaryCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-ordinary-cell-${viewport.width}.png`) })
     await checkoutCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-checkout-cell-${viewport.width}.png`) })
     if (viewport.width === 375) {
-      const homeRow = grid.getByRole('button', { name: 'Cabin 01', exact: true })
+      const homeRow = grid.getByRole('link', { name: 'Cabin 01', exact: true })
       const status = homeRow.getByText('Complete steps to publish', { exact: true })
       const dimensions = await status.evaluate(node => {
         const box = node.getBoundingClientRect()
@@ -2305,7 +2305,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
   if (trace && cdp) await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,disabled-by-default-v8.cpu_profiler' })
   try {
     await open(page, path)
-    await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    await expect(page.getByRole('link', { name: 'Cabin 01', exact: true })).toBeInViewport()
     // The page request read the grid's first dates, so the browser reads none on arrival.
     expect(requested).toEqual([])
     // A lodging workspace's Calendar tab names its default view, so opening it reads the homes grid alone.
@@ -2401,16 +2401,16 @@ test('All Homes draws its first dates from the calendar document and returns to 
       await page.mouse.wheel(0, 6_000)
       expect((await next).status()).toBe(200)
       const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
-      await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
+      await vertical.getByRole('link', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
       expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
       if (index === 0) {
-        await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
-        await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
-        await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
+        await expect(vertical.getByRole('link', { name: renamed, exact: true })).toBeInViewport()
+        await expect(vertical.getByRole('link', { name: renamed, exact: true })).toHaveCount(1)
+        await expect(vertical.getByRole('link', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
       }
     }
     await page.mouse.wheel(0, 6_000)
-    await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
+    await expect(page.getByRole('link', { name: 'Cabin 64', exact: true })).toBeInViewport()
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     const continuationReads = opening.cursors.map(cursor => ({ from: viewportFrom, to: entered, cursor }))
@@ -2534,7 +2534,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await page.emulateMedia({ colorScheme: 'light' })
     await page.setViewportSize(PHONE)
     await expect(filters).toBeVisible()
-    await expect(vertical.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
+    await expect(vertical.getByRole('link', { name: 'Cabin 64', exact: true })).toBeInViewport()
     await expect(page.getByRole('button', { name: 'View: Homes', exact: true })).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath('calendar-paged-phone.png') })
     await page.screenshot({ path: testInfo.outputPath('calendar-shared-header-compact.png') })
@@ -2554,7 +2554,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await expect(page.getByRole('button', { name: monthLabel(nextMonth, 'long', 'numeric'), exact: true })).toBeVisible()
     const readCount = requested.length
     await open(page, path)
-    await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    await expect(page.getByRole('link', { name: 'Cabin 01', exact: true })).toBeInViewport()
     expect(requested.slice(readCount)).toEqual([])
     expect(errors).toEqual([])
     if (cdp) {

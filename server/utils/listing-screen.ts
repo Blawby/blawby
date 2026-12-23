@@ -83,7 +83,7 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
   const lastMinimum = nightRule('last-minute-minimum', 'stay.calendar_rules.last_minute_min_nights', 'stay_last_minute_minimum', rules?.last_minute_min_nights, MAX_STAY_NIGHTS, { optional: false })
   const weekdays = rules?.day_of_week_min_nights ?? Array<number>(7).fill(-1)
   const settings = [
-    { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS : STAY_AVAILABILITY_WINDOWS, label: 'stay_availability_window', hint: 'stay_availability_window_detail',
+    { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS.filter(days => days !== 0) : STAY_AVAILABILITY_WINDOWS, label: 'stay_availability_window', hint: 'stay_availability_window_detail',
       choice: (days: number) => stayAvailabilityWindowLabel(days, locale) },
     { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'calendar_settings_preparation_help',
       choice: (nights: number) => nights === 0 ? t('stay_no_nights_blocked') : t('stay_blocked_nights_before_and_after', { value_1: inNights(nights) }) },

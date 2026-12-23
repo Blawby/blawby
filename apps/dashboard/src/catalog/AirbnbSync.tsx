@@ -48,7 +48,6 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const [entered, setEntered] = useState<Record<string, Record<string, string>>>({})
   const [details, setDetails] = useState<Record<string, Details>>({})
   const [panel, setPanel] = useState<string>()
-  const [fullSync, setFullSync] = useState<{ id: string; note: string; review_sync?: ReviewSync }>()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const finishing = useRef(false)
   const labels = control?.labels ?? {}
@@ -183,18 +182,6 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const retryFailed = () => submit({
     sync: failed.filter(job => job.action === 'sync' && listings.some(listing => listing.id === job.listing_id)).map(job => ({ listing_id: job.listing_id, ...(entered[job.listing_id] ? { details: entered[job.listing_id] } : {}) })),
     stop_listing_ids: failed.filter(job => job.action === 'stop').map(job => job.listing_id) })
-  const sendCalendar = (listing: Listing) => run(async () => {
-    if (listing.import.status !== 'imported') return
-    setFullSync({ id: listing.id, note: '…' })
-    const result = await host.request(`${api}/imports/${encodeURIComponent(listing.import.product_id)}/calendar`, 'POST')
-    if (!isRecord(result) || !isRecord(result.channel_push)) throw new Said(text('send_calendar'))
-    const review = result.review_sync
-    const review_sync = isRecord(review) && typeof review.imported === 'number' && typeof review.updated === 'number'
-      && typeof review.could_not_import === 'number' && Array.isArray(review.reasons)
-      && review.reasons.every(reason => typeof reason === 'string')
-      ? { imported: review.imported, updated: review.updated, could_not_import: review.could_not_import, reasons: review.reasons } : undefined
-    setFullSync({ id: listing.id, note: String(result.channel_push.detail ?? result.channel_push.state ?? ''), review_sync })
-  })
   const connect = () => run(async () => {
     const authorize = host.account!.authorize
     const started = await host.request(`${api}/start${authorize ? '' : '?client=web'}`, 'POST')
@@ -233,18 +220,15 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const backup = (listing: Listing) => /backup/i.test(listing.title) || listings.find(other => other.title === listing.title)?.id !== listing.id
   const rowFor = (listing: Listing) => {
     const job = jobs.find(candidate => candidate.listing_id === listing.id)
-    const review = fullSync?.id === listing.id ? fullSync.review_sync : job?.review_sync
+    const review = job?.review_sync
     const subtitle = [listing.city, listing.country_code].filter(Boolean).join(', ')
     let note: string | null
     if (job && (job.status === 'queued' || job.status === 'running')) note = job.action === 'stop' ? text('stopping') : job.stage ? importStageTitle(job.stage) : text('preparing')
-    else if (fullSync?.id === listing.id) note = fullSync.note
     else if (interrupted(listing)) note = text('unfinished')
     else note = listing.import.status === 'imported' && listing.import.stage === 'draft' ? text('draft') : null
     const idle = !(job && (job.status === 'queued' || job.status === 'running'))
-    const actions: Array<[string, () => void]> = idle ? [
-      ...needsDetails(listing) ? [[text('add_details'), () => setPanel(listing.id)] as [string, () => void]] : [],
-      ...control.can_manage && control.entitled && listing.import.status === 'imported' && listing.import.stage === 'complete' && listing.import.syncing ? [[text('sync_full_calendar'), () => void sendCalendar(listing)] as [string, () => void]] : [],
-    ] : []
+    const actions: Array<[string, () => void]> = idle && needsDetails(listing)
+      ? [[text('add_details'), () => setPanel(listing.id)]] : []
     return <View key={listing.id} style={{ gap: 6, paddingVertical: 8 }}>
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: checked.includes(listing.id), disabled: busy || pending }} disabled={busy || pending} onPress={() => void toggle(listing)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', backgroundColor: checked.includes(listing.id) ? ink.text : undefined }}>

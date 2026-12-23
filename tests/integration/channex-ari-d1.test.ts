@@ -1064,7 +1064,10 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_set(calendar_rules, '$.pricing_rules', json(?)) WHERE organization_id = ? AND product_id = ?")
       .bind(JSON.stringify(storedRules), ORG, connected).run()
     assert.deepEqual((await setBookingMode('review')).airbnb_unsynced, notice)
+    await assert.rejects(updateStayHome(env, db, manager, connected, { calendar_rules: { max_days_notice: 0 } }),
+      { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'calendar_rules.max_days_notice' } })
     const afterUnrelatedSave = await readStayHome(db, manager, connected)
+    assert.notEqual(afterUnrelatedSave.calendar_rules?.max_days_notice, 0)
     assert.equal(afterUnrelatedSave.confirmation_mode, 'review')
     assert.deepEqual(afterUnrelatedSave.calendar_rules?.pricing_rules, storedRules)
     assert.deepEqual(channex.settings, [])

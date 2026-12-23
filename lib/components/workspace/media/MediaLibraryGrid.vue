@@ -48,7 +48,8 @@
 
     <DashboardEmptyState v-else-if="!mediaError && media?.media.length === 0" :illustration="kindFilter === 'image' ? '/images/empty-states/photos.webp' : '/images/empty-states/search-empty.webp'" :title="kindFilter === 'image' ? $t('cms.no_photos_yet_upload_your_first_photo') : $t('cms.no_matching_media')" />
 
-    <div v-else class="grid grid-cols-4 gap-2 sm:grid-cols-5 lg:grid-cols-6 overflow-y-auto max-h-80">
+    <!-- Rows keep each tile's square height and the grid scrolls; auto rows would shrink to fit the height and stack the tiles. -->
+    <div v-else class="grid max-h-80 auto-rows-max grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-5 lg:grid-cols-6">
       <button
         v-for="asset in media?.media ?? []"
         :key="asset.id"

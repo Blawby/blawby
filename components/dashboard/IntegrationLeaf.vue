@@ -123,7 +123,7 @@
     <!-- The one approval line: what the provider asks for, under the one button. -->
     <section v-if="state === 'not_connected'" class="space-y-3.5">
       <UButton v-if="buttonLabel" size="xl" block :loading="connecting" @click="emit('connect')">{{ buttonLabel }}</UButton>
-      <p class="text-sm text-muted">{{ definition.asks }}<template v-if="buttonLabel"> {{ $t('cms.you_can_disconnect_any_time') }}</template></p>
+      <p class="text-sm text-muted">{{ buttonLabel ? `${definition.asks} ${$t('cms.you_can_disconnect_any_time')}` : definition.asks }}</p>
     </section>
 
     <slot v-if="state === 'connected'" name="connected" />

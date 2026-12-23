@@ -1,7 +1,8 @@
+import { HTTPError } from 'nitro'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { closeTask, createTask, getTask, listTaskAssignees, listTasks, parseTaskListQuery, taskViewer, updateTask, TASK_KINDS } from '~/server/domain/tasks'
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist } from '~/server/domain/home-checklists'
-import { readHomeTeam, setHomeCleaning } from '~/server/domain/home-cleaning'
+import { readHomeTeam, readHomeTeams, setHomeCleaning } from '~/server/domain/home-cleaning'
 import { setListingAccess } from '~/server/domain/conversation-participants'
 import { listTurnoverSubmissions, photoImage, readTurnoverSubmission } from '~/server/domain/turnover-submissions'
 import { stayAccessFor } from '~/server/domain/stays'
@@ -9,7 +10,7 @@ import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { CHECKLIST_LIMITS } from '~/shared/turnover-checklist'
 import { listOpportunities } from '~/server/domain/opportunities'
 import { organizationTool, type McpToolDefinition } from './shared'
-import { NOT_HANDLED, optionalString, requiredString, type McpExecutorContext } from './execution'
+import { NOT_HANDLED, optionalString, requiredString, requiredStringArray, type McpExecutorContext } from './execution'
 
 const text = { type: 'string' }, nullableText = { type: ['string', 'null'] }
 const instant = { type: 'string', format: 'date-time', description: 'An instant with Z or a numeric offset.' }
@@ -116,9 +117,9 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { task_id: { ...text, minLength: 1 }, item_ids: { type: 'array', minItems: 1, items: { ...text, minLength: 1 } } }, required: ['task_id'],
     outputSchema: { type: 'object', properties: { submission, images: { type: 'array', description: 'The images that follow, in order.', items: { type: 'object', properties: { item_id: text, title: text, kind: { type: 'string', enum: ['photo', 'reference'] } }, required: ['item_id', 'title', 'kind'] } } }, required: ['submission', 'images'] },
   }),
-  organizationTool({ name: 'get_home_team', domain: 'tasks', minimumRole: 'member', description: 'Read a home’s team: members, roles, access, cleaners in order, and the host.',
-    inputSchema: { product_id: { ...text, minLength: 1 } }, required: ['product_id'],
-    outputSchema: { type: 'object', properties: { team: homeTeam }, required: ['team'] },
+  organizationTool({ name: 'get_home_team', domain: 'tasks', minimumRole: 'member', description: 'Read a home’s team: members, roles, access, cleaners in order, and the host. product_ids: up to 50 homes, as teams.',
+    inputSchema: { product_id: { ...text, minLength: 1 }, product_ids: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: { ...text, minLength: 1 }, description: 'Instead of product_id.' } },
+    outputSchema: { type: 'object', properties: { team: homeTeam, teams: { type: 'array', items: homeTeam } } },
   }),
   organizationTool({ name: 'set_home_team_member', domain: 'tasks', minimumRole: 'admin', description: 'Add a member to a home’s team with an access level, or remove them (access null). Owners only. A cleaner with tasks access gets the home’s cleans, open ones included. Invite new people with invite_organization_member first.',
     inputSchema: { product_id: { ...text, minLength: 1 }, member_id: { ...text, minLength: 1, description: 'From list_organization_members.' }, access: { type: ['string', 'null'], enum: ['messaging', 'tasks', 'calendar', 'calendar_and_messaging', 'operations', null] } }, required: ['product_id', 'member_id', 'access'],
@@ -163,8 +164,13 @@ export async function handleTaskTools(ctx: McpExecutorContext): Promise<unknown>
       return { checklist: await saveHomeChecklist(db, env, await stayAccessFor(principal), requiredString(args, 'product_id'), { items: args.items, expected_revision: args.expected_revision }) }
     case 'copy_home_turnover_checklist':
       return await copyHomeChecklist(db, env, await stayAccessFor(principal), requiredString(args, 'product_id'), { product_ids: args.to_product_ids })
-    case 'get_home_team':
-      return { team: await readHomeTeam(db, await stayAccessFor(principal), requiredString(args, 'product_id')) }
+    case 'get_home_team': {
+      if ((args.product_id === undefined) === (args.product_ids === undefined)) throw new HTTPError({ statusCode: 400, message: 'Send product_id or product_ids, not both', data: { code: 'INVALID_REQUEST', field: 'product_ids' } })
+      const access = await stayAccessFor(principal)
+      return args.product_ids === undefined
+        ? { team: await readHomeTeam(db, access, requiredString(args, 'product_id')) }
+        : { teams: await readHomeTeams(db, access, requiredStringArray(args.product_ids, 'product_ids')) }
+    }
     case 'set_home_team_member': {
       const productId = requiredString(args, 'product_id')
       await setListingAccess(db, env, principal, { listingId: productId, memberId: requiredString(args, 'member_id'), access: args.access as never })

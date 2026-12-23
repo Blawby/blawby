@@ -3,7 +3,7 @@ import type { McpToolDefinition } from './shared'
 import { organizationTool } from './shared'
 import type { McpExecutorContext } from './execution'
 import { NOT_HANDLED, optionalString, requiredString } from './execution'
-import { readIntegration } from '~/server/utils/organization-integrations'
+import { integrationNotConnected, readIntegration } from '~/server/utils/organization-integrations'
 import { linkedAccountAccessToken } from '~/server/utils/auth'
 import {
   listMetaAdsCampaigns,
@@ -17,10 +17,7 @@ import {
 async function resolveMetaAdsCredentials(ctx: McpExecutorContext) {
   const integration = await readIntegration(ctx.organization.db, ctx.organization.organizationId, 'meta_ads')
   if (!integration || !integration.account_id || !integration.target_id) {
-    throw new HTTPError({
-      statusCode: 400,
-      statusMessage: 'Meta Ads is not connected for this organization. Connect your Meta Ads account in Settings -> Integrations first.',
-    })
+    throw integrationNotConnected('meta_ads')
   }
 
   const { accessToken } = await linkedAccountAccessToken(ctx.organization.env, integration.account_id)

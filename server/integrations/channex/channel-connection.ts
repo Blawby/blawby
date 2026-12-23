@@ -29,7 +29,7 @@ import { calendarMinimumDefaults, configureStayCalendar, readChannexInventory, t
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
 import { backfillChannexMessages } from '~/server/domain/guest-threads/channel-messages'
 import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
-import { requireStays, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
+import { requireStays, staysRequired, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
 import { airbnbUnlistedTaskQueries } from '~/server/domain/tasks'
 
@@ -216,7 +216,7 @@ export function prepareChannexStatus(organization: string | { sql: string }) {
   ]
   return { queries, read([features, connections, mappings, properties, homes, contact]: D1Result[]) {
     if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) {
-      fail(422, 'STAYS_REQUIRED', 'This business has no places to stay')
+      throw staysRequired()
     }
     if (!contact!.results[0]) fail(409, 'AIRBNB_ORGANIZATION_INVALID', 'The Airbnb workspace contact could not be read')
     return { connections: connections!.results as ConnectionRow[], mappings: mappings!.results as MappingRow[],

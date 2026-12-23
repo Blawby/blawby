@@ -94,8 +94,8 @@ test('Google Ads diagnostics are read-only tools for the selected Growth tenant'
   const { result: disconnected } = await response.json()
   expect(disconnected.isError).toBe(true)
   expect(JSON.parse(disconnected.content[0].text)).toMatchObject({
-    status: 400,
-    message: expect.stringContaining('Google Ads is not connected for this organization'),
+    status: 409,
+    message: expect.stringContaining("Google Ads isn't connected for this business. Connect it in the Blawby dashboard under Menu > Connections > Google Ads. Steps: https://blawby.com/docs/connect-google-ads-to-blawby"),
   })
 })
 

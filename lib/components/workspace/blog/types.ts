@@ -71,6 +71,7 @@ export interface BlogPostUpdateInput {
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
   content_blocks?: BlogEditorBlock[]
+  cover_asset_id?: string | null
   updated_at?: string
 }
 

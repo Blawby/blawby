@@ -33,6 +33,22 @@ const TARGETS: Record<IntegrationProvider, string> = {
   youtube: 'That YouTube channel',
 }
 
+/** Where a connection an assistant asks for is made, and the help article that walks through it. */
+const CONNECT_GUIDES: Partial<Record<IntegrationProvider, { name: string; guide: string }>> = {
+  google_analytics: { name: 'Google Analytics', guide: 'connect-your-google-account-to-blawby' },
+  google_search_console: { name: 'Google Search Console', guide: 'connect-your-google-account-to-blawby' },
+  google_ads: { name: 'Google Ads', guide: 'connect-google-ads-to-blawby' },
+  meta_ads: { name: 'Meta Ads', guide: 'connect-meta-ads-to-blawby' },
+}
+
+/** The refusal for a connection this business has not made: where to make it and the guide to it. */
+export function integrationNotConnected(provider: IntegrationProvider): HTTPError {
+  const connection = CONNECT_GUIDES[provider]
+  if (!connection) throw new Error(`No connection guide for ${provider}`)
+  const guide_url = `https://blawby.com/docs/${connection.guide}`
+  return new HTTPError({ statusCode: 409, message: `${connection.name} isn't connected for this business. Connect it in the Blawby dashboard under Menu > Connections > ${connection.name}. Steps: ${guide_url}`, data: { code: 'INTEGRATION_NOT_CONNECTED', guide_url } })
+}
+
 const COLUMNS = 'organization_id, provider, account_id, target_id, target_name, measurement_id, verified, verification_token, status, last_error, revision, created_at, updated_at'
 
 type Row = Omit<OrganizationIntegration, 'verified'> & { verified: number | null }

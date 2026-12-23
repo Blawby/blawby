@@ -314,8 +314,7 @@ Quick replies use the message-template operations. One list holds them all, and
 one editor edits a reply in two steps: Edit template holds its name and text,
 Review template holds what it is for, its booking channels and when it is sent,
 each with Edit. From the pane width the list is a column beside what to do with
-it, and an open reply takes the frame with both steps side by side, Next moving
-to the review's first Edit, and one Save.
+it, and an open reply takes the frame with both steps side by side and one Save.
 It serves every
 vertical; managers create, change and delete them. Every confirmed stay also gets its home's check-in instructions from the
 server, with no template. The outbox holds automatic delivery snapshots for

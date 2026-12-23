@@ -481,7 +481,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
   const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
   // The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
-  const firstEditControl = useRef<React.ComponentRef<typeof Pressable>>(null)
   const refusalView = useRef<React.ComponentRef<typeof View>>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
@@ -1174,7 +1173,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   // Beside the step it reviews, the answers are read at the wide screen's sizes.
   const answerType = beside ? { fontSize: 16, lineHeight: 24 } : { fontSize: 14, lineHeight: 20 }
   const reviewRows = review?.rows.filter(row => !beside || !row.step) ?? []
-  const firstEdit = reviewRows.find(row => !(row.fixed && holds(row.fixed.when)))
   const addDetails = canvasTokens ? <Pressable accessibilityRole="button" accessibilityLabel={canvasTokens.insertions!.add_label} disabled={busy} onPress={() => setAddingTo(canvasTokens.key)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
       <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Plus size={18} color={ink.text} /></View>
@@ -1203,7 +1201,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           <Text style={{ color: ink.secondary, ...answerType }}>{row.label}</Text>
           <Text style={{ color: ink.text, ...answerType, fontWeight: '600' as const }}>{answer(row)}</Text>
         </View>
-        {row.fixed && holds(row.fixed.when) ? null : <Pressable ref={row === firstEdit ? firstEditControl : undefined} accessibilityRole="button" accessibilityLabel={`${review.edit_label}, ${row.label}`} disabled={busy} hitSlop={6}
+        {row.fixed && holds(row.fixed.when) ? null : <Pressable accessibilityRole="button" accessibilityLabel={`${review.edit_label}, ${row.label}`} disabled={busy} hitSlop={6}
           style={{ borderRadius: 8, paddingHorizontal: 24, paddingVertical: 6, backgroundColor: ink.muted }}
           onPress={() => { setFailure(''); if (row.step) setStepId(row.step); else setSheetDraft({ row: row.id, draft, lists }) }}>
           <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{review.edit_label}</Text></Pressable>}
@@ -1273,9 +1271,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       <FieldScroll keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 24, paddingHorizontal: inset, paddingBottom: inset }}>
         <GroupedFields fields={written} ink={ink} render={renderField} />
       </FieldScroll>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, paddingVertical: 12, paddingHorizontal: inset }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: inset }}>
         {addDetails}
-        {beside.next_label ? <Button ink={ink} primary commit label={beside.next_label} disabled={busy} onPress={() => firstEditControl.current?.focus()} /> : null}
       </View>
     </View>
     <View testID={`step-${step!.id}`} style={{ flex: 1, minWidth: 0 }}>

@@ -4067,8 +4067,8 @@ test.describe('dashboard pane hierarchy', () => {
     // Past conversations is a page under Messages: its Back returns to the inbox.
     await open(page, messages)
     await expect(page.locator('[data-testid^="inbox-open:"]').first()).toBeVisible()
-    // A job of a home with no photo draws its art, which the page asks for before the app runs.
-    await expect(page.locator('head link[rel="preload"][as="image"][href="/images/empty-states/homes.webp"]')).toHaveCount(1)
+    // Messages opens on the business's guests.
+    await expect(page.getByTestId('inbox-filter-guests')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByLabel('Messaging settings', { exact: true }).locator('svg')).toBeVisible()
     await expect.poll(() => page.locator('[data-testid^="inbox-avatar:"] img').evaluateAll(images => images.length > 0 && images.every(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0))).toBe(true)
     await page.screenshot({ path: testInfo.outputPath('messages-inbox-375.png') })
@@ -4268,9 +4268,8 @@ test.describe('dashboard pane hierarchy', () => {
     await captureWholePage(page, testInfo.outputPath('messages-add-details-1280.png'))
     await details.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(details).toHaveCount(0)
-    // Next takes the keyboard to the review's first Edit; Save is filled once there is a change to save.
-    await page.getByTestId('step-edit').getByRole('button', { name: 'Next', exact: true }).click()
-    await expect(edit('Choose homes')).toBeFocused()
+    // Both steps are on screen, so the only way on is Save, filled once there is a change to save.
+    await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0)
     const save = page.getByTestId('step-review').getByTestId('catalog-save')
     await expect(save).toBeDisabled()
     await page.getByTestId('step-edit').getByRole('textbox', { name: 'Name', exact: true }).fill('Arrival times')
@@ -5118,7 +5117,9 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
     await expect(unread.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia’s group of 2')
     await expect(unread.locator('[data-testid^="inbox-preview:"]')).toHaveText(`Checkout: ${formatCalendarDate(nadia.check_out_date, 'en', { month: 'short', day: 'numeric' })}, 11:00 AM`)
   }
-  await page.goto(`/dashboard/${tenant.slug}/messages`)
+  await page.goto(`/dashboard/${tenant.slug}/messages?kind=all`)
+  // A job of a home with no photo draws its art, which the page asks for before the app runs.
+  await expect(page.locator('head link[rel="preload"][as="image"][href="/images/empty-states/homes.webp"]')).toHaveCount(1)
   const rows = page.locator('[data-testid^="inbox-open:"]')
   await expect(rows.first()).toBeVisible()
   while (await page.getByTestId('inbox-more').count()) {

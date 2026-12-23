@@ -87,7 +87,8 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if (from_settings !== undefined && (typeof from_settings !== 'string' || params.mailbox !== 'past' && params.mailbox !== 'blocked' || org === undefined)) throw bad('Only a workspace’s Past conversations and blocked guests open from its settings')
   const allowed = ['mailbox', 'q', 'kind', 'unread', 'location_id', 'limit', 'offset']
   if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
-  const parsed = parseGuestThreadListQuery({ limit: '15', ...params })
+  // A workspace's Messages opens on its guests: its address with no filter is Guests, and All names itself.
+  const parsed = parseGuestThreadListQuery({ limit: '15', ...org !== undefined && params.mailbox !== 'blocked' && { kind: 'guests' }, ...params })
   if (settings !== undefined) {
     if (settings !== '1' && settings !== 'suggested-replies' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => ({
@@ -100,7 +101,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   const values = Object.fromEntries(Object.entries({ ...params, search, from_settings }).filter(([,value]) => value !== undefined)) as InboxScreenQuery
   if (parsed.unreadOnly) values.unread = '1'
   else delete values.unread
-  if (!parsed.kind) delete values.kind
+  if (org === undefined || values.kind === 'guests') delete values.kind
   if (parsed.q) values.q = parsed.q
   const options = { ...parsed, locale: applicationLocale(event), includeSentAt: true, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
   if (typeof org !== 'string') return { pane: undefined, parsed, values, options }
@@ -246,13 +247,13 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
   if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: t('search_messages'), text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
   if (scope && !blocked) {
-    const kinds = [{ label: t('all'), value: undefined }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
+    const kinds = [{ label: t('all'), value: 'all' }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
       ...(scope.has_support ? [{ label: t('support'), value: 'support' }] : []), { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
-    // All is chosen only while no filter is, and choosing it clears them all; a kind keeps Unread beside it.
-    const unfiltered = !values.kind && values.unread !== '1'
+    // Guests is chosen until another kind is. Choosing All clears Unread too; a kind keeps Unread beside it.
+    const open = values.kind ?? 'guests'
     const filter = ({value, label: name}: typeof kinds[number]) => {
-      const chosen = value === undefined ? unfiltered : value === values.kind
-      return { ...label('inbox-filter-' + (value ?? 'all'), name, chosen ? 'selected' : 'action'), selected: chosen, action: target(value === undefined ? { kind: undefined, unread: undefined } : { kind: value }) }
+      const chosen = value === open && (value !== 'all' || values.unread !== '1')
+      return { ...label('inbox-filter-' + value, name, chosen ? 'selected' : 'action'), selected: chosen, action: target(value === 'all' ? { kind: value, unread: undefined } : { kind: value === 'guests' ? undefined : value }) }
     }
     header.push(group('row', 'inbox-filters', 'filters', [
       ...kinds.slice(0, 1).map(filter),
@@ -313,10 +314,10 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   })
   const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]
   if (!threads.length) {
-    const filtered = Boolean(values.q || values.kind || values.unread === '1')
+    const kind = values.kind === 'all' ? undefined : values.kind
+    const filtered = Boolean(values.q || kind || values.unread === '1')
     // A chosen filter names itself when it holds nothing, as Airbnb's Messages: Unread, then the kind.
-    const kindLabel = scope && values.kind ? (scope.vertical === 'agency' && values.kind === 'guests' ? copy!.guestsLabel
-      : t(values.kind === 'guests' ? scope.vertical === 'service' ? 'clients' : 'guests' : values.kind === 'support' ? 'support' : values.kind === 'jobs' ? 'jobs' : 'team')) : null
+    const kindLabel = kind ? t(kind === 'support' ? 'support' : kind === 'jobs' ? 'jobs' : 'team') : null
     const empty = blocked ? t('no_blocked_value_1', { value_1: copy!.guestsLabelPlural }) : values.q ? t('no_results_for_value_1', { value_1: values.q })
       : values.unread === '1' ? t('no_unread_messages') : kindLabel ? t('nothing_in_value_1', { value_1: kindLabel }) : t('no_conversations_yet')
     const detail = values.q ? null : values.unread === '1' ? t('you_have_read_every_conversation') : filtered ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_30_days_after')

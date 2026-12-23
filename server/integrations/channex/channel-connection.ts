@@ -851,7 +851,7 @@ export class ChannexConnection {
     await this.requireChannelSync()
     await requireHomeCapacity(this.env, this.db, this.organizationId, productId)
     const home = await readStayHome(this.db, this.manager(), productId)
-    if (home.calendar_rules?.max_days_notice === 0) fail(422, 'AIRBNB_UNSUPPORTED_VALUE', AIRBNB_CLOSED_WINDOW_MESSAGE, 'calendar_rules.max_days_notice')
+    if (home.calendar_rules?.max_days_notice === 0) fail(422, 'AIRBNB_UNSUPPORTED_VALUE', AIRBNB_CLOSED_WINDOW_MESSAGE, { field: 'calendar_rules.max_days_notice' })
     const result = await execute(this.db, "UPDATE product_airbnb_listings SET import_stage = 'mapping', updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'draft'", [now(), this.organizationId, listingId])
     if (!result.meta.changes) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
     return { product_id: productId, stage: 'mapping', waiting: false }

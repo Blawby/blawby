@@ -83,15 +83,15 @@ const mediaMutationOutputSchema = {
 export const MEDIA_TOOLS: McpToolDefinition[] = [
   organizationTool({
       name: 'set_media',
-      description: 'Assign an asset to one cover, hero, logo or menu section photo; null clears it. Use attach_media for galleries and presentation for logo cropping. Product photos are saved in Blawby; a connected listing’s Airbnb photo tour is edited in Airbnb.',
+      description: 'Set or clear (null) one cover, hero, logo or section photo. For galleries use attach_media. Not sent to Airbnb.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {
         placement: singleMediaPlacementObject,
-        asset_id: { type: ['string', 'null'], description: 'One asset id, or null to clear this single-valued placement.' },
+        asset_id: { type: ['string', 'null'], description: 'null clears it.' },
         presentation: {
           type: 'object',
-          description: 'Organization logo and logo_dark only. Omitted means original.',
+          description: 'logo and logo_dark only.',
           properties: {
             shape: { type: 'string', enum: [...LOGO_SHAPES] },
             focus: { type: 'object', properties: { x: { type: 'number', minimum: 0, maximum: 1 }, y: { type: 'number', minimum: 0, maximum: 1 } }, required: ['x', 'y'], additionalProperties: false },
@@ -105,7 +105,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'attach_media',
-      description: 'Attach one existing media asset to an ordered collection placement (a gallery or a compliance document list), appending it after the current last item. An existing attachment stays in place; a full collection rejects a new attachment. For a single-valued placement (a cover, hero, or logo) use set_media instead. Product galleries are saved in Blawby; a connected listing’s Airbnb photo tour is edited in Airbnb.',
+      description: 'Add a media asset to the end of a gallery or document list. For a cover, hero or logo use set_media. Not sent to Airbnb.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {
@@ -117,7 +117,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'remove_media',
-      description: 'Detach one media asset from an ordered collection placement (a gallery or a compliance document list). Removing an asset that is not attached changes nothing; other attached assets keep their order. Product galleries are saved in Blawby; a connected listing’s Airbnb photo tour is edited in Airbnb.',
+      description: 'Take a media asset out of a gallery or document list. Not sent to Airbnb.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {
@@ -129,7 +129,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'reorder_media',
-      description: 'Move attached gallery or compliance assets before or after an attached neighbor. Omitted anchors move the asset to the end; invalid assets or anchors reject the call. Product galleries are saved in Blawby; a connected listing’s Airbnb photo tour is edited in Airbnb.',
+      description: 'Move a gallery item before or after another; with neither, to the end. Not sent to Airbnb.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {
@@ -147,7 +147,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
             required: ['asset_id'],
             not: { required: ['before_asset_id', 'after_asset_id'] },
           },
-          description: 'Ordered list of moves to apply sequentially.',
+          description: 'Applied in order.',
         },
       },
       required: ['placement', 'moves'],
@@ -155,7 +155,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'list_media_assets',
-      description: 'List the images, videos and Markdown files in the selected site’s media library, with the asset IDs set_media and attach_media take. A file still in the conversation is saved with save_media_attachment.',
+      description: 'List the media library with asset IDs. Save a file from the conversation with save_media_attachment.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: { kind: { type: 'string', enum: ['image', 'video', 'file'], description: 'Filter by asset type.' }, ...paginationInputSchema },
@@ -167,17 +167,17 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'save_media_attachment',
-      description: 'Save an image, video with poster, PDF or Markdown file, from the host’s file reference or a local file sent as a base64 data: URL. An optional placement puts it on the requested website owner in this operation: a PDF placed on a product’s agreement slot is what every guest signs when booking it. checklist_product_id instead stores an image privately as a reference photo for that place to stay’s turnover checklist (never the library); pass its asset_id as reference_photo_id to set_home_turnover_checklist. Repeat the same idempotency key for a retry.',
+      description: 'Save an image, video with poster, PDF or Markdown file, and optionally place it. A PDF in a product’s agreement slot is what guests sign when booking. checklist_product_id stores a private turnover reference photo instead.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {
         file: fileInput,
         idempotency_key: { type: 'string', minLength: 1, maxLength: 200 },
         placement: mediaPlacementObject,
-        checklist_product_id: { type: 'string', minLength: 1, description: 'A place to stay whose turnover checklist this image is a private reference photo for.' },
-        poster_file: { ...fileInput, description: 'Required poster/thumbnail image for video uploads. Invalid for non-video uploads.' },
-        category: { type: 'string', enum: [...WRITABLE_MEDIA_CATEGORIES], description: 'Optional visual subject used to organize the media library. It never assigns the asset to content.' },
-        description: { type: 'string', description: 'Description of the media (stored as alt text).' },
+        checklist_product_id: { type: 'string', minLength: 1, description: 'Makes it a private checklist photo for this home.' },
+        poster_file: { ...fileInput, description: 'Videos only, required.' },
+        category: { type: 'string', enum: [...WRITABLE_MEDIA_CATEGORIES], description: 'Library subject; places it nowhere.' },
+        description: { type: 'string', description: 'Alt text.' },
       },
       required: ['file', 'idempotency_key'],
       fileParams: ['file', 'poster_file'],
@@ -197,7 +197,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_media_asset',
-      description: "Change the selected asset’s alt text or library category. At least one field is required. Category organizes the library and does not assign media to a page. Airbnb photo captions are edited in Airbnb.",
+      description: 'Change a media asset’s alt text or library category.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {
@@ -215,7 +215,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'delete_media_asset',
-      description: "Delete the selected site media asset and remove its website placements. Deletes stored media when no other asset references it. Refused while a social publication pins the asset; published provider posts are not deleted.",
+      description: 'Delete a media file and take it off every page that shows it.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: { asset_id: { type: 'string' } },

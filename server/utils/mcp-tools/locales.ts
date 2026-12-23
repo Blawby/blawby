@@ -53,34 +53,27 @@ const localizationObject = { oneOf: [
 export const LOCALES_TOOLS: McpToolDefinition[] = [
   organizationTool({
     name: 'add_organization_language',
-    description: 'Add a supported website language for private authoring. A new language starts disabled; an existing language keeps its publication status and translations while its stored label is refreshed from the platform catalog.',
+    description: 'Add a website language, disabled until it is translated and published.',
     domain: 'locales', minimumRole: 'admin', inputSchema: { locale: { type: 'string', enum: PLATFORM_LOCALES.map(item => item.locale) } },
     required: ['locale'],
     outputSchema: { type: 'object', properties: { locales: { type: 'array', items: organizationLocaleObject } }, required: ['locales'], additionalProperties: false },
   }),
   organizationTool({
-    name: 'publish_organization_language',
-    description: 'Publish an added website language’s authored translations after translating its homepage. Legal Services sites also require a translated organization name and consultation call-to-action label. Missing translations remain unavailable; the source language is unchanged.',
-    domain: 'locales', minimumRole: 'admin', inputSchema: { locale: { type: 'string', enum: PLATFORM_LOCALES.map(item => item.locale) } },
-    required: ['locale'],
-    outputSchema: { type: 'object', properties: { locales: { type: 'array', items: organizationLocaleObject } }, required: ['locales'], additionalProperties: false },
-  }),
-  organizationTool({
-    name: 'disable_organization_language',
-    description: 'Disable an existing website language’s public routes while preserving its translations for private authoring. The source language cannot be disabled.',
-    domain: 'locales', minimumRole: 'admin', inputSchema: { locale: { type: 'string', enum: PLATFORM_LOCALES.map(item => item.locale) } },
-    required: ['locale'],
+    name: 'set_organization_language_status',
+    description: 'Publish a website language, or disable it to take its pages offline and keep the translations. Publishing needs a translated homepage, and for law firms a translated name and consultation button.',
+    domain: 'locales', minimumRole: 'admin', inputSchema: { locale: { type: 'string', enum: PLATFORM_LOCALES.map(item => item.locale) }, status: { type: 'string', enum: ['published', 'disabled'] } },
+    required: ['locale', 'status'],
     outputSchema: { type: 'object', properties: { locales: { type: 'array', items: organizationLocaleObject } }, required: ['locales'], additionalProperties: false },
   }),
   organizationTool({
     name: 'delete_organization_language',
-    description: 'Permanently delete a disabled website language and all of its translations. Disable it before deletion. Source content is preserved.',
+    description: 'Permanently delete a disabled language and all its translations.',
     domain: 'locales', minimumRole: 'admin', inputSchema: { locale: { type: 'string' } }, required: ['locale'],
     outputSchema: { type: 'object', properties: { deleted: { const: true }, locale: { type: 'string' } }, required: ['deleted', 'locale'], additionalProperties: false },
   }),
   organizationTool({
     name: 'list_organization_locales',
-    description: "Read the website’s source language and authored translations.",
+    description: 'List the website’s languages and their status.',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: {},
@@ -95,7 +88,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'get_resource_localization',
-    description: "Read the requested resource or document in exactly the named language. A missing translation returns not found rather than source-language content.",
+    description: 'Read one translation. A missing one is reported as not found.',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: {
@@ -108,7 +101,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'put_resource_localization',
-    description: "Replace an exact translation with fields allowed for its resource_type. For content_document, an existing translation requires its current updated_at from get_resource_localization; a new article or page translation requires content_blocks. Omit blocks to retain an existing body. Document addresses come from the source and remain stable. Authored Q&A translations use title and summary without blocks; imported Q&A remains read-only.",
+    description: 'Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, and left out keeps the body. A Q&A takes title (question) and summary (answer).',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: {
@@ -117,7 +110,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
       locale: { type: 'string' },
       values: { ...resourceValuesInput, properties: { ...resourceValuesInput.properties, ...localizedDocumentValues.properties } },
       content_blocks: CONTENT_DOCUMENT_BLOCKS_SCHEMA,
-      updated_at: { type: ['string', 'null'], description: 'content_document only: required current translation updated_at when replacing an existing document. Omit or use null when creating a translation.' },
+      updated_at: { type: ['string', 'null'], description: 'content_document: required to replace a translation.' },
       allOf: [
         ...resourceValueBranches.map(branch => ({
           if: { properties: { resource_type: branch.properties.resource_type } },
@@ -131,7 +124,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'delete_resource_localization',
-    description: "Permanently remove one translation and its owned document and redirects. Source content is preserved; imported Q&A remains read-only.",
+    description: 'Permanently delete one translation. The source content stays.',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: {
@@ -144,7 +137,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'get_product_catalog_localization',
-    description: 'Read catalog text and existing translations for an authored secondary language, including its menu sections.',
+    description: 'Read all product and menu section text with its translations in one language.',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: { locale: { type: 'string' } },
@@ -158,7 +151,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'replace_resource_localizations',
-    description: 'Atomically replace 1–250 exact resource translations for one language. Omitted resources retain their translations; any invalid item rejects the batch. Uses supplied translations without generating them.',
+    description: 'Replace 1–250 translations of one kind in one language, all or none. Others stay.',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: {
@@ -195,12 +188,10 @@ export async function handleLocalesTools(ctx: McpExecutorContext): Promise<unkno
     await addOrganizationLanguage(organization.db, organization.env, { organizationId: organization.organizationId, locale: requiredString(args, 'locale') })
     return await listOrganizationLocales(organization.db, organization.organizationId)
   }
-  if (toolName === 'publish_organization_language') {
-    await publishOrganizationLanguage(organization.db, organization.env, { organizationId: organization.organizationId, locale: requiredString(args, 'locale') })
-    return await listOrganizationLocales(organization.db, organization.organizationId)
-  }
-  if (toolName === 'disable_organization_language') {
-    await disableOrganizationLanguage(organization.db, { organizationId: organization.organizationId, locale: requiredString(args, 'locale') })
+  if (toolName === 'set_organization_language_status') {
+    const input = { organizationId: organization.organizationId, locale: requiredString(args, 'locale') }
+    if (args.status === 'published') await publishOrganizationLanguage(organization.db, organization.env, input)
+    else await disableOrganizationLanguage(organization.db, input)
     return await listOrganizationLocales(organization.db, organization.organizationId)
   }
   if (toolName === 'delete_organization_language') {

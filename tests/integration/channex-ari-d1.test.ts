@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
-import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
+import { createProduct, getProduct, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, setStayUnit, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
@@ -677,14 +677,11 @@ test('catalog and dated rules persist channel work and recover the planned minim
   const realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
   try {
-    // An Airbnb setting the channel cannot take refuses the whole catalog write before anything changes.
-    const beforeRefusal = await Promise.all([connected, local].map(id => getProduct(db, ORG, id)))
-    const { photo_rooms: _refusedRooms, accessibility: _refusedAccessibility, ...refusedStay } = beforeRefusal[0]!.stay!
-    await assert.rejects(reconcileProducts(db, { env, organizationId: ORG, actor: { actorId: OWNER }, products: [
-      { product_id: local, kind: 'stay', name: 'Must remain Barn' },
-      { product_id: connected, kind: 'stay', name: 'Must remain Cabin', stay: { ...refusedStay, check_in_time: '16:30' } },
-    ] }), { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'check_in_time' } })
-    assert.deepEqual(await Promise.all([connected, local].map(id => getProduct(db, ORG, id))), beforeRefusal)
+    // An Airbnb setting the channel cannot take refuses the whole edit before anything changes.
+    const beforeRefusal = await getProduct(db, ORG, connected)
+    await assert.rejects(updateProduct(db, { env, organizationId: ORG, productId: connected, actor: { actorId: OWNER },
+      patch: { name: 'Must remain Cabin', stay: { check_in_time: '16:30' } } }), { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'check_in_time' } })
+    assert.deepEqual(await getProduct(db, ORG, connected), beforeRefusal)
     assert.deepEqual(channex.take(), [])
     assert.deepEqual(channex.settings, [])
 
@@ -724,12 +721,10 @@ test('catalog and dated rules persist channel work and recover the planned minim
     // Channex confirmed every night already, so the replay sends nothing.
     assert.deepEqual(channex.take(), [])
 
-    const { photo_rooms: _photoRooms, accessibility: _accessibility, ...stayInput } = saved.stay!
-    const reconciled = await reconcileProducts(db, { env, organizationId: ORG, actor: { actorId: OWNER }, idempotencyKey: 'catalog-minimum', products: [{
-      product_id: connected, name: 'Cabin', kind: 'stay', stay: { ...stayInput, min_nights: 3 },
-      variants: [{ id: variant.id, name: variant.name, prices: [{ id: price.id, unit_amount: 180_00, currency: 'USD' }] }],
-    }] })
-    assert.deepEqual(reconciled[0]!.channel_push, { state: 'pushed', detail: null })
+    const minimumSaved = await updateProduct(db, { env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, idempotencyKey: 'catalog-minimum', patch: {
+      stay: { min_nights: 3 }, variants: [{ id: variant.id, prices: [{ id: price.id, unit_amount: 180_00 }] }],
+    } })
+    assert.deepEqual(minimumSaved.channel_push, { state: 'pushed', detail: null })
     const minimum = channex.take()
     assert.deepEqual(minimum.map(request => [request.path, request.values.length]), [['/restrictions', 1]])
     // A home default affects arrival only; an absent through rule stays absent.
@@ -791,13 +786,10 @@ test('catalog and dated rules persist channel work and recover the planned minim
     const delivered = await readHomeCalendar(db, manager, { productId: connected, from: day(0), to: day(2) })
     assert.deepEqual(delivered.nights.map(night => [night.min_stay_arrival, night.channel?.state]), [[21, 'pushed'], [30, 'pushed']])
 
-    // Every affected home is preflighted before any row in the atomic catalog changes.
-    await assert.rejects(reconcileProducts(db, { env: unavailable, organizationId: ORG, actor: { actorId: OWNER }, idempotencyKey: 'unavailable-batch', products: [
-      { product_id: local, kind: 'stay', name: 'Must remain Barn' },
-      { product_id: connected, kind: 'stay', name: 'Must remain Cabin', stay: { ...stayInput, min_nights: 4 } },
-    ] }), (error: { status?: number; data?: Record<string, unknown> }) => error.status === 503 && error.data?.code === 'CHANNEL_CONFIGURATION_REQUIRED' && !Object.hasOwn(error.data, 'committed'))
-    assert.equal((await getProduct(db, ORG, local)).name, 'Barn')
-    assert.equal((await getProduct(db, ORG, connected)).stay!.min_nights, 21)
+    // A home whose nights change is preflighted before any of the edit is saved.
+    await assert.rejects(updateProduct(db, { env: unavailable, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { name: 'Must remain Cabin', stay: { min_nights: 4 } } }),
+      (error: { status?: number; data?: Record<string, unknown> }) => error.status === 503 && error.data?.code === 'CHANNEL_CONFIGURATION_REQUIRED' && !Object.hasOwn(error.data, 'committed'))
+    assert.deepEqual([(await getProduct(db, ORG, connected)).name, (await getProduct(db, ORG, connected)).stay!.min_nights], ['Cabin', 21])
     assert.deepEqual(channex.take(), [])
 
     // A warning that names no dates refuses every night of its call.

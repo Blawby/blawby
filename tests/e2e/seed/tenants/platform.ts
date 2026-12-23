@@ -28,7 +28,7 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
         data: { title: heading },
       }],
     })
-    await tool('publish_organization_language', { locale })
+    await tool('set_organization_language_status', { locale, status: 'published' })
   }
 
   const { category } = await tool<{ category: { id: string } }>('create_article_category', { collection: 'docs', name: 'MCP tools' })

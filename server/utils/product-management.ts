@@ -80,7 +80,6 @@ import type {
   ProductVariant,
   ProductVariantInput,
   ProductVariantPatchInput,
-  ReconcileProductInput,
   SetCollectionProductsInput,
   UpdateCollectionInput,
   UpdateProductInput,
@@ -3198,43 +3197,22 @@ export async function reorderCollections(db: DbClient, input: {
   })
 }
 
-/**
- * Idempotent upsert keyed by the caller's own product id.
- *
- * Used by imports and MCP, where the same source runs twice and must converge
- * rather than duplicate. A row with a `product_id` that already exists is
- * replaced with the intended state; one without is created. Products the
- * caller did not mention are left alone unless `deactivateMissing` is set, in
- * which case they are DEACTIVATED — the merchant's sale switch — never
- * deleted, and never marked sold out, which is a stock statement this
- * operation has no basis to make.
- */
-/** The products a reconcile names, loaded and hydrated in one pass. */
+/** The products a menu update names, loaded and hydrated in one pass. */
 async function listProductsByIds(db: DbClient, organizationId: string, ids: string[]): Promise<Product[]> {
   if (ids.length === 0) return []
   return listOrganizationProducts(db, { organizationId, productIds: ids })
 }
 
-async function planProductReconciliation(db: DbClient, input: {
+/** The dishes one menu update creates or edits, matched by product_id. */
+async function planMenuProducts(db: DbClient, input: {
   organizationId: string
-  products: Array<ReconcileProductInput | (MenuSectionInput['items'][number] & { kind: 'dish' })>
+  products: Array<MenuSectionInput['items'][number] & { kind: 'dish' }>
   actor: Actor
-  env?: CloudflareEnv
-  deactivateMissing?: boolean
-}): Promise<{ touched: string[]; perProduct: BatchQuery[][]; now: string; products: PlannedProduct[]; airbnbSettings: Map<string, AirbnbSettingSections> }> {
-  if (!Array.isArray(input.products)) invalid('products must be an array')
-  if (input.products.length > PRODUCT_LIMITS.reconcile) invalid(`products may contain at most ${PRODUCT_LIMITS.reconcile} rows`)
-  input.products.forEach((product, index) => {
-    if (Object.hasOwn(product, 'product_id') && (typeof product.product_id !== 'string' || product.product_id.trim() === '')) {
-      invalid(`products[${index}].product_id must be a non-empty string when provided`)
-    }
-  })
-
-  // What is the same for every row in one reconcile is asked once: the
+}): Promise<{ perProduct: BatchQuery[][]; now: string; products: PlannedProduct[] }> {
+  // What is the same for every row in one menu update is asked once: the
   // tenant's attribute vocabulary, the site's currency, the organization's
   // slugs, who owns every id the request supplied, and the products the
-  // request names. A hundred rows used to mean a hundred of each — the
-  // reconcile spent its time on round trips, not on work.
+  // request names.
   const requestedIds = input.products.map(entry => entry.product_id).filter((id): id is string => Boolean(id))
   const [knownSlugs, existingProducts] = await Promise.all([
     loadProductSlugs(db, input.organizationId),
@@ -3246,14 +3224,12 @@ async function planProductReconciliation(db: DbClient, input: {
 
   const taken = new Set<string>()
   const now = new Date().toISOString()
-  const touched: string[] = []
   // Kept per product, not flattened: rewriting a product deletes its prices
   // before restating them, so a batch boundary in the middle of one
   // leaves that product half-rewritten. Whole products are what a batch is
   // filled with.
   const perProduct: BatchQuery[][] = []
   const plannedProducts: PlannedProduct[] = []
-  const airbnbSettings = new Map<string, AirbnbSettingSections>()
   const removals: Array<{ productId: string; keptVariants: string }> = []
 
   for (const entry of input.products) {
@@ -3262,16 +3238,13 @@ async function planProductReconciliation(db: DbClient, input: {
     if (current) {
       const planned = await planProductUpdate(db, {
         organizationId: input.organizationId, current, patch: rest, actor: input.actor, now,
-        env: input.env,
         defaultCurrency, takenSlugs: taken, idOwners, knownSlugs,
         // One invalidation per site at the end of the batch, not one per product.
         cacheInvalidations: [],
       })
       plannedProducts.push(planned.product)
-      if (planned.airbnbSettings) airbnbSettings.set(current.id, planned.airbnbSettings)
       perProduct.push(planned.writes)
       removals.push({ productId: current.id, keptVariants: planned.keptVariants })
-      touched.push(current.id)
       continue
     }
     const planned = await planProduct(db, input.organizationId, rest as CreateProductInput, {
@@ -3279,10 +3252,8 @@ async function planProductReconciliation(db: DbClient, input: {
     })
     assertVariantPricesConsistent(planned)
     plannedProducts.push(planned)
-    const creates = [...productWrites(input.organizationId, planned, input.actor, now, 'insert'), ...await stayBookingWrites(db, { organizationId: input.organizationId, planned, actorId: input.actor.actorId, env: input.env })]
-    // The site that reconciles its catalog carries what the reconcile creates,
-    // withheld until someone publishes it — the same rule batch creation
-    // follows, and what makes "missing from this site's import" answerable.
+    const creates = productWrites(input.organizationId, planned, input.actor, now, 'insert')
+    // Withheld until the menu update publishes it.
     if (input.organizationId) {
       creates.push({
         query: `INSERT INTO product_publications (organization_id, product_id, published, created_at, updated_at, created_by, updated_by)
@@ -3292,11 +3263,10 @@ async function planProductReconciliation(db: DbClient, input: {
       })
     }
     perProduct.push(creates)
-    touched.push(planned.id)
   }
 
-  // Nothing is written while a booking points at a variant the reconcile would
-  // remove: the caller is told, and its whole reconcile is refused.
+  // Nothing is written while a booking points at a variant the update would
+  // remove: the caller is told, and its whole update is refused.
   const booked = await bookedRemovals(db, input.organizationId, removals)
   if (booked.length > 0) {
     conflict(`${booked.join(', ')} ${booked.length > 1 ? 'have' : 'has'} bookings, so ${booked.length > 1 ? 'they cannot be removed' : 'it cannot be removed'}. Turn ${booked.length > 1 ? 'them' : 'it'} off instead.`)
@@ -3313,85 +3283,7 @@ async function planProductReconciliation(db: DbClient, input: {
   // carried the named products, a question with only one possible answer now.
   perProduct.push([publicResourceCacheInvalidationQuery(input.organizationId, 'products_reconciled')])
 
-  return { touched, perProduct, now, products: plannedProducts, airbnbSettings }
-}
-
-export async function reconcileProducts(db: DbClient, input: {
-  organizationId: string; products: ReconcileProductInput[]; actor: Actor; env: CloudflareEnv; deactivateMissing?: boolean; idempotencyKey?: string; allowHomeActivation?: boolean
-}): Promise<ProductMutation[]> {
-  if (!Array.isArray(input.products)) throw new HTTPError({ statusCode: 400, message: 'products must be an array', data: { code: 'INVALID_PRODUCT_FIELD', field: 'products' } })
-  input.products.forEach((product, index) => {
-    if (typeof product !== 'object' || product === null || Array.isArray(product)) throw new HTTPError({ statusCode: 400, message: `products[${index}] must be an object`, data: { code: 'INVALID_PRODUCT_FIELD', field: `products[${index}]` } })
-  })
-  const { pushStayHomeChannel } = await import('~/server/domain/stays')
-  const complete = async (products: Product[], completion: unknown, replay = false): Promise<ProductMutation[]> => {
-    if (input.products.some(product => product.stay?.assigned_member_id !== undefined)) {
-      await publishAccessInvalidation(input.env, { organizationId: input.organizationId })
-    }
-    const plans = typeof completion === 'object' && completion !== null && !Array.isArray(completion) ? completion as Record<string, unknown> : null
-    // Validate every saved intent before starting any product's external work.
-    const changes = products.map(product => ({ product, completion: product.kind === 'stay' ? readProductChannelCompletion(plans?.[product.id], product) : null }))
-    if (replay && changes.some(change => change.completion)) await reportBillingUsage(input.env, db, input.organizationId, { committed: true })
-    const results: Array<{ product: Product; channelPush: ChannelPushCompletion }> = []
-    for (const { product, completion } of changes) {
-      let channelPush: ChannelPushCompletion = null
-      if (completion && (completion.nights || completion.settings !== null)) {
-        if (!input.env) channelPush = new Error('The saved home requires its organization environment to update the channel')
-        else channelPush = await pushStayHomeChannel(db, input.env, { organizationId: input.organizationId, actorId: input.actor.actorId, manage: true }, product, completion, !replay)
-      }
-      results.push({ product, channelPush })
-    }
-    const publication = publishStayProducts(input.env, products)
-    const completed = await Promise.allSettled(results.map(({ product, channelPush }) => completeChannelPush(channelPush,
-      { product_id: product.id, updated_at: product.updated_at }, async () => { await publication; return product })))
-    const failures = [...new Set(completed.flatMap(result => result.status === 'rejected' ? [result.reason] : []))]
-    if (failures.length === 1) throw failures[0]
-    const channelFailed = failures.some(error => error instanceof HTTPError && error.data?.code === 'CHANNEL_PUSH_FAILED')
-    if (failures.length) throw new HTTPError({ statusCode: 503,
-      message: failures.map(error => error instanceof Error ? error.message : String(error)).join(' '),
-      data: { code: channelFailed ? 'CHANNEL_PUSH_FAILED' : 'POST_WRITE_COMPLETION_FAILED', field: channelFailed ? 'channel_push' : 'completion', committed: true,
-        failures: failures.map(error => error instanceof HTTPError ? error.data : { reason: error instanceof Error ? error.message : String(error) }) },
-      cause: new AggregateError(failures, 'The saved catalog has incomplete channel updates') })
-    return completed.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
-  }
-  const dedupeKey = input.idempotencyKey ? `catalog-reconcile:${input.organizationId}:${input.idempotencyKey}` : null
-  const requestHash = dedupeKey ? await creationRequestHash({ products: input.products, deactivateMissing: input.deactivateMissing ?? false }) : null
-  const replay = await replayCatalogWrite(db, input.organizationId, dedupeKey, requestHash)
-  if (replay) return complete(replay.products, replay.metadata.channel_completion, true)
-  const products = input.products.map(product => ({
-    ...product,
-    ...(product.variants === undefined ? {} : {
-      variants_mode: 'replace' as const,
-      variants: product.variants.map(variant => ({ ...variant, ...(variant.prices === undefined ? {} : { prices_mode: 'replace' as const }) })),
-    }),
-  }))
-  const { touched, perProduct, now, products: planned, airbnbSettings } = await planProductReconciliation(db, { ...input, products })
-  const nightChanges = new Set(input.products.flatMap(product => product.product_id && (product.variants !== undefined || airbnbSettings.get(product.product_id)?.availability) ? [product.product_id] : []))
-  for (const product of planned) {
-    if (product.kind !== 'stay' || !nightChanges.has(product.id)) continue
-    if (!input.env) throw new HTTPError({ statusCode: 503, message: 'The home change requires the organization environment', data: { code: 'ORGANIZATION_ENVIRONMENT_REQUIRED', field: 'env', product_id: product.id } })
-    await requireChannelPush(db, input.env, input.organizationId, product.id)
-  }
-  const missing = input.deactivateMissing ? await queryAll<{ id: string; kind: string }>(db, `SELECT id, kind FROM products WHERE organization_id=? AND active=1 AND id NOT IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.product_id=products.id AND pub.organization_id=?)`, [input.organizationId, d1JsonArray(touched), input.organizationId]) : []
-  const answered = [...touched, ...missing.map(product => product.id)]
-  const channelCompletion = Object.fromEntries(answered.map(id => [id, { nights: nightChanges.has(id), settings: airbnbSettings.get(id) ?? null }]))
-  const writes = perProduct.flat()
-  if (missing.length) writes.push({ query: `UPDATE products SET active=0,
-    updated_at=CASE WHEN julianday(updated_at) IS NULL THEN NULL WHEN updated_at >= ? THEN strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') ELSE ? END,
-    updated_by=? WHERE organization_id=? AND id IN (SELECT value FROM json_each(?))`, params: [now, now, input.actor.actorId, input.organizationId, d1JsonArray(missing.map(product => product.id))] })
-  writes.push(organizationEventQuery({ organizationId: input.organizationId, actorId: input.actor.actorId, eventType: 'product.updated', entityType: 'catalog', entityId: input.organizationId, ...(dedupeKey ? { dedupeKey } : {}), metadata: { request_hash: requestHash, product_ids: answered, channel_completion: channelCompletion } }))
-  if (writes.length > MAX_D1_BATCH_STATEMENTS) invalid('This catalog exceeds one atomic write; submit smaller batches')
-  try { await executeProductWrites(db, input.env, input.organizationId, writes, { operation: 'Reconcile products', action: 'turn them on', stay: [...planned, ...missing].some(product => product.kind === 'stay'), allowHomeActivation: input.allowHomeActivation }) } catch (error) {
-    if (isStayBedAllocationConflict(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'Every listing bed total must cover its assigned room beds. Reduce room quantities before reducing or clearing a total.', data: { code: 'STAY_BED_ALLOCATION_EXCEEDED', field: 'stay.beds' }, cause: error })
-    const stale = /NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))
-    if (stale || isUniqueDedupeConflict(error)) {
-      const concurrent = await replayCatalogWrite(db, input.organizationId, dedupeKey, requestHash)
-      if (concurrent) return complete(concurrent.products, concurrent.metadata.channel_completion, true)
-    }
-    if (stale) throw new HTTPError({ statusCode: 409, statusMessage: 'The catalog or its availability changed while you were editing. Nothing was changed; read its current state and retry.', data: { code: 'PRODUCT_UPDATE_CONFLICT' }, cause: error })
-    throw error
-  }
-  return complete(await readProductBatch(db, input.organizationId, answered), channelCompletion)
+  return { perProduct, now, products: plannedProducts }
 }
 
 export interface MenuSectionInput {
@@ -3443,7 +3335,7 @@ export async function updateMenu(db: DbClient, input: {
   const products = sections.flatMap(section => section.items)
   const ids = products.map(product => product.product_id)
   if (new Set(ids).size !== ids.length) invalid('Each menu item must occur in exactly one supplied section')
-  const { perProduct, now, products: plannedProducts } = await planProductReconciliation(db, { organizationId, products, actor })
+  const { perProduct, now, products: plannedProducts } = await planMenuProducts(db, { organizationId, products, actor })
   const currency = await organizationDefaultCurrency(db, organizationId)
   const unpriced = plannedProducts.filter(product => !currency || !product.variants.some(variant => variant.active && selectPrice(variant.prices, { currency, location_id: locationId })) && !product.details[PRICING_NOTE_HANDLE])
   if (unpriced.length) throw new HTTPError({ statusCode: 400, statusMessage: 'These menu items need their prices before the menu can be published', data: { missing_prices: unpriced.map(product => ({ product_id: product.id, name: product.name })) } })

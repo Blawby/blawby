@@ -80,7 +80,7 @@ import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { applySchema } from './support/schema.ts'
 const INSIGHTS_ORDERS_EXPECTED = { orders: '2', customers: '1', captured: '$200', refunded: '$100', net_collected: '$100' }
-const INSIGHTS_ORDERS_SOURCES_EXPECTED = [['Unattributed', '2', '$100.00']]
+const INSIGHTS_ORDERS_SOURCES_EXPECTED = [['Unattributed', '2', '$100']]
 const ORG = 'payments-org', NOW = '2026-10-01T00:00:00.000Z'
 async function boot(){
  const runtime=new Miniflare({workers:[{config:{name:'payments-proof',compatibilityDate:'2024-11-01',manifest:{mainModule:'index.mjs',modules:{'index.mjs':{type:'esm',contents:'export class Hub { fetch(){return new Response(null,{status:204})} } export default {fetch(){return new Response("ok")}}'}}},exports:{Hub:{type:'durable-object',storage:'sqlite'}},env:{DB:{type:'d1'},ORGANIZATION_CACHE:{type:'kv'},GUEST_INBOX_HUBS:{type:'durable-object',worker:'payments-proof',exportName:'Hub'}}}}]})

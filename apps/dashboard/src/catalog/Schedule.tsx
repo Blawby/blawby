@@ -277,7 +277,7 @@ function GoogleCalendar({ control, context, record, host, ink, route, close, wri
     </View> : linked ? <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Text style={{ flex: 1, color: ink.text, fontWeight: '500' }}>{label(control, 'provider')}</Text>
-        <Text style={{ color: ink.rating_accent }}>{label(control, 'linked')}</Text>
+        <Text style={{ color: ink.accent }}>{label(control, 'linked')}</Text>
       </View>
       <ToggleRow label={label(control, 'enabled')} hint={label(control, 'enabled_detail')} disabled={!entitled && !enabled} value={enabled} setValue={setEnabled} last ink={ink} />
       <Pressable accessibilityRole="button" disabled={busy || linking} onPress={() => void connect()} style={{ alignSelf: 'flex-start', padding: 12, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>

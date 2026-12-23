@@ -221,7 +221,7 @@ export function Avatar({ image, label, size, ink, mark, more }: { image?: string
 }
 
 /** Words shown to `lines` lines; an unclamped copy laid out unseen at the same width says whether any were cut. */
-function Clamped({ text, lines, open, measured, style }: { text: string; lines: number; open: boolean; measured(clipped: boolean): void; style: TextStyle }) {
+export function Clamped({ text, lines, open, measured, style }: { text: string; lines: number; open: boolean; measured(clipped: boolean): void; style: TextStyle }) {
   const heights = useRef({ shown: 0, full: 0 })
   const settle = (key: 'shown' | 'full', height: number) => { heights.current[key] = height; if (heights.current.shown && heights.current.full) measured(heights.current.full > heights.current.shown + 1) }
   return <View>

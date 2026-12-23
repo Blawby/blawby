@@ -11,11 +11,13 @@ const CODEX_NOTES_LIMIT = 5_000
 
 const [
   { catalogFingerprint },
+  { listedMcpTools },
   { MCP_PUBLIC_TOOLS, MCP_TOOLS },
   { MCP_PROMPTS, renderMcpPrompt, referencedMcpTools },
   { mcpDocumentationToolContract, mcpDocumentationFingerprint },
 ] = await Promise.all([
   import('../server/utils/mcp-catalog.ts'),
+  import('../server/utils/mcp-listing.ts'),
   import('../server/utils/mcp-tools/index.ts'),
   import('../server/utils/mcp-prompts.ts'),
   import('../server/utils/mcp-documentation.ts'),
@@ -58,7 +60,7 @@ export function promptSnapshots(tools, previousTools = []) {
 export function catalogSnapshot(tools, previous) {
   return {
     surface: 'tenant',
-    fingerprint: catalogFingerprint(tools),
+    fingerprint: catalogFingerprint(listedMcpTools(tools)),
     documentationFingerprint: mcpDocumentationFingerprint(tools),
     tools: tools.map(mcpDocumentationToolContract).sort((a, b) => a.name.localeCompare(b.name)),
     prompts: promptSnapshots(tools, previous?.tools),
@@ -85,7 +87,7 @@ async function main() {
   }
 
   const generated = catalogSnapshot(MCP_PUBLIC_TOOLS, previous)
-  if (generated.fingerprint !== catalogFingerprint([...MCP_PUBLIC_TOOLS].reverse())) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
+  if (generated.fingerprint !== catalogFingerprint(listedMcpTools([...MCP_PUBLIC_TOOLS].reverse()))) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
 
   if (mode === '--write') {
     if (!failures.length) {

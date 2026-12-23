@@ -69,15 +69,13 @@ async function main() {
       duplicateNames: actualNames.filter((name, index) => actualNames.indexOf(name) !== index),
     })
   }
-  const expectedFingerprint = catalogFingerprint(snapshot.tools)
   const actualFingerprint = catalogFingerprint(toolList)
   const advertisedFingerprint = tools.body?.result?._meta?.['blawby/catalogFingerprint']
-  if (expectedFingerprint === snapshot.fingerprint && actualFingerprint === expectedFingerprint
-    && advertisedFingerprint === expectedFingerprint) {
-    pass(`tools/list complete contracts match the canonical snapshot (${expectedFingerprint})`)
+  if (actualFingerprint === snapshot.fingerprint && advertisedFingerprint === snapshot.fingerprint) {
+    pass(`tools/list matches the canonical snapshot (${snapshot.fingerprint})`)
   } else {
     fail('tools/list contract fingerprint differs from the canonical snapshot', {
-      saved: snapshot.fingerprint, expected: expectedFingerprint, actual: actualFingerprint, advertised: advertisedFingerprint,
+      saved: snapshot.fingerprint, actual: actualFingerprint, advertised: advertisedFingerprint,
     })
   }
   for (const tool of toolList) {

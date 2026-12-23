@@ -70,10 +70,13 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const conversationId = (await reservation.json()).booking.conversation_id as string
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
     await expect(page.getByText(/Thank you for staying with us\./).first()).toBeVisible()
+    // The whole message can be read: Stripe's long link wraps inside its bubble.
+    const bubble = await page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'invoice.stripe.com' }).boundingBox()
+    expect(bubble!.x).toBeGreaterThanOrEqual(0)
     await picture('conversation')
     const link = /https:\/\/invoice\.stripe\.com\/\S+/.exec(await (await page.request.get(`/api/messages/${conversationId}`)).text())?.[0].replace(/[\\"].*$/, '')
     expect(link).toBeTruthy()
-    const guest = await context.browser()!.newPage({ viewport: { width: 375, height: 812 } })
+    const guest = await context.browser()!.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true })
     await guest.goto(link!)
     await expect(guest.getByText(/15,000/).first()).toBeVisible({ timeout: 30_000 })
     await picture('stripe-page', guest)

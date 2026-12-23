@@ -466,7 +466,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
               } }] : []),
             ...(team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? [{ label: L('cms.report'), run: () => { setReportReason(''); setReporting(entry) } }] : []),
           ]
-        return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
+        return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '100%', gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
         {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={conversation.kind === 'support'} /></View>}

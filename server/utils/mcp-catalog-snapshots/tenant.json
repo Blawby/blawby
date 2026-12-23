@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:cb81e8d2b56346f269164ece4fe8537715bfdeab91671f0687213f740c07675d",
-  "documentationFingerprint": "sha256:07dace45afe911098d6f59534a5fac1b9d2a294b2d6102b3624a5d38b27ae6b6",
+  "fingerprint": "sha256:287e0db60c99d76f86d1321724a62f46272abfd6d86a2f5ff8b06802398d314e",
+  "documentationFingerprint": "sha256:ec55f227cdc903a40f5164e67b05b79b2faab4ece191425f6815d0f81f6242c1",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -16415,7 +16415,7 @@
       },
       "annotations": {
         "destructiveHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create blog author"
       },
@@ -60528,7 +60528,7 @@
         "additionalProperties": false,
         "properties": {
           "airbnb_finish": {
-            "description": "Only when the host asks to apply a saved change in Airbnb: the fields, as airbnb_unsynced names them (check_in_method for check-in instructions).",
+            "description": "Fields from airbnb_unsynced (check_in_method for check-in instructions); the answer adds how to change each one in Airbnb. Nothing is saved.",
             "items": {
               "enum": [
                 "name",
@@ -136710,7 +136710,7 @@
     {
       "name": "update_site_page",
       "title": "Update site page",
-      "description": "Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed. A new path redirects the old one.",
+      "description": "Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed. On a custom source page, a new path redirects from the old one.",
       "inputSchema": {
         "$defs": {
           "content_block_media": {
@@ -146121,7 +146121,7 @@
       },
       "toolContracts": {
         "create_product": "sha256:8e68a70b821e3ceb20d2a39a5d9b246fadde7c5166073484b889ad5c1c4baa41",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
@@ -146175,7 +146175,7 @@
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
         "create_product": "sha256:8e68a70b821e3ceb20d2a39a5d9b246fadde7c5166073484b889ad5c1c4baa41",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
@@ -146226,7 +146226,7 @@
         "remove_media": "sha256:3907de0d03968e339308f26060ffbdb5bca114bfad894e188b0d26a5a56f0a67",
         "reorder_media": "sha256:79e2dc0f5493247eacf443412cc189ac985f59b860492f66141e10965ce1dc1e",
         "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74",
-        "update_site_page": "sha256:1515bc40faee706b8951b5208afacc2d92a6440e872d3257d6f40d14e2db790d"
+        "update_site_page": "sha256:ad26fc3f4c7b8da5161d9af5add48dcc72bebfe6f021083221947496520e5fba"
       }
     },
     {
@@ -146241,7 +146241,7 @@
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
         "get_location": "sha256:22912fe17b1fd5cdd55f582609bfa94bab5bb22f478b4474e394d1556287f16d",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_site_page": "sha256:153759d8986626fa9eadcd8310b33883a06fb2743885cb75d0086c23f3697637",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:51359bae26325740133c4248390d3a2716ef98f3f8f2cce69508d11234b8e8a7",
@@ -146270,7 +146270,7 @@
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
         "update_organization_settings": "sha256:c72695d5d6ec2bfc578e3ffe2475726b4b9ecb7e563aa6f23c8259dd0937d29d",
-        "update_site_page": "sha256:1515bc40faee706b8951b5208afacc2d92a6440e872d3257d6f40d14e2db790d"
+        "update_site_page": "sha256:ad26fc3f4c7b8da5161d9af5add48dcc72bebfe6f021083221947496520e5fba"
       }
     },
     {
@@ -146283,7 +146283,7 @@
       },
       "toolContracts": {
         "get_location": "sha256:22912fe17b1fd5cdd55f582609bfa94bab5bb22f478b4474e394d1556287f16d",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
@@ -146310,7 +146310,7 @@
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
         "set_media": "sha256:e80c42dde85deb5acb1a033fa3ef282d0f51eec667974528c1d48a79b0ab4e74",
         "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c",
-        "update_site_page": "sha256:1515bc40faee706b8951b5208afacc2d92a6440e872d3257d6f40d14e2db790d"
+        "update_site_page": "sha256:ad26fc3f4c7b8da5161d9af5add48dcc72bebfe6f021083221947496520e5fba"
       }
     },
     {
@@ -146325,7 +146325,7 @@
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:664fba94edfb819d5021718d901bd590024f010e0bcdbc2ef83257959f07877e",
-        "get_product": "sha256:10f943a32f24e3fa0b1db2d87639d0412816a7bc864c2b1b0179c45a10475a27",
+        "get_product": "sha256:dc02d738fe73c7e5cd230ddc4fbaa51aeadb15247093c1f69018c6b44a46ab4f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:138f13fe379c9005527b2d7e336c746cb72f2b941392e83078147bba1edd657a",
         "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",

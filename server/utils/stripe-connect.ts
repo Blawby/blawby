@@ -251,6 +251,11 @@ export async function getStripeConnectedAccount(
   return stripeConnectedAccountFromRow(await queryFirst(db, query, params))
 }
 
+/** What setup shows for a stored account. One recorded as created whose answer from Stripe was never stored has nothing under review yet. */
+export function connectStatus(account: StripeConnectedAccount | null | undefined): StripeConnectStatus | undefined {
+  return account?.status === 'pending_review' && !account.stripe_refreshed_at ? 'creating' : account?.status
+}
+
 /** The same account projection for the catalogue and checkout, maintained by Stripe Connect events. */
 export async function readStripeCheckoutSetup(db: DbClient, organizationId: string, env: CloudflareEnv, prepared?: Awaited<ReturnType<typeof readCheckoutSeller>>) {
   const seller = prepared === undefined ? await readCheckoutSeller(db, organizationId) : prepared

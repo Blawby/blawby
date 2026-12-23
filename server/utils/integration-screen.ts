@@ -17,7 +17,7 @@ import { prepareVrboHomes, vrboEnabled, vrboHomeStatuses } from '~/server/integr
 import { applicationLocale } from '~/server/utils/localization'
 import { formatTimestamp } from '~/utils/timezone'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, requestedFrom, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { prepareConnectionSummary } from '~/server/utils/organization-settings'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -27,7 +27,6 @@ import { jsonResponse } from '~/server/utils/api-response'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 import { readIntegration } from '~/server/utils/organization-integrations'
 import { platformText } from '~/shared/platform-locales'
-import { openedFrom } from '~/shared/dashboard-route'
 import { offerPlanName, planFeature, planUpgradeDestination, planUpgradeLabel } from '~/shared/offers'
 import { planIncluding } from '~/server/utils/dashboard-connections'
 import type { NewSalePlanId } from '~/shared/billing-model'
@@ -154,7 +153,7 @@ export const integrationProvider = (key: string): key is IntegrationKey => key i
 export interface ManagedAdsStep { params: { service: 'managed-ads'; from: string }; intro: string }
 export function managedAdsStep(slug: string, query: Record<string, unknown>): ManagedAdsStep | null {
   if (query.service !== 'managed-ads') return null
-  const from = typeof query.from === 'string' && openedFrom(slug, query.from) ? query.from : 'billing'
+  const from = requestedFrom(slug, query.from) ?? 'billing'
   return { params: { service: 'managed-ads', from }, intro: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads?${new URLSearchParams({ from })}` }
 }
 

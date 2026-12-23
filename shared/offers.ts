@@ -13,6 +13,11 @@ const ILLUSTRATIONS = '/images/offers'
 const PAYMENTS_NAME = 'Blawby Payments'
 const PAYMENTS_ILLUSTRATION = '/images/empty-states/payments.webp'
 
+/** Where Stripe's checkout ends when it is paid: the screen it returns to, told the plan that was bought. */
+export function checkoutPaid(returnTo: string, plan: string): string {
+  return `${returnTo}${returnTo.includes('?') ? '&' : '?'}${new URLSearchParams({ success: 'true', plan })}`
+}
+
 /** A capability a plan includes: its name, its picture and the plan it comes with. */
 export interface PlanFeature { id: 'calendar_sync' | 'airbnb_sync' | 'google_ads' | 'custom_domain' | 'payments'; plan: NewSalePlanId; name: string; illustration: string }
 
@@ -80,6 +85,12 @@ const PAYMENTS_COPY: Record<Exclude<OrganizationVertical, 'agency'>, { line: str
   service: { line: 'clients_pay_on_your_website_when_they_book_a_consultation', as_they_book: 'clients_pay_as_they_book' },
 }
 
+const STRATEGY_COPY: Record<OrganizationVertical, string> = {
+  lodging: 'julia_maps_what_your_guests_search_for_and_where_you_can_win', experience: 'julia_maps_what_your_guests_search_for_and_where_you_can_win',
+  restaurant: 'julia_maps_what_your_diners_search_for_and_where_you_can_win',
+  service: 'julia_maps_what_your_clients_search_for_and_where_you_can_win_580116', agency: 'julia_maps_what_your_clients_search_for_and_where_you_can_win_580116',
+}
+
 /** The offers that apply to a kind of business, in the order they are made. */
 export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.registry.${key}`, values)
@@ -103,7 +114,7 @@ export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
       benefits: [
         { title: t('your_own_google_ads_account'), text: t('chris_works_in_the_account_you_already_advertise_from_6f9920') },
         { title: t('budgets_creative_and_conversion_rate_635aa7'), text: t('hand_managed_against_your_real_results_with_a_weekly_meeting_08a239') },
-        { title: managed_ads.price, text: t('billed_monthly_on_your_business_subscription_google_bills_the_ad_spend', { value_1: business }) },
+        { title: managed_ads.price, text: managed_ads.billing },
       ],
     },
     {
@@ -111,13 +122,21 @@ export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
       detail: t('julia_leads_your_seo_strategy_hand_writes_posts_built_to_rank_and_de3609'),
       illustration: `${ILLUSTRATIONS}/seo-strategy.webp`, artwork: `${ILLUSTRATIONS}/seo-strategy-intro.webp`, path: 'billing/strategy',
       benefits: [
-        { title: t('a_strategy_for_your_market_192acf'), text: t('julia_maps_what_your_clients_search_for_and_where_you_can_win_580116') },
+        { title: t('a_strategy_for_your_market_192acf'), text: t(STRATEGY_COPY[vertical]) },
         { title: t('articles_written_to_rank_4bf3ff'), text: t('hand_written_blog_posts_published_on_your_site_5cb910') },
         { title: strategy.price, text: strategy.billing },
       ],
     },
   ]
 }
+
+/** Blawby Payments, while a kind of business that takes payment has not had its charges enabled by Stripe; Stripe's review is not the end of it. */
+export function paymentsOffer(vertical: OrganizationVertical, status: string | null, locale = 'en'): Offer | null {
+  return status === 'ready' ? null : offers(vertical, locale).find(item => item.id === 'payments') ?? null
+}
+
+/** An offer's introduction, which returns to `from`, the screen under the dashboard it was opened on. */
+export const offerPath = (item: Offer, base: string, from: string) => `${base}/${item.path}?${new URLSearchParams({ from })}`
 
 /** What decides which offer a business is made: what it has on, and what its reader may start. */
 export interface OfferState {
@@ -137,8 +156,8 @@ export function nextOffer(state: OfferState, locale = 'en'): Offer | null {
     : !state.services[item.id] && state.can.update_billing) ?? null
 }
 
-/** An offer's card: the whole of it opens the introduction, which returns to `from`, the screen under the dashboard it was opened on. */
+/** An offer's card: the whole of it opens the introduction. */
 export function offerCard(item: Offer, base: string, from: string): CatalogRow {
-  return { id: item.path.slice('billing/'.length), label: item.name, summary: item.line, to: `${base}/${item.path}?${new URLSearchParams({ from })}`,
+  return { id: item.path.slice('billing/'.length), label: item.name, summary: item.line, to: offerPath(item, base, from),
     card_style: 'banner', filled: true, image: item.illustration, image_fit: 'contain', image_size: 64 }
 }

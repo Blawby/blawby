@@ -420,8 +420,8 @@ Add, Manage). A tab root opens on a large title with actions on the same row.
 A pushed level centres a 16px semibold title between the round Back button and
 its actions. A leaf sheet has ✕ and a small centred title. Secondary text under
 a title is one line.
-A sheet over the screen it was opened from has ✕, or Back with ✕ at the end, on
-a row over its large title.
+A sheet over the screen it was opened from has ✕, and a step inside it Back
+instead, on a row over its large title.
 
 **The control follows the decision.** A setting is a switch (`SettingRow`); a
 reported fact keeps unanswered separate from No. A one-of-N choice is

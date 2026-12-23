@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import type { MemberPane } from '~/server/utils/dashboard-context'
+import { requestedFrom, type MemberPane } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareBillingDocument, serviceRequirements } from '~/server/utils/billing-read'
 import { strategyFromAgreement } from '~/server/utils/strategy-service'
@@ -8,7 +8,6 @@ import { servicesFromRows } from '~/server/utils/organization-services'
 import { billingScreenEndpoint, type BillingLeaf, type CatalogRow, type CatalogScreenDocument, type CatalogScreenAction } from '~/shared/catalog-screen'
 import { BASIC_HOMES, BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, PAID_PLAN_PRICES, SERVICE_PRICES, STARTER_PLAN_ID, billingPlanActions, billingServiceScreen, formatPlanPrice, formatPlanRecurring, isNewSalePlan, ratePercent, PAYMENTS_FEE_RATE, services as servicesRegistry } from '~/shared/billing-model'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { openedFrom } from '~/shared/dashboard-route'
 import { offers, planFeature, type OfferId } from '~/shared/offers'
 import { platformText } from '~/shared/platform-locales'
 import { classifyStripePlanChange } from '~/shared/stripe-ga4'
@@ -60,7 +59,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   const query = getQuery(event)
   const dashboard = `/dashboard/${encodeURIComponent(slug)}`
   // The screen a sheet was opened from travels with every step to the last one, which closes to it.
-  const from = typeof query.from === 'string' && openedFrom(slug, query.from) ? query.from : 'billing'
+  const from = requestedFrom(slug, query.from) ?? 'billing'
   const step = (to: string) => `${to}${to.includes('?') ? '&' : '?'}${new URLSearchParams({ from })}`
   const chosen = leaf === 'upgrade' ? query.continue_checkout : query.checkout
   const pricingPlan = typeof chosen === 'string' && isNewSalePlan(chosen) ? chosen : undefined
@@ -119,11 +118,11 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     const rows: CatalogRow[] = shown.benefits.map((benefit, index) => ({ id: `benefit:${index}`, group: 'about', label: benefit.title, summary: benefit.text }))
     const introduction: CatalogScreenDocument = { title: shown.name, lead: shown.detail, artwork: shown.artwork, artwork_style: 'panel', presentation: dashboardPresentation, fields: [], rows,
       groups: [{ id: 'notice', label: '' }, { id: 'about', label: '' }, { id: 'state', label: '' }] }
-    // Back from Stripe, the plan is on once Better Auth has heard from Stripe; until then the screen reads itself again.
+    // Back from Stripe, the plan is on once Better Auth has heard from Stripe; until then its event reads the screen again.
     if (query.success === 'true') {
       const confirmed = query.plan === billing.plan
       rows.unshift({ id: 'returned', group: 'notice', status: 'success', label: confirmed ? t('cms.payment_confirmed_your_plan_has_been_updated') : t('cms.payment_is_processing_your_plan_will_activate_after_stripe_confirms_the_subscription') })
-      if (!confirmed) return { ...introduction, refresh_interval_seconds: 5 }
+      if (!confirmed) return introduction
     }
     // A plan that cannot change now (overdue, ending or already scheduled to change) is settled first.
     const planStep = (upgrade: string, label: string): CatalogRow => billing.status === 'past_due' ? { id: 'payment_method', label: t('cms.resolve_overdue_payment'), action: portal(t('cms.resolve_overdue_payment')) }
@@ -132,7 +131,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
       if (payments.entitled ? !payments.can_connect : !canUpdate) return { ...introduction, rows: [...rows, { id: 'owners', group: 'state', label: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: document.organization_name }) }] }
       const setUp = t('cms_metadata.today.set_up_payments')
       return { ...introduction, pinned_action: payments.entitled
-        ? { id: 'next', label: payments.status === 'ready' || payments.status === 'pending_review' ? t('cms.how_you_get_paid') : payments.status ? t('cms_metadata.today.finish_setting_up_payments') : setUp, to: step(`${dashboard}/payments/payout-method`) }
+        ? { id: 'next', label: payments.status === 'ready' ? t('cms.how_you_get_paid') : setUp, to: step(`${dashboard}/payments/payout-method`) }
         : planStep(`${base}/upgrade?service=payments`, setUp) }
     }
     const registry = servicesRegistry(locale)[introduced]

@@ -1,8 +1,7 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { sendRedirect } from 'nitro/h3'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
+import { getDashboardContext, requestedFrom } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
-import { openedFrom } from '~/shared/dashboard-route'
 import {
   buildStripeConnectOnboardingUrls,
   createStripeConnectOnboardingLink,
@@ -20,10 +19,10 @@ export default defineHandler(async (event) => {
   }
   const account = await getStripeConnectedAccount(db, organization.id)
   if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Stripe onboarding has not started', data: { code: 'CONNECT_NOT_STARTED' } })
-  const from = event.url.searchParams.get('from') ?? undefined
+  const from = requestedFrom(organization.slug, event.url.searchParams.get('from') ?? undefined)
   const onboardingUrl = await createStripeConnectOnboardingLink(
     paymentsStripe(env, account.livemode),
-    { stripeAccountId: account.stripe_account_id, ...buildStripeConnectOnboardingUrls(env.NUXT_PUBLIC_PLATFORM_DOMAIN, organization.slug, account.livemode, from && openedFrom(organization.slug, from) ? from : undefined) },
+    { stripeAccountId: account.stripe_account_id, ...buildStripeConnectOnboardingUrls(env.NUXT_PUBLIC_PLATFORM_DOMAIN, organization.slug, account.livemode, from) },
   )
   return sendRedirect(event, onboardingUrl, 303)
 })

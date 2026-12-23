@@ -11,6 +11,7 @@ import type { BatchQuery } from '~/server/db'
 import { locationIndexTitle } from '~/server/utils/workspace-description'
 import { PLATFORM_THEME_IDS } from '~/utils/site-routing'
 import { readMemberPane, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
 import { businessMonth, businessMonthCandidates, earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
@@ -54,7 +55,7 @@ export function searchPalette(locale: string, organizationSlug?: string, documen
 /** A business's Menu for its reader; `native` adds the rows only the app shows. */
 /** The workspace menu as a pane: the dashboard page's batch carries its statements. */
 export function dashboardMenuPane(event: H3Event, slug: string, native: boolean) {
-  const plan = prepareDashboardMenu(native, applicationLocale(event))
+  const plan = prepareDashboardMenu(native, applicationLocale(event), new Date(), releasedApp(event))
   return { slug, statements: plan.queries, read: async ({ organization, userId, rows, env, session }: MemberResources) => {
     if (!env.NUXT_PUBLIC_HELP_URL) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
     return plan.read(organization, userId, rows, { help_url: env.NUXT_PUBLIC_HELP_URL, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy) })
@@ -65,7 +66,7 @@ export function readDashboardMenu(event: H3Event, slug: string, native: boolean)
   return readMemberPane(event, dashboardMenuPane(event, slug, native))
 }
 
-export function prepareDashboardMenu(native = false, locale = 'en', now = new Date()) {
+export function prepareDashboardMenu(native = false, locale = 'en', now = new Date(), released = false) {
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms_metadata.menu.${key}`, values)
   // The business's year is read with its clock in this batch: each year it can be in now is prepared (two only on New Year's), and the read keeps its own.
   const years = [...new Set(businessMonthCandidates(now).map(month => Number(month.slice(0, 4))))]
@@ -122,8 +123,9 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
     services: { managed_ads: agreed.includes('managed_ads'), strategy: agreed.includes('strategy') },
     can: { update_billing: await roleAllows({ ...principal, permissions: { billing: ['update'] } }), connect_payments: connectsPayments },
   }, locale)
-  // The released native Menus draw the offer from here, and Android opens only the billing and payments pages it has screens for.
-  const promo = offered ? { id: offered.id, headline: offered.name, summary: offered.line, illustration: offered.illustration,
+  // The released native Menus draw the offer from here. A released iPhone opens Plan and billing for any of them, so it is given only what is taken up
+  // there; Android opens only the billing and payments pages it has screens for.
+  const promo = offered && !(released && offered.id === 'payments' && paymentsEntitled) ? { id: offered.id, headline: offered.name, summary: offered.line, illustration: offered.illustration,
     to: offered.id !== 'payments' ? `${base}/${offered.path}` : paymentsEntitled ? `${base}/payments/payout-method` : planUpgradeDestination(base, BUSINESS_PLAN_ID) } : null
   const destination = (id: string, label: string, icon: string, symbol: string, native: string, to = `${base}/${id}`) => ({ id, label, icon, symbol, native, to })
   const groups: CatalogRow[] = [

@@ -40,7 +40,7 @@ import { PRODUCT_NEWS_ELIGIBILITY_FIELDS } from '~/server/domain/product-news-co
 import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, appleDeletionClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
-import { publishAccessInvalidation } from '~/server/cloudflare/guest-inbox-events'
+import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { reconcileResponsibilities } from '~/server/utils/member-access'
 import { publishEvent } from '~/server/events'
 
@@ -1027,7 +1027,11 @@ function buildAuth(env: CloudflareEnv) {
           }
           const { reportBillingUsageForSubscriptionEvent } = await loadBilling()
           const organizationId = await reportBillingUsageForSubscriptionEvent(env, db, event)
-          if (organizationId) await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
+          if (organizationId) {
+            await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
+            // The plan screens an owner came back to from Stripe read the subscription again.
+            await publishBusinessInvalidation(env, organizationId)
+          }
           const { returnExtrasToDraftsForPlanEnd } = await loadBillingPlanEnd()
           await returnExtrasToDraftsForPlanEnd(env, d1, event)
           await (await loadPaymentCosts()).ingestStripeFeeReportEvent(db, stripeClient, env, event)
@@ -1038,6 +1042,7 @@ function buildAuth(env: CloudflareEnv) {
             const referenceId = checkout.client_reference_id ?? checkout.metadata?.referenceId
             if (checkout.mode === 'subscription' && checkout.metadata?.subscriptionId && referenceId) {
               await publishEvent(env, { type: 'calendar.changed', organization_id: referenceId, booking_id: null })
+              await publishBusinessInvalidation(env, referenceId)
             }
           }
         },

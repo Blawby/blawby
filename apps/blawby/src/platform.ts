@@ -42,6 +42,7 @@ import type { Href } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
+import { checkoutPaid } from '../../../shared/offers'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { announced, api } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -252,7 +253,8 @@ export const platform: Platform = {
       }, { throw: true })
       // Checkout ends at success or cancel; a change to a running subscription ends at return.
       const ended = await hosted(result.url)
-      return ended && ended !== back('cancel') ? returnTo : undefined
+      if (!ended || !returnTo || ended === back('cancel')) return undefined
+      return ended === back('success') ? checkoutPaid(returnTo, plan) : returnTo
     },
     async restoreSubscription() {
       await authClient.subscription.restore({ referenceId: organization().id, customerType: 'organization' }, { throw: true })

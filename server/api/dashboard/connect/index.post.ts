@@ -1,7 +1,7 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { readBody } from 'nitro/h3'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
+import { getDashboardContext, requestedFrom } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse } from '~/server/utils/api-response'
 import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, organizationPaymentsLivemode, startStripeConnectOnboarding } from '~/server/utils/stripe-connect'
@@ -9,7 +9,6 @@ import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStr
 import { dashboardAuthorizationUrl } from '~/server/utils/auth'
 import { queryFirst } from '~/server/db'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
-import { openedFrom } from '~/shared/dashboard-route'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 
 // Stripe-hosted onboarding: { country?, return_to?: "app", from? }. The dashboard returns to Payments, keeping `from`; the iPhone app
@@ -32,8 +31,7 @@ export default defineHandler(async (event) => {
   if (body?.return_to !== undefined && body.return_to !== 'app') {
     throw new HTTPError({ statusCode: 422, statusMessage: 'return_to must be "app" when given', data: { code: 'VALIDATION_ERROR', field: 'return_to' } })
   }
-  const from = typeof body?.from === 'string' && openedFrom(organization.slug, body.from) ? body.from : undefined
-  if (body?.from !== undefined && !from) throw new HTTPError({ statusCode: 422, message: 'from must name a dashboard screen', data: { code: 'VALIDATION_ERROR', field: 'from' } })
+  const from = requestedFrom(organization.slug, body?.from)
   if (body?.fee_mode !== undefined && !isPaymentsFeeMode(body.fee_mode)) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a payment fee method.', data: { code: 'VALIDATION_ERROR', field: 'fee_mode' } })
   }

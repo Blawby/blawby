@@ -190,7 +190,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       const end = localDateAt(now, reader.timezone)
       const range = parseAnalyticsRange({ startDate: addLocalDays(end, 1 - Number(length)), endDate: end, timeZone: reader.timezone, now })
       const current = business(rows[0]![0]!)
-      const opportunities = showOpportunities ? setupViews(rows[1]!, rows[2]!, rows[3]!, { locale: reader.locale }) : null
+      const opportunities = showOpportunities ? setupViews(rows[1]!, rows[2]!, rows[3]!, { locale: reader.locale, from: 'insights' }) : null
       if (showOpportunities && !opportunities) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
       const reads = plans.flatMap(({ definition, context, plan, indices }) => {
         const values = indices.map(index => rows[index]!)

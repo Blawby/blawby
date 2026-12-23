@@ -10,9 +10,9 @@ import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
-import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
+import { d1JsonStringSet, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
-import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
+import { loadPublicSocialMedia, preparePublicSocialMedia } from '~/server/utils/public-social-image'
 import { buildDeleteOwnerPlacementsQuery, buildMediaPlacementReplacementQueries, deleteProductMediaPlacementsQuery, hydrateMediaAssetRefs, groupMediaPlacements, mediaPlacementsQuery, readMediaPlacements, stayAccessibilityEvidenceGuardQueries, stayAccessibilityEvidenceWriteError } from '~/server/utils/media-asset-manager'
 import { isStayBedAllocationConflict, prepareArrangeProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, readProductPhotos, stayBedAllocationGuardQuery } from '~/server/utils/media-placement'
 import { parseStaySleepingArrangements, type StayPhotoRoom } from '~/shared/stay-photos'
@@ -547,6 +547,35 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
       }
       return { readiness, publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
         customLinkUrl: product.kind === 'stay' && siteOrigin && path ? new URL(path, siteOrigin).toString() : null }
+    },
+  }
+}
+
+/** Several products by id, in the order asked, as statements for the caller's batch; any one missing is not found. */
+export function prepareProductsById(organizationId: string, productIds: readonly string[]) {
+  const plan = prepareProductRead(organizationId, {
+    query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ? AND p.id IN (SELECT value FROM json_each(?))`, params: [organizationId, d1JsonStringSet(productIds)],
+  })
+  return {
+    queries: plan.queries,
+    read(rows: D1Result[]): Product[] {
+      const byId = new Map(plan.read(rows).map(product => [product.id, product]))
+      return productIds.map(id => byId.get(id) ?? notFound('Product not found'))
+    },
+  }
+}
+
+/** Products' media, booking readiness and public links, as statements for the caller's batch. */
+export function prepareProductsPresentation(organizationId: string, productIds: readonly string[]) {
+  const media = preparePublicSocialMedia(organizationId, 'product', productIds)
+  const routes = productIds.map(id => prepareProductPublicPresentation(organizationId, id))
+  return {
+    queries: [...media.queries, ...routes.flatMap(route => route.queries)],
+    async read(rows: D1Result[], db: DbClient, env: CloudflareEnv, products: Product[]) {
+      const hydrated = await hydrateProductMedia(db, organizationId, products, media.read(rows.slice(0, media.queries.length)))
+      let at = media.queries.length
+      const slices = routes.map(route => rows.slice(at, at += route.queries.length))
+      return await Promise.all(hydrated.map(async (product, index) => ({ product, ...await routes[index]!.read(slices[index]!, db, env, product) })))
     },
   }
 }

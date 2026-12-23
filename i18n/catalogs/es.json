@@ -6307,7 +6307,7 @@
   "cms.media_library": "Biblioteca multimedia",
   "cms.upload_a_photo_or_choose_one_from_your_media_library": "Sube una foto o elige una de tu biblioteca multimedia.",
   "cms.ready_to_publish": "¿Todo listo para publicar?",
-  "cms.no_excerpt": "(sin extracto)",
+  "cms.duplicate": "Duplicar",
   "cms.article_languages_translated": "{language} · {translated} de {total} traducidos",
   "cms.article_needs_words_before_publishing": "Escribe algo antes de publicar.",
   "cms.article_callout_needs_words": "Escribe el aviso o elimínalo.",

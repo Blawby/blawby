@@ -6307,7 +6307,7 @@
   "cms.media_library": "미디어 라이브러리",
   "cms.upload_a_photo_or_choose_one_from_your_media_library": "사진을 업로드하거나 미디어 라이브러리에서 선택하세요.",
   "cms.ready_to_publish": "게시할 준비가 되었나요?",
-  "cms.no_excerpt": "(발췌문 없음)",
+  "cms.duplicate": "복제",
   "cms.article_languages_translated": "{language} · {total}개 중 {translated}개 번역됨",
   "cms.article_needs_words_before_publishing": "게시하기 전에 내용을 작성하세요.",
   "cms.article_callout_needs_words": "콜아웃 내용을 작성하거나 삭제하세요.",

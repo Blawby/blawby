@@ -5929,7 +5929,7 @@ export default {
     "media_library": "Media library",
     "upload_a_photo_or_choose_one_from_your_media_library": "Upload a photo or choose one from your media library.",
     "ready_to_publish": "Ready to publish?",
-    "no_excerpt": "(no excerpt)",
+    "duplicate": "Duplicate",
     "article_languages_translated": "{language} · {translated} of {total} translated",
     "article_needs_words_before_publishing": "Write something before publishing.",
     "article_callout_needs_words": "Write the callout or remove it.",

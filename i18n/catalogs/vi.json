@@ -6307,7 +6307,7 @@
   "cms.media_library": "Thư viện phương tiện",
   "cms.upload_a_photo_or_choose_one_from_your_media_library": "Tải ảnh lên hoặc chọn ảnh từ thư viện phương tiện.",
   "cms.ready_to_publish": "Sẵn sàng xuất bản?",
-  "cms.no_excerpt": "(không có trích dẫn)",
+  "cms.duplicate": "Nhân bản",
   "cms.article_languages_translated": "{language} · Đã dịch {translated}/{total}",
   "cms.article_needs_words_before_publishing": "Hãy viết nội dung trước khi xuất bản.",
   "cms.article_callout_needs_words": "Hãy viết nội dung cho khung chú thích hoặc xóa khung.",

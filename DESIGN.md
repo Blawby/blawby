@@ -529,7 +529,8 @@ read. The document's `editor_bar` replaces the header with one bar: Back, +,
 Save draft, the settings and Publish, with undo, redo, the title and the preview
 from `lg`. + opens Add a block, every kind by name under Text and Media, and "/"
 on an empty line offers the same at the caret. The chosen block is outlined; its
-tools are a bar under the header below `lg` and float over the block from `lg`.
+tools are a bar under the header below `lg` and a row of their own over the block
+from `lg`, so they never cover the writing.
 
 What describes the article (cover, status, visibility, address, author,
 collection, category, excerpt, search keywords, languages, deletion) is one

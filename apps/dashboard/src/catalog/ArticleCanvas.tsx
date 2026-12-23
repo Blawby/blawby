@@ -8,7 +8,7 @@ import { DateTimeField, dateKind } from '../DateTimeField'
 import { DocumentSheet } from '../DocumentSheet'
 import { IconButton, OutlineButton, TextField, type Problem } from '../FormControls'
 import { Plus, X } from '../Glyphs'
-import { ARTICLE_INSERTS, addCoverBlock, addTextAfter, blockProblem, blockText, insertBlock, isEmptyText, isTextBlock, isTextShape, markdownData, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
+import { ARTICLE_INSERTS, addCoverBlock, addTextAfter, blockProblem, blockText, duplicateBlock, insertBlock, isEmptyText, isTextBlock, isTextShape, markdownData, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
@@ -32,7 +32,7 @@ const ONE_CHANGE_MS = 1000
 /** A kind of block the writer can add: its picture over its name, three to a row. */
 function InsertTile({ ink, icon, label, onPress }: { ink: CatalogInk; icon: string; label: string; onPress(): void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-    style={({ hovered }: { hovered?: boolean }) => ({ width: '33.333%', minHeight: 92, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 6, paddingVertical: 10, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
+    style={({ hovered }: { hovered?: boolean }) => ({ width: '33.333%', minHeight: 76, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 6, paddingVertical: 10, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
     <Picture name={icon} size={24} color={ink.text} /><Text style={{ color: ink.text, fontSize: 13, lineHeight: 17, fontWeight: '500', textAlign: 'center' }}>{label}</Text></Pressable>
 }
 
@@ -121,6 +121,23 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     cover()
   }, [Boolean(cover)])
 
+  // The tools' row moves from over one block to over another: the page scrolls by as much, so the block pressed stays under the pointer.
+  const held = useRef<{ body: Element; top: number }>(undefined)
+  function choose(key: string) {
+    const body = web && key !== selected ? (sections.current.get(key) as unknown as HTMLElement | undefined)?.querySelector('[data-testid="article-block-body"]') : undefined
+    if (body && !held.current) held.current = { body, top: body.getBoundingClientRect().top }
+    setSelected(key)
+  }
+  useLayoutEffect(() => {
+    const before = held.current
+    held.current = undefined
+    if (!before) return
+    const moved = before.body.getBoundingClientRect().top - before.top
+    let scroller = before.body.parentElement
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+    if (moved && scroller) scroller.scrollTop += moved
+  }, [selected])
+
   const indexOf = (key: string | undefined) => latest.current.findIndex(block => keyOf(block) === key)
   const focusOn = (block: ArticleBlock | undefined) => { if (block) { wanted.current = { key: keyOf(block) }; setSelected(keyOf(block)); redraw(count => count + 1) } }
   function apply(next: ArticleBlock[], kind?: string) {
@@ -182,10 +199,12 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
         ...text ? [turn('paragraph', paragraph.label, paragraph.icon)] : [],
         ...text || block.type === 'heading' ? [turn('heading_2', words.heading_2, 'i-lucide-heading-2'), turn('heading_3', words.heading_3, 'i-lucide-heading-3')] : [],
         ...text ? [turn('quote', words.quote, 'i-lucide-quote'), turn('bulleted_list', words.bulleted_list, 'i-lucide-list'), turn('numbered_list', words.numbered_list, 'i-lucide-list-ordered')] : [],
+        { id: 'duplicate', label: labels.duplicate, icon: 'i-lucide-copy' },
         { id: 'remove', label: labels.remove_block, icon: 'i-lucide-trash-2' },
       ],
       run: command => {
         if (command === 'remove') remove(key, index === 0 ? 'forward' : 'back')
+        else if (command === 'duplicate') { const next = duplicateBlock(latest.current, indexOf(key)); apply(next); focusOn(next[indexOf(key) + 1]) }
         else if (block.type === 'heading') update(key, current => ({ ...current, level: command === 'heading_2' ? 2 : 3 }))
         else tell(key, command as TextCommand)
       },
@@ -225,7 +244,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     <LibraryButton host={host} uploadPath={field.upload.path} accept="image" disabled={disabled || uploading === key} ink={ink} pick={pick} label={labels.media_library} upload={upload} />
   </View>
   const photoBox = (key: string, type: 'image' | 'gallery', pick: (choice: LibraryChoice) => void) => { const kind = inserts.find(entry => entry.value === type)!
-    return <View style={{ gap: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: ink.border, borderRadius: 12, padding: 20 }}>
+    return <View style={{ gap: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: ink.field_border, borderRadius: 12, padding: 20 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Picture name={kind.icon} size={20} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600' }}>{kind.label}</Text></View>
       <Text style={{ color: ink.secondary, fontSize: 15, lineHeight: 22 }}>{labels.photo_detail}</Text>
       {photoSteps(key, true, pick)}
@@ -243,7 +262,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
           inserts={slashInserts} run={run?.key === key ? { n: run.n, command: run.command } : undefined} onMarks={async next => setMarks(current => ({ ...current, [key]: next }))}
           onChange={async next => write(key, next)} onSplit={async (type, before, after) => split(key, type, before, after)}
           onBlockKey={async pressed => { if (pressed === 'up' || pressed === 'down') move(key, pressed === 'up' ? -1 : 1); else remove(key, pressed) }}
-          onFocusChange={async focused => { if (focused) setSelected(key) }}
+          onFocusChange={async focused => { if (focused) choose(key) }}
           onSource={async () => source.add(key)} onFailure={async cause => failed(errorFromTelemetry(cause))} dom={{ matchContents: true, scrollEnabled: false }} />
       </Suspense></EditorBoundary>
     }
@@ -363,7 +382,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     const watch = web ? {
       // Choosing a block draws what can be done to it, which would move a button out from under the press on it.
       onMouseDown: (event: { target: unknown; preventDefault(): void }) => { if ((event.target as Element).closest('button, [role="button"]')) event.preventDefault() },
-      onFocus: () => setSelected(key),
+      onFocus: () => choose(key),
       ...isTextBlock(entry) ? {} : { tabIndex: disabled ? -1 as const : 0 as const, onKeyDown: (event: { target: unknown; currentTarget: unknown; preventDefault(): void; nativeEvent: KeyboardEvent }) => {
         // A field inside a block is not the block: an empty caption's backspace leaves the image.
         if (disabled || event.target !== event.currentTarget) return
@@ -376,10 +395,13 @@ export default function ArticleCanvas({ field, value, title, change, controls, c
     const edged = active && !(entry.type === 'markdown' && /^\/?\S*$/.test(blockText(entry)) && (isEmptyText(entry) || blockText(entry).startsWith('/')))
     return <View key={key} testID={`article-block-${index}`} ref={(node: React.ComponentRef<typeof View> | null) => { if (node) sections.current.set(key, node); else sections.current.delete(key) }} {...watch as object}
       style={{ gap: 8, zIndex: active ? 1 : 0, ...web && { outlineColor: 'transparent' } }}>
-      {edged ? <View pointerEvents="none" style={{ position: 'absolute', inset: -8, borderWidth: 1.5, borderColor: ink.text, borderRadius: 8 }} /> : null}
-      {edged && block ? <View style={{ display: at('lg', 'none', 'flex'), height: 0, marginBottom: -8, zIndex: 2, ...web ? { position: 'sticky' as 'absolute', top: 60 } : {} }}>
-        <View style={{ position: 'absolute', bottom: 14, left: -8 }}><BlockToolbar ink={ink} controls={block} floating /></View></View> : null}
-      {content(entry, index)}
+      {/* The tools have a row of their own over the block, so they cover no writing; it stays at the top of the page while a longer block passes under it. */}
+      {edged && block ? <View style={{ display: at('lg', 'none', 'flex'), marginHorizontal: -8, paddingBottom: 6, zIndex: 2, backgroundColor: ink.background, ...web && { position: 'sticky' as 'absolute', top: 0 } }}>
+        <BlockToolbar ink={ink} controls={block} floating /></View> : null}
+      <View testID="article-block-body">
+        {edged ? <View pointerEvents="none" style={{ position: 'absolute', inset: -8, borderWidth: 1.5, borderColor: ink.text, borderRadius: 8 }} /> : null}
+        {content(entry, index)}
+      </View>
       {refused?.key === key && refused.sent === JSON.stringify(entry) ? <Text testID="article-block-problem" style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{refused.message}</Text> : null}
     </View>
   }

@@ -6307,7 +6307,7 @@
   "cms.media_library": "媒體庫",
   "cms.upload_a_photo_or_choose_one_from_your_media_library": "上傳相片或從媒體庫中選擇。",
   "cms.ready_to_publish": "準備好發布了嗎？",
-  "cms.no_excerpt": "（無摘要）",
+  "cms.duplicate": "複製一份",
   "cms.article_languages_translated": "{language} · 已翻譯 {translated}/{total}",
   "cms.article_needs_words_before_publishing": "發布前請先撰寫內容。",
   "cms.article_callout_needs_words": "請填寫標註內容或將其刪除。",

@@ -86,7 +86,7 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
   // compound padding). Android's padding holds the border as well (Fabric sets it from the layout's content insets); iOS's text view sits inside it.
   const [contentHeight, setContentHeight] = useState(0)
   const nativeHeight = grow && !web && contentHeight ? { height: Math.max(Number(StyleSheet.flatten(style)?.minHeight ?? minimum), contentHeight + (Platform.OS === 'ios' ? borderHeight : 0)) } : null
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled}
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} {...grow && web && rows === 1 && { rows }} scrollEnabled={grow ? false : props.scrollEnabled}
     ref={node => { area.current = node as unknown as HTMLTextAreaElement | null }}
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
     onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}

@@ -468,7 +468,7 @@ const catalogFieldSchema = z.object({
     insert_groups: z.array(z.object({ label: z.string(), inserts: z.array(z.object({ value: z.enum(ARTICLE_INSERTS), label: z.string(), icon: z.string() })) })),
     subscribe_fields: z.array(z.object({ key: z.string(), label: z.string() })),
     rich_text: richTextLabelsSchema, placeholder: z.string(), today: z.string(), transcript_label: z.string(),
-    labels: z.object({ add_block: z.string(), close: z.string(), turn_into: z.string(), more: z.string(), move_up: z.string(), move_down: z.string(), photo: z.string(), photo_detail: z.string(), upload: z.string(), media_library: z.string(), remove_image: z.string(), photo_not_ready: z.string(), caption: z.string(), remove_block: z.string(),
+    labels: z.object({ add_block: z.string(), close: z.string(), turn_into: z.string(), more: z.string(), move_up: z.string(), move_down: z.string(), photo: z.string(), photo_detail: z.string(), upload: z.string(), media_library: z.string(), remove_image: z.string(), photo_not_ready: z.string(), caption: z.string(), remove_block: z.string(), duplicate: z.string(),
       paste_video: z.string(), video_link: z.string(), video_title: z.string(), upload_date: z.string(), upload_date_notice: z.string(), duration: z.string(), incomplete_video: z.string(),
       faq_title: z.string(), faq_detail: z.string(), step_name: z.string(), step_text: z.string(), step_text_label: z.string(), remove_step: z.string(), add_step: z.string(),
       callout_title: z.string(), callout_body: z.string(), cta_title: z.string(), cta_detail: z.string(), button_text: z.string(), button_link: z.string(), transcript_name: z.string(), transcript_text: z.string(),

@@ -6307,7 +6307,7 @@
   "cms.media_library": "Libreria multimediale",
   "cms.upload_a_photo_or_choose_one_from_your_media_library": "Carica una foto o scegline una dalla libreria multimediale.",
   "cms.ready_to_publish": "Pronto per la pubblicazione?",
-  "cms.no_excerpt": "(nessun estratto)",
+  "cms.duplicate": "Duplica",
   "cms.article_languages_translated": "{language} · {translated} di {total} tradotte",
   "cms.article_needs_words_before_publishing": "Scrivi qualcosa prima di pubblicare.",
   "cms.article_callout_needs_words": "Scrivi il riquadro o rimuovilo.",

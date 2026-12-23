@@ -6307,7 +6307,7 @@
   "cms.media_library": "媒体库",
   "cms.upload_a_photo_or_choose_one_from_your_media_library": "上传照片或从媒体库中选择。",
   "cms.ready_to_publish": "准备好发布了吗？",
-  "cms.no_excerpt": "（无摘要）",
+  "cms.duplicate": "复制一份",
   "cms.article_languages_translated": "{language} · 已翻译 {translated}/{total}",
   "cms.article_needs_words_before_publishing": "发布前请先撰写内容。",
   "cms.article_callout_needs_words": "请填写标注内容或将其删除。",

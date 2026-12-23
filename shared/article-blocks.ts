@@ -97,6 +97,12 @@ export function splitBlock(blocks: ArticleBlock[], index: number, type: ArticleI
   return withTrailingText(splice(blocks, index, 1, ...before.trim() ? [{ ...block, data: { ...block.data, ...markdownData(before, block.data.editor_mode) } }] : [], start(type), ...after ? [text(after)] : []))
 }
 
+/** The same block again below itself, as a new one. */
+export function duplicateBlock(blocks: ArticleBlock[], index: number): ArticleBlock[] {
+  const { id: _id, key: _key, ...block } = blocks[index]!
+  return splice(blocks, index + 1, 0, { ...structuredClone(block), key: `new-${++made}` })
+}
+
 export function moveBlock(blocks: ArticleBlock[], index: number, direction: -1 | 1): ArticleBlock[] {
   const target = index + direction
   if (target < 0 || target >= blocks.length) return blocks

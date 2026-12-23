@@ -6307,7 +6307,7 @@
   "cms.media_library": "Mediathek",
   "cms.upload_a_photo_or_choose_one_from_your_media_library": "Laden Sie ein Foto hoch oder wählen Sie eines aus Ihrer Mediathek.",
   "cms.ready_to_publish": "Bereit zum Veröffentlichen?",
-  "cms.no_excerpt": "(kein Auszug)",
+  "cms.duplicate": "Duplizieren",
   "cms.article_languages_translated": "{language} · {translated} von {total} übersetzt",
   "cms.article_needs_words_before_publishing": "Schreiben Sie etwas, bevor Sie veröffentlichen.",
   "cms.article_callout_needs_words": "Schreiben Sie den Hinweis oder entfernen Sie ihn.",

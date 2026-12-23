@@ -6307,7 +6307,7 @@
   "cms.media_library": "メディアライブラリ",
   "cms.upload_a_photo_or_choose_one_from_your_media_library": "写真をアップロードするか、メディアライブラリから選択してください。",
   "cms.ready_to_publish": "公開しますか？",
-  "cms.no_excerpt": "（抜粋なし）",
+  "cms.duplicate": "複製",
   "cms.article_languages_translated": "{language} · {total}件中{translated}件を翻訳済み",
   "cms.article_needs_words_before_publishing": "公開する前に本文を書いてください。",
   "cms.article_callout_needs_words": "コールアウトの文章を入力するか、削除してください。",

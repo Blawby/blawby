@@ -570,6 +570,7 @@ for (const collection of ['blog', 'docs'] as const) {
       await body.last().click()
       await insert.click()
       await page.getByTestId('add-a-block').getByRole('button', { name: 'Divider', exact: true }).click()
+      await expect(page.getByTestId('add-a-block')).toHaveCount(0)
       await expect(page.getByTestId('article-block-2')).toBeFocused()
       await page.keyboard.press('ControlOrMeta+Shift+ArrowUp')
       const stepsAt = (place: number) => page.getByTestId(`article-block-${place}`).getByRole('textbox', { name: 'Step name', exact: true })
@@ -597,7 +598,23 @@ for (const collection of ['blog', 'docs'] as const) {
         expect((await page.goto(`${root}/${id}/settings`))?.status()).toBe(200)
         await expect(row('seo-keywords')).toBeVisible()
         await body.first().click()
-        await expect(page.getByTestId('block-toolbar-floating')).toBeVisible()
+        // The title wraps, and the chosen block's tools stand clear of it and of every block.
+        const tools = page.getByTestId('block-toolbar-floating')
+        await expect(tools).toBeVisible()
+        expect(await tools.evaluate(element => {
+          const box = element.getBoundingClientRect()
+          return [...document.querySelectorAll('[data-testid="article-block-body"], textarea[aria-label="Post title"]')].map(node => node.getBoundingClientRect())
+            .filter(other => other.top < box.bottom && other.bottom > box.top).length
+        })).toBe(0)
+        expect(await page.getByRole('textbox', { name: 'Post title', exact: true }).evaluate(element => element.scrollHeight <= element.clientHeight + 1 && element.clientHeight > 60)).toBe(true)
+        // More holds the block's copy and its removal.
+        await page.getByTestId('block-more').filter({ visible: true }).click()
+        await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click()
+        await expect(page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })).toHaveText('Article keyword editing evidence.')
+        await page.getByTestId('block-more').filter({ visible: true }).click()
+        await page.getByRole('menuitem', { name: 'Remove block', exact: true }).click()
+        await expect(page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })).toHaveCount(0)
+        await body.first().click()
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-1280.png', true)
       }
 
@@ -610,7 +627,7 @@ for (const collection of ['blog', 'docs'] as const) {
         expect(Math.abs(box.y + box.height / 2 - boxes[0]!.y - boxes[0]!.height / 2)).toBeLessThanOrEqual(2)
       }
       await settings.click()
-      for (const name of ['Status Draft', 'Visibility Listed', 'Category Not set', 'Excerpt (no excerpt)', 'SEO keywords None']) await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
+      for (const name of ['Status Draft', 'Visibility Listed', 'Category Not set', 'Excerpt Not set', 'SEO keywords Not set']) await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
       if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-375.png', true)
       await row('excerpt').click()
       await expect(page).toHaveURL(`${root}/${id}/excerpt`)
@@ -650,6 +667,9 @@ for (const collection of ['blog', 'docs'] as const) {
         await insert.click()
         const sheet = page.getByTestId('add-a-block')
         await expect(sheet.getByRole('heading', { name: 'Add a block', exact: true })).toBeVisible()
+        // The sheet has risen to the foot of the screen, and every block is on it.
+        await expect.poll(async () => { const box = await sheet.boundingBox(); return box && Math.round(box.y + box.height) }).toBe(844)
+        await expect(sheet.getByRole('button', { name: 'Divider', exact: true })).toBeInViewport({ ratio: 1 })
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-add-a-block-375.png', true)
         await sheet.getByTestId('dashboard-sheet-close').click()
         await expect(sheet).toHaveCount(0)

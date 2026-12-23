@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { ReadFailure } from '../ReadFailure'
 import { OutlineButton } from '../FormControls'
+import { Button } from '../agreement/ui'
 import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import { DocumentSheet } from '../DocumentSheet'
@@ -38,7 +39,7 @@ export async function uploadChoice(host: DashboardHost, uploadPath: string, conf
 }
 
 /** Choose a photo already in the business's library, through the media list the upload beside it adds to: shared by every photo field. */
-export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, disabled, ink, pick, label }: { /** The button's words, where the sheet's own do not suit it. */ label?: string; host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; videoLabel?: string; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
+export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, disabled, ink, pick, label }: { /** The button's words beside an Upload of the same size, in place of the sheet's own. */ label?: string; host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; videoLabel?: string; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
   const includeVideo = Boolean(videoLabel)
   const say = useMessage(undefined, host)
   const labels = useContext(MediaLibraryLabels)
@@ -75,7 +76,7 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
     } catch (cause) { setFailure(say(cause)) } finally { setUploading(false) }
   }
   return <>
-    <OutlineButton label={label ?? labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
+    {label ? <Button ink={ink} label={label} disabled={disabled} onPress={() => setOpen(true)} /> : <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />}
     {/* The library is a sheet over the one it opens from, as every nested sheet: the dimmed page behind it, its title and its Close. */}
     <DocumentSheet visible={open} sheet={{ id: 'media-library', accessibility_label: labels.label, close_label: labels.close, compact_below: 768, max_width: 640, corner_radius: 20 }}
       ink={ink} busy={uploading} dismiss={close}>

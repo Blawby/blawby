@@ -16,7 +16,7 @@
   "cms.non_refundable_rate_airbnb_sync": "返金不可オプションをオンまたはオフにすると、連携しているAirbnbリスティングの設定も変わります。",
   "cms.sync_all_of_your_hosting_calendars": "ホスティング用のカレンダーをすべて同期すると、自動的に最新の状態に保たれます。",
   "cms.connect_to_another_website": "別のサイトと連携",
-  "cms.value_1_in_advance": "{value_1}前まで",
+  "cms.value_1_in_advance": "{value_1}前から",
   "cms.restricted_checkin_help": "滞在開始日がこれらの曜日にあたる場合、ゲストは宿泊先を予約できません。",
   "cms.restricted_checkout_help": "滞在終了日がこれらの曜日にあたる場合、ゲストは宿泊先を予約できません。",
   "cms.connect_calendars": "カレンダーを連携",

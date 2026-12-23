@@ -327,7 +327,7 @@
               <div v-if="isStay && averageRating" class="flex items-center gap-1 text-xs font-semibold text-default">
                 <TenantIcon name="star" solid class="size-3.5" />
                 <span>{{ averageRating }}</span>
-                <span class="text-muted font-normal">({{ reviews.length }})</span>
+                <span class="text-muted font-normal">({{ reviewsAggregate?.review_count.toLocaleString() }})</span>
               </div>
               <TenantButton v-else-if="cardListsSessions" size="lg" control-id="product-booking-toggle" class="shrink-0 font-semibold" @click="openBooking">
                 {{ bookingLabel }}
@@ -530,6 +530,7 @@ import type { ProductDetailValue } from '~/shared/product-details'
 import { EXPERIENCE_ATTRIBUTE_HANDLES, productDetailFields, productDetailKey, PRICING_NOTE_HANDLE, STAY_DESCRIPTION_DETAIL_KEYS, stayHouseRuleDetailKeys, STAY_LOCATION_DETAIL_KEYS } from '~/shared/product-details'
 import { staySafetyDetailKeys, staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
 import type { PublicProductBooking, PublicProductLocation, PublicProductReview, PublicProductSession } from '~/server/utils/public-products'
+import type { PublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { addressPlaceName, formatPostalAddress, schemaPostalAddress } from '~/utils/postal-address'
 import { formatTime } from '~/utils/timezone'
 import TenantReviewCard from '~/components/tenant/TenantReviewCard.vue'
@@ -565,6 +566,7 @@ const props = defineProps<{
   location: PublicProductLocation | null
   organizationName?: string
   reviews: PublicProductReview[]
+  reviewsAggregate: PublicReviewAggregate | null
   /** Non-null exactly when this Product takes bookings. */
   booking: PublicProductBooking | null
   /**
@@ -942,11 +944,8 @@ onMounted(() => {
   }
 })
 
-/** What guests say, in one number: the mean rating to one decimal, or none. */
-const averageRating = computed(() => {
-  if (!props.reviews.length) return null
-  return (props.reviews.reduce((total, review) => total + review.rating, 0) / props.reviews.length).toFixed(1)
-})
+/** What guests say, in one number: the approved reviews' mean to one decimal, or none. */
+const averageRating = computed(() => props.reviewsAggregate?.rating.toFixed(1) ?? null)
 // A deposit the guest's cancellation keeps is never described as free to cancel (booking-policy-summary.ts says the same after booking).
 const depositKept = computed(() => !!props.booking?.online_payment_required && props.booking.prepayment_minor !== null && props.booking.prepayment_refundable === false)
 const experienceHighlights = computed(() => {
@@ -957,9 +956,12 @@ const experienceHighlights = computed(() => {
     ...(recent ? [{ key: 'review', icon: 'star' as const, title: t('site.experience_detail.recent_review'), text: `“${recent.content}” — ${recent.author_name}` }] : []),
   ]
 })
-const reviewCountLabel = computed(() => (props.reviews.length === 1
+const reviewCountLabel = computed(() => (props.reviewsAggregate?.review_count === 1
   ? t('site.experience_detail.review_count_one')
-  : t('site.experience_detail.review_count', { count: props.reviews.length })))
+  : t('site.experience_detail.review_count', { count: props.reviewsAggregate?.review_count.toLocaleString() })))
+const aggregateRating = computed(() => props.reviewsAggregate
+  ? { '@type': 'AggregateRating' as const, ratingValue: props.reviewsAggregate.rating, reviewCount: props.reviewsAggregate.review_count }
+  : undefined)
 
 /**
  * The attributes the page gives their own place, read by their canonical
@@ -1175,13 +1177,7 @@ const stayStructuredData = computed(() => {
 })
 
 const reviewStructuredData = computed(() => ({
-  aggregateRating: props.reviews.length
-    ? {
-        '@type': 'AggregateRating',
-        ratingValue: props.reviews.reduce((total, review) => total + review.rating, 0) / props.reviews.length,
-        reviewCount: props.reviews.length,
-      }
-    : undefined,
+  aggregateRating: aggregateRating.value,
   review: props.reviews.map(review => ({
     '@type': 'Review',
     author: { '@type': 'Person', name: review.author_name },
@@ -1243,9 +1239,7 @@ useSchemaOrg(computed(() => {
   if (props.product.kind === 'item') return itemStructuredData.value ?? []
   if (stayStructuredData.value) return {
     ...stayStructuredData.value,
-    aggregateRating: props.reviews.length
-      ? { '@type': 'AggregateRating', ratingValue: props.reviews.reduce((total, review) => total + review.rating, 0) / props.reviews.length, reviewCount: props.reviews.length }
-      : undefined,
+    aggregateRating: aggregateRating.value,
   }
   const type = structuredDataType.value
   const list = schemaSessions.value

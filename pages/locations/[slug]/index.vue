@@ -180,14 +180,14 @@
       </template>
 
       <!-- Reviews preview -->
-      <section v-if="reviewsPreview.length">
+      <section v-if="reviews_aggregate && reviewsPreview.length">
         <div class="tenant-container py-24">
           <div class="mb-16 max-w-2xl">
             <p class="tenant-kicker mb-6">{{ t('site.reviews.subtitle') }}</p>
             <h2 class="tenant-display-md flex items-center gap-3 text-default">
               <TenantIcon name="star" solid class="size-8" aria-hidden="true" />
-              {{ location.rating ? Number(location.rating).toFixed(1) : '—' }}
-              <span v-if="location.review_count" class="text-muted">· {{ t('site.reviews_page.based_on', { count: location.review_count }) }}</span>
+              {{ reviews_aggregate.rating.toFixed(1) }}
+              <span class="text-muted">· {{ t('site.reviews_page.based_on', { count: reviews_aggregate.review_count.toLocaleString() }) }}</span>
             </h2>
           </div>
           <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -312,6 +312,7 @@ const {
   products,
   collections,
   location_reviews,
+  reviews_aggregate,
   tenantPage,
   pending,
   config: pageConfig,
@@ -516,7 +517,7 @@ useSchemaOrg([
         },
       } : {}),
       ...(loc.latitude && loc.longitude ? { geo: { '@type': 'GeoCoordinates', latitude: loc.latitude, longitude: loc.longitude } } : {}),
-      ...(loc.rating && supportsReviewSnippetParent((organization as ApiValue)?.vertical) ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: loc.rating, reviewCount: loc.review_count ?? 0 } } : {})
+      ...(reviews_aggregate.value && supportsReviewSnippetParent((organization as ApiValue)?.vertical) ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: reviews_aggregate.value.rating, reviewCount: reviews_aggregate.value.review_count } } : {})
     }
   }),
 ])

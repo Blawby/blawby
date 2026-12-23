@@ -3,20 +3,20 @@
     <header class="tenant-container pt-16 pb-12">
       <p class="tenant-kicker mb-6">{{ t('site.reviews.title') }}</p>
       <h1 class="tenant-display-md text-default">
-        <template v-if="googleReviewSummary">
+        <template v-if="aggregate">
           <span class="flex flex-wrap items-center gap-4">
             <span class="flex text-primary" aria-hidden="true">
               <svg
                 v-for="i in 5"
                 :key="i"
                 viewBox="0 0 24 24"
-                :fill="i <= Math.round(Number(googleReviewSummary.average)) ? 'currentColor' : 'none'"
+                :fill="i <= Math.round(aggregate.rating) ? 'currentColor' : 'none'"
                 stroke="currentColor"
                 stroke-width="1.5"
                 class="size-8"
               ><path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/></svg>
             </span>
-            <span class="text-muted">{{ t('site.reviews.rating_summary', { average: googleReviewSummary.average, count: googleReviewSummary.count?.toLocaleString() }) }}</span>
+            <span class="text-muted">{{ t('site.reviews.rating_summary', { average: aggregate.rating.toFixed(1), count: aggregate.review_count.toLocaleString() }) }}</span>
           </span>
         </template>
         <em v-else class="tenant-italic">{{ t('site.reviews_page.title') }}</em>
@@ -70,22 +70,9 @@ definePageMeta({ layout: 'tenant' })
 const { organization } = useTenantOrganization()
 const { localePath, t } = useI18n()
 
-const { google_maps, locations, sections } = await usePublicPageData()
+const { global_reviews: allReviews, reviews_aggregate: aggregate, locations, sections } = await usePublicPageData()
 // A section with nothing on it is not a page; the navigation hides it by the same flag.
 if (sections.value?.reviews === false) throw createError({ statusCode: 404 })
-const allReviews = computed(() => google_maps.value?.reviews ?? [])
-
-const googleReviewSummary = computed(() => {
-  const summary = google_maps.value?.business?.reviewSummary
-  if (!summary) {
-    const ratings = allReviews.value.map(r => r.rating).filter(Boolean)
-    if (!ratings.length) return null
-    return { average: (ratings.reduce((s, r) => s + r, 0) / ratings.length).toFixed(1), count: ratings.length }
-  }
-  const average = Number(summary.averageRating)
-  if (!Number.isFinite(average) || average <= 0) return null
-  return { average: average.toFixed(1), count: summary.totalReviewCount }
-})
 
 // Progressive reveal — 8 at a time
 const PAGE_SIZE = 8
@@ -116,12 +103,8 @@ useSchemaOrg(computed(() => {
   return [{
     '@type': getBusinessSchemaTypes(organization.vertical),
     name: organizationName,
-    ...(googleReviewSummary.value ? {
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: Number(googleReviewSummary.value.average),
-        reviewCount: Number(googleReviewSummary.value.count),
-      },
+    ...(aggregate.value ? {
+      aggregateRating: { '@type': 'AggregateRating', ratingValue: aggregate.value.rating, reviewCount: aggregate.value.review_count },
     } : {}),
     review: allReviews.value.map(r => ({
       '@type': 'Review',

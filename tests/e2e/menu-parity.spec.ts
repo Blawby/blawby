@@ -1,3 +1,4 @@
+import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_WORKSPACE_PICKER, accountAvailabilityPath } from '../../shared/account-screen'
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
@@ -834,9 +835,9 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     // A card payment for a seeded stay, holding the nights its checkout priced and what Stripe took for it, so its payment and refund form name the guest, the home, the days and the money.
     sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, price_snapshot_json, capture_balance_json, captured_amount, refunded_amount, created_at, updated_at)
       SELECT '${fixture}-stay', organization_id, 'acct_menu_parity', 0, 'booking', id, currency, total_minor,
-        json_object('title', 'Cove Cabin 25', 'stay', json_object('nightly', (SELECT json_group_array(json_object('date', n.date, 'price_minor', b.total_minor / (SELECT COUNT(*) FROM stay_nights c WHERE c.booking_id = b.id))) FROM stay_nights n WHERE n.booking_id = b.id))),
+        json_object('title', 'Cove Cabin 64', 'stay', json_object('nightly', (SELECT json_group_array(json_object('date', n.date, 'price_minor', b.total_minor / (SELECT COUNT(*) FROM stay_nights c WHERE c.booking_id = b.id))) FROM stay_nights n WHERE n.booking_id = b.id))),
         json_object('currency', currency, 'amount', total_minor, 'deducted_fee_amount', total_minor / 25, 'net', total_minor - total_minor / 25), total_minor, 0, '${paidAt}', '${paidAt}'
-        FROM bookings b WHERE organization_id = '${tenant.organizationId}' AND product_id = '${tenant.products['cabin-25']!.id}'`)
+        FROM bookings b WHERE organization_id = '${tenant.organizationId}' AND product_id = '${tenant.products['cabin-64']!.id}' ORDER BY id LIMIT 1`)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.goto(`/dashboard/${tenant.slug}/earnings/performance?month=${month}`)
     await page.getByRole('button', { name: 'Paid breakdown' }).click()
@@ -869,12 +870,13 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await refund.click()
     await expect(page.getByText(/can be refunded/)).toBeVisible()
     await wholePicture(page, info, 'refund-form')
-    // One refund sent and one on its way: each is a line of its own.
-    sql(`UPDATE payments SET refunded_amount = 50000 WHERE id = '${fixture}-stay'`)
+    // One refund sent and one on its way: each is a line of its own. Somebody other than the guest paid, so the page names them too.
+    const payer = findE2eAuthFixture('user-e2e-lodging-invitee')
+    sql(`UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}' WHERE id = '${fixture}-stay'`)
     sql(`INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES
       ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}')`)
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
-    for (const label of ['Refund sent', 'Refund on its way']) await expect(page.getByText(label, { exact: true })).toBeVisible()
+    for (const label of ['Refund sent', 'Refund on its way', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
     await wholePicture(page, info, 'payment-refunded')
   } finally {
     try {

@@ -1962,6 +1962,7 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   await listing.click()
   const picker = page.getByRole('dialog', { name: 'Rooms and beds' })
   await picker.getByRole('link', { name: 'Bedrooms: 2', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length)).toBe(0)
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-picker-375.png' })
   await picker.getByRole('button', { name: 'Apply' }).click()
   await expect(page).toHaveURL(/bedrooms=%5B%222%22%5D/)

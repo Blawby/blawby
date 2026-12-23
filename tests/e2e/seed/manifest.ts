@@ -16,6 +16,8 @@ export interface SeedTenant {
   vertical: string
   currency: string
   timezone: string
+  /** The business's date when it was seeded; its bookings are placed from it, whatever day a spec runs on. */
+  seedDay: string
   /** Better Auth membership id by user id. */
   memberIds: Record<string, string>
   locations: Record<string, { id: string; slug: string; title: string; timezone: string }>

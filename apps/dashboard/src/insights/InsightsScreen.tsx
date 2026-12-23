@@ -560,7 +560,7 @@ function Table({ table, colors }: { table: Pick<Extract<NonNullable<InsightsPage
   const image = useImage()
   const phone = useWindowDimensions().width < 768
   if (table.rate_label) {
-    const rate = { width: table.rows.some(row => row.share === undefined) ? 88 : phone ? 56 : 76 }
+    const rate = { width: table.rows.length && table.rows.every(row => row.share !== undefined) ? phone ? 56 : 76 : 88 }
     const label = (words: string, column?: { width: number }) => <Text style={[styles.offeringCell, column, { color: colors.secondary, fontSize: 12, textTransform: 'uppercase' }]}>{words}</Text>
     // Every row's change is as wide as the widest one, which each cell holds unseen, so it keeps to one line and the column stays straight.
     const widest = table.rows.reduce((longest, row) => (row.change?.length ?? 0) > longest.length ? row.change! : longest, '').replace(/\d/g, '0').replace(/^-/, '+')

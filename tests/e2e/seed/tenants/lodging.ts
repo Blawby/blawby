@@ -1,5 +1,5 @@
 import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../../../config/development-auth-fixtures.ts'
-import { addLocalDays, localDateAt } from '../../../../utils/timezone.ts'
+import { addLocalDays } from '../../../../utils/timezone.ts'
 import type { SeedClient } from '../client.ts'
 import type { CreateTenant } from '../seed.ts'
 import { SEED_SUBDOMAINS, type SeedTenant } from '../manifest.ts'
@@ -74,7 +74,7 @@ function coveCabinNightlyPrice(cabin: string) {
 
 /** Direct stays spread across the opening Calendar range, including homes below the first screen. */
 async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
-  const today = localDateAt(new Date(), tenant.timezone)
+  const today = tenant.seedDay
   // `paid` is what the host recorded against the stay, by how many days ago it came in: a deposit last month and its balance today.
   const reservations: Array<{ cabin: string; arrival: number; nights: number; guest: string; email?: string; paid?: Array<{ days_ago: number; amount_minor: number }> }> = [
     { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },

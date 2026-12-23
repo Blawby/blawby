@@ -28,9 +28,10 @@ import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/d
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { getVerticalCopy } from '~/utils/vertical-copy'
+import { messageDayWords } from '~/server/domain/guest-threads/presentation'
 import { threadScreenPane } from '~/server/utils/thread-screen'
 import { formatTimestampWithZone } from '~/utils/timezone'
-import { requestNow, viewerTimeZone } from '~/server/utils/request-scope'
+import { requestNow } from '~/server/utils/request-scope'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 /** A path segment as written; a malformed escape is a bad link, as any other part of it. */
@@ -100,7 +101,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   else delete values.unread
   if (!parsed.kind) delete values.kind
   if (parsed.q) values.q = parsed.q
-  const options = { ...parsed, locale: applicationLocale(event), timezone: viewerTimeZone(event), limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
+  const options = { ...parsed, locale: applicationLocale(event), includeSentAt: true, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
   if (typeof org !== 'string') return { pane: undefined, parsed, values, options }
   const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user }, requestNow(event))
   const pane: MemberPane<InboxDocument> = { slug: org, statements: [...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],
@@ -252,8 +253,9 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const home = thread.home === thread.title ? null : thread.home
     const about = [...home ? [label('inbox-home:' + id, home, 'row_home')] : [], ...thread.when ? [label('inbox-when:' + id, home ? '· ' + thread.when : thread.when, 'row_time')] : []]
     const name = label('inbox-name:' + id, thread.title, 'title')
-    const summary: Node[] = about.length ? [group('row', 'inbox-dates:' + id, 'statusLine', [group('row', 'inbox-about:' + id, 'about', about), label('inbox-time:' + id, thread.time, 'row_time')]), name, ...preview]
-      : [group('row', 'inbox-dates:' + id, 'statusLine', [{ ...name, style: 'titleLine' }, label('inbox-time:' + id, thread.time, 'row_time')]), ...preview]
+    const sentAt: Node = { kind: 'text', id: 'inbox-time:' + id, style: 'row_time', local_timestamp: { at: thread.sent_at!, locale, words: messageDayWords(locale) } }
+    const summary: Node[] = about.length ? [group('row', 'inbox-dates:' + id, 'statusLine', [group('row', 'inbox-about:' + id, 'about', about), sentAt]), name, ...preview]
+      : [group('row', 'inbox-dates:' + id, 'statusLine', [{ ...name, style: 'titleLine' }, sentAt]), ...preview]
     const initial = group('column', 'inbox-initial:' + id, 'avatar', [
       label('inbox-initial-text:' + id, thread.avatar_initial, 'avatarLetter'),
     ])

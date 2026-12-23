@@ -5,6 +5,7 @@ import { Text, TextInput } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
 import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { groupConversationEntries, messageTimes } from '../../../../shared/message-times'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
@@ -32,30 +33,27 @@ type Row =
   | { type: 'failed_send'; key: string; send: NonNullable<ConversationPage['failed_sends']>[number] }
 
 /** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
-function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null): Row[] {
-  const items: ConversationEntry[] = []
+function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null, times: ReturnType<typeof messageTimes>): Row[] {
+  const read: ConversationEntry[] = []
   const seen = new Set<string>()
   const headIds = new Set(page.entries.map(item => item.id))
-  let previousDay: string | undefined
-  for (const item of [...older.flatMap(entries => entries.entries).filter(item => !headIds.has(item.id)), ...page.entries, ...(pending ? [pending] : [])]) {
+  for (const item of [...older.flatMap(entries => entries.entries).filter(item => !headIds.has(item.id)), ...page.entries]) {
     if (seen.has(item.id)) continue
-    if (item.type === 'day') {
-      if (previousDay === item.label) continue
-      previousDay = item.label
-    }
-    items.push(item)
+    read.push(item)
     seen.add(item.id)
   }
+  const items = [...groupConversationEntries(read, times), ...(pending && !seen.has(pending.id) ? [pending] : [])]
   const out: Row[] = []
   const { reservation } = page.conversation
+  const reservationDay = reservation && times.day(new Date(reservation.at))
   const oldest = items.find(item => item.type !== 'day')
   let reservationPending = Boolean(reservationTo && reservation && (before == null || (oldest && oldest.sent_at <= reservation.at)))
   let day: string | undefined
   const placeReservation = () => {
-    if (!reservationPending || !reservation || !reservationTo) return
+    if (!reservationPending || !reservationDay || !reservationTo) return
     reservationPending = false
-    if (day !== reservation.day.id) { day = reservation.day.id; out.push({ type: 'day', key: day, label: reservation.day.label }) }
-    out.push({ type: 'reservation', key: 'reservation', to: reservationTo, text: reservation.confirmation?.text ?? null })
+    if (day !== reservationDay.id) { day = reservationDay.id; out.push({ type: 'day', key: day, label: reservationDay.label }) }
+    out.push({ type: 'reservation', key: 'reservation', to: reservationTo, text: reservation?.confirmation?.text ?? null })
   }
   // A scheduled message that never reached the thread sits where it was to go, once the history before it is read.
   const failed = (page.failed_sends ?? []).filter(send => before == null || (oldest !== undefined && oldest.sent_at <= send.sent_at))
@@ -69,7 +67,7 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
     if (item.type !== 'day') placeFailed(item.sent_at)
     if (item.type === 'day') {
       const next = items[index + 1]
-      if (reservation && item.id !== reservation.day.id && next && next.type !== 'day' && next.sent_at > reservation.at) placeReservation()
+      if (reservation && item.id !== reservationDay?.id && next && next.type !== 'day' && next.sent_at > reservation.at) placeReservation()
       if (day !== item.id) out.push({ type: 'day', key: item.id, label: item.label })
       day = item.id
       continue
@@ -223,7 +221,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     author_kind: data.personal ? 'guest' : 'member', automatic: false, job: false, deliveries: [], sent_at: new Date().toISOString(), time: L('cms_metadata.messages.sending'), body: attempt.current.body || null,
     photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), files: [], unshown_files: 0, receipt: null, retryable: false,
   } : null
-  const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
+  const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending, messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), data.locale, { today: L('cms.today'), yesterday: L('cms_metadata.messages.yesterday') })), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
   const empty = before == null && !rows.some(row => row.type === 'run' || row.type === 'failed_send')
   const bookingLine = conversation.reservation?.summary
   const title = empty && conversation.customer_name ? conversation.customer_name : conversation.title

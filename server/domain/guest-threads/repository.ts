@@ -13,7 +13,8 @@ import { conversationGuestName } from './inbox'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { GuestThreadSubmissionType, InboxRow, ListGuestThreadsOptions } from './types'
-import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, jobNotice, jobTitle, type JobFacts, listTime, localDateKey, providerInstant, stayWhen } from './presentation'
+import { messageTimes } from '~/shared/message-times'
+import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, jobNotice, jobTitle, type JobFacts, messageDayWords, providerInstant, stayWhen } from './presentation'
 import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
@@ -451,8 +452,9 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     const zone = row.record_timezone
     const when = told || !row.record_starts_at || !zone ? null : row.record_unit === 'nights' && row.record_stored_ends_at
       ? stayWhen(bookingDay(row.record_starts_at, zone), bookingDay(row.record_stored_ends_at, zone), now, zone, locale)
-      : `${calendarDate(localDateKey(row.record_starts_at, zone), locale)}, ${clockTime(row.record_starts_at, zone, locale)}`
-    const time = listTime(message ? message.sentAt : row.created_at, opts.timezone ?? row.time_zone, now, locale)
+      : `${calendarDate(bookingDay(row.record_starts_at, zone), locale)}, ${clockTime(row.record_starts_at, zone, locale)}`
+    const sentAt = message ? message.sentAt : row.created_at
+    const sent = { time: messageTimes(row.time_zone, now, locale, messageDayWords(locale)).list(new Date(sentAt)), ...opts.includeSentAt && { sent_at: sentAt } }
     // Blawby's own notice: an event it recorded, or a team post it wrote with no event (a job). An opening, a scheduled message or a mirrored one is someone's words.
     const notice = Boolean(message && (isEventMessage({ author_kind: message.authorKind, event_name: message.eventName }) || isPlatformMessageAuthor(message.authorKind) && message.eventName === null))
     if (row.kind === 'team') {
@@ -467,7 +469,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         preview: work?.preview ?? (message ? messagePreview(message.text, message.photos, locale) : ''),
         preview_from: !message || work?.preview === '' ? null : work?.preview !== undefined ? 'Blawby' : message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby',
         preview_notice: notice || work?.preview !== undefined,
-        time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
+        ...sent, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     if (row.kind === 'session') {
@@ -480,7 +482,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
               : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
-        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, preview_notice: notice, time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
+        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, preview_notice: notice, ...sent, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     const shownName = opts.buyerAudience ? row.organization_name : guestName
@@ -499,7 +501,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       preview: message ? messagePreview(message.text, message.photos, locale) : '',
       preview_notice: notice,
       preview_from: message ? previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }) : null,
-      time,
+      ...sent,
       unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
     } satisfies InboxRow
   })
@@ -529,7 +531,7 @@ function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitl
   if (row.job_status !== 'open') return own && closing ? words : say(platformText(locale, `cms.${taskStatusLabelKey({ kind: row.job_kind!, status: row.job_status! })}`))
   // A warning says what is late, and a reminder of another job names it.
   if (event === 'warning' || event === 'reminder' && !own || own && event && untitled) return words
-  const at = (instant: string) => `${calendarDate(localDateKey(instant, row.time_zone), locale)}, ${clockTime(instant, row.time_zone, locale)}`
+  const at = (instant: string) => `${calendarDate(bookingDay(instant, row.time_zone), locale)}, ${clockTime(instant, row.time_zone, locale)}`
   const post = own && event === 'job' ? text.split('\n').slice(1) : null
   return say((clean ? [row.job_starts_at && platformText(locale, 'cms.checkout_value_1', { value_1: at(row.job_starts_at) }), ...post ?? []]
     : post ?? [row.job_due_at && platformText(locale, 'cms.due_value_1', { value_1: at(row.job_due_at) }), row.job_notes]).filter(Boolean).join('\n'))

@@ -63,6 +63,8 @@ export type DashboardLayoutAction = z.infer<typeof layoutAction>
 const nodeFields = z.strictObject({
   id: z.string().check(z.minLength(1)), kind: z.enum(['row', 'column', 'grid', 'text', 'image', 'icon', 'divider', 'spacer', 'menu', 'preview', 'search', 'toggle']),
   insertions: z.optional(z.array(z.object({ value: z.string(), label: z.string() }))),
+  /** A text that is when something was sent, drawn in the reader's device time zone as a message list says it. */
+  local_timestamp: z.optional(z.object({ at: z.iso.datetime(), locale: z.string(), words: z.object({ today: z.string(), yesterday: z.string() }) })),
   style: z.optional(z.string()), text: z.optional(z.string()), url: z.optional(z.string()), icon: z.optional(z.string()), symbol: z.optional(z.string()),
   accessibility_label: z.optional(z.string()), role: z.optional(z.enum(['heading', 'tab', 'tablist', 'status', 'alert', 'list', 'listitem'])),
   input_key: z.optional(z.string()), selected: z.optional(z.boolean()), action: z.optional(layoutAction),

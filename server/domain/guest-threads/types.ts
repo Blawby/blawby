@@ -73,8 +73,10 @@ export interface InboxRow {
   preview_from: string | null
   /** The last message is Blawby's own notice (a job, a refund), written by the platform rather than a person or a mirrored Airbnb Support message. */
   preview_notice: boolean
-  /** The last message's time in the reader's timezone, or the home's for a caller that names none: "2:33 PM", "Yesterday", "Mon", "Nov 2". */
+  /** The last message's time in the home's timezone: "2:33 PM", "Yesterday", "Mon", "Nov 2". */
   time: string
+  /** When that was, for the dashboard, which says it in the reader's own zone. */
+  sent_at?: string
   unread: boolean
   /** When the viewer muted it, for a member's own list; a guest's list has none. */
   muted_at?: string | null
@@ -90,10 +92,9 @@ export interface InboxListPage {
 
 export interface ListGuestThreadsOptions {
   locale?: string
-  /** The reader's own zone, which every row's message time is said in; a stay's or visit's own dates stay the home's. */
-  timezone?: string | null
   conversationIds?: string[]
   includeSortKey?: boolean
+  includeSentAt?: boolean
   buyerAudience?: boolean
   organizationId?: string | null
   locationId?: string | null

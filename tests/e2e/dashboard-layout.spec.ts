@@ -999,9 +999,19 @@ test('Messages keep one row layout for every kind at 375 px', async ({ page, bas
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize({ width: 375, height: 812 })
+  // The page's own read is the only one: the list arrives with it, and the shell asks for it no more.
+  const listPath = resolveDashboardRoute(`/dashboard/${tenant.slug}/messages`)!.documentPath
+  const listReads: string[] = []
+  page.on('request', request => { const url = new URL(request.url()); if (url.pathname === listPath.split('?')[0]) listReads.push(url.href) })
+  const readOnce = async () => {
+    const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as { paint: { documents: Record<string, unknown> } }
+    expect(payload.paint.documents[listPath]).toBeDefined()
+    expect(listReads).toEqual([])
+  }
   await open(page, `/dashboard/${tenant.slug}/messages`)
   const rows = page.locator('[data-testid^="inbox-thread:"]')
   await expect(rows.first()).toBeVisible()
+  await readOnce()
   for (const row of await rows.all()) {
     const title = row.locator('[data-testid^="inbox-name:"]')
     const avatar = row.locator('[data-testid^="inbox-avatar:"]')
@@ -1018,6 +1028,7 @@ test('Messages keep one row layout for every kind at 375 px', async ({ page, bas
   await page.reload()
   await expect(rows.first()).toBeVisible()
   expect(await times()).toEqual(first)
+  await readOnce()
   await rows.first().locator('[data-testid^="inbox-open:"]').click()
   await expect(page.getByTestId('conversation-header')).toBeVisible()
   const bubble = page.locator('[data-testid^="conversation-bubble:"]').first()

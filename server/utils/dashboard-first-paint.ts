@@ -111,10 +111,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
       const fresh = panes.filter(level => readsOnArrival(level) && !(level.documentPath in documents))
       // Each document's read is a phase of the request's timing, named by its endpoint.
       const values = await readTogether(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
-      // Message times are said in the reader's zone. A request that does not name it (a browser's first visit) still answers for a conversation that
-      // is missing or refused, and the shell reads the document again, naming the zone.
-      const zoned = viewerTimeZone(event) !== null
-      fresh.forEach((level, at) => { if (values[at] !== undefined && (zoned || !level.documentPath.startsWith('/api/messages'))) documents[level.documentPath] = values[at] })
+      fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
     }
     // Only the levels on screen at this width are drawn; a level stepped aside reads its own document once the shell mounts it.
     const desktop = desktopDashboardRequest(event)

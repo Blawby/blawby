@@ -6,6 +6,7 @@ import { Modal } from './Dialog'
 import { InsertionText, Toggle } from './FormControls'
 import { Picture } from './Picture'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
+import { messageTimes } from '../../../shared/message-times'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
@@ -190,7 +191,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   </RowGestures>
   const words = node.kind !== 'text' ? null : node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined
     : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} />
-      : <>{node.text}{node.children?.map(part => <Text key={part.id} testID={part.id} style={textStyle(part.style ? styles[part.style]! : s, ink)}>{part.text}</Text>)}</>
+      : <>{node.local_timestamp ? messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), node.local_timestamp.locale, node.local_timestamp.words).list(new Date(node.local_timestamp.at)) : node.text}{node.children?.map(part => <Text key={part.id} testID={part.id} style={textStyle(part.style ? styles[part.style]! : s, ink)}>{part.text}</Text>)}</>
   const children = node.kind === 'text'
     ? <Text style={label}>{words}</Text>
     : node.children?.map(child => renderChild(child))

@@ -23,8 +23,9 @@ import {
 } from './conversations'
 import { conversationDeliveryReceipt, conversationReplyDeliveries, conversationGuestName } from './guest-threads/inbox'
 import { conversationGroupCapabilities } from './team-messages'
-import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, providerInstant, transcriptDays } from './guest-threads/presentation'
-import { conversationHistorySql, conversationMessage, groupConversationEntries, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
+import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant } from './guest-threads/presentation'
+import { conversationHistorySql, conversationMessage, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
+import { groupConversationEntries, messageTimes } from '~/shared/message-times'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, parseGuestRequest, participantLabel } from './requests'
@@ -34,7 +35,7 @@ import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
 type TranscriptViewer = BatchedViewer & { conversationId: string; userId: string }
 /** The reader and conversation as values, or as the SQL that reads them in the batch the page's statements ride in. */
-type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string; /** The reader's own zone, for when messages were sent. */ timezone?: string | null }
+type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'> & Partial<Pick<ConversationHistory, 'files'>>
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
@@ -53,9 +54,6 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
   const facts = JSON.parse(context.reservation) as ReservationFacts
   const { role, conversation } = viewer
   const at = facts.confirmation?.at ?? facts.created_at
-  const dayFormat = transcriptDays(context.timezone, now, locale)
-  const instant = new Date(at)
-  const day = dayFormat.date(instant)
   const from = bookingDay(facts.starts_at, facts.timezone)
   const dates = facts.stay ? formatCalendarRange(from, bookingDay(facts.ends_at, facts.timezone), locale) : calendarDate(from, locale)
   const summary = [context.record_title, dates].filter(Boolean).join(' · ')
@@ -69,7 +67,7 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
       ? platformText(locale, 'cms_metadata.messages.your_booking_is_confirmed_for_party_on_dates', { booking, party, dates })
       : platformText(locale, 'cms_metadata.messages.booking_confirmed_for_party_on_dates', { booking: words?.label ?? platformText(locale, 'cms_metadata.stay.reservation'), party, dates }) }
   }
-  return { at, summary, day: { type: 'day', id: `day:${day.key}`, label: dayFormat.label(instant, day) }, confirmation }
+  return { at, summary, day: messageTimes(context.timezone, now, locale, messageDayWords(locale)).day(new Date(at)), confirmation }
 }
 
 /** The class or experience date a session's conversation is for, and when it is, in its own clock. */
@@ -195,7 +193,7 @@ function presentEntries(
     }
     items.push(projected)
   }
-  return groupConversationEntries(items, context.timezone, now, locale)
+  return groupConversationEntries(items, messageTimes(context.timezone, now, locale, messageDayWords(locale)))
 }
 
 /** One authorization snapshot, indexed window and roster for web, native and MCP. */
@@ -210,7 +208,7 @@ export async function loadConversationPage(
 }
 
 /** A conversation page's two statements, and how their rows read for the reader. */
-export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', timezone }: BatchedViewer, window: ConversationWindow) {
+export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en' }: BatchedViewer, window: ConversationWindow) {
   const head = window.before === null
   const user = bound(userId)
   const access = conversationAccessQuery(userId, conversationId, organizationId)
@@ -319,9 +317,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
   return { queries, read }
 
   async function read(db: DbClient, env: MediaLinkEnv, [headerRows, messageRows]: D1Result[], userId: string, now = new Date()): Promise<ConversationPage | ConversationEntriesPage> {
-    const header = headerRows!.results[0] as (ConversationAccessRow & HistoryContext) | undefined
-    if (!header) conversationAccessDenied()
-    const context = { ...header, timezone: timezone ?? header.timezone }
+    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext) | undefined
+    if (!context) conversationAccessDenied()
     const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
     const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
     const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)

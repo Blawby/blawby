@@ -213,7 +213,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       const metric = (page: string, key?: string, label?: string) => {
         const result = reads.find(result => result.definition.id === page)
         const value = key ? result?.read.metrics.find(metric => metric.key === key) : result?.read.metrics[0]
-        return value && result ? { page, key: value.key, label: label ?? value.label, display: value.value === null ? '—' : formatter(value.format, result.read.currency ?? null, reader.locale, 'compact')(value.value) } : null
+        return value && result ? { page, key: value.key, label: label ?? value.label, display: value.value === null ? '—' : formatter(value.format, result.read.currency ?? null, reader.locale)(value.value) } : null
       }
       const agency = current.vertical === 'agency'
       const mixed = current.booked.includes('stay') && current.booked.some(kind => kind !== 'stay') ? mixedHeadlineLabels(current.booked, reader.locale) : undefined
@@ -265,11 +265,11 @@ function insightsCurrency(currencies: string[], context: PageContext) {
 /** How a number reads. Money is in the minor units of the page's currency; micros are Google Ads'. */
 type Format = 'count' | 'percent' | 'rating' | 'category_rating' | 'money' | 'micros' | 'nights' | 'days' | 'people' | 'seconds' | 'text'
 const count = (value: number, locale: string) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)
-function formatter(format: Format, currency: string | null, locale: string, amounts?: 'compact'): (value: number) => string {
+function formatter(format: Format, currency: string | null, locale: string): (value: number) => string {
   if (format === 'percent') return value => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(value / 100)
   if (format === 'category_rating') return new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format
   if (format === 'rating') return value => new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(value)
-  if (format === 'money') return value => paymentMoney(Math.round(value), currency, locale, amounts)
+  if (format === 'money') return value => paymentMoney(Math.round(value), currency, locale, 'compact')
   if (format === 'micros') return value => new Intl.NumberFormat(locale, { style: 'currency', currency: currency! }).format(value / 1_000_000)
   if (format === 'nights') return value => value === 1 ? platformText(locale, 'stay.one_night') : platformText(locale, 'stay.nights_count', { count: count(value, locale) })
   if (format === 'days') return value => new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'long', maximumFractionDigits: 1 }).format(value)

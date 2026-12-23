@@ -254,6 +254,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   useEffect(() => {
     if (!target || mode !== 'index' || query.has('editMode') || level.autoOpenOnce && been.current) return
     if (target.split('?')[0] === level.path || !create && !opensBeside(target)) return
+    const beside = resolveDashboardRoute(target)
+    if (beside?.thirdPane) store.openBeside(beside.documentPath)
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
   }, [target, mode])
   // Focus goes only to a pane on screen: the width decides which panes those are.

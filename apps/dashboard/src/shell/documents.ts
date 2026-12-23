@@ -3,7 +3,7 @@ import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
 import { responseStatus } from '../../../../shared/error-telemetry'
 
-interface Held { value: unknown; opened: number; presented: boolean }
+interface Held { value: unknown; opened: number; presented: boolean; read: number }
 interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; foreground: number; waiting: number; replacement?: Reading }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
@@ -22,6 +22,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   const listeners = new Set<{ id: symbol; path: string; refresh(): void }>()
   const watchers = new Set<(path: string, value: unknown) => void>()
   let visit = 0
+  let navigation = 0
   let changed = 0
   let opening: { path: string; controller: AbortController; take(): Promise<unknown> } | undefined
   const generation = (path: string) => generations.get(path) ?? 0
@@ -43,7 +44,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       if (!opened && oldest?.[1].opened) return document
       if (oldest) forget(oldest[0])
     }
-    held.set(path, { value: document, opened, presented: Boolean(unchanged && previous.presented) })
+    held.set(path, { value: document, opened, read: navigation, presented: Boolean(unchanged && previous.presented) })
     return document
   }
 
@@ -126,6 +127,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       return () => { if (!--connections) { disconnect?.(); disconnect = undefined; closeOpening() } }
     },
     finishNavigation(path?: string) {
+      navigation++
       if (opening?.path !== path) closeOpening()
     },
     open(path?: string, eager = true) {
@@ -139,6 +141,13 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         if ('error' in outcome) throw outcome.error
         return outcome.value
       } }
+    },
+    /** A screen opens the row its document names beside it, which was read ahead with it: that answer is the row's own read. One from an earlier address is checked again. */
+    openBeside(path: string) {
+      const entry = held.get(path)
+      if (entry?.read !== navigation) return
+      closeOpening()
+      opening = { path, controller: new AbortController(), take: () => Promise.resolve(entry.value) }
     },
     invalidate(scope: DocumentChange) {
       for (const path of new Set([...held.keys(), ...reading.keys(), ...[...listeners].map(item => item.path)])) {

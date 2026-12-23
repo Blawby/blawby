@@ -891,16 +891,16 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
           CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
             CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END
           END AS request_status,
-          CASE WHEN k.viewer_known THEN json_extract(r.payload_json, '$.guest.name') END AS guest_name, r.id AS conversation_id,
-          ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, k.viewer_known AS viewer_can_read_details
+          CASE WHEN k.viewer_known OR k.viewer_cleaning THEN json_extract(r.payload_json, '$.guest.name') END AS guest_name, r.id AS conversation_id,
+          ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, k.viewer_known AS viewer_can_read_details, k.viewer_known OR k.viewer_calendar AS viewer_reads_moves
         FROM (-- LIMIT keeps SQLite from flattening this into the query around it, which would copy viewer_known into every place it is read.
-          SELECT b.rowid AS booking_rowid, ${known} AS viewer_known, ${calendar} AS viewer_calendar FROM grid_ids page
+          SELECT b.rowid AS booking_rowid, ${known} AS viewer_known, ${calendar} AS viewer_calendar, ${cleaning} AS viewer_cleaning FROM grid_ids page
           CROSS JOIN bookings b ON b.rowid = page.booking_rowid
           LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
           LIMIT -1) k
         CROSS JOIN bookings b ON b.rowid = k.booking_rowid
         JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-        WHERE k.viewer_known OR k.viewer_calendar
+        WHERE k.viewer_known OR k.viewer_calendar OR k.viewer_cleaning
       ), grid_receipts AS (
         SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
@@ -917,7 +917,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
         b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,
         b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.currency, b.request_status,
-        ${overbookedStaySql('b')} AS overbooked, ${staySegmentsSql('b')} AS segments_json,
+        ${overbookedStaySql('b')} AS overbooked, CASE WHEN b.viewer_reads_moves THEN ${staySegmentsSql('b')} END AS segments_json,
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
       FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,

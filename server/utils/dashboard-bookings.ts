@@ -467,7 +467,7 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
   return homes.read(rows, { env, organization, userId })
 }
 
-/** A cleaner's calendar has no prices or booking rules. */
+/** A cleaner's calendar has no prices, booking rules or steps left to publish a home. */
 const readsPrices = async (principal: MemberAccessPrincipal) => await bookingOperationsScope(principal) !== null
 
 /** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
@@ -507,7 +507,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, ...(native ? {} : { view: 'homes' }),
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
-        home: prices ? home : { ...home, base_price_minor: null, calendar_rules: null }, ...(status !== 'listed' || !website_published ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
+        home: prices ? home : { ...home, base_price_minor: null, calendar_rules: null }, ...(prices && (status !== 'listed' || !website_published) ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
         nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(prices ? night : { ...night, price_minor: null }, locale)), to: route + '&month=' + (shown.anchor ?? shown.from).slice(0, 7),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,

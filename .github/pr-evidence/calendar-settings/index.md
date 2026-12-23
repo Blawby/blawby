@@ -23,5 +23,5 @@ The Cancellations "before" is this branch as first shown, with the paragraph the
 | setup-map-sharing | Home setup's location switch: the card is shorter. |
 | all-homes-cleaner | After only: the same screen as a cleaner sees it, with the homes they are assigned to and each guest's first name. No prices, minimum nights, Add stay or Settings. |
 | selected-nights-shared, -desktop | After only: a night blocked on another home says which one. |
-| calendar-import-saved | After an external calendar is added, it stands over the form beside the word that it was added, and the emptied fields show no error. |
+| calendar-import-saved | After: the running app in the E2E run, after a real .ics link is added. The server's sentence and the new calendar stand over the emptied form, which shows no error. Before: the app's components on sample data. |
 | calendar-import-list | After only: the sheet as it opens with a calendar connected. Connected calendars is over the form, with each calendar's name, when it was last read and Remove. The link and names are sample data. |

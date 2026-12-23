@@ -226,7 +226,7 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
   await expect(rows.getByTestId(/^calendar-home-/)).toHaveText([/Cabin 01/, /Cabin 42/])
   await expect(rows.getByTestId(`stay-${leaving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 01, .+, Mali$/)
   await expect(rows.getByTestId(`stay-${arriving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 42, .+, Arun$/)
-  await expect(rows).not.toContainText(/[$฿]|No price|Min \d/)
+  await expect(rows).not.toContainText(/[$฿]|No price|Min \d|Complete steps to publish/)
   await expect(page.getByRole('button', { name: 'Add stay', exact: true })).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('cleaner-calendar.png') })
   await rows.getByTestId(`stay-${arriving[0]!.booking_id}`).click()

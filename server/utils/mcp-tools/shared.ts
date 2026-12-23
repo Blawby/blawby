@@ -38,9 +38,9 @@ export interface McpToolSecurityScheme {
 
 /** Every phone a tool takes: stored as E.164, so a number without its calling code is refused. */
 /** An ISO 4217 code; whether the business can charge in it is Stripe's answer. */
-export const currencyCodeSchema = { type: 'string', pattern: '^[A-Z]{3}$', description: 'ISO 4217 currency code.' } as const
+export const currencyCodeSchema = { type: 'string', pattern: '^[A-Z]{3}$' } as const
 
-export const PHONE_FORMAT = 'International number with its country calling code, e.g. +66812345678.'
+export const PHONE_FORMAT = 'With country code, e.g. +66812345678.'
 
 export const MCP_TOOL_SECURITY_SCHEMES: McpToolSecurityScheme[] = [
   { type: 'oauth2', scopes: ['tenant'] },
@@ -81,8 +81,8 @@ export const workspaceContextObject = {
 
 
 
-export const openingHoursInputSchema = { ...openingHoursSchema, description: 'Canonical weekly endpoint periods. Days use Sunday=0. Null means unknown; periods [] means closed. Sunday 00:00 without a close means always open.' }
-export const specialHoursInputSchema = { ...specialHoursSchema, description: 'Explicit dated hours or closures. Closure starts_on is required; ends_on is inclusive and null means indefinite. Dated hours replace regular hours; periods [] closes the date. A closure or dated hours on a date replace that whole date, including the previous day’s hours that run past midnight into it: those end at midnight. A closure wins over dated hours on the same date. Closures may overlap; a second dated-hours entry for the same date is rejected.' }
+export const openingHoursInputSchema = { ...openingHoursSchema, description: '0 is Sunday. null: unknown; periods []: closed; Sunday 00:00 with no close: always open.' }
+export const specialHoursInputSchema = { ...specialHoursSchema, description: 'Replace regular hours on their dates, including hours running past midnight from the day before. periods [] closes. ends_on is inclusive; null: indefinite. A closure wins; one hours entry per date.' }
 
 /**
  * A postal address as `google.type.PostalAddress`, which is what the Places API
@@ -92,11 +92,11 @@ export const specialHoursInputSchema = { ...specialHoursSchema, description: 'Ex
 export const postalAddressSchema = {
   type: ['object', 'null'],
   properties: {
-    regionCode: { type: 'string', pattern: POSTAL_REGION_CODE_PATTERN, description: 'Two-letter uppercase country code, e.g. TH.' },
-    addressLines: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' }, description: 'Address lines in order, unbounded.' },
-    languageCode: { type: 'string', description: 'BCP-47 tag when the address is written in a specific language.' },
+    regionCode: { type: 'string', pattern: POSTAL_REGION_CODE_PATTERN, description: 'e.g. TH' },
+    addressLines: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' }, description: 'In order.' },
+    languageCode: { type: 'string', description: 'BCP-47, if known.' },
     locality: { type: 'string', description: 'Town or city.' },
-    sublocality: { type: 'string', description: 'Neighbourhood or sub-district.' },
+    sublocality: { type: 'string', description: 'Sub-district.' },
     administrativeArea: { type: 'string', description: 'State, province or region.' },
     postalCode: { type: 'string' },
   },
@@ -225,7 +225,7 @@ export const contentBlockMediaInputRef = { $ref: '#/$defs/content_block_media' }
 const contentBlockKnownDefinitions = { content_block_media: contentBlockMediaInputObject }
 
 /** A block's own timestamp as a read returns it. Accepted on a whole-document write so a read can be sent back verbatim; the document's updated_at is the concurrency token there. */
-export const contentBlockUpdatedAtInput = { type: ['string', 'null'], description: 'As read. Ignored on a whole-document write.' }
+export const contentBlockUpdatedAtInput = { type: ['string', 'null'], description: 'As read.' }
 
 export const contentBlockDataInputSchema = {
   anyOf: contentBlockTypes().map(type => ({ ...contentBlockDataSchema(type), title: type })),
@@ -523,7 +523,7 @@ export const fileReferenceObject = {
 
 export const fileInput = {
   ...fileReferenceObject,
-  description: 'A file. download_url is an https URL, such as the temporary one ChatGPT supplies for an attached file, or a base64 data: URL (data:image/png;base64,...) carrying the bytes of a file the client holds locally. file_id is any name for it.',
+  description: 'download_url: https or a base64 data: URL. file_id: any name.',
 }
 
 export const resolvedMediaAssetObject = {
@@ -630,7 +630,7 @@ export const organizationListItemObject = {
 // ---
 
 export const organizationIdSchema = {
-  organization_id: { type: 'string', minLength: 1, pattern: '^[\\s\\S]*\\S[\\s\\S]*$', description: 'Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.' },
+  organization_id: { type: 'string', minLength: 1, pattern: '^[\\s\\S]*\\S[\\s\\S]*$', description: 'ID from list_organizations, not a name or URL. Omit to use the selected business.' },
 }
 
 export const MCP_TOOL_RESULT_DESCRIPTION = 'Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.'
@@ -729,7 +729,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   list_memberships: R,
   cancel_membership: { ...D, openWorldHint: true, idempotentHint: true },
   set_product_booking_config: { ...D, openWorldHint: true },
-  delete_product_booking_config: { ...D, openWorldHint: true },
   replace_product_weekly_schedule: { ...D, openWorldHint: true },
   create_product_session: { ...W, openWorldHint: true, idempotentHint: true },
   create_inquiry: { ...D, openWorldHint: true, idempotentHint: true },
@@ -809,10 +808,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_conversation: R,
   submit_guest_review: { ...D, openWorldHint: true },
   send_message: { ...D, openWorldHint: true, idempotentHint: true },
-  mark_conversation_read: { ...D, idempotentHint: true },
-  mark_conversation_unread: { ...D, idempotentHint: true },
-  set_conversation_archived: { ...D, idempotentHint: true },
-  set_conversation_seat: { ...D, idempotentHint: true },
+  set_conversation_state: { ...D, idempotentHint: true },
   list_conversation_recipients: R,
   start_conversation: { ...W, idempotentHint: true },
   update_conversation_group: { ...D, idempotentHint: true },
@@ -823,9 +819,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_organization: R,
   get_organization_analytics: R,
   query_google_analytics: R,
-  query_google_analytics_realtime: R,
   get_google_analytics_config: R,
-  reconcile_analytics_tracking: { ...D, openWorldHint: true, idempotentHint: true },
   query_search_console: R,
   list_youtube_videos: R,
   get_youtube_video: R,
@@ -835,9 +829,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_site_page: R,
   get_workspace_context: R,
   list_blog_posts: R,
-  list_location_products: R,
-  list_location_qa: R,
-  list_location_reviews: R,
+  list_qa: R,
+  list_reviews: R,
   list_locations: R,
   list_posts: R,
   // Asks Meta whether each saved connection's access still works.
@@ -845,7 +838,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Reads Meta, and records what the read proves about one publication.
   reconcile_post_publication: D,
   list_channel_posts: R,
-  get_channel_post: R,
   list_discord_channels: R,
   send_discord_message: { ...D, openWorldHint: true },
   delete_channel_post: { ...D, openWorldHint: true },
@@ -856,11 +848,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   remove_organization_member: D,
   cancel_organization_invitation: D,
   add_organization_language: { ...D, idempotentHint: true },
-  publish_organization_language: { ...D, openWorldHint: true, idempotentHint: true },
-  disable_organization_language: { ...D, openWorldHint: true, idempotentHint: true },
+  set_organization_language_status: { ...D, openWorldHint: true, idempotentHint: true },
   delete_organization_language: { ...D, idempotentHint: true },
-  list_organization_qa: R,
-  list_organization_reviews: R,
   list_organizations: R,
   list_site_pages: R,
   publish_blog_post: { ...D, openWorldHint: true },
@@ -874,7 +863,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   set_consultation_mode: { ...D, openWorldHint: true },
   set_media: { ...D, openWorldHint: true },
   set_workspace_context: D,
-  reconcile_products: { ...D, openWorldHint: true, idempotentHint: true },
   update_blog_post: { ...D, openWorldHint: true },
   update_location: { ...D, openWorldHint: true },
   get_calendar: R,
@@ -895,7 +883,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   list_products: R,
   set_product_publication: { ...D, openWorldHint: true },
   set_product_location: { ...D, openWorldHint: true },
-  remove_product_location: { ...D, openWorldHint: true },
   list_collections: R,
   create_collection: { ...W, openWorldHint: true },
   update_collection: { ...D, openWorldHint: true },
@@ -920,7 +907,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   query_google_ads_report: R,
   query_google_ads_change_history: R,
   get_campaign_delivery_diagnostics: R,
-  get_campaign_bidding_settings: R,
   list_conversion_actions: R,
   get_conversion_tracking_health: R,
   list_google_ads_ads: R,

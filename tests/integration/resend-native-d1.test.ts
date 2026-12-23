@@ -10,7 +10,8 @@ import { renderNotificationEmail } from '../../server/emails/render.ts'
 import { guestContactReceivedMessage, guestThreadReplyMessage } from '../../server/notifications/guest-events.ts'
 import { receiveGuestEmail, receiveMemberEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { buildReplyToken, InboundEmailRejection, parseReplyToAddress } from '../../server/utils/reply-address.ts'
-import { notifyGuestThreadReply } from '../../server/utils/notifications.ts'
+import { notifyGuestThreadReply, notifyOrganizationInvitationAccepted } from '../../server/utils/notifications.ts'
+import { registerDevice } from '../../server/domain/devices.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { reconcileProductNewsContacts, reconcileProductNewsFromProvider, syncProductNewsContact } from '../../server/domain/product-news-contacts.ts'
 import { setCategoryEmail, getNotificationPreferences, setNotificationPreference } from '../../server/domain/notification-preferences.ts'
@@ -290,6 +291,56 @@ test('email purpose controls Resend unsubscribe headers and invalid required sta
   const unanswered = await sendEmail({ ...PROVIDER_ENV }, input)
   assert.equal(unanswered.status, 'failed')
   assert.match((unanswered as { error: string }).error, /^RESEND_REJECTED: no response /)
+})
+
+test('demo email receipts are logged without calling Resend in provider mode', async (t) => {
+  const resend = fakeResend(t)
+  const { runtime, db } = await runtimeWithSchema()
+  try {
+    const email = { to: 'guest@provider-proof.com', subject: 'Demo acknowledgement', text: 'Demo', html: '<p>Demo</p>', emailPurpose: 'transactional' as const }
+    for (const subdomain of ['demo', 'saltleaf-stays-demo', 'cedar-legal', 'live-business']) {
+      await db.prepare('INSERT INTO organization (id,name,slug,subdomain,default_currency,timezone) VALUES (?,?,?,?,?,?)')
+        .bind(subdomain, subdomain, subdomain, subdomain, 'USD', 'UTC').run()
+      const conversationId = `contact-${subdomain}`
+      await db.batch(requestInsertQueries({ id: conversationId, kind: 'contact', organization_id: subdomain, location_id: null, booking_id: null, user_id: null,
+        payload: { guest: { name: 'Guest', email: email.to, phone: null }, subject: 'Question', consent_at: null, ip_hash: null },
+        created_at: new Date().toISOString() }).map(write => db.prepare(write.query).bind(...write.params)))
+      const message = await appendMessage(db, { conversationId, authorKind: 'guest', authorUserId: null, channel: 'web', body: 'Question' })
+      const receipt = await createDeliveryReceipt(db, { subject: { messageId: message.id }, channel: 'email', provider: 'resend', purpose: 'guest_acknowledgement', idempotencyKey: `message-${subdomain}` })
+      const input = { env: PROVIDER_ENV, delivery: receipt, threadId: conversationId, email }
+      const sent = await deliverReceiptEmail(db, input)
+      assert.equal(sent.status, 'sent')
+      const stored = await getDeliveryById(db, receipt.id)
+      assert.equal(stored?.provider, subdomain === 'live-business' ? 'resend' : 'log_only')
+      assert.match(stored?.provider_message_id ?? '', subdomain === 'live-business' ? /^email-/ : /^log-only:email:/)
+      assert.equal(await deliverReceiptEmail(db, input).then(row => row.provider_message_id), stored?.provider_message_id)
+    }
+    assert.deepEqual(resend.calls.map(call => [call.method, call.path]), [['POST', '/emails']])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('demo push alerts are recorded as skipped for a registered device', async () => {
+  const { runtime, db } = await runtimeWithSchema()
+  try {
+    await db.prepare("INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES ('demo-org', 'Demo', 'demo-org', 'demo', 'USD', 'UTC')").run()
+    await db.prepare("INSERT INTO user (id, name, email) VALUES ('demo-owner', 'Owner', 'owner@provider-proof.com')").run()
+    await db.prepare("INSERT INTO member (id, organizationId, userId, role) VALUES ('demo-member', 'demo-org', 'demo-owner', 'owner')").run()
+    await db.prepare("INSERT INTO session (id, expiresAt, token, userId) VALUES ('demo-session', unixepoch() + 3600, 'demo-token', 'demo-owner')").run()
+    await registerDevice(db, { kind: 'web', userId: 'demo-owner', sessionId: 'demo-session',
+      endpoint: 'https://fcm.googleapis.com/push/demo', p256dh: 'proof-key', auth: 'proof-auth' })
+    await setNotificationPreference(db, PROVIDER_ENV, 'demo-owner', 'organization_and_billing', { email: true, whatsapp: false, push: true })
+
+    const invitation = { organizationId: 'demo-org', organizationName: 'Demo', organizationSlug: 'demo-org', inviterUserId: 'demo-owner',
+      invitationId: 'demo-invitation', inviteeEmail: 'invitee@provider-proof.com' }
+    await notifyOrganizationInvitationAccepted(PROVIDER_ENV, db, invitation)
+    await notifyOrganizationInvitationAccepted(PROVIDER_ENV, db, invitation)
+    const outcomes = await db.prepare("SELECT provider, status, provider_message_id FROM guest_thread_deliveries WHERE channel = 'push'").all()
+    assert.deepEqual(outcomes.results, [{ provider: 'web_push', status: 'skipped', provider_message_id: null }])
+  } finally {
+    await runtime.dispose()
+  }
 })
 
 test('conversation email uses provider-assigned ancestry and freezes each delivery across replies, brand edits and retry', async (t) => {

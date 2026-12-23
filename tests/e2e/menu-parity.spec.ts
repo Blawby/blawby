@@ -472,7 +472,8 @@ test('legal agreement shows a short retainer field label', async ({ page, baseUR
   const tenant = seededTenant('legal')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.goto(`/dashboard/${tenant.slug}/products/${tenant.products['family-law']!.id}/agreement/template`)
-  await expect(page.getByRole('button', { name: 'Retainer in trust', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Add details', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Add details', exact: true }).getByRole('button', { name: 'Retainer in trust', exact: true })).toBeEnabled()
   await picture(page, info, 'agreement-service')
 })
 

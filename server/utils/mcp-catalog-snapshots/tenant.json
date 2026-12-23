@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:172e6cd6c8b9ce4c7c780971f094dd7a86ffbeb08928ebc8f7a3b36aa8a77161",
-  "documentationFingerprint": "sha256:803ba332bfb8920cb2fdc290a904e1194648c282efc37aa500fbcad769f253e6",
+  "fingerprint": "sha256:7ece5299a15de977fe6d91b91309bc8d0a608ed83c9686432a535df6440083a4",
+  "documentationFingerprint": "sha256:f6a0a28f29fe9a8ffab85b6dd5761c9a18b39b2a63d410219145ff4d771496db",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -133239,7 +133239,7 @@
     {
       "name": "update_site_page",
       "title": "Update site page",
-      "description": "Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed. On a custom source page, a new path redirects from the old one.",
+      "description": "Replace a page’s details and all its blocks, with the latest updated_at. A block left out must be named to be removed.",
       "inputSchema": {
         "$defs": {
           "content_block_media": {
@@ -137201,7 +137201,7 @@
             "type": "string"
           },
           "path": {
-            "description": "The saved path; it doesn’t change.",
+            "description": "A new path on a source page moves its language versions too and redirects the old path. System pages, the home page and language versions keep theirs.",
             "type": "string"
           },
           "product_id": {
@@ -142660,7 +142660,7 @@
         "remove_media": "sha256:2631bc4d887669e12788d20d7c4d02dfbc28cdb04a1f0f87e78f549b35829b82",
         "reorder_media": "sha256:ac9bb0b61cbd4909a6458d48b0f6a2cfa0064629b46c0c0357936773feb3b806",
         "set_media": "sha256:cb2767b76c22d4685aaa120eb3dd39f56fbc508c28b48586e2bc3cb415397920",
-        "update_site_page": "sha256:422c3169c2e57f45354a2ba4afa31f18e7180043eec179af8d3345af7084e7cf"
+        "update_site_page": "sha256:ab0b4f259417ad835acc84c8d217426f2d7e46c7770a5e2165062f818b2b3b1f"
       }
     },
     {
@@ -142704,7 +142704,7 @@
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:010a00046a0795c4e7c9a3131d445c54756a8b5e4b46fdd40bfa863785df0793",
         "update_organization_settings": "sha256:91f8eff9ba255430ffbb721aed24ac486fad9167bb29b9b984de36feb874bc5e",
-        "update_site_page": "sha256:422c3169c2e57f45354a2ba4afa31f18e7180043eec179af8d3345af7084e7cf"
+        "update_site_page": "sha256:ab0b4f259417ad835acc84c8d217426f2d7e46c7770a5e2165062f818b2b3b1f"
       }
     },
     {
@@ -142744,7 +142744,7 @@
         "list_site_pages": "sha256:cb8c65406fed1498d849bfe8bc40a27ec6fae7ca651e612d759cca9f3c22fd94",
         "set_media": "sha256:cb2767b76c22d4685aaa120eb3dd39f56fbc508c28b48586e2bc3cb415397920",
         "update_product": "sha256:ca2d1efc30eea6e6de600cdef65ffc8cf2cea6c6bd9eedc25fb9521498558a2d",
-        "update_site_page": "sha256:422c3169c2e57f45354a2ba4afa31f18e7180043eec179af8d3345af7084e7cf"
+        "update_site_page": "sha256:ab0b4f259417ad835acc84c8d217426f2d7e46c7770a5e2165062f818b2b3b1f"
       }
     },
     {

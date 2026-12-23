@@ -43,6 +43,13 @@ test('a row opened beside its screen takes the read ahead of this address, and c
   store.openBeside('/reservation')
   assert.equal(store.arriving('/reservation'), undefined)
   assert.deepEqual(await store.read('/reservation'), { request: 2 })
+
+  // A read-ahead answered after the address changed is still the earlier address's.
+  const late = store.prefetch('/late')
+  store.finishNavigation('/thread')
+  await late
+  store.openBeside('/late')
+  assert.equal(store.arriving('/late'), undefined)
 })
 
 test('a pane waiting for a stale prefetch joins one post-write read', async () => {

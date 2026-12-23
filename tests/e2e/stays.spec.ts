@@ -1089,8 +1089,16 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await expect(page).toHaveURL(new URL(setup, baseURL).href)
   await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveValue('100 Ocean Avenue')
   await expect(page.getByRole('textbox', { name: 'Apt, suite, unit (if applicable)', exact: true })).toHaveValue('Unit 4')
+  const placed = (await read()).draft!.answers
+  expect(placed).toMatchObject({ address: '100 Ocean Avenue', latitude: 34.01, longitude: -118.49 })
+  // Another street is another place: the pin saved for the old one goes with it.
+  await page.getByRole('textbox', { name: 'Street address', exact: true }).fill('200 Ocean Avenue')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   flow = await read()
+  expect(flow.draft!.answers).toMatchObject({ address: '200 Ocean Avenue' })
+  expect(flow.draft!.answers).not.toHaveProperty('latitude')
+  flow.draft!.answers = placed
   const key = flow.draft?.idempotency_key ?? crypto.randomUUID()
   // The photos step is one of the steps walked below, so its five-photo rule is checked.
   expect(flow.steps.map(step => step.id)).toContain('photos')

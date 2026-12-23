@@ -4,7 +4,7 @@ import { affectedDocument, type DocumentChange } from '../../../../shared/dashbo
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean; read: number }
-interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; foreground: number; waiting: number; replacement?: Reading }
+interface Reading { navigation: number; promise: Promise<unknown>; controller: AbortController; discard(): void; foreground: number; waiting: number; replacement?: Reading }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
@@ -33,7 +33,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   function trimGeneration(path: string) {
     if (!held.has(path) && !reading.has(path) && ![...listeners].some(listener => listener.path === path)) generations.delete(path)
   }
-  function remember(path: string, value: unknown, foreground = false) {
+  function remember(path: string, value: unknown, foreground = false, read = navigation) {
     const previous = held.get(path)
     const unchanged = previous && (previous.value === value || JSON.stringify(previous.value) === JSON.stringify(value))
     const document = unchanged ? previous.value : value
@@ -44,7 +44,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       if (!opened && oldest?.[1].opened) return document
       if (oldest) forget(oldest[0])
     }
-    held.set(path, { value: document, opened, read: navigation, presented: Boolean(unchanged && previous.presented) })
+    held.set(path, { value: document, opened, read, presented: Boolean(unchanged && previous.presented) })
     return document
   }
 
@@ -55,13 +55,13 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     let discard!: () => void
     const discardedRead = new Promise<typeof discarded>(resolve => { discard = () => resolve(discarded) })
     const flight: Reading = {
-      controller, foreground: 0, waiting: 0, discard: () => { discard(); controller.abort() },
+      navigation, controller, foreground: 0, waiting: 0, discard: () => { discard(); controller.abort() },
       promise: Promise.race([
         request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
         discardedRead,
       ]).then(value => {
         if (value === discarded || reading.get(path) !== flight) return discarded
-        return remember(path, value)
+        return remember(path, value, false, flight.navigation)
       }, cause => {
         if (reading.get(path) === flight && [401, 403, 404].includes(responseStatus(cause) ?? 0)) forget(path)
         if (flight.waiting) throw cause
@@ -96,7 +96,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         if (signal?.aborted) throw aborted(signal)
         return join(path, signal, false, flight.replacement ?? flightFor(path, false))
       }
-      if (!low && !held.get(path)?.opened) remember(path, value, true)
+      if (!low && !held.get(path)?.opened) remember(path, value, true, flight.navigation)
       return value
     } finally {
       if (!low) flight.foreground--

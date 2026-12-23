@@ -58,7 +58,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
           value: { country: String(answers.country ?? ''), lines: [String(answers.address ?? ''), String(answers.address_line_2 ?? '')], sublocality: answers.sublocality === undefined ? null : String(answers.sublocality),
             city: String(answers.city ?? ''), region: String(answers.state ?? ''), postal_code: String(answers.zip_code ?? '') },
           required: ['street_address', 'city'], confirm: true, targets: { pin: 'pin', timezone: key('timezone') },
-          clears: part => part === 'address_line_2' ? [] : [key('latitude'), key('longitude'), ...(part === 'country' || part === 'region' ? [key('timezone')] : [])],
+          clears: part => part === 'address_line_2' ? [] : ['pin', ...(part === 'country' || part === 'region' ? [key('timezone')] : [])],
           search: { key: key('address_query'), value: String(answers.address_query ?? ''), display_only: undefined },
           followed_by: [{ key: key('timezone'), label: t('time_zone'), kind: 'select', value: String(answers.timezone ?? ''),
             choices: [...new Set([String(answers.timezone ?? ''), ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) }],

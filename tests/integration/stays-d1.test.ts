@@ -2726,6 +2726,14 @@ test('a home with past stays is removed and kept for them, one with a stay to co
     for (const id of [past.id, coming.id, bare.id]) await updateProduct(db, { env, organizationId: ORG, productId: id, actor: { actorId: OWNER }, patch: { active: true } })
     const left = await createStay(db, env, manager, { product_id: past.id, idempotency_key: 'left', check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
     await createStay(db, env, manager, { product_id: coming.id, idempotency_key: 'coming', check_in_date: '2027-01-10', check_out_date: '2027-01-12', ...guest })
+    const protectedHomes: Array<{ id: string; site: string }> = []
+    for (const [site, slug, google] of [['first-site', 'main', null], ['google-site', 'google-site', 'google-place']]) {
+      await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, google_place_id) SELECT ?, organization_id, ?, ?, timezone, ? FROM business_locations WHERE id = 'lake-site'").bind(site, slug, site, google).run()
+      const { id } = await home(db, env, { name: site!, location: site! })
+      await updateProduct(db, { env, organizationId: ORG, productId: id, actor: { actorId: OWNER }, patch: { active: true } })
+      await createStay(db, env, manager, { product_id: id, idempotency_key: site!, check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
+      protectedHomes.push({ id, site: site! })
+    }
     // The Lake house syncs an Airbnb listing.
     await db.prepare("INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage, enabled) VALUES ('lake-listing', ?, ?, 'airbnb-channel', 'complete', 1)").bind(ORG, coming.id).run()
     t.mock.timers.setTime(Date.parse('2026-12-01T18:00:00.000Z'))
@@ -2762,12 +2770,12 @@ test('a home with past stays is removed and kept for them, one with a stay to co
     }
     assert.equal(await db.prepare("SELECT status FROM business_locations WHERE id = 'cabin-site'").first('status'), 'inactive')
     assert(!(await places()).includes('cabin-site'))
-    // The business's first location, or one linked to Google, is not retired with a home, so one its owner turned off stays listed.
-    for (const [column, value] of [['google_place_id', 'cabin-place'], ['slug', 'main']]) {
-      const before = await db.prepare(`SELECT ${column} AS value FROM business_locations WHERE id = 'cabin-site'`).first('value')
-      await db.prepare(`UPDATE business_locations SET ${column} = ? WHERE id = 'cabin-site'`).bind(value).run()
-      assert((await places()).includes('cabin-site'), column)
-      await db.prepare(`UPDATE business_locations SET ${column} = ? WHERE id = 'cabin-site'`).bind(before).run()
+    // The business's first location, and one linked to Google, are not retired with their home, and stay listed when their owner turns them off.
+    for (const { id, site } of protectedHomes) {
+      assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: id, actorId: OWNER }), { deleted: false })
+      assert.equal(await db.prepare('SELECT status FROM business_locations WHERE id = ?').bind(site).first('status'), 'active', site)
+      assert.equal((await updateLocation(db, ORG, site, { status: 'inactive' }, OWNER, env)).status, 200)
+      assert((await places()).includes(site), site)
     }
 
     // A home with no history is deleted.

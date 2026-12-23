@@ -97,13 +97,15 @@ function assertGuestEmail(env: { EMAIL_DELIVERY_MODE?: string }, email: string |
 }
 
 /** Resolve a member's stay access from their Better Auth role: operations update manages, operations assigned reads assigned homes. */
-export async function stayAccessFor(principal: MemberAccessPrincipal): Promise<StayAccess> {
+export async function stayAccessFor(principal: MemberAccessPrincipal, allowCleaningCalendar = false): Promise<StayAccess> {
   const scope = await bookingOperationsScope(principal)
   if (scope === 'manage') return {
     organizationId: principal.organizationId, actorId: principal.userId, manage: true, role: principal.role,
     operationalOnly: !await roleAllows({ ...principal, permissions: { products: ['update'] } }),
   }
-  if (scope === null) await assertRoleAllows({ ...principal, permissions: { operations: ['assigned'] } })
+  if (scope === null && !(allowCleaningCalendar && await roleAllows({ ...principal, permissions: { operations: ['cleaning_calendar'] } }))) {
+    await assertRoleAllows({ ...principal, permissions: { operations: ['assigned'] } })
+  }
   return { organizationId: principal.organizationId, actorId: principal.userId, manage: false, userId: principal.userId, memberId: principal.memberId, role: principal.role }
 }
 

@@ -815,7 +815,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await picture(page, info, 'row-07-transactions-local-day')
     // The search finds a payment by its reservation's confirmation code, and closing it lists the month again.
     const [{ subject_id: booking }] = readSql(baseURL!, `SELECT subject_id FROM payments WHERE id = '${fixture}-stay'`) as [{ subject_id: string }]
-    const search = page.getByRole('textbox', { name: 'Search by guest or confirmation code', exact: true })
+    const search = page.getByRole('searchbox', { name: 'Search by guest or confirmation code', exact: true })
     await page.getByRole('button', { name: 'Search by guest or confirmation code', exact: true }).click()
     await search.fill(booking.slice(0, 8).toUpperCase())
     await search.press('Enter')

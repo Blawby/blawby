@@ -55,7 +55,7 @@ const step = z.discriminatedUnion('id', [
   z.object({ id: z.literal('property'), title: z.string(), action: z.string(),
     choices: z.array(choice) }),
   z.object({ id: z.literal('access'), title: z.string(), action: z.string(), choices: z.array(z.extend(choice, { detail: z.string() })) }),
-  z.object({ id: z.literal('pin'), title: z.string(), action: z.string() }),
+  z.extend(actionStep, { id: z.literal('pin') }),
   z.object({ id: z.literal('visibility'), title: z.string(), action: z.string() }),
   z.object({ id: z.literal('amenities'), title: z.string(), action: z.string(), groups: z.array(z.object({ label: z.string(), choices: z.array(z.extend(choice, { symbol: z.string() })) })) }),
   z.extend(actionStep, { id: z.literal('photos'), min_photos: z.int().check(z.positive()), max_photos: z.int().check(z.positive()) }),

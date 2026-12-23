@@ -481,7 +481,7 @@ async function presentToday(
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to })
     const askFor = ask && rentPeriod ? toCollect(shown(ask.due_minor)) : ''
     const collect = !ask ? null
-      : !takesPayments ? pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, `/dashboard/${encodeURIComponent(viewer.slug)}/payments`)
+      : !takesPayments ? pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, `/dashboard/${encodeURIComponent(viewer.slug)}/billing/payments?from=today`)
         : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), rentScreen)
           : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,

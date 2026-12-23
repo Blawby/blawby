@@ -31,7 +31,7 @@ export const fieldFrame = (ink: Ink, open = false, invalid = false) => ({ border
 /** A text box in that frame: 44 high, the text at 16 on a 20 px line. */
 export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, lineHeight: 20, minHeight: 44, paddingHorizontal: 12, paddingVertical: 11 })
 /** Vue's focus: the frame drawn 2 px in the text colour, inside the field so nothing around it moves. */
-export const focusRing = (ink: Ink) => ({ borderColor: ink.text, ...Platform.OS === 'web' && { boxShadow: `inset 0 0 0 1px ${ink.text}`, outlineColor: 'transparent' } })
+export const focusRing = (ink: Ink) => ({ borderColor: ink.text, ...Platform.OS === 'web' && { boxShadow: `inset 0 0 0 1px ${ink.text}`, outlineStyle: 'solid' as const, outlineColor: 'transparent' } })
 
 /** Why a field's value cannot be saved, and the id of the words under it that say so. */
 export type Problem = { id: string; message: string }
@@ -258,15 +258,15 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
 }
 
 /** A search box: the field's frame with a magnifier before the text, which starts 40 px in, as Vue's did. */
-export function SearchField({ label, value, setValue, ink, autoFocus, maxLength, close, disabled }: {
-  label: string; value: string; setValue(next: string): void; ink: Ink; autoFocus?: boolean; maxLength?: number; disabled?: boolean; close?: { label: string; action(): void }
+export function SearchField({ label, placeholder = label, value, setValue, ink, autoFocus, maxLength, close, disabled }: {
+  label: string; placeholder?: string; value: string; setValue(next: string): void; ink: Ink; autoFocus?: boolean; maxLength?: number; disabled?: boolean; close?: { label: string; action(): void }
 }) {
   const [focused, setFocused] = useState(false)
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingLeft: 11, paddingRight: close ? 4 : 12, ...fieldFrame(ink), ...focused && focusRing(ink) }}>
     <Search size={20} color={ink.secondary} />
-    <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={ink.secondary} inputMode="search" returnKeyType="search" autoCapitalize="none"
+    <TextInput accessibilityLabel={label} placeholder={placeholder} placeholderTextColor={ink.secondary} inputMode="search" returnKeyType="search" autoCapitalize="none"
       autoFocus={autoFocus} editable={!disabled} maxLength={maxLength} value={value} onChangeText={setValue} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 10, ...Platform.OS === 'web' && { outlineColor: 'transparent' } }} />
+      style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 9, backgroundColor: 'transparent', ...Platform.OS === 'web' && { outlineStyle: 'solid', outlineColor: 'transparent' } }} />
     {close ? <Pressable accessibilityRole="button" accessibilityLabel={close.label} onPress={close.action}
       style={({ hovered }: { hovered?: boolean }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
       <X size={18} color={ink.text} /></Pressable> : null}
@@ -348,12 +348,12 @@ export function IconButton({ icon: Icon, label, onPress, disabled, soft, ink, te
 }
 
 /** A secondary action, Vue's outline `UButton` at `lg`: 40 px high, rounded 8, a 1 px edge in the field colour, an optional 20 px icon before 16 px text. */
-export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testID }: {
-  icon?: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
+export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testID, pill }: {
+  icon?: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string; pill?: boolean
 }) {
   return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} hitSlop={2}
-    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12,
-      borderRadius: 8, borderWidth: 1, borderColor: disabled ? ink.disabled_fill : ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined })}>
+    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: pill ? 16 : 12,
+      borderRadius: pill ? 999 : 8, borderWidth: 1, borderColor: disabled ? ink.disabled_fill : pill ? ink.border : ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined })}>
     {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
     <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20, fontWeight: '500' as const }}>{label}</Text>
   </Pressable>

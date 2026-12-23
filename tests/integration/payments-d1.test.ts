@@ -1731,7 +1731,7 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
    return { title: action.title, detail: action.detail, to }
   }
   const editor = `/dashboard/payments/bookings/${bookingId}/payment`
-  assert.deepEqual(await card(), { title: 'Set up payments', detail: '$3,000 to collect', to: '/dashboard/payments/payments' })
+  assert.deepEqual(await card(), { title: 'Set up payments', detail: '$3,000 to collect', to: '/dashboard/payments/billing/payments?from=today' })
   await connectStripe()
   assert.deepEqual(await card(), { title: 'Request money', detail: '$3,000 to collect', to: `${editor}?rent_action=request` })
 
@@ -3247,7 +3247,8 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     .bind(pickupCheckout.payment_id).first<{ amount: number; created_at: string; payer: string }>()
   assert.equal(purchaseFacts?.amount, 3000)
   assert.ok(purchaseFacts.payer)
-  const purchasedOn = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(purchaseFacts.created_at))
+  // The day is the studio's own, which runs ahead of UTC.
+  const purchasedOn = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'Asia/Bangkok' }).format(new Date(purchaseFacts.created_at))
   const hostPurchase = async () => {
     const response = await request(purchaseScreenEndpoint('payments', pickupCheckout.payment_id, 'detail'), hostCookie)
     assert.equal(response.status, 200, await response.clone().text())

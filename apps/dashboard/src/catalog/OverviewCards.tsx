@@ -142,7 +142,7 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
       const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', borderWidth: ring ? 2 : 0, borderColor: chosen ? ink.accent : 'transparent', backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center' }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: new URL(row.image!, origin).href }} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_fit === 'contain' ? '70%' : '100%', height: row.image_fit === 'contain' ? '70%' : '100%' }} />
         {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, fontWeight: '500' as const, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
-        {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : ink.scrim }}>
+        {picking ? <View style={{ position: 'absolute', top: 6, right: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : ink.scrim }}>
           {chosen ? <Check size={12} color={ink.on_accent} /> : null}</View> : null}
       </View>
       if (picking) return <Pressable key={row.id} testID={`catalog-pick-${row.id}`} role="checkbox" aria-checked={chosen} accessibilityLabel={picking.label.replace('{value_1}', row.label)}

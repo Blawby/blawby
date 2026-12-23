@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Platform, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
@@ -47,6 +47,12 @@ function StateScreen({ title, detail, label, action, back, testID }: { title: st
       </Pressable> : null}
     </View>
   </View>
+}
+
+/** The server no longer supports this version. It holds only iPhone builds to a minimum (server/middleware/00.app-version.ts). */
+export function UpdateRequiredScreen() {
+  const { title, detail, action } = appWords().updateRequired
+  return <StateScreen testID="app-update-required" title={title} detail={detail} label={action} action={() => void Linking.openURL('https://apps.apple.com/app/id6823834381')} />
 }
 
 /** Where the person came from, else where their session opens: the app's start (app/index.tsx) and the browser's post-login route each open the business the session belongs in. */

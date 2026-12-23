@@ -44,7 +44,7 @@ export async function scheduleBusinessWake(env: GuestInboxPublicationEnv, organi
 export async function publishConversationEvent(
   env: GuestInboxPublicationEnv,
   db: DbClient,
-  input: { conversationId: string; scheduledAuthorId?: string | null; conversation?: { id: string; organization_id: string; location_id: string | null; kind: string } } & Pick<ConversationEvent, 'type' | 'message' | 'scheduled'>,
+  input: { conversationId: string; scheduledAuthorId?: string | null; conversation?: { id: string; organization_id: string; location_id: string | null; kind: string } } & Pick<ConversationEvent, 'type' | 'message' | 'scheduled' | 'chat'>,
 ): Promise<void> {
   const conversation = input.conversation ?? await queryFirst<{ id: string; organization_id: string; location_id: string | null; kind: string }>(db,
     'SELECT id, organization_id, location_id, kind FROM conversations WHERE id = ?', [input.conversationId])
@@ -58,6 +58,7 @@ export async function publishConversationEvent(
     team: conversation.kind === 'team',
     ...input.message && { message: input.message },
     ...input.scheduled && { scheduled: input.scheduled },
+    ...input.chat && { chat: input.chat },
     occurred_at: new Date().toISOString(),
   }, input.scheduledAuthorId)
 }

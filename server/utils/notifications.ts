@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
-import { formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp } from '~/utils/timezone'
 import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSummary, type cancelBookingRequest, type GuestRequest } from '~/server/domain/requests'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
@@ -182,9 +182,10 @@ interface ReviewNotificationInput extends OrganizationContext {
   /**
    * The conversation of the visit an invited guest reviewed. Its responsible
    * members hear about the review beside the owners and admins, and read it
-   * in Insights; a review with no visit goes to its moderation record.
+   * in Insights, whose page needs the day it was written there; a review with
+   * no visit goes to its moderation record.
    */
-  visitRequestId?: string
+  visit?: { requestId: string; reviewedOn: string }
 }
 
 interface ReviewRequestNotificationInput extends OrganizationContext {
@@ -312,15 +313,15 @@ async function buildOwnerInboxUrl(
 }
 
 // Deep-links an owner notification to the review itself: in Insights for a
-// visit's review, which its responsible members may read too, or at its own
-// level beside the Reviews tab.
+// visit's review, which its responsible members may read too, over the 30 days
+// ending when it was written, or at its own level beside the Reviews tab.
 async function buildOwnerReviewsUrl(
   env: NotificationEnv,
   db: DbClient,
-  opts: { organizationId: string; locationId?: string | null; reviewId: string; visit: boolean }
+  opts: { organizationId: string; locationId?: string | null; reviewId: string; reviewedOn?: string }
 ): Promise<string> {
   const slugs = await resolveDashboardSlugs(env, db, opts)
-  return `${platformOrigin(env)}${opts.visit ? insightsPath(slugs.orgSlug, 'quality/overall-rating', { review: opts.reviewId }) : reviewEditorPath(slugs.orgSlug, opts.reviewId, opts.locationId)}`
+  return `${platformOrigin(env)}${opts.reviewedOn ? insightsPath(slugs.orgSlug, 'quality/overall-rating', { review: opts.reviewId, start_date: addLocalDays(opts.reviewedOn, -29), end_date: opts.reviewedOn }) : reviewEditorPath(slugs.orgSlug, opts.reviewId, opts.locationId)}`
 }
 
 /**
@@ -413,7 +414,7 @@ function requireDeliveryMessage(delivery: ThreadDeliveryContext | null | undefin
 
 /** Open apps redraw the conversation a receipt changed. */
 async function publishReceipt(env: NotificationEnv, db: DbClient, delivery: ThreadDeliveryContext) {
-  if (delivery.conversationId && !delivery.publishWithMessage) await publishConversationEvent(env, db, { conversationId: delivery.conversationId, type: 'MESSAGE_UPDATE' })
+  if (delivery.conversationId && !delivery.publishWithMessage) await publishConversationEvent(env, db, { conversationId: delivery.conversationId, type: 'MESSAGE_UPDATE', chat: true })
 }
 
 async function isDemoNotificationOrganization(db: DbClient, organizationId: string) {
@@ -1123,7 +1124,7 @@ export async function notifyReviewReceived(
     organizationId: opts.organizationId,
     locationId: opts.locationId,
     reviewId: opts.reviewId,
-    visit: opts.visitRequestId !== undefined,
+    reviewedOn: opts.visit?.reviewedOn,
   })
 
   const ownerMessage = reviewReceivedMessage({
@@ -1153,7 +1154,7 @@ export async function notifyReviewReceived(
     message: ownerMessage,
     whatsappTemplate: 'new_review',
     entity: { type: 'review', id: opts.reviewId },
-    responsibleRequestId: opts.visitRequestId,
+    responsibleRequestId: opts.visit?.requestId,
   })
 }
 

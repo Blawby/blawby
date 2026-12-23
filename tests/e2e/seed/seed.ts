@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { E2E_ADMIN_ID, E2E_AUTH_FIXTURES, E2E_PASSWORD, findE2eAuthFixture, type SeedTenantKey } from '../../../config/development-auth-fixtures.ts'
 import { SeedClient } from './client.ts'
 import { SEED_MANIFEST_PATH, type SeedManifest, type SeedTenant } from './manifest.ts'
+import { localDateAt } from '../../../utils/timezone.ts'
 
 // Builds the synthetic businesses pull-request E2E runs on, from an empty
 // migrated local D1, through the application's own boundaries. Nothing here is
@@ -112,7 +113,7 @@ async function createTenant(baseURL: string, plan: TenantPlan): Promise<{ owner:
   const memberIds = Object.fromEntries(roster.map(member => [member.userId, member.id]))
   return {
     owner, location_id: provisioned.location_id,
-    tenant: { key: plan.key, organizationId: organization.id, name: plan.name, slug: plan.slug, subdomain: plan.subdomain, vertical: plan.vertical, currency: plan.currency, timezone: plan.timezone, memberIds, locations: {}, products: {}, media: {}, collections: {}, categories: {}, careerJobs: {} },
+    tenant: { key: plan.key, organizationId: organization.id, name: plan.name, slug: plan.slug, subdomain: plan.subdomain, vertical: plan.vertical, currency: plan.currency, timezone: plan.timezone, seedDay: localDateAt(new Date(), plan.timezone), memberIds, locations: {}, products: {}, media: {}, collections: {}, categories: {}, careerJobs: {} },
   }
 }
 

@@ -22,6 +22,6 @@ export const releasedApp = (event: H3Event) => event.context.iosAppVersion !== u
 
 /** Older iOS decoders require availability to equal the inverse of occupancy and manual closure. */
 export function calendarShowsBookingWindow(event: H3Event): boolean {
-  const version = event.context.iosAppVersion
+  const version = event.context.iosAppVersion as number[] | undefined
   return version === undefined || compareAppVersions(version, [1, 9, 8, 76, 0, 0]) >= 0
 }

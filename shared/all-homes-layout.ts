@@ -2,7 +2,7 @@ import { addLocalDays } from './calendar-date'
 import type { CalendarNight, CalendarPresentation, CalendarStay, HomeCalendarViewport } from './home-calendar-viewport'
 
 export function calendarNightSelects(night: CalendarNight, editable: boolean) {
-  return editable && !night.booking_id && (night.available || night.closed)
+  return editable && !night.booking_id && night.sibling_closure?.code !== 'booked' && !night.connected_calendar
 }
 
 export function calendarOpensReservation(destination: URL, calendar: URL) {
@@ -370,7 +370,7 @@ export function nightWords(night: CalendarNight | undefined, price: string | und
   const blocked = night?.closed || night?.available === false
   const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== minimumNights
     ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined
-  const blockedLabel = night?.sibling_closure?.reason ?? (blocked ? (night?.closed ? labels.blocked : labels.held) : undefined)
+  const blockedLabel = night?.sibling_closure?.reason ?? (blocked ? (night?.booking_id ? labels.held : labels.blocked) : undefined)
   const value = night?.booking_id ? labels.held : !night ? '…' : blockedLabel ?? price ?? labels.no_price
   return { blocked, minimum, blockedLabel, value }
 }

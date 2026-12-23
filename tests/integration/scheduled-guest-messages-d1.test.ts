@@ -304,8 +304,8 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     await planSourceMessages(db, ORG, longStay.id)
     await planSourceMessages(db, ORG, imported.id)
     assert.equal(await planned(imported.id, midStay.id), null)
-    // An Airbnb stay with no Airbnb conversation yet has nowhere to send, so nothing is stored for it.
-    assert.equal(await planned(imported.id, immediate.id), null)
+    const importedZero = await planned(imported.id, immediate.id)
+    assert.deepEqual([importedZero?.status, importedZero?.due_at, importedZero?.message_id], ['skipped', null, null])
     assert.equal(await planned(imported.id, oneMinute.id), null)
     assert.equal((await planned(longStay.id, midStay.id))?.status, 'pending')
     assert.equal((await planned(longStay.id, midStay.id))?.due_at, localDateTimeToInstant(day(50), '10:00', 'America/Denver').toISOString())
@@ -366,7 +366,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
       adults: 1, guest_name: 'Imported Guest', guest_email: 'local-import@example.test', total_minor: 15_000,
     }, { imported: { source: 'hostaway', source_id: 'local-late-import', channel: 'airbnb', channel_booking_id: 'local-late-import' } })
     await planSourceMessages(db, ORG, lateImport.id)
-    assert.equal(await planned(lateImport.id, catchUp.id), null)
+    assert.equal((await planned(lateImport.id, catchUp.id))?.status, 'skipped')
     const lateDue = (await planned(lastMinute.id, catchUp.id))!.due_at!
     const catchUpMessages = async (stay: typeof lastMinute) => (await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND body = ? AND event_name = 'thread.scheduled_message'").bind(stay.conversation_id, catchUp.body).all()).results
     await sendDueOutbox(db, env, ORG, new Date(Date.parse(lateDue) - 1).toISOString())

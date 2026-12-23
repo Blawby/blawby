@@ -12,8 +12,6 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { applyChannelBooking, moveStay, type ChannelBooking } from '../../server/domain/stays.ts'
 import { backfillChannexMessages, mirrorChannexMessageEvent, mirrorChannexThread } from '../../server/domain/guest-threads/channel-messages.ts'
 import { sendGuestThreadReply, sendScheduledGuestReply } from '../../server/domain/guest-threads/operations.ts'
-import { planSourceMessages } from '../../server/domain/scheduled-guest-messages.ts'
-import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { MEMBER_REPLY_EVENT, appendMessage, assertConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
@@ -295,28 +293,6 @@ test('a guest who wrote before booking keeps one conversation: the reservation\'
     assert(request.kind === 'booking')
     assert(detail.kind === 'guest')
     assert.deepEqual([request.payload.guest.name, request.payload.participant?.title, detail.booking_id], ['Actual Guest', 'Conversation supplied by Airbnb', stay.id])
-  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
-})
-
-test('an Airbnb guest is sent nothing until their conversation arrives, then the welcome their reservation earned', async () => {
-  const { runtime, db, env, productId } = await boot()
-  const provider = new Provider(), realFetch = globalThis.fetch
-  globalThis.fetch = provider.fetch as typeof fetch
-  try {
-    const welcome = await saveMessageTemplate(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, null, { title: 'Welcome', body: 'Thanks for booking.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [productId] } })
-    const stay = await applyChannelBooking(db, env, ORG, productId, booking())
-    // The reservation came an hour ago, after the message was turned on.
-    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString(), received = ago(1)
-    await db.prepare('UPDATE message_templates SET schedule_enabled_at = ? WHERE id = ?').bind(ago(2), welcome.id).run()
-    await db.prepare('UPDATE bookings SET created_at = ?, received_at = ? WHERE id = ?').bind(received, received, stay.id).run()
-    await planSourceMessages(db, ORG, stay.id)
-    const planned = async () => (await db.prepare('SELECT status, due_at FROM scheduled_guest_messages WHERE booking_id = ?').bind(stay.id).all()).results
-    assert.deepEqual(await planned(), [])
-    // An email would not reach an Airbnb guest, so nobody is asked for one.
-    assert.equal(await db.prepare("SELECT count(*) AS n FROM tasks WHERE kind = 'message_delivery'").first('n'), 0)
-    provider.bookingId = 'booking'
-    await mirrorChannexThread(db, env, 'thread', 'property')
-    assert.deepEqual(await planned(), [{ status: 'pending', due_at: new Date(Date.parse(received) + 5 * 60_000).toISOString() }])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

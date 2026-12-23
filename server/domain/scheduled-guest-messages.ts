@@ -47,20 +47,20 @@ function bookingReceivedAt(source: BookedRecord): string | null {
   return receivedAt
 }
 
-/** A message a guest would be sent, and when: what is waiting while nothing can reach them. */
+/** A message a guest would be sent, and when: what is waiting for their email. */
 interface Waiting { title: string; due_at: string }
 /**
- * Whether a booking's guest can be sent anything. `none`: nothing is stored for them, and the planners answer what is waiting.
+ * `none`: a direct stay whose guest has no email. Nothing is stored for them, and the planners answer what is waiting.
  * `gained`: they can now be reached, so a message that fell due since the booking was made is still theirs.
  */
 type Reach = 'has' | 'gained' | 'none'
 
-async function guestReach(db: DbClient, source: BookedRecord, gained: boolean): Promise<Reach> {
-  if (source.status === 'cancelled' || source.conversation_id === null) return 'has'
+async function guestReach(db: DbClient, source: BookedRecord): Promise<Reach> {
+  if (source.unit !== 'nights' || source.channel !== 'direct' || source.status === 'cancelled' || source.conversation_id === null) return 'has'
   const guest = await getGuestRequest(db, source.conversation_id, source.organization_id)
   if (!guest) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The booking’s conversation is missing; its messages could not be planned', 'source')
   if ((await guestReplyDestination(db, guest)).channel === null) return 'none'
-  return gained || await queryFirst(db, "SELECT 1 FROM tasks WHERE organization_id = ? AND dedupe_key = ? AND status IN ('open', 'skipped')", [source.organization_id, guestContactKey(source.id)]) ? 'gained' : 'has'
+  return await queryFirst(db, "SELECT 1 FROM tasks WHERE organization_id = ? AND dedupe_key = ? AND status IN ('open', 'skipped')", [source.organization_id, guestContactKey(source.id)]) ? 'gained' : 'has'
 }
 
 /** Only pending plans change. A completed or attempted send can never be recreated. */
@@ -313,15 +313,14 @@ async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string, 
 /**
  * Plan every automatic message for one booking, after anything about it
  * changed: created, confirmed, cancelled, moved, or linked to its conversation.
- * A stay is also planned its home's check-in instructions. A guest nothing can
- * reach has no message stored: their stay is a task for its host while something
- * is waiting for them, and this runs again when they can be reached. `gained`:
- * the caller has just given the booking its first destination.
+ * A stay is also planned its home's check-in instructions. A direct stay
+ * whose guest has no email has no message stored: it is a task for its host
+ * while something is waiting for them, and this runs again when one is saved.
  */
-export async function planSourceMessages(db: DbClient, organizationId: string, bookingId: string, now = new Date().toISOString(), gained = false): Promise<void> {
+export async function planSourceMessages(db: DbClient, organizationId: string, bookingId: string, now = new Date().toISOString()): Promise<void> {
   const row = await readBookedRecord(db, organizationId, bookingId)
   if (!row) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The booking or its offering is missing; its messages could not be planned', 'source')
-  const reach = await guestReach(db, row, gained)
+  const reach = await guestReach(db, row)
   if (reach === 'none') await execute(db, "DELETE FROM scheduled_guest_messages WHERE organization_id = ? AND booking_id = ? AND status = 'pending' AND author_user_id IS NULL AND task_id IS NULL", [organizationId, row.id])
   const waiting: Array<Waiting | null> = []
   if (row.unit === 'nights') {
@@ -332,7 +331,6 @@ export async function planSourceMessages(db: DbClient, organizationId: string, b
   }
   const templates = await queryAllPages<MessageTemplateRow>(db, 'SELECT * FROM message_templates WHERE organization_id = ? AND schedule_json IS NOT NULL ORDER BY id', [organizationId])
   for (const template of templates) waiting.push(await plan(db, template, row, now, reach))
-  // Only a direct stay's guest is given an email here: a channel's guest is reached on the channel.
   if (row.unit === 'nights' && row.channel === 'direct' && row.status !== 'pending') {
     const first = waiting.filter(message => message !== null).sort((left, right) => left.due_at.localeCompare(right.due_at))[0]
     await executeBatch(db, guestContactTaskQueries(row, { message: first?.title ?? null, reachable: row.status !== 'cancelled' && reach !== 'none', now }), { operation: 'Ask for the email of a guest nothing can reach' })
@@ -347,7 +345,7 @@ export async function planUnreachableStays(db: DbClient, organizationId: string,
 
 /** One message planned for a booking whose guest can be reached; anyone else's booking is planned whole. */
 async function planOne(db: DbClient, row: BookedRecord, now: string, message: (reach: Reach) => Promise<unknown>): Promise<void> {
-  const reach = await guestReach(db, row, false)
+  const reach = await guestReach(db, row)
   if (reach === 'has') await message(reach)
   else await planSourceMessages(db, row.organization_id, row.id, now)
 }

@@ -268,7 +268,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
           {/* Every title wraps to the same two lines; on a phone a status takes the minimum's line, which stays in the hint. */}
           <Text numberOfLines={2} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
           {row.status_label ? <Text numberOfLines={compactStatus ? 2 : 1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
-          {compactStatus ? null : <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>}
+          {compactStatus || !homeMinimum ? null : <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>}
         </View>
       </Pressable>
     </Animated.View>

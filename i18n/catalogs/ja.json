@@ -6236,8 +6236,6 @@
   "cms.same_unit_no_homes_in_timezone": "空室状況を共有できるのは同じタイムゾーンの施設のみです。ほかの施設に、この施設と同じタイムゾーンのものはありません。",
   "cms.same_unit_explanation": "この施設と空室状況を共有する施設を選びます。いずれかで埋まった日は、ほかの施設でも予約できなくなります。料金、最短宿泊日数、掲載内容は施設ごとに別々のままです。",
   "cms.both_homes_have_reservations_on_value_1": "両方の施設に{value_1}の予約があります。空室状況を共有する前に、どちらかを移動またはキャンセルしてください。",
-  "cms.same_unit_change_at_source": "表示された施設でこの予約を変更してください。ここではこの日を開放できません。",
-  "cms.same_unit_open_opens_unit": "ここでこの日を開放すると、この施設と空室状況を共有するすべての施設で開放されます。",
   "cms.booked_on_home": "{home}で予約済み",
   "cms.blocked_on_home": "{home}でブロック中",
   "cms.booked_on_unit": "空室状況を共有する施設で予約済み",

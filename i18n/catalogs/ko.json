@@ -6236,8 +6236,6 @@
   "cms.same_unit_no_homes_in_timezone": "같은 시간대의 숙소만 예약 가능 여부를 공유할 수 있습니다. 다른 숙소 중 이 숙소와 같은 시간대에 있는 숙소가 없습니다.",
   "cms.same_unit_explanation": "이 숙소와 예약 가능 여부를 공유할 숙소를 선택하세요. 그중 한 곳에서 예약된 날은 다른 숙소에서도 마감됩니다. 요금, 최소 숙박일수, 콘텐츠는 숙소마다 따로 유지됩니다.",
   "cms.both_homes_have_reservations_on_value_1": "두 숙소 모두 {value_1}에 예약이 있습니다. 예약 가능 여부를 공유하기 전에 하나를 옮기거나 취소하세요.",
-  "cms.same_unit_change_at_source": "표시된 숙소에서 이 예약을 변경하세요. 여기서는 이 날짜를 열 수 없습니다.",
-  "cms.same_unit_open_opens_unit": "여기서 이 날을 열면 이 숙소와 예약 가능 여부를 공유하는 모든 숙소에서 열립니다.",
   "cms.booked_on_home": "{home}에서 예약됨",
   "cms.blocked_on_home": "{home}에서 차단됨",
   "cms.booked_on_unit": "예약 가능 여부를 공유하는 숙소에서 예약됨",

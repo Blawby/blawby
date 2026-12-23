@@ -6236,8 +6236,6 @@
   "cms.same_unit_no_homes_in_timezone": "Nur Unterkünfte in derselben Zeitzone können ihre Verfügbarkeit teilen. Keine deiner anderen Unterkünfte liegt in der Zeitzone dieser Unterkunft.",
   "cms.same_unit_explanation": "Wähle die Unterkünfte, die ihre Verfügbarkeit mit dieser teilen. Eine in einer davon belegte Nacht ist in den anderen geschlossen. Preise, Mindestaufenthalte und Inhalte bleiben für jede Unterkunft getrennt.",
   "cms.both_homes_have_reservations_on_value_1": "Beide Unterkünfte haben Buchungen am {value_1}. Verschiebe oder storniere eine davon, bevor du die Verfügbarkeit teilst.",
-  "cms.same_unit_change_at_source": "Diese Buchung bei der genannten Unterkunft ändern. Diese Nacht kann hier nicht geöffnet werden.",
-  "cms.same_unit_open_opens_unit": "Wenn du diese Nacht hier öffnest, wird sie in allen Unterkünften geöffnet, die ihre Verfügbarkeit mit dieser teilen.",
   "cms.booked_on_home": "Gebucht bei {home}",
   "cms.blocked_on_home": "Gesperrt bei {home}",
   "cms.booked_on_unit": "In einer Unterkunft mit geteilter Verfügbarkeit gebucht",

@@ -467,7 +467,7 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
   return homes.read(rows, { env, organization, userId })
 }
 
-/** A cleaner's calendar has no prices. */
+/** A cleaner's calendar has no prices or booking rules. */
 const readsPrices = async (principal: MemberAccessPrincipal) => await bookingOperationsScope(principal) !== null
 
 /** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
@@ -700,7 +700,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
         empty: text('no_homes_yet'), no_price: prices ? text('no_price') : '', select_nights: text('select_nights'),
         search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),
-        minimum_nights: platformText(locale, 'cms.min_value_1', { value_1: '{value_1}' }),
+        minimum_nights: prices ? platformText(locale, 'cms.min_value_1', { value_1: '{value_1}' }) : '',
         month: text('month'), previous_year: text('previous_year'), next_year: text('next_year'), view: text('view'), places: text('places'),
         empty_image: '/images/empty-states/homes.webp',
         selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_night: text('1_night'), nights: platformText(locale, 'cms.value_1_nights', { value_1: '{value_1}' }),

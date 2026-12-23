@@ -6236,8 +6236,6 @@
   "cms.same_unit_no_homes_in_timezone": "Solo los alojamientos de la misma zona horaria pueden compartir disponibilidad. Ninguno de tus otros alojamientos está en la zona horaria de este.",
   "cms.same_unit_explanation": "Elige los alojamientos que comparten disponibilidad con este. Una noche ocupada en cualquiera de ellos se cierra en los demás. Los precios, las estancias mínimas y el contenido siguen siendo independientes en cada alojamiento.",
   "cms.both_homes_have_reservations_on_value_1": "Ambos alojamientos tienen reservas el {value_1}. Mueve o cancela una antes de compartir la disponibilidad.",
-  "cms.same_unit_change_at_source": "Cambia esta reserva en el alojamiento indicado. Esta noche no se puede abrir aquí.",
-  "cms.same_unit_open_opens_unit": "Si abres esta noche aquí, se abre en todos los alojamientos que comparten disponibilidad con este.",
   "cms.booked_on_home": "Reservado en {home}",
   "cms.blocked_on_home": "Bloqueado en {home}",
   "cms.booked_on_unit": "Reservada en un alojamiento que comparte disponibilidad",

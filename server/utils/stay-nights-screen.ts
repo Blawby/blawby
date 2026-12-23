@@ -282,9 +282,9 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       : request(label, { closed: next }, { title: t('mixed_availability'), detail: platformText(locale, `cms_semantics.${next ? 'block' : 'open'}_selected_dates`, { count: free.length }),
         confirm_label: label, cancel_label: t(next ? 'keep_dates_open' : 'keep_dates_blocked') })
   }
-  const availability: CatalogScreenDocument['rows'][number] = free.length ? { id: 'availability', label: t(open === undefined ? 'mixed_availability' : open ? 'available' : 'unavailable'), status: open ? 'success' : 'neutral',
+  const availability: CatalogScreenDocument['rows'][number] = free.length ? { id: 'availability', label: t(open === undefined ? 'mixed_availability' : open ? 'available' : 'unavailable'), ...(open && { status: 'success' as const }),
     ...(access.manage && !outsideWindow ? { segments: [{ id: 'off', label: t('unavailable'), ...(closed === true && { selected: true as const }), action: setClosed(true) }, { id: 'on', label: t('available'), ...(closed === false && { selected: true as const }), action: setClosed(false) }] } : {}) }
-    : { id: 'availability', status: 'neutral', label: chosen.length ? t('unavailable') : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }
+    : { id: 'availability', label: chosen.length ? t('unavailable') : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }
   // A home that shares availability and holds these nights is named under their state.
   const heldBy = new Set(chosen.flatMap(({ night }) => !night.connected_calendar && night.sibling_closure?.reason || []))
   if (heldBy.size) availability.summary = [...heldBy].join(' · ')

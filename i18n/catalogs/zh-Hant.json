@@ -6236,8 +6236,6 @@
   "cms.same_unit_no_homes_in_timezone": "只有同一時區的房源才能共享可訂狀態。你的其他房源都不在此房源的時區。",
   "cms.same_unit_explanation": "選擇與此房源共享可訂狀態的房源。其中任一房源已占用的夜晚，在其他房源上也會關閉。價格、最短入住天數和內容仍按房源分開設定。",
   "cms.both_homes_have_reservations_on_value_1": "兩個房源在{value_1}都有預訂。請先移動或取消其中一個，再共用可訂狀態。",
-  "cms.same_unit_change_at_source": "請在所示房源修改這筆預訂。無法在此開放這一晚。",
-  "cms.same_unit_open_opens_unit": "在這裡開放這一晚，會在所有與此房源共享可訂狀態的房源上開放。",
   "cms.booked_on_home": "已在{home}預訂",
   "cms.blocked_on_home": "已在{home}封鎖",
   "cms.booked_on_unit": "已在共享可訂狀態的房源上預訂",

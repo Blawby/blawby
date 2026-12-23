@@ -6236,8 +6236,6 @@
   "cms.same_unit_no_homes_in_timezone": "Chỉ các chỗ ở cùng múi giờ mới có thể dùng chung lịch trống. Không chỗ ở nào khác của bạn cùng múi giờ với chỗ ở này.",
   "cms.same_unit_explanation": "Chọn các chỗ ở dùng chung lịch trống với chỗ ở này. Một đêm đã có khách ở bất kỳ chỗ ở nào sẽ bị đóng ở các chỗ ở còn lại. Giá, số đêm tối thiểu và nội dung vẫn riêng cho từng chỗ ở.",
   "cms.both_homes_have_reservations_on_value_1": "Cả hai chỗ ở đều có đặt phòng vào {value_1}. Hãy chuyển hoặc hủy một đặt phòng trước khi chia sẻ tình trạng còn trống.",
-  "cms.same_unit_change_at_source": "Thay đổi đặt phòng này tại chỗ ở được hiển thị. Không thể mở đêm này tại đây.",
-  "cms.same_unit_open_opens_unit": "Mở đêm này tại đây sẽ mở nó ở mọi chỗ ở dùng chung lịch trống với chỗ ở này.",
   "cms.booked_on_home": "Đã đặt tại {home}",
   "cms.blocked_on_home": "Đã chặn tại {home}",
   "cms.booked_on_unit": "Đã được đặt ở chỗ ở dùng chung lịch trống",

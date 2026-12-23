@@ -85,7 +85,7 @@ function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindo
   const homes = new Set<string>()
   const withinDashboard = (to: string) => to.startsWith(root) && !to.includes('\\')
   for (const { home, to, night_editor: editor, nights } of payload.homes) {
-    if (homes.has(home.product_id) || (product !== null && home.product_id !== product) || !withinDashboard(to) ||
+    if (homes.has(home.product_id) || (product !== null && home.product_id !== product) || (to && !withinDashboard(to)) ||
       nights.length !== dates.length || nights.some((night, index) => night.date !== dates[index])) {
       throw new Error('Unexpected calendar home or nights.')
     }

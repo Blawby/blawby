@@ -471,7 +471,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     [`${calendar}/preparation-time${scope}&category=availability`, 'calendar-preparation'],
   ] as const) {
     await open(page, path)
-    await expect(page.getByRole('radio', { name: '2 nights blocked before and after each reservation' })).toBeVisible()
+    await expect(page.getByRole('radio', { name: '2 nights before and after' })).toBeVisible()
     await picture(name)
   }
 
@@ -618,6 +618,26 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     } finally {
       await release()
     }
+  }
+})
+
+test('each calendar setting of a home opens from its settings list', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-01']!
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const settings = (path: string, category: string) => `/dashboard/${tenant.slug}/calendar/settings/stay${path}?product_id=${home.id}&category=${category}`
+  for (const [name, path, category, control] of [
+    ['pricing', '', 'pricing', 'catalog-nightly'], ['availability', '', 'availability', 'catalog-connected-calendars'], ['cancellations', '', 'cancellations', 'catalog-additional'],
+    ...['minimum-nights', 'maximum-nights', 'advance-notice', 'preparation-time', 'availability-window', 'gap-nights', 'last-minute-window', 'last-minute-minimum', 'check-in-day', 'restricted-check-in-checkout']
+      .map(id => [id, `/${id}`, 'availability', 'catalog-save'] as const),
+    ['non-refundable', '/cancellation-additional', 'cancellations', 'catalog-save'],
+  ] as const) {
+    await open(page, settings(path, category))
+    await expect(page.getByTestId(control)).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath(`calendar-settings-${name}-375.png`), fullPage: true })
   }
 })
 
@@ -919,9 +939,15 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await homeRow.click()
   await expect(page.getByTestId('catalog-nightly')).toBeVisible()
 
+  // With no night selected, a home's name opens the same settings for that home.
+  await open(page, gridPath)
+  await grid.getByRole('link', { name: 'Cabin 01', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === `${root}/calendar/settings/stay` && url.searchParams.get('product_id') === home.id)
+  await expect(page.getByTestId('catalog-nightly')).toBeVisible()
+
   const windowPath = `${root}/calendar/settings/stay/availability-window?product_id=${home.id}&category=availability`
   await open(page, windowPath)
-  const twoYears = page.getByRole('radio', { name: '24 months', exact: true })
+  const twoYears = page.getByRole('radio', { name: '24 months in advance', exact: true })
   await twoYears.scrollIntoViewIfNeeded()
   await expect(twoYears).toBeInViewport()
   await shot('availability-window-1280')
@@ -2956,12 +2982,17 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await start.press('Shift+ArrowDown')
     await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights` && url.searchParams.get('product_ids') === JSON.stringify(ids) && url.searchParams.get('from') === night.date)
-    // The nights open in a panel under the grid, which keeps the calendar's own query and stays on screen.
+    // The nights open in the panel beside the grid, which keeps the calendar's own query and stays on screen.
     await expect(page).toHaveURL(url => url.searchParams.get('date') === night.date)
     const summary = page.locator('#dashboard-panel-stay-nights')
     await expect(summary.getByRole('heading', { name: selectedTitle, exact: true })).toBeVisible()
     await expect(start).toBeVisible()
     await expect(start).toHaveAttribute('aria-selected', 'true')
+    const [beside, panel] = await Promise.all([grid.boundingBox(), summary.boundingBox()])
+    expect(panel!.x).toBeGreaterThan(beside!.x)
+    expect(panel!.y).toBeLessThan(beside!.y)
+    await expect(summary.getByTestId('catalog-night-price')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-selected-nights-wide.png') })
     // Back leaves the panel for the grid as it was before the panel opened, its selection still drawn; forward opens it again.
     await page.goBack()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && !url.searchParams.has('product_ids'))
@@ -3071,7 +3102,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))
     await expect(start).toHaveAttribute('aria-selected', 'true')
     await expect(start).toBeFocused()
-    // A link to the selected nights draws them in the grid over the panel.
+    // A link to the selected nights draws them in the grid beside the panel.
     await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ date: night.date, from: night.date, to: window.to, product_ids: JSON.stringify(ids) })}`)
     await expect(summary.getByRole('heading', { name: selectedTitle, exact: true })).toBeVisible()
     await expect(start).toHaveAttribute('aria-selected', 'true')
@@ -3698,7 +3729,7 @@ test.describe('dashboard pane hierarchy', () => {
       await page.setViewportSize(EVIDENCE_PHONE)
       expect((await page.request.patch(api, { data: { calendar_rules: { ...original.calendar_rules, max_days_notice: 30 } } })).status()).toBe(200)
       await open(page, path)
-      await expect(page.getByRole('radio', { name: '1 month', exact: true })).toBeChecked()
+      await expect(page.getByRole('radio', { name: '1 month in advance', exact: true })).toBeChecked()
       await page.getByRole('radio', { name: 'Dates unavailable by default', exact: true }).click()
       await page.getByTestId('catalog-save').click()
       await expect(page).not.toHaveURL(path)
@@ -3707,17 +3738,17 @@ test.describe('dashboard pane hierarchy', () => {
       expect((await closed.json()).home.calendar_rules.max_days_notice).toBe(0)
       await open(page, path)
       await expect(page.getByRole('radio', { name: 'Dates unavailable by default', exact: true })).toBeChecked()
-      for (const label of ['24 months', '12 months', '9 months', '6 months', '3 months', 'All future dates']) {
+      for (const label of ['24 months in advance', '12 months in advance', '9 months in advance', '6 months in advance', '3 months in advance', 'All future dates']) {
         await expect(page.getByRole('radio', { name: label, exact: true })).toBeAttached()
       }
-      await page.getByRole('radio', { name: '3 months', exact: true }).click()
+      await page.getByRole('radio', { name: '3 months in advance', exact: true }).click()
       await page.getByTestId('catalog-save').click()
       await expect(page).not.toHaveURL(path)
       const stored = await page.request.get(api)
       expect(stored.status()).toBe(200)
       expect((await stored.json()).home.calendar_rules.max_days_notice).toBe(90)
       await open(page, path)
-      await expect(page.getByRole('radio', { name: '3 months', exact: true })).toBeChecked()
+      await expect(page.getByRole('radio', { name: '3 months in advance', exact: true })).toBeChecked()
       await page.screenshot({ path: testInfo.outputPath('calendar-111-airbnb-availability-window-expanded-375.png') })
     } finally {
       expect((await page.request.patch(api, { data: { calendar_rules: original.calendar_rules } })).status()).toBe(200)

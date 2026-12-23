@@ -1,4 +1,5 @@
 import { stayAvailabilityWindowLabel, stayRequestExceptionField, type LodgingConfirmationMode } from '~/shared/lodging-booking'
+import { airbnbCalendarMappingsQuery, type AirbnbCalendarMapping } from '~/server/integrations/channex/ari'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
@@ -131,7 +132,7 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
     nightRule('gap-nights', 'stay.calendar_rules.gap_nights', 'stay_gap_nights', rules?.gap_nights, STAY_GAP_NIGHTS.max, { hint: t('stay_gap_nights_detail') }),
     window, lastMinimum,
   ]
-  return { entries, days, window, lastMinimum, weekdays, inNights }
+  return { entries, days, window, lastMinimum, weekdays }
 }
 
 /**
@@ -158,7 +159,7 @@ export function stayRulesLeaf({ slug, productId, organizationId, updatedAt, stay
 if (screen === 'availability' || screen.startsWith('availability/')) {
     const rules = stay.calendar_rules
     const index = `${base}/availability`
-    const { entries, days, window, lastMinimum, weekdays, inNights } = stayAvailabilitySettings(stay, locale, mapped)
+    const { entries, days, window, lastMinimum, weekdays } = stayAvailabilitySettings(stay, locale, mapped)
     const open = (id: string, label: string, summary: string, path: string): CatalogRow => calendar ? { id, label, summary, ...calendar.link(path) } : link(id, label, summary, `${index}/${path}`)
     const card = ({ id, field, summary }: typeof entries[number]) => ({ ...open(id, field.label, summary, id), summary_style: 'title' as const,
       ...(field.value === '' && { badge: { label: t('add'), tone: 'neutral' as const } }) })
@@ -176,7 +177,7 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     // Airbnb's Customize by check-in day: the seven check-in days in one sheet, saved together.
     if (screen === 'availability/check-in-day') return form(t('customize_by_check_in_day'), minimumTo, days.map(day => day.field),
       { stay: { calendar_rules: { ...rules, day_of_week_min_nights: weekdays } } },
-      { allow_unchanged: false, lead: t('minimum_nights_by_check_in_day_lead', { value_1: inNights(stay.min_nights) }), ...inCalendar, back_to: minimumTo })
+      { allow_unchanged: false, lead: t('minimum_nights_by_check_in_day_lead'), ...inCalendar, back_to: minimumTo })
     const entry = entries.find(({ id }) => screen === `availability/${id}`)
     if (!entry) throw new HTTPError({ statusCode: 404, message: 'Availability setting not found' })
     const { id, field } = entry
@@ -213,7 +214,7 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     return form(t('additional_policy_options'), calendar?.back ?? `${base}/cancellation`, [{ key: 'stay.non_refundable_option', label: t('additional_policy_options'), kind: 'radio',
       value: stay.non_refundable_option ? 'non_refundable' : 'none', choices: (['none', 'non_refundable'] as const).map(value => ({
         value, label: options[value].label, description: options[value].description, body: { non_refundable_option: value === 'non_refundable' } })),
-    }], {}, { lead: t('for_less_than_28_nights'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')], ...inCalendar })
+      ...(mapped ? { note: t('non_refundable_rate_airbnb_sync') } : {}) }], {}, { lead: t('for_less_than_28_nights'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')], ...inCalendar })
   }
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
 }
@@ -226,9 +227,12 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/') && !screen.startsWith('availability/')) return null
   const availability = screen === 'availability' || screen.startsWith('availability/')
-  return { statements: screen === 'location' ? [homesAtLocationQuery(productId)] : availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }] : [],
+  // The non-refundable option also changes on Airbnb while the listing is connected there.
+  const mappings = screen === 'cancellation/additional' ? airbnbCalendarMappingsQuery('', [productId]) : null
+  return { statements: screen === 'location' ? [homesAtLocationQuery(productId)] : mappings ? [{ query: mappings.query.replace('l.organization_id = ?', `l.organization_id = ${BATCH_VIEWER.organization}`), params: mappings.params!.slice(1) }]
+    : availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }] : [],
     read: ({ product, locations, custom_link_url }, { organization, rows }) => {
-      const mapped = availability && rows.at(-1)!.results.length > 0
+      const mapped = mappings ? (rows.at(-1)!.results as AirbnbCalendarMapping[]).some(mapping => mapping.active === 1) : availability && rows.at(-1)!.results.length > 0
       const atLocation = screen === 'location' ? rows.at(-1)!.results[0] as { homes: number; opens: number } : { homes: 0, opens: 0 }
       return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url, { homes: Number(atLocation.homes), opens: atLocation.opens === 1 })
     } }

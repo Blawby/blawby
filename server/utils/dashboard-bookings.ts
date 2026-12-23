@@ -4,6 +4,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { homeCalendarToday, parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { bookingConversationOrRecordPath, bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
+import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { calendarShowsBookingWindow, releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
@@ -503,12 +504,13 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     const homes = calendar.homes.map(({ home, nights, status, website_published, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
         ...(window.locationId ? { location_id: window.locationId } : {}) })
-      // The apps' own calendars open one home at this address; the web's All Homes opens at that home.
-      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, ...(native ? {} : { view: 'homes' }),
-        ...(window.locationId ? { location_id: window.locationId } : {}) })}`
+      // The apps' own calendars open one home at this address; on the web a home's name opens its calendar settings.
+      const place = { product_id: home.product_id, ...(window.locationId ? { location_id: window.locationId } : {}) }
+      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams(place)}`
+      const to = native ? route + '&month=' + (shown.anchor ?? shown.from).slice(0, 7) : access.manage && !access.operationalOnly ? calendarSettingsLink(slug, place, '/stay').to : undefined
       return {
         home: prices ? home : { ...home, base_price_minor: null, calendar_rules: null }, ...(prices && (status !== 'listed' || !website_published) ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
-        nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(prices ? night : { ...night, price_minor: null }, locale)), to: route + '&month=' + (shown.anchor ?? shown.from).slice(0, 7),
+        nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(prices ? night : { ...night, price_minor: null }, locale)), ...(to ? { to } : {}),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
           to: native ? route : `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,

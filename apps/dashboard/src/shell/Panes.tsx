@@ -56,8 +56,6 @@ class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause
 const COLUMN = { leaf: 576, reading: 768, record: 504 } as const
 /** A panel beside the screen that opened it, as Airbnb's selected nights beside its calendar. */
 const ASIDE = 384
-/** A panel at the foot of the screen that opened it, its cards two columns wide. */
-const FOOT = 268
 /** A compact sheet: its header over cards one column wide. */
 const COMPACT_SHEET = 400
 const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 } as const
@@ -548,14 +546,13 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     const level = levels[index]!
     if (web && lastLeaf && index === end && inline === arrangements.phone.inline) return sheetFrame
     const last = inline.at(-1) === index
-    const foot = levels[index + 1]?.aside === 'foot'
     const below = end - index
     const share = inline === arrangements.phone.inline || last || levels[index + 1]?.aside ? undefined
       : third && below === 2 ? '28%' : third && below === 1 ? '44%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%` as const
-    return { display: inline.includes(index) ? 'flex' : 'none', position: 'relative', borderRightWidth: last || foot ? 0 : 1,
-      // The screen a foot panel covers as a sheet ends just under the sheet's rounded top, which also covers the 64 px bar, so all of it can be scrolled into view.
-      ...foot && inline === arrangements.phone.inline ? { marginBottom: COMPACT_SHEET - 64 - 24 } : {},
-      ...level.aside === 'foot' ? { height: FOOT, borderTopWidth: 1, borderTopColor: ink.border, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } : level.aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } : share ? { flexGrow: 0, flexShrink: 0, flexBasis: share } : { flexGrow: 1, flexShrink: 1, flexBasis: 0 } }
+    return { display: inline.includes(index) ? 'flex' : 'none', position: 'relative', borderRightWidth: last ? 0 : 1,
+      // The screen a compact sheet covers ends just under the sheet's rounded top, which also covers the 64 px bar, so all of it can be scrolled into view.
+      ...sheetHead?.compact_sheet && index === end - 1 && inline === arrangements.phone.inline ? { marginBottom: COMPACT_SHEET - 64 - 24 } : {},
+      ...level.aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } : share ? { flexGrow: 0, flexShrink: 0, flexBasis: share } : { flexGrow: 1, flexShrink: 1, flexBasis: 0 } }
   }
   const frameOf = (index: number): ViewStyle => {
     const styles = Object.values(arrangements).map(arrangement => place(index, arrangement))
@@ -592,7 +589,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     for (const element of under) element.setAttribute('inert', '')
     return () => { for (const element of under) element.removeAttribute('inert') }
   }, [web, dialog, levels, end])
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at('lg', 'column', active?.aside === 'foot' ? 'column' : 'row') }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at('lg', 'column', 'row') }}>
     {levels.map((_, index) => index === sheetLevel ? null : pane(index, false))}
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: at('lg', 'flex', 'none') }}>
       <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />

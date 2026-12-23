@@ -379,13 +379,13 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
       return response.status
     }
     const stored = await readSettings()
-    assert.deepEqual(stored.rows.slice(-8).map(row => [row.id, row.summary]), [
-      ['advance-notice', 'At least 36 hours'], ['preparation-time', '3 nights blocked before and after each reservation'], ['availability-window', '45 days'],
+    assert.deepEqual(stored.rows.slice(-9).map(row => [row.id, row.summary]), [
+      ['advance-notice', 'At least 36 hours'], ['preparation-time', '3 nights before and after'], ['availability-window', '45 days in advance'],
       ['gap-nights', 'Not set'], ['last-minute-window', 'Not set'], ['last-minute-minimum', 'Not set'], ['restricted-check-in-checkout', 'None'],
-      ['connected-calendars', undefined],
+      ['connect-calendars-heading', 'Sync all of your hosting calendars so they automatically stay up to date.'], ['connected-calendars', undefined],
     ])
     const connect = stored.rows.at(-1)!
-    assert.equal(connect.label, 'Connect calendars')
+    assert.equal(connect.label, 'Connect to another website')
     assert.equal(connect.to, calendarSettingsLink('org', { product_id: made.product_id, category: 'availability' }, '/stay/connected-calendars').to)
     const createdToken = await db.prepare('SELECT calendar_export_token FROM product_stay_configs WHERE organization_id = ? AND product_id = ?')
       .bind(ORG, made.product_id).first<string>('calendar_export_token')
@@ -404,13 +404,13 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const body = preparation.fields[0]?.choices?.find(option => option.value === '1')?.body
     assert.deepEqual(body, { turnover_days: 1 })
     assert.equal(await choose(preparation, '1'), 200)
-    assert.equal((await readSettings()).rows.find(row => row.id === 'preparation-time')?.summary, '1 night blocked before and after each reservation')
+    assert.equal((await readSettings()).rows.find(row => row.id === 'preparation-time')?.summary, '1 night before and after')
     const window = await readSettings('/availability-window')
     assert.equal(window.commit?.kind, 'submit_request')
-    const twoYears = window.fields[0]?.choices?.find(option => option.label === '24 months')
+    const twoYears = window.fields[0]?.choices?.find(option => option.label === '24 months in advance')
     assert.deepEqual(twoYears?.body, { max_days_notice: 730 })
     assert.equal(await choose(window, twoYears!.value), 200)
-    assert.equal((await readSettings()).rows.find(row => row.id === 'availability-window')?.summary, '24 months')
+    assert.equal((await readSettings()).rows.find(row => row.id === 'availability-window')?.summary, '24 months in advance')
     assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules,
       { ...legacy, turnover_days: 1, max_days_notice: 730 })
 
@@ -420,7 +420,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).airbnb_listings.length, 1)
     const connectedWindow = (await readSettings('/availability-window')).fields[0]!
     assert.equal(connectedWindow.value, '730')
-    assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '730'), { value: '730', label: '24 months', body: { max_days_notice: 730 } })
+    assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '730'), { value: '730', label: '24 months in advance', body: { max_days_notice: 730 } })
     assert.equal(connectedWindow.choices?.some(choice => choice.value === '0'), false)
     const listingWindow = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'availability/availability-window'), { headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(listingWindow.status, 200, await listingWindow.clone().text())

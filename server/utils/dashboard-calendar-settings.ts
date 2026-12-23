@@ -195,7 +195,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         link_cards: [{ id: 'export', title: text('connected_calendar_export_step'), url: calendarExportUrl(env, calendar_export_token),
           copy_only: true, open_label: text('open_calendar'), copy_label: text('copy_link'), copied_label: text('copied'), copy_error: text('calendar_link_copy_failed') }],
         fields: [
-          { key: 'url', kind: 'url', label: text('other_website_calendar_link'), value: '', trim: true, hint: text('connected_calendar_link_hint'), section_heading: text('connected_calendar_import_step') },
+          { key: 'url', kind: 'url', label: text('other_website_calendar_link'), value: '', trim: true, section_heading: text('connected_calendar_import_step') },
           { key: 'name', kind: 'text', label: text('connected_calendar_name'), value: '', trim: true, max_length: 100 },
         ],
         rows: [
@@ -219,7 +219,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
     const home = plan.read(rows)
     const rules = home.calendar_rules ?? {}
-    const mapped = home.airbnb_listings.length > 0
+    // An availability editor offers what Airbnb takes; the non-refundable option also changes there while the listing is connected.
+    const mapped = field === 'cancellation-additional' ? home.channel?.status === 'connected' && home.airbnb_listings.some(listing => listing.enabled) : home.airbnb_listings.length > 0
     // The listing's availability and cancellation editors, opened here from the home's own row and returning here.
     if (LISTING_LEAVES.test(field)) {
       await assertProductEditorRole(organization)
@@ -287,22 +288,22 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const restrictionsTitle = text('restricted_checkin_and_checkout')
     const restrictionsId = 'restricted-check-in-checkout'
     const restrictedGroups = [
-      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', help: 'restricted_checkin_help', summary: 'no_checkin_on' },
-      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', help: 'restricted_checkout_help', summary: 'no_checkout_on' },
+      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', summary: 'no_checkin_on' },
+      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', summary: 'no_checkout_on' },
     ] as const
     const sunday = new CalendarDate(2024, 1, 7)
     const weekdays = Array.from({ length: 7 }, (_, index) => (index + 7 - getDayOfWeek(sunday, locale)) % 7)
     const weekday = (day: number, width: 'long' | 'short') => formatCalendarDate(addLocalDays(sunday.toString(), day), locale, { weekday: width })
     if (field === restrictionsId && category === 'availability') {
-      const fields = restrictedGroups.map(({ key, label, help }): CatalogField => ({
-        key, label: text(label), section_heading: text(label), hide_label: true, hint: text(help),
+      const fields = restrictedGroups.map(({ key, label }): CatalogField => ({
+        key, label: text(label), section_heading: text(label), hide_label: true,
         kind: 'tags', choice_style: 'chips', optional: true, value: '',
         values: weekdays.filter(day => home[key].includes(day)).map(String),
         choices: weekdays.map(day => ({ value: String(day), label: weekday(day, 'long') })),
         submit: { key, format: 'integer_list' },
       }))
       const document = stayHomeForm(slug, product, access, text)(restrictionsTitle, index.to, fields, {
-        back_to: index.to, allow_unchanged: false, cancel_label: undefined, save_full_width: true,
+        lead: text('restricted_days_help'), back_to: index.to, allow_unchanged: false, cancel_label: undefined, save_full_width: true,
         commit: { kind: 'submit_request', method: 'PUT', return_to: index.to,
           path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(product)}/booking` },
       })
@@ -348,13 +349,15 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         discountCard('trip-length', 'STAYED_AT_LEAST_X_DAYS'),
       ],
       availability: () => [
+        { id: 'availability-heading', label: text('availability'), summary: text('these_settings_apply_to_all_nights_unless_you_customize_them_by_date'), heading: true },
         setting('minimum-nights', true), setting('maximum-nights', true),
         setting('advance-notice'), setting('preparation-time'), setting('availability-window'),
         setting('gap-nights'), setting('last-minute-window'), setting('last-minute-minimum'),
         card(restrictionsId, restrictionsTitle, { summary: restrictedGroups.flatMap(({ key, summary }) => home[key].length
           ? [text(summary, { value_1: new Intl.ListFormat(locale).format(weekdays.filter(day => home[key].includes(day)).map(day => weekday(day, 'short'))) })]
           : []).join(' · ') || text('none') }),
-        card('connected-calendars', text('connect_calendars')),
+        { id: 'connect-calendars-heading', label: text('connect_calendars'), summary: text('sync_all_of_your_hosting_calendars'), heading: true },
+        card('connected-calendars', text('connect_to_another_website')),
       ],
       cancellations: () => stayCancellationRows(slug, home.product_id, locale, home, inCalendar),
     }

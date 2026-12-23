@@ -83,7 +83,7 @@ const mediaMutationOutputSchema = {
 export const MEDIA_TOOLS: McpToolDefinition[] = [
   organizationTool({
       name: 'set_media',
-      description: 'Set or clear (null) one cover, hero, logo or section photo. For galleries use attach_media. Not sent to Airbnb.',
+      description: 'Set or clear (null) one cover, hero, logo or section photo; an article’s cover is its first image block. For galleries use attach_media. Not sent to Airbnb.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {

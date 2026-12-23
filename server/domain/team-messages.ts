@@ -467,7 +467,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
     const readers = new Set([...seated.map(seat => seat.user_id), ...input.leavingUserIds ?? []])
     const recipients = input.alertUserIds.filter(userId => readers.has(userId))
     try {
-      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: alert, recipientUserIds: recipients, criticalEmail: input.criticalEmail })
+      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: alert, recipientUserIds: recipients, leavingUserIds: input.leavingUserIds, criticalEmail: input.criticalEmail })
     } catch (error) {
       // The alert is part of the message: one that could not be told is not kept, so the next post writes and tells it again.
       await executeBatch(db, [{ query: 'DELETE FROM messages WHERE organization_id = ? AND id = ?', params: [input.organizationId, row.id] }],

@@ -464,8 +464,8 @@ test('Today retains the preceding clean on a same-day arrival before and after i
       const result = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
       assert.ok(result.cards.find(card => card.id === `departure:${departure.id}`))
       const card = result.cards.find(card => card.id === `arrival:${arrival.id}`)
-      // The clean is said once: by the strip.
-      assert.deepEqual([card?.line, card?.action.title], ['Turnover home', 'Not cleaned yet'])
+      // The line says how the clean stands; the strip names what the tap opens.
+      assert.deepEqual([card?.line, card?.action.title], ['Turnover home · Not cleaned yet', 'Say hello to your guests'])
     }
   } finally { await runtime.dispose() }
 })

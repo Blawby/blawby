@@ -218,10 +218,8 @@ async function presentToday(
       const phase = start === today(zone) && end > start ? 'before' : stayReadinessPhase(record.starts_at, today(zone), end, now)
       const stored = phase === 'before' ? turnovers.get(record.id)?.before : null
       const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, record.starts_at, now, locale) : null
-      const homeLine = (home: string | null, showReadiness: boolean) => [home, showReadiness ? readiness?.label : null].filter(Boolean).join(' · ') || null
-      const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place, true), bookingMoneyLine].filter(Boolean).join(' · ') } : base
-      // Just before the guests arrive the strip says how the clean stands, and the line only which home.
-      const urgent = readiness?.urgent ? { title: readiness.label, detail: '' } : null
+      const homeLine = (home: string | null) => [home, readiness?.label].filter(Boolean).join(' · ') || null
+      const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place), bookingMoneyLine].filter(Boolean).join(' · ') } : base
       // A stay unnamed by its channel is "a group of 2 from Airbnb"; one added by hand without a name, "a group of 2 you added".
       const who = guest ? group : record.owner === 'channel' ? platformText(locale, 'cms_metadata.today.group_from_channel', { group, channel: STAY_CHANNEL_LABELS[record.channel] }) : platformText(locale, 'cms_metadata.today.group_you_added', { group })
       const Who = who.charAt(0).toUpperCase() + who.slice(1)
@@ -257,9 +255,9 @@ async function presentToday(
           headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: '' } : named })
       } else if (start === day) {
         const firstHome = segments[0]
-        add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place, !urgent),
+        add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place),
           id: `arrival:${record.id}`, noun: 'reservation', order: [0, record.starts_at], when: timed(record.starts_at),
-          headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action: urgent ?? action })
+          headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action })
       } else if (start <= day && day < end && phase === null) {
         const count = calendarDayOffset(day, end)
         add({ ...base, day, draft: null, image_url: currentHome ? picture('product', currentHome.product_id) : image, line: currentHome?.name ?? place,
@@ -449,14 +447,6 @@ async function presentToday(
     const fallen = tasks.filter(task => task.due_at && localDateAt(new Date(task.due_at), zone) <= today(zone))
     const due = (row ? bookingDues(row, row, now) : []).filter(entry => fallen.some(task => task.dedupe_key === `payment:${bookingId}:${entry.key}`))
       .sort((left, right) => left.due_at.localeCompare(right.due_at))
-    // A task whose debt the stored payments no longer show is out of date: its card says so, and the rest of Today stands.
-    if (due.length < fallen.length) {
-      add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, fallen[0]!.due_at!], bookings: [], day: today(zone), when: null, image_url: null, icon: 'i-lucide-credit-card',
-        headline: platformText(locale, 'cms_metadata.today.what_guest_owes_couldn_t_be_read', { guest: guest ?? platformText(locale, legal ? 'cms_metadata.today.this_consultation' : 'cms_metadata.today.this_booking') }), line: row?.product_name ?? work.product_name,
-        action: { title: openBooking, detail: '' },
-        to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
-      continue
-    }
     if (!due.length || !row) continue
     if (!row.currency) throw new Error(`Booking ${bookingId} owes money and has no currency`)
     const oldest = due[0]!

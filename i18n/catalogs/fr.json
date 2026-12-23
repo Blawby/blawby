@@ -5049,7 +5049,6 @@
   "cms_metadata.today.tomorrow": "demain",
   "cms_metadata.today.view_website": "Voir le site web",
   "cms_metadata.today.website_preview": "Aperçu du site web",
-  "cms_metadata.today.what_guest_owes_couldn_t_be_read": "Impossible de lire le montant dû par {guest}",
   "cms_metadata.today.you_have_items": "Vous avez {items}",
   "cms_metadata.workspace.agency": "Agence",
   "cms_metadata.workspace.business": "Entreprise",

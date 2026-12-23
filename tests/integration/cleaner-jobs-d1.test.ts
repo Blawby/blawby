@@ -214,6 +214,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual((await readTeamThread(db, cook, thread.id)).participants.map(person => person.id).sort(), ['admin', 'cook', 'owner'])
     // The cleaner hears the job is no longer theirs.
     assert.equal(await alerted(release!), 1)
+    // It opens their Tasks: the conversation is no longer theirs, to open or to answer.
+    const told = await db.prepare("SELECT email_json FROM guest_thread_deliveries WHERE message_id = ? AND channel = 'email'").bind(release!).first<string>('email_json')
+    assert.match(told!, new RegExp(`/dashboard/[^/"]+/tasks`))
+    assert.doesNotMatch(told!, new RegExp(`/messages/${thread.id}|Reply`))
     const cookThreads = [thread]
     const beforeDone = (await automatic(thread.id)).length
 

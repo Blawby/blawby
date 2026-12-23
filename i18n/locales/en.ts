@@ -2425,7 +2425,6 @@ export default {
       "group_asked_to_change_their_booking": "{group} asked to change their booking",
       "change_proposed_to_group": "Change proposed to {group}",
       "clean_up_after_group": "Clean up after {group}",
-      "what_guest_owes_couldn_t_be_read": "What {guest} owes couldn’t be read",
       "amount_to_collect": "{amount} to collect",
       "paid_through_channel": "Paid through {channel}",
       "paid_of_total_paid": "{paid} of {total} paid",

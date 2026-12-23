@@ -5082,7 +5082,6 @@
   "cms_metadata.today.tomorrow": "พรุ่งนี้",
   "cms_metadata.today.view_website": "ดูเว็บไซต์",
   "cms_metadata.today.website_preview": "ตัวอย่างเว็บไซต์",
-  "cms_metadata.today.what_guest_owes_couldn_t_be_read": "อ่านยอดค้างชำระของ{guest}ไม่ได้",
   "cms_metadata.today.you_have_items": "คุณมี{items}",
   "cms_metadata.workspace.agency": "เอเจนซี",
   "cms_metadata.workspace.business": "ธุรกิจ",

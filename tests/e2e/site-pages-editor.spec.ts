@@ -279,6 +279,7 @@ test('Redirects shows its empty state and lists the 301 made through its form', 
     expect((await posted).status()).toBe(201)
     expect(await read()).toEqual([expect.objectContaining({ from_path: fromPath, to_path: '/pricing', status_code: 301 })])
     await expect(page.getByText(fromPath, { exact: true })).toBeVisible()
+    await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
     await page.getByText(fromPath, { exact: true }).scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath('website-redirects-list-375.png') })
   } finally {

@@ -434,9 +434,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     if (team && row.runs.every(entry => entry.automatic)) return <View key={row.key} style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>{row.runs.map(entry => entry.job
       ? <View key={entry.id} testID="conversation-job-card" style={{ width: '100%', maxWidth: 448, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 6,
         boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>
-        {/* The job's state follows its name in the same words' colour; a job this member can still accept says so with its buttons. */}
+        {/* The job's state follows its name in the same words' colour; a job nobody has accepted has none to say. */}
         <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{[L('cms.job'), entry.job_status === 'done' ? L('cms.done') : entry.job_status === 'cancelled' ? L('cms.cancelled') : entry.job_status === 'skipped' ? L('cms.skipped')
-          : entry.job_confirmation === 'confirmed' ? L('cms.confirmed') : entry.job_confirmation === 'not_confirmed' && !page.job_responses?.[entry.id] ? L('cms.not_confirmed_yet') : ''].filter(Boolean).join(' · ')}</Text>
+          : entry.job_confirmation === 'confirmed' ? L('cms.confirmed') : ''].filter(Boolean).join(' · ')}</Text>
         <Text style={{ ...text, fontWeight: '600', fontSize: 16 }}>{entry.body}</Text>
         <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2', { value_1: n, value_2: entry.photos.length })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} />
         {page.job_responses?.[entry.id] ? <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.accept'), () => void respond(entry.id, 'accept'), closing)}{button(L('cms.can_t_do_it'), () => setDeclining(entry.id), closing)}</View> : null}

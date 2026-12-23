@@ -13,7 +13,6 @@ import {
   listOrganizationProducts,
   productBookingReadiness,
   preparePublicExperiences,
-  reconcileProducts,
   reorderCollections,
   resolveVariantPrice,
   setCollectionProducts,
@@ -379,29 +378,22 @@ test('collections carry grouping and order without copying the product', { timeo
   } finally { await runtime.dispose() }
 })
 
-test('reconcile converges instead of duplicating, and deletion respects the canonical page', { timeout: 120_000 }, async () => {
+test('deletion respects the canonical page', { timeout: 120_000 }, async () => {
   const { runtime, db, env } = await boot()
   try {
-    const rows = [{ product_id: 'src-1', kind: 'dish', name: 'Imported Pad Thai' }, { product_id: 'src-2', kind: 'dish', name: 'Imported Tom Yum' }]
-    await reconcileProducts(db, { organizationId: ORG, products: rows, actor: ACTOR })
-    await reconcileProducts(db, { organizationId: ORG, products: rows, actor: ACTOR })
-    assert.equal(await db.prepare('SELECT count(*) n FROM products').first<number>('n'), 2, 'running the same import twice converges')
-
-    await reconcileProducts(db, { organizationId: ORG, products: [rows[0]!], actor: ACTOR, deactivateMissing: true })
-    assert.equal(await db.prepare("SELECT active FROM products WHERE id = 'src-2'").first<number>('active'), 0,
-      'a product missing from the import is deactivated, not deleted')
-    assert.equal(await db.prepare('SELECT count(*) n FROM products').first<number>('n'), 2)
+    const { id } = await createProduct(db, { organizationId: ORG, actor: ACTOR, product: { kind: 'dish', name: 'Imported Pad Thai' } })
+    await createProduct(db, { organizationId: ORG, actor: ACTOR, product: { kind: 'dish', name: 'Imported Tom Yum' } })
 
     // Removing the offering removes its canonical page in the same operation.
     await db.prepare(`INSERT INTO organization_locales (id, organization_id, locale, is_source, status, created_at, updated_at)
       VALUES ('sl-en', ?, 'en', 1, 'published', ?, ?)`).bind(ORG, NOW, NOW).run()
     await db.prepare(`INSERT INTO content_documents (id, organization_id, kind, row_role, locale, product_id, title, path, sort_order, metadata_json, created_at, updated_at)
-      VALUES ('doc-1', ?, 'page', 'root', 'en', 'src-1', 'One', '/one', 0, '{"page_type":"custom"}', ?, ?)`).bind(ORG, NOW, NOW).run()
+      VALUES ('doc-1', ?, 'page', 'root', 'en', ?, 'One', '/one', 0, '{"page_type":"custom"}', ?, ?)`).bind(ORG, id, NOW, NOW).run()
     await db.prepare("INSERT INTO media_assets (id, organization_id, kind, provider, source) VALUES ('src-1-photo', ?, 'image', 'cloudflare_r2', 'uploaded')").bind(ORG).run()
-    await db.prepare("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id) VALUES ('src-1-card', ?, 'product', 'src-1', 'social_card', 'src-1-photo')").bind(ORG).run()
-    await deleteProduct(db, { organizationId: ORG, productId: 'src-1', env, actorId: ACTOR.actorId })
+    await db.prepare("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id) VALUES ('src-1-card', ?, 'product', ?, 'social_card', 'src-1-photo')").bind(ORG, id).run()
+    await deleteProduct(db, { organizationId: ORG, productId: id, env, actorId: ACTOR.actorId })
     assert.equal(await db.prepare("SELECT count(*) n FROM content_documents WHERE id='doc-1'").first<number>('n'),0)
-    assert.equal(await db.prepare("SELECT count(*) n FROM media_placements WHERE owner_type='product' AND owner_id='src-1'").first<number>('n'), 0, 'its pictures went with it')
+    assert.equal(await db.prepare("SELECT count(*) n FROM media_placements WHERE owner_type='product' AND owner_id=?").bind(id).first<number>('n'), 0, 'its pictures went with it')
     assert.equal(await db.prepare("SELECT count(*) n FROM media_assets WHERE id='src-1-photo'").first<number>('n'), 1, 'the asset stays in the library')
     assert.equal(await db.prepare('SELECT count(*) n FROM products').first<number>('n'), 1)
     assert.equal(await db.prepare('SELECT count(*) n FROM product_variants').first<number>('n'), 1, 'the deleted product took its variants with it')

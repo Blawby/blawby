@@ -116,9 +116,10 @@ function insertListingParticipants(organizationId: string, scope: BatchQuery): B
   return {
     query: `INSERT INTO conversation_participants (conversation_id, organization_id, user_id, role, host_listing_id, created_at)
       SELECT c.id, c.organization_id, m.userId, 'member', grant.listing_id, grant.created_at FROM conversations c
-      JOIN listing_message_members grant ON grant.organization_id = c.organization_id AND grant.listing_id = ${listingOfConversation} AND ${listingLevelSql('grant', 'reply')}
+      JOIN listing_message_members grant ON grant.organization_id = c.organization_id AND grant.listing_id = ${listingOfConversation}
       JOIN member m ON m.organizationId = grant.organization_id AND m.id = grant.member_id
-      WHERE c.organization_id = ? AND ${GUEST_THREAD} AND (${scope.query}) AND m.userId IS NOT c.user_id
+      WHERE c.organization_id = ? AND ${GUEST_THREAD} AND (${scope.query})
+        AND ${listingLevelSql('grant', 'reply', 'm.role')} AND m.userId IS NOT c.user_id
       ON CONFLICT (conversation_id, user_id) DO UPDATE SET role = 'member', host_listing_id = excluded.host_listing_id
       WHERE conversation_participants.role IS NULL`,
     params: [organizationId, ...(scope.params ?? [])],

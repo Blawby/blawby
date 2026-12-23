@@ -202,7 +202,7 @@ automatic captions spell the brand "Blobby", so always replace them.
    same post/container when processing; reconcile an unknown outcome with
    `reconcile_post_publication` and live reads before any retry. Do not create a new post
    just because a call timed out.
-7. **Read back verification:** Read `get_post`, then `list_channel_posts`/`get_channel_post`
+7. **Read back verification:** Read `get_post`, then `list_channel_posts`
    on the selected account and inspect the returned public links. Confirm caption, media,
    and destination. Record article/post IDs, per-channel outcomes, and permalinks in the
    campaign log.

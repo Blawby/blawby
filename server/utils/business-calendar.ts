@@ -30,7 +30,7 @@ import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
-import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
+import { assignedOfferingCondition, BATCH_VIEWER, bookingOperationsScope, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
 import { scheduleSessions, sessionBlocked, slotCalendars, slotReadQueries } from './availability'
 import { prepareEditorCatalog } from './product-management'
 
@@ -115,7 +115,7 @@ function productPlacement(productId: string) {
   ]
 }
 
-type CalendarItem = Pick<AgendaItem, 'id' | 'check_out_date' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name' | 'booking_id' | 'product_kind'> & Partial<Pick<AgendaItem, 'ends_at' | 'stay_moment' | 'party_size'>> & { blocked?: boolean }
+type CalendarItem = Pick<AgendaItem, 'id' | 'check_out_date' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name' | 'booking_id' | 'product_kind'> & Partial<Pick<AgendaItem, 'ends_at' | 'stay_moment' | 'party_size' | 'guest_first_name'>> & { blocked?: boolean }
 
 type DateGrid = NonNullable<CatalogScreenDocument['date_grid']>
 type GridWeek = NonNullable<DateGrid['months'][number]['weeks']>[number]
@@ -278,8 +278,11 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const occupancy = yearDays ? yearDays.read(rows[cursor++]!, Boolean(staff)) : null
   const offeredKinds = payload?.available_kinds ?? occupancy?.available_kinds
   const sessions = product && product.kind !== 'stay' ? offeringSessions(product.id) : null
-  const team = people ? people.read(take(people.queries.length)).members : []
-  const found = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale, organizationId: organization.id }) : null
+  const bookingScope = await bookingOperationsScope(principal)
+  const peopleRows = people ? take(people.queries.length) : []
+  const team = people && bookingScope ? people.read(peopleRows).members : []
+  const searchRows = search ? rows[cursor++] : undefined
+  const found = search && bookingScope ? search.read(searchRows!, { manage: bookingScope === 'manage', slug, locale, organizationId: organization.id }) : null
   const results = view === 'homes' ? null : found
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
   const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
@@ -471,7 +474,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   if (!product && !day && capabilities.modes.some(mode => mode.id === 'availability')) toolbar.push({ id: 'add-booking', icon: 'i-lucide-calendar-plus', symbol: 'calendar.badge.plus',
     label: text('add_value_1', { value_1: resolveBookingPresentation(organization.vertical === 'service' ? 'service' : 'experience', organization.vertical, locale).noun }),
     to: `/dashboard/${encodeURIComponent(slug)}/bookings/new`, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking_new' }) } })
-  if (!product && !day) toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
+  if (bookingScope && !product && !day) toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
     ...calendarSettingsLink(slug, { ...params, view, month, settings_location_id: location?.id }) })
   if (product?.kind === 'stay' && homeView) {
     const access = await stayAccessFor(principal)
@@ -659,7 +662,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const schedule = current && item.check_out_date ? formatCalendarRange(localDateAt(new Date(item.starts_at), item.timezone), item.check_out_date, locale)
       : stay && item.stay_moment ? text(item.stay_moment === 'arrival' ? 'check_in' : 'checkout') : undefined
     // A stay's home is its summary unless the card's title already names it (a viewer who cannot read the guest sees the home as the title).
-    const summary = stay ? item.name === item.title ? undefined : item.name : [item.subtitle, item.location_title].filter(Boolean).join(' · ')
+    const summary = stay ? item.name === item.title ? item.guest_first_name : item.name : [item.subtitle, item.location_title].filter(Boolean).join(' · ')
     const booking = item.booking_id && item.to && (!day || item.to === bookingEditorPath(slug, item.booking_id))
     const facts = [schedule, current ? undefined : time, stay && item.party_size != null ? party(item.party_size) : undefined, state].filter(Boolean).join(' · ')
     // A booking the viewer reads is its client's: their picture or initial, or the person icon where the client gave no name; never the business's

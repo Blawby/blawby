@@ -12,7 +12,7 @@ import { isMcpRenderResponse } from '../../server/utils/mcp-render.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createPost, deletePost, getPost, listPublicSocialPosts, updatePost } from '../../server/utils/post-management.ts'
 import { connectedSocialTarget, getSocialConnections, publishPost, reconcilePostPublication, type PublishTarget } from '../../server/utils/social-publication.ts'
-import { listChannelPosts, getChannelPost, deleteChannelPost } from '../../server/utils/social-channel-posts.ts'
+import { listChannelPosts, deleteChannelPost } from '../../server/utils/social-channel-posts.ts'
 import { remainingMetaSubjectData } from '../../server/utils/integration-release.ts'
 import { deleteIntegration, readIntegration, storeIntegration } from '../../server/utils/organization-integrations.ts'
 import { verifyMetaSignedRequest, configuredMetaApps } from '../../server/utils/meta-graph.ts'
@@ -643,12 +643,12 @@ test('channel inventory and deletion stay separate from authored website content
     const instagramTarget = { channel: 'instagram' as const, target_id: IG, connection_revision: 'ig-rev-org-a' }
     const instagramInventory = await listChannelPosts(env, 'org-a', instagramTarget, { after: null, limit: 25 })
     assert.deepEqual(instagramInventory.posts.map(post => post.provider_post_id), ['native-instagram'])
-    assert.equal((await getChannelPost(env, 'org-a', instagramTarget, 'native-instagram')).body, 'Only on Instagram')
+    assert.equal(instagramInventory.posts[0]?.body, 'Only on Instagram')
     meta.igFeed.push({ ...meta.igFeed[0], id: 'wrong-account', username: 'someone-else' })
-    await assert.rejects(getChannelPost(env, 'org-a', instagramTarget, 'wrong-account'), /does not belong/)
+    await assert.rejects(listChannelPosts(env, 'org-a', instagramTarget, { after: null, limit: 25 }), /does not belong/)
     assert.equal(meta.sent(request => request.host === 'cdninstagram.com').length, 0)
     assert.deepEqual((await listPublicSocialPosts(env, db, 'org-a', { locale: 'en', window: { limit: 100, offset: 0 }, resource: 'posts' })).posts.map(post => post.id), before.posts.map(post => post.id))
-    await assert.rejects(getChannelPost(env, 'org-a', { ...channelTarget, connection_revision: 'old' }, externalId), /connection changed/)
+    await assert.rejects(listChannelPosts(env, 'org-a', { ...channelTarget, connection_revision: 'old' }, { after: null, limit: 25 }), /connection changed/)
     await assert.rejects(deleteChannelPost(env, 'org-a', channelTarget, 'another-page_native', 'owner'), /selected Page/)
     await assert.rejects(deleteChannelPost(env, 'org-a', { channel: 'instagram', target_id: IG, connection_revision: 'ig-rev-org-a' }, 'ig-native', 'owner'), /Facebook Login/)
     const deleted = await deleteChannelPost(env, 'org-a', channelTarget, externalId, 'owner')

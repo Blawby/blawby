@@ -2928,17 +2928,22 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.deepEqual(parts(grid.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
     // A cleaner reads the stay's part at each home they clean, whether or not it is the home the guest is at now, and none at another.
     await db.prepare("UPDATE member SET role = 'cleaner' WHERE organizationId = ? AND userId = ?").bind(ORG, OUTSIDER).run()
-    const cleans = async (...homes: string[]) => {
+    const cleans = async (homes: string[], dates = window) => {
       await db.prepare('DELETE FROM listing_message_members WHERE organization_id = ?').bind(ORG).run()
       for (const listing of homes) await db.prepare(`INSERT INTO listing_message_members (organization_id, listing_id, member_id, access)
         SELECT organizationId, ?, id, 'tasks' FROM member WHERE organizationId = ? AND userId = ?`).bind(listing, ORG, OUTSIDER).run()
-      const pages = await Promise.all([{ page: { size: 10 } }, {}].map(page => calendarPage(db, { ...window, productId: null, ...page }, OUTSIDER)))
-      return pages.map(({ drawn }) => parts(drawn))
+      const pages = await Promise.all([{ page: { size: 10 } }, {}].map(page => calendarPage(db, { ...dates, productId: null, ...page }, OUTSIDER)))
+      return pages.map(({ drawn, stays }) => [parts(drawn), stays.some(item => item.booking_id === stay.id)])
     }
-    assert.deepEqual(await cleans(cabin.id), [[expected[0]], [expected[0]]])
-    assert.deepEqual(await cleans(lake.id), [[expected[1]], [expected[1]]])
-    assert.deepEqual(await cleans(cabin.id, lake.id), [expected, expected])
-    assert.deepEqual(await cleans(pond.id), [[], []])
+    const both = <T>(read: T) => [read, read]
+    assert.deepEqual(await cleans([cabin.id]), both([[expected[0]], false]))
+    assert.deepEqual(await cleans([lake.id]), both([[expected[1]], true]))
+    assert.deepEqual(await cleans([cabin.id, lake.id]), both([expected, true]))
+    assert.deepEqual(await cleans([pond.id]), both([[], false]))
+    // On dates before the move the lake did not hold the stay, though it is the stay's home now.
+    const before = { from: '2027-02-26', to: '2027-03-02' }
+    assert.deepEqual(await cleans([lake.id], before), both([[], false]))
+    assert.deepEqual(parts((await readHomeCalendar(db, manager, { productId: lake.id, ...before })).stays), [])
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.
     assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
     // Today, the stay is one card: the guest moves from the cabin to the lake.

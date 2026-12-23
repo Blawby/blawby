@@ -2141,11 +2141,12 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       })
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
-      const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
-        record => shown.has(record.product_id)).map(({ name: _name, ...stay }) => stay)
       const segments = calendarStaySegments(records, manage, { from: addLocalDays(input.from, -1), to: input.to }, productId => shown.has(productId))
       // What a calendar draws: each stay at its home, and a stay moved partway through as its part at each home it was at.
       const moved = new Set(segments.map(part => part.booking_id))
+      // A moved stay with no part at these homes on these dates is not on them: the home it is at now did not hold it then.
+      const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
+        record => shown.has(record.product_id) && (moved.has(record.id) || !staySegmentsFrom(record.segments_json))).map(({ name: _name, ...stay }) => stay)
       const drawn: Array<StayCalendarStay | StayCalendarSegment> = [...stays.filter(stay => !moved.has(stay.booking_id)), ...segments]
         .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
       const homeCount = input.page ? Number((rows.at(-1)!.results[0] as { home_count: number }).home_count) : listed.length

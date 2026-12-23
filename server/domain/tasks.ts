@@ -416,8 +416,8 @@ export function guestContactTaskQueries(stay: BookedRecord, input: { message: st
   const deadline = stayDeliveryDeadline(stay)
   if (reachable || message === null || deadline <= now) return [{
     query: `UPDATE tasks SET status = ?, closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
-      WHERE organization_id = ? AND dedupe_key = ? AND (status = 'open' OR status = 'skipped' AND ?)`,
-    params: [reachable ? 'done' : 'cancelled', now, now, stay.organization_id, guestContactKey(stay.id), Number(reachable)],
+      WHERE organization_id = ? AND dedupe_key = ? AND status = 'open'`,
+    params: [reachable ? 'done' : 'cancelled', now, now, stay.organization_id, guestContactKey(stay.id)],
   }]
   return [{
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, title, timezone, status, dedupe_key, version, created_at, updated_at)
@@ -1911,8 +1911,8 @@ export async function acceptTask(db: DbClient, viewer: TaskViewer, taskId: strin
   if (body.version !== current.version) fail(409, 'TASK_VERSION_CONFLICT', 'This task changed since you opened it; reload it and try again', 'version')
   if (current.status !== 'open') fail(409, 'TASK_CLOSED', `This task is already ${current.status}`, 'status')
   if (current.claim_role !== null && current.accepted_member_id === null) return claimTask(db, viewer, taskId, body.version)
-  if (current.assigned_member_id !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to accept', 'task_id')
   if (current.accepted_member_id === viewer.memberId) return getTask(db, viewer, taskId)
+  if (!present(current, viewer, await loadContext(db, viewer, [current]), new Date()).can.accept) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to accept', 'task_id')
   const now = new Date().toISOString()
   const entry = await jobEntryQueries(db, viewer, current, `${await memberFirstName(db, viewer)} accepted this clean.`, { task_response: 'accepted' }, now)
   await executeBatch(db, [{
@@ -1939,8 +1939,8 @@ export async function declineTask(db: DbClient, viewer: TaskViewer, taskId: stri
   if (current.kind !== 'turnover') fail(422, 'TASK_NOT_ACCEPTABLE', 'Only a clean is handed on', 'task_id')
   if (body.version !== current.version) fail(409, 'TASK_VERSION_CONFLICT', 'This task changed since you opened it; reload it and try again', 'version')
   if (current.status !== 'open') fail(409, 'TASK_CLOSED', `This task is already ${current.status}`, 'status')
-  if (current.assigned_member_id !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to hand on', 'task_id')
   if (current.claim_role !== null && current.accepted_member_id === null) fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This clean is already offered', 'task_id')
+  if (!present(current, viewer, await loadContext(db, viewer, [current]), new Date()).can.decline) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to hand on', 'task_id')
   const reason = text(body.reason, 'reason', DECLINE_REASON_MAX)
   const organizationId = viewer.principal.organizationId
   const [cleanerRows, hostRows] = (await executeBatch(db, [
@@ -1959,7 +1959,6 @@ export async function declineTask(db: DbClient, viewer: TaskViewer, taskId: stri
   const at = cleaners.findIndex(cleaner => cleaner.member_id === viewer.memberId)
   const offered = Boolean(host.offer && cleaners.some(cleaner => cleaner.member_id !== viewer.memberId && !cleaner.declined))
   const next = host.offer ? host : cleaners[at + 1] ?? host
-  if (!offered && next.member_id === viewer.memberId) fail(409, 'NO_ONE_TO_HAND_ON', 'You are the last person this clean can go to: assign it to someone', 'task_id')
   const now = new Date().toISOString()
   const who = await memberFirstName(db, viewer)
   // Who has it now is the job's next notice in the same conversation.

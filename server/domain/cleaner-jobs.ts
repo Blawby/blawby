@@ -1,16 +1,17 @@
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
-import { jobThreadParticipantsKey, postAutomaticTeamMessage, reseatAutomaticThread } from '~/server/domain/team-messages'
+import { jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
 import { isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { notifyTaskStarting } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
 /*
   A person's jobs live in team conversations. Each job given to a member is
   posted into the stay's conversation with that person and every owner and admin, the same conversation the app's "Message host" opens.
-  A stay's job keeps that one conversation when someone else is given it; a repair goes to its place's conversation with them.
+  A stay's job keeps that one conversation when someone else is given it: they join it and whoever had the job leaves; a repair goes to its place's conversation with them.
   Reminders follow in it: the evening before, the morning of, and a warning to
   the hosts when the home is not done two hours before the guests arrive. A
   move or a cancellation is told there at once. Every post has its own key, so
@@ -160,7 +161,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   }
   const hostUsers = members.filter(member => isOrganizationWideRole(member.role)).map(member => member.userId)
   // The person whose change to the stay or job this event records already knows it: every notice it posts is read for them and alerts only the others.
-  const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; criticalEmail?: boolean; memberId?: string }) => {
+  const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; criticalEmail?: boolean; memberId?: string; seating?: BatchQuery[]; leavingUserIds?: readonly string[] }) => {
     const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds.filter(userId => userId !== actorUserId),
       senderName: organization.name, threadId, ...delivery, readByUserIds: actorUserId ? [actorUserId] : [], guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, result.messageId))
@@ -206,13 +207,17 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       if (view && view.version !== task.version) throw new Error(`Task ${task.id} changed while its job was being posted`)
       const about = subject?.unit === 'nights' || subject?.unit === 'location' ? 'at' : 'with'
       const targetKey = roster && subject ? await jobThreadParticipantsKey(subject, roster.seats) : null
+      let seating: BatchQuery[] = []
+      let leaving: string[] = []
       let heldIn = elsewhere.find(([, thread]) => thread.subject_id === subject?.id && thread.participants_key === targetKey)?.[0] ?? null
       if (task.status === 'open' && roster && subject && heldIn === null) {
         const kept = elsewhere.find(([threadId]) => subject.unit !== 'location' || holder(threadId) === task.assigned_member_id)
         if (kept) {
-          const { threadId } = await reseatAutomaticThread(db, { organizationId, threadId: kept[0], seatMemberIds: roster.seats, participantsKey: targetKey! })
-          threads.set(threadId, { subject_id: subject.id, participants_key: targetKey! })
-          heldIn = threadId
+          const seated = await jobSeating(db, { organizationId, threadId: kept[0], seatMemberIds: roster.seats, participantsKey: targetKey! })
+          threads.set(seated.threadId, { subject_id: subject.id, participants_key: targetKey! })
+          heldIn = seated.threadId
+          seating = seated.queries
+          leaving = seating.length ? (seatUsers.get(heldIn) ?? []).filter(userId => !members.some(member => member.userId === userId && roster.seats.includes(member.id))) : []
         }
       }
       for (const [threadId, thread] of elsewhere) {
@@ -229,9 +234,14 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         const label = { open: view?.confirmation?.state === 'offered' ? 'Offered to the home’s cleaners' : `${members.find(member => member.id === task.assigned_member_id)?.name.trim().split(/\s+/)[0]} has this job now`,
           done: 'Completed', skipped: 'Skipped', cancelled: 'Cancelled' }[task.status]
         const body = `${label}: ${details}.`
-        await post(task, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body,
-          members.filter(member => member.id === held && !hostUsers.includes(member.userId)).map(member => member.userId), threadId)
+        const former = members.filter(member => member.id === held && !hostUsers.includes(member.userId)).map(member => member.userId)
+        // The notice of a handover and the seats it changes are one write.
+        await post(task, { id: thread.subject_id, unit: subject?.unit ?? 'slot' }, [], endKey, body, former, threadId,
+          threadId === heldIn ? { seating, leavingUserIds: former } : undefined)
+        if (threadId === heldIn) seating = []
       }
+      if (seating.length) await executeBatch(db, seating, { operation: 'Bring a job conversation up to today’s roster' })
+      for (const userId of leaving) await publishDashboardInvalidation(env, { event_id: crypto.randomUUID(), type: 'CONVERSATION_LEAVE', organization_id: organizationId, conversation_id: heldIn!, user_id: userId, occurred_at: stamp })
       if (task.status !== 'open' || !view || !task.assigned_member_id) {
         await executeBatch(db, plannedSendQueries(task, plan, stamp), { operation: 'Cancel job reminders' })
         continue

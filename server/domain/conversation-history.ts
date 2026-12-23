@@ -290,8 +290,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
               ORDER BY m.sequence DESC LIMIT 1) END
         ) END` : 'NULL'} AS reservation,
         -- The newest scheduled messages here that failed before reaching the thread, one more than shown so the rest link to the outbox: a manager's automatic ones, and the viewer's own send-later replies.
-        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'template_id', f.template_id, 'at', f.at, 'booking', json(f.booking)))
-          FROM (SELECT m.id, m.template_title, m.body, m.template_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
+        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'author_user_id', f.author_user_id, 'at', f.at, 'booking', json(f.booking)))
+          FROM (SELECT m.id, m.template_title, m.body, m.author_user_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
               LEFT JOIN bookings fb ON fb.organization_id = m.organization_id AND fb.id = m.booking_id ${guestMessageBookingJoinsSql('fb')}
             WHERE m.organization_id = c.organization_id AND m.status = 'failed' AND m.message_id IS NULL AND m.task_id IS NULL
               AND (m.conversation_id = c.id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND m.booking_id = c.booking_id))
@@ -365,7 +365,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       membership && conversation.booking_id ? bookingOperationsScope(membership) : null,
       membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
     ])
-    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; template_id: string | null; at: string; booking: GuestMessageBooking | null }[]
+    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; author_user_id: string | null; at: string; booking: GuestMessageBooking | null }[]
     const sourceLocale = () => sourceLocaleFromRows(conversation.organization_id, JSON.parse(context.source_locales!) as unknown[]).locale
     // Read newest first so the limit keeps the latest; the thread places them oldest first.
     const failedSends = failedRows.slice(0, FAILED_SENDS_SHOWN).reverse().map(row => {

@@ -165,8 +165,8 @@ export function previewGuestMessage(body: string, booking: Omit<GuestMessageBook
  * otherwise an automatic message filled from its booking (guestMessageBookingJsonSql) as the send fills it, and a reply as written.
  * Null when there is no text to show.
  */
-export function scheduledGuestMessageText(message: { body: string; template_id: string | null; status: string; booking: GuestMessageBooking | null; sent_body: string | null }, sourceLocale: string): string | null {
+export function scheduledGuestMessageText(message: { body: string; author_user_id: string | null; status: string; booking: GuestMessageBooking | null; sent_body: string | null }, sourceLocale: string): string | null {
   if (message.status === 'sent') return message.sent_body
-  if (message.template_id === null || !hasGuestMessageVariables(message.body)) return message.body
+  if (message.author_user_id !== null || !hasGuestMessageVariables(message.body)) return message.body
   return message.booking === null ? null : previewGuestMessage(message.body, message.booking, sourceLocale)
 }

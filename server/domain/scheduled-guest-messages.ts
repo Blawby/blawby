@@ -63,7 +63,10 @@ async function guestReach(db: DbClient, source: BookedRecord): Promise<Reach> {
   const guest = await getGuestRequest(db, source.conversation_id, source.organization_id)
   if (!guest) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The booking’s conversation is missing; its messages could not be planned', 'source')
   if ((await guestReplyDestination(db, guest)).channel === null) return 'none'
-  return await queryFirst(db, "SELECT 1 FROM tasks WHERE organization_id = ? AND dedupe_key = ? AND status IN ('open', 'skipped')", [source.organization_id, guestContactKey(source.id)]) ? 'gained' : 'has'
+  // A dismissed task stays dismissed, so it says so only until the first message is planned after it.
+  return await queryFirst(db, `SELECT 1 FROM tasks t WHERE t.organization_id = ? AND t.dedupe_key = ? AND (t.status = 'open' OR t.status = 'skipped' AND NOT EXISTS (
+    SELECT 1 FROM scheduled_guest_messages m WHERE m.organization_id = t.organization_id AND m.booking_id = t.subject_id AND m.created_at >= t.closed_at))`,
+  [source.organization_id, guestContactKey(source.id)]) ? 'gained' : 'has'
 }
 
 /** Only pending plans change. A completed or attempted send can never be recreated. */
@@ -479,7 +482,8 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
       await finishSend(db, env, sending, { status: 'skipped', reason: 'Rent reminder is no longer needed', error_code: null, error_field: null, message_id: null, sent_at: null })
       return 'not_due'
     }
-    if (sending.template_id !== null && hasGuestMessageVariables(body)) {
+    // What the body contains decides, not its template, which may have been deleted since; a member's own reply is sent as they wrote it.
+    if (sending.author_user_id === null && hasGuestMessageVariables(body)) {
       const context = await readGuestMessageBooking(db, sending.organization_id, { query: 'br.id = ?', params: [sending.booking_id] })
       if (!context) throw new Error('This automatic message has no booking conversation')
       body = renderGuestMessage(body, context.booking, context.locale)

@@ -7,7 +7,8 @@ import { photoUpload } from '~/server/utils/media-mime'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
-import { addressSearch, sharedLocationLine } from '~/server/utils/locations-screen'
+import { addressSearch } from '~/server/utils/address-fields'
+import { sharedLocationLine } from '~/server/utils/locations-screen'
 import { AIRBNB_DISCOUNT_WINDOWS, prepareStayHomeCore, prepareStayHomeCores, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
@@ -136,7 +137,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
   switch (screen) {
     case 'location/pin': {
       const saved = mapPin(home)
-      return form(t('saved_location_pin'), `${base}/location`, [...saved ? [] : [addressSearch(t, { pin: 'address_pin' })], { key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved ? JSON.stringify(saved) : '', pin: { target: '', interactive: true, style_url: MAP_STYLE,
+      return form(t('saved_location_pin'), `${base}/location`, [...saved ? [] : [addressSearch(locale, { pin: 'address_pin' })], { key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved ? JSON.stringify(saved) : '', pin: { target: '', interactive: true, style_url: MAP_STYLE,
         town: { city: home.address?.city ?? '', region: home.address?.state ?? '', country: home.address?.country ?? '' },
         center_key: 'address_pin', confirm_label: t('stay_confirm_pin'),
         move_label: t('map_move_it_to_place_the_pin'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town') } }], { allow_unchanged: false, require_valid_save: true })

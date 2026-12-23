@@ -726,6 +726,45 @@ export async function updateLocation(
   return { status: 200, data: { success: true, location } };
 }
 
+/**
+ * A location nothing uses any more, so it goes with the last home at it: not the business's first location, linked to Google or a pickup point, and used by
+ * no offering, collection, delivery zone, page, question or review but those of removed homes. `leaving` is a home about to be removed.
+ */
+export function unusedLocationSql(l: string, leaving = 'NULL') {
+  const usedBy = (table: string) => `EXISTS (SELECT 1 FROM ${table} used WHERE used.location_id = ${l}.id AND (used.product_id IS NULL
+    OR EXISTS (SELECT 1 FROM products live WHERE live.id = used.product_id AND live.removed_at IS NULL AND live.id IS NOT ${leaving})))`
+  return `(${l}.slug <> 'main' AND ${l}.google_place_id IS NULL AND ${l}.pickup_enabled = 0
+    AND NOT ${['product_locations', 'product_sessions', 'content_documents', 'reviews'].map(usedBy).join(' AND NOT ')}
+    AND NOT EXISTS (SELECT 1 FROM collections used WHERE used.organization_id = ${l}.organization_id AND used.location_id = ${l}.id)
+    AND NOT EXISTS (SELECT 1 FROM shipping_zones used WHERE used.organization_id = ${l}.organization_id AND used.location_id = ${l}.id))`
+}
+
+/** What happened at the location itself: guests' conversations and orders, and its own jobs, which would all go with it. */
+const locationHistorySql = (l: string) => `(EXISTS (SELECT 1 FROM conversations past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id)
+  OR EXISTS (SELECT 1 FROM tasks past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id AND past.product_id IS NULL)
+  OR EXISTS (SELECT 1 FROM orders past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id))`
+
+/** Counts the location that goes with this home and has a history of its own: the home is then kept with it. */
+export const homeLocationHistoryQuery = (organizationId: string, productId: string): BatchQuery => ({
+  query: `SELECT count(*) AS n FROM product_stay_configs c JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
+    WHERE c.organization_id = ? AND c.product_id = ? AND ${unusedLocationSql('l', 'c.product_id')} AND ${locationHistorySql('l')}`,
+  params: [organizationId, productId],
+})
+
+/** After a home's removal in the same batch: its location, where nothing uses it now, is deleted, or turned off when a removed home or its history is still read there. */
+export async function unusedLocationRemovalQueries(organizationId: string, locationId: string): Promise<BatchQuery[]> {
+  const params = [organizationId, locationId]
+  const unused = `SELECT l.id FROM business_locations l WHERE l.organization_id = ? AND l.id = ? AND ${unusedLocationSql('l')}`
+  const deleted = `${unused} AND NOT ${locationHistorySql('l')} AND NOT EXISTS (SELECT 1 FROM product_locations kept WHERE kept.location_id = l.id)`
+  return [
+    ...(await loadLocalization()).resourceLocalizationDeletionQueries('business_location', { query: deleted, params }),
+    { query: `DELETE FROM media_placements WHERE owner_type = 'review' AND owner_id IN (SELECT id FROM reviews WHERE location_id IN (${deleted}))`, params },
+    { query: `DELETE FROM media_placements WHERE owner_type = 'business_location' AND owner_id IN (${deleted})`, params },
+    { query: `DELETE FROM business_locations WHERE id IN (${deleted})`, params },
+    { query: `UPDATE business_locations SET status = 'inactive', updated_at = ? WHERE id IN (${unused})`, params: [new Date().toISOString(), ...params] },
+  ]
+}
+
 export async function deleteLocation(
   env: SetupEnv,
   db: D1Database,

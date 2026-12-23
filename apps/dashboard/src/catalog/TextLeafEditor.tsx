@@ -20,9 +20,10 @@ export function TextLeafEditor({ field, value, change, disabled, problem, ink, p
 }) {
   const multiline = field.kind === 'textarea'
   // A title is one stored line shown whole, so it is a box of lines that wraps: TextField grows and shrinks it a line at a time as the words wrap,
-  // and Return ends the edit instead of breaking the line. Text is unframed and grows with its words, as Airbnb's; a name not given yet is outlined, so it
-  // is seen before it is tapped.
-  const plain = multiline || field.canvas === 'heading' || Boolean(field.value)
+  // and Return ends the edit instead of breaking the line. Text is unframed and grows with its words, as Airbnb's; a name not given yet shows its
+  // placeholder, underlined while it is typed in, or is outlined without one, so it is seen before it is tapped.
+  const unnamed = !multiline && field.canvas !== 'heading' && !field.value
+  const plain = !unnamed || Boolean(field.placeholder)
   const type = field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, fontWeight: '600' as const } : { fontSize: multiline ? 16 : 26, lineHeight: multiline ? 24 : 36, fontWeight: multiline ? '400' as const : '500' as const }
   const count = field.text_editor?.counted ? textCount(field, value) : undefined
   const label = field.accessible_label ?? field.label
@@ -33,6 +34,6 @@ export function TextLeafEditor({ field, value, change, disabled, problem, ink, p
     <TextField ink={ink} accessibilityLabel={label} accessibilityHint={field.hint} aria-required={!field.optional}
       value={value} editable={!disabled} multiline rows={multiline ? 5 : 1} submitBehavior={multiline ? 'newline' : 'blurAndSubmit'} placeholder={field.placeholder}
       onChangeText={next => change(multiline ? next : next.replace(/[\r\n]+/g, ' '))} problem={problem} frame={plain ? 'plain' : undefined}
-      style={{ paddingHorizontal: plain ? 0 : 12, paddingVertical: 8, minHeight: multiline ? 160 : 52, ...(plain && !problem && { borderBottomWidth: 0 }), ...type }} />
+      style={{ paddingHorizontal: plain ? 0 : 12, paddingVertical: 8, minHeight: multiline ? 160 : 52, ...(plain && !unnamed && !problem && { borderBottomWidth: 0 }), ...type }} />
   </View>
 }

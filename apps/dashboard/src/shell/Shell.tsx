@@ -332,9 +332,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   </View>
 
   // One bar for every width: the page's CSS sets it under the panes below the tablet width on the web; the apps draw it where their width has it.
-  // Before its workspace is described the bar is its frame alone.
+  // Before its workspace is described the bar is its frame alone; website setup and choosing a business have none to describe, so no bar.
   const nav = workspace ? <ShellNav workspace={workspace} tabs={tabs} active={active} unread={unread} todayWork={todayWork} ink={ink} account={account} origin={host.apiBaseUrl} go={go} intent={intent} />
-    : <View testID="dashboard-nav" style={{ height: 72, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }} />
+    : levels.some(level => level.org === null && level.tabs === false) ? null : <View testID="dashboard-nav" style={{ height: 72, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }} />
   const navFirst = web || at('md', !tabs.length, true)
 
   return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent || Boolean(covered)}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>

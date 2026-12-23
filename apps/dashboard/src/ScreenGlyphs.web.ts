@@ -17,6 +17,7 @@ import ImagePlusIcon from 'lucide-react/dist/esm/icons/image-plus.js'
 import ImagesIcon from 'lucide-react/dist/esm/icons/images.js'
 import ListIcon from 'lucide-react/dist/esm/icons/list.js'
 import MapPinIcon from 'lucide-react/dist/esm/icons/map-pin.js'
+import NavigationIcon from 'lucide-react/dist/esm/icons/navigation.js'
 import PlayIcon from 'lucide-react/dist/esm/icons/play.js'
 import SettingsIcon from 'lucide-react/dist/esm/icons/settings.js'
 import SlidersHorizontalIcon from 'lucide-react/dist/esm/icons/sliders-horizontal.js'
@@ -39,6 +40,7 @@ export const ImagePlus = tinted(() => ImagePlusIcon)
 export const Images = tinted(() => ImagesIcon)
 export const List = tinted(() => ListIcon)
 export const MapPin = tinted(() => MapPinIcon)
+export const Navigation = tinted(() => NavigationIcon)
 export const Play = tinted(() => PlayIcon)
 export const Settings = tinted(() => SettingsIcon)
 export const SlidersHorizontal = tinted(() => SlidersHorizontalIcon)

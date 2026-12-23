@@ -1651,7 +1651,7 @@ async function handEnteredLease(t: TestContext) {
   ])
   await writeExistingPaymentTasks(db, ORG, { write: true })
   const connectStripe = () => db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,fee_mode,stripe_refreshed_at,created_at,updated_at) VALUES('ask-account',?,'acct_seller',0,'US','ready','active','standard',?,?,?)").bind(ORG, NOW, NOW, NOW).run()
-  type Invoice = { id: string; status: string; amount: number; fee: number; collection_method: string; auto_advance: boolean; at: number | null; metadata: Record<string, string>; processing?: boolean }
+  type Invoice = { id: string; status: string; amount: number; fee: number; collection_method: string; auto_advance: boolean; at: number | null; metadata: Record<string, string>; processing?: boolean; paid_before_void?: boolean }
   const invoices = new Map<string, Invoice>()
   const refusal = { message: '' }
   const sessions = new Map<string, { id: string; status: string; metadata: Record<string, string> }>()
@@ -1695,6 +1695,10 @@ async function handEnteredLease(t: TestContext) {
    }
    const invoice = invoices.get(id)!
    if (action === 'finalize') invoice.status = 'open'
+   if (action === 'void' && invoice.paid_before_void) {
+    invoice.status = 'paid'
+    return Response.json({ error: { type: 'invalid_request_error', message: 'You can only void open invoices.' } }, { status: 400 })
+   }
    if (action === 'void') invoice.status = 'void'
    if (init?.method === 'DELETE') invoice.status = 'deleted'
    if (body.has('auto_advance')) invoice.auto_advance = body.get('auto_advance') === 'true'
@@ -1831,8 +1835,8 @@ test('a month of a stay has one open way to pay it at a time', { timeout: 120_00
  } finally { await runtime.dispose() }
 })
 
-test('a request that cannot be saved leaves the guest the links they have, and is sent when asked again', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, access, owed, messages } = await handEnteredLease(t)
+test('a request that is refused changes nothing the guest has, and one the database refused is sent when asked again', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, pay, access, owed, months, messages } = await handEnteredLease(t)
  try {
   await connectStripe()
   const ask = (idempotency_key: string, amount_minor?: number) => requestStayMoney(db, env, access, bookingId, { idempotency_key, amount_minor })
@@ -1846,10 +1850,10 @@ test('a request that cannot be saved leaves the guest the links they have, and i
   assert.equal(await db.prepare('SELECT count(*) AS n FROM payments WHERE subject_id=? AND captured_amount=0').bind(bookingId).first('n'), 2)
   invoices.get('in_2')!.processing = false
 
-  // The database refuses the message: the new invoice is closed, not the ones the guest has.
+  // The database refuses the message: the new invoice is closed and nothing is recorded as requested.
   await db.prepare("CREATE TRIGGER refuse_message BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END").run()
   await assert.rejects(ask('again', 200000))
-  assert.deepEqual(statuses(), ['open', 'open', 'void'])
+  assert.deepEqual(statuses(), ['void', 'void', 'void'])
   assert.deepEqual(await owed(), [{ owed: 300000, requested: null }])
   await db.prepare('DROP TRIGGER refuse_message').run()
   await ask('again', 200000)
@@ -1869,6 +1873,17 @@ test('a request that cannot be saved leaves the guest the links they have, and i
     VALUES(?,?,'ask-home',?,'Rent reminder',1,'Rent reminder',?,'UTC','pending',?,?)`).bind(reminder, ORG, bookingId, `${day(-1).slice(0, 8)}04T10:00:00.000Z`, NOW, NOW).run()
   assert.equal((await sendDueOutbox(db, env, ORG, new Date().toISOString())).failed, 1)
   assert.deepEqual(await db.prepare('SELECT status, error_code, error_field FROM scheduled_guest_messages WHERE id=?').bind(reminder).first(), { status: 'failed', error_code: 'SCHEDULED_MESSAGE_DELIVERY_FAILED', error_field: 'invoice' })
+
+  // The guest pays the open request as another is about to replace it: the new one is closed, nothing is written, and the payment is recorded.
+  await ask('third', 150000)
+  invoices.get('in_5')!.paid_before_void = true
+  const rows = () => db.prepare('SELECT * FROM payments WHERE subject_id=? ORDER BY id').bind(bookingId).all().then(read => read.results)
+  const [before, said] = [await rows(), await messages()]
+  await assert.rejects(ask('fourth', 200000), /The guest has just paid: Rent for .+, Rent for .+\. No new request was sent\./)
+  assert.deepEqual(statuses().slice(4), ['paid', 'void'])
+  assert.deepEqual([await rows(), await messages()], [before, said])
+  await pay('in_5')
+  assert.deepEqual(await months(), [100000, 50000, 0, 0, 0])
  } finally { await runtime.dispose() }
 })
 

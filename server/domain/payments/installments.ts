@@ -11,7 +11,7 @@ import { isChannelManagedStay } from '~/shared/bookings'
 import { captureBalanceJson, paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { quotePaymentsBillingFx } from './fx'
 import type { Payment } from './index'
-import { MONEY_REQUEST_MESSAGE, moneyWithRequest, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, requestableMoney, stayDues, stayMoney, stayMoneyTaskQueries, ledgerStay, type StayMoneyFacts } from '~/server/domain/unpaid'
+import { MONEY_REQUEST_MESSAGE, moneyWithRequest, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, requestableMoney, stayDues, stayMoney, stayMoneyTaskQueries, ledgerStay, type StayMoneyFacts } from '~/server/domain/unpaid'
 import { rentState, rentBooking, rentSettings, rentSettingQuery, rentReviewKey, writeRentSetting, type RentBooking, type RentSettings } from '~/server/domain/rent-settings'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply } from '~/server/domain/guest-threads/operations'
@@ -44,7 +44,7 @@ export const openStayRentInvoiceSql = (booking: string) => `EXISTS (SELECT 1 FRO
 
 type AuthorizedRent = { sessionId: string; customer: string; paymentMethod: string; stripeAccount: string; maxMinor: number; expectedMinor: number; expectedDate: string }
 type Covered = NonNullable<NonNullable<RentSettings['autopay']>['requested_covers']>
-type RentSnapshot = { invoice_id: string; installment: { period_start: string | null }; autopay_session_id?: string; request?: { key?: string; covers: Covered } }
+type RentSnapshot = { invoice_id: string; installment: { period_start: string | null; period_end: string | null }; autopay_session_id?: string; request?: { key?: string; covers: Covered } }
 type RentInvoiceInput = { organizationId: string; bookingId: string; allowFuture?: boolean }
   & ({ periodStart: string } | { periodStart: null; request: {
     amountMinor: number; covers: Covered; key?: string
@@ -86,9 +86,8 @@ async function requestState(db: DbClient, organizationId: string, bookingId: str
 
 /**
  * The one way to pay a month, or money requested for several, through Stripe.
- * What is open for the same months is checked, Stripe's invoice is made, and
- * one batch puts its row in the place of theirs. Only then are they closed at
- * Stripe: a refusal at any point leaves the guest the links they have.
+ * What is open for the same months is checked before Stripe's invoice is made.
+ * They are then closed at Stripe, and one batch puts its row in their place.
  */
 async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceInput, authorization?: AuthorizedRent) {
   const { organizationId, bookingId, periodStart } = input
@@ -187,8 +186,8 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
       committed: { query: 'SELECT 1 FROM payments WHERE id=?', params: [id] }, db,
       undo: () => status === 'draft' ? stripe.invoices.del(invoiceId, {}, account) : stripe.invoices.voidInvoice(invoiceId, {}, account),
       retire: async () => {
-        await request?.retire?.()
         for (const open of replaced) await closeAtStripe(env, open)
+        await request?.retire?.()
       },
     })
   }
@@ -207,17 +206,18 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
 }
 
 /**
- * Saves a new page to pay on, then closes what it replaced. One that was not saved is undone, and the old ones stand.
- * A message that was saved but not delivered is still the way to pay, so its failure is reported after the old ones are closed.
+ * Puts a new page to pay on in the place of the old ones: they are closed first, then the new one is saved. When the
+ * guest has paid an old one meanwhile, nothing is saved and its row stays for Stripe's payment to land on.
+ * A message that was saved but not delivered is still the way to pay, so the new page stands and its failure is reported.
  */
 async function replacePayPage({ db, commit, committed, undo, retire }: { db: DbClient; commit: () => Promise<void>; committed: BatchQuery; undo?: () => Promise<unknown>; retire: () => Promise<void> }) {
-  const undelivered = await commit().then(() => null, async (error: unknown) => {
-    if (await queryFirst(db, committed.query, committed.params)) return { error }
-    await undo?.()
+  try {
+    await retire()
+    await commit()
+  } catch (error) {
+    if (!await queryFirst(db, committed.query, committed.params)) await undo?.()
     throw rentChanged(error)
-  })
-  await retire()
-  if (undelivered) throw undelivered.error
+  }
 }
 
 /** Stops its batch, so nothing of it is written, unless `query` finds a row. */
@@ -345,8 +345,26 @@ const withoutRent = (organizationId: string, replaced: OpenRent[]): BatchQuery =
 async function closeAtStripe(env: CloudflareEnv, { row, invoice }: OpenRent) {
   const { invoices } = paymentsStripe(env, Boolean(row.livemode))
   const account = { stripeAccount: row.stripe_account_id }
-  if (invoice.status === 'draft') await invoices.del(invoice.id, {}, account)
-  else if (invoice.status !== 'void') await invoices.voidInvoice(invoice.id, {}, account)
+  try {
+    if (invoice.status === 'draft') await invoices.del(invoice.id, {}, account)
+    else if (invoice.status !== 'void') await invoices.voidInvoice(invoice.id, {}, account)
+  } catch (error) {
+    if (!(await rentAtStripe(env, row)).settling) throw error
+    const { request, installment: { period_start: start, period_end: end } } = JSON.parse(row.price_snapshot_json) as RentSnapshot
+    const paid = request?.covers.map(due => due.label) ?? (start && end ? [rentLabel(start, end)] : [])
+    throw new HTTPError({ statusCode: 409, message: `The guest has just paid: ${paid.join(', ')}. No new request was sent.`, cause: error })
+  }
+}
+
+/** Closes a page for authorizing payments. One the tenant completed meanwhile is about to take effect. */
+async function expireEnrollment(env: CloudflareEnv, autopay: NonNullable<RentSettings['autopay']>, session: Stripe.Checkout.Session | null) {
+  if (session?.status !== 'open') return
+  try {
+    await paymentsStripe(env, autopay.livemode).checkout.sessions.expire(session.id, {}, { stripeAccount: autopay.stripe_account_id })
+  } catch (error) {
+    await pendingEnrollment(env, autopay)
+    throw error
+  }
 }
 
 export function rentInvoicesClosed(organizationId: string, bookingId: string, periodStart: string | null): BatchQuery {
@@ -837,9 +855,9 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
         mustExist(enrolled.query, enrolled.params ?? []),
       ]),
       retire: async () => {
-        // An open page still asks for what the lease owed when it was sent.
-        if (old?.status === 'open' && old.id !== id) await stripe.checkout.sessions.expire(old.id, {}, account)
         for (const open of replaced) await closeAtStripe(env, open)
+        // An open page still asks for what the lease owed when it was sent.
+        if (autopay && old?.id !== id) await expireEnrollment(env, autopay, old)
       } })
   }
   return { invitation_sent: true }
@@ -911,7 +929,7 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
     const pending = await pendingEnrollment(env, autopay?.activated_at ? undefined : autopay)
     const replaced = autopay?.requested_minor && !autopay.activated_at ? autopay : null
     await rentInvoice(db, env, { organizationId, bookingId, periodStart: null, request: { key: idempotencyKey, amountMinor, covers, read: { booking, stay }, retire: async () => {
-      if (replaced && pending?.status === 'open') await paymentsStripe(env, replaced.livemode).checkout.sessions.expire(pending.id, {}, { stripeAccount: replaced.stripe_account_id })
+      if (replaced) await expireEnrollment(env, replaced, pending)
     }, commit: async (url, queries) => {
       await sendPaymentPage(db, env, { ...page, actorUserId, body: `${text}\n\nPay through Stripe: ${url}`,
         queries: [...queries, ...(replaced ? [rentSettingQuery({ organizationId, bookingId, version: booking.version, key: 'autopay', value: null, expectedSession: replaced.session_id })] : [])] })

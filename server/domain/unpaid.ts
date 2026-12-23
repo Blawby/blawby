@@ -202,7 +202,7 @@ export interface DueBooking {
 
 const dayStart = (day: string, timezone: string) => localDateTimeToInstant(day, '00:00', timezone, 'compatible').toISOString()
 const shortDay = (day: string) => formatCalendarDate(day, 'en', { month: 'short', day: 'numeric' })
-const rentLabel = (start: string, end: string) => `Rent for ${shortDay(start)} – ${shortDay(end)}`
+export const rentLabel = (start: string, end: string) => `Rent for ${shortDay(start)} – ${shortDay(end)}`
 
 /** What a stay or a session paid by a deposit still has to pay: each unpaid month of a stay paid monthly, or the rest of its total from its first day. Nothing for a channel's, a request or a cancelled booking. */
 export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, money: Pick<StayMoney, 'installments' | 'paid_minor' | 'balance_minor' | 'ongoing_rent'>, now = new Date()): Due[] {

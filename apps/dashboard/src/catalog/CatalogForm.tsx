@@ -226,7 +226,7 @@ const HEX = /^#[0-9a-f]{6}$/i
 /** A control made of several parts carries its field's problem on the group that holds them, as Vue's `UFormField` does on a fieldset. */
 const COMPOSITE = new Set<CatalogField['kind']>(['navigation', 'palette', 'records', 'options', 'upload', 'pin', 'place', 'photos', 'tags'])
 const grouped = (field: CatalogField, problem: Problem | undefined, control: React.ReactNode) =>
-  COMPOSITE.has(field.kind) ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)}>{control}</View> : control
+  COMPOSITE.has(field.kind) ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)} style={{ flexGrow: pinFrame(field).fills ? 1 : 0 }}>{control}</View> : control
 const initialValue = (field: CatalogField) => field.figure?.money ? localizeMajorAmount(field.value, field.figure.money.locale) : field.value
 // The pair each role is judged by: text against the ground, the action color as a control boundary, and the labels on action and accent fills.
 const ROLE_PAIRS: Record<string, string[]> = {

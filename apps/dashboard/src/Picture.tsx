@@ -26,9 +26,8 @@ function DeferredPicture({ name, size, color, required }: Props) {
     ;(loading ??= import('./pictures').then(module => pictures = module.pictures as Record<string, Glyph>)).then(setLoaded, (cause: unknown) => { loading = undefined; setFailure(say(cause)) })
   }, [name, loaded])
   const Icon = name ? loaded?.[name] : undefined
-  if (Icon) return <Icon size={size} color={color} />
-  if (required && (!name || loaded)) throw new Error('Unrecognized dashboard icon ' + name)
-  // Its place is kept while the chunk loads, so nothing below it moves under a tap.
-  if (!loaded && !failure) return <View style={{ width: size, height: size }} />
-  return failure ? <Text accessibilityRole="alert" style={{ color, fontSize: 14 }}>{failure}</Text> : null
+  if (required && !Icon && (!name || loaded)) throw new Error('Unrecognized dashboard icon ' + name)
+  if (failure) return <Text accessibilityRole="alert" style={{ color, fontSize: 14 }}>{failure}</Text>
+  // Its place is kept while the chunk loads, so nothing below it moves. A press lands on what holds the picture: a browser drops a click whose pressed element is replaced before the release.
+  return Icon || !loaded ? <View pointerEvents="none" style={{ width: size, height: size }}>{Icon ? <Icon size={size} color={color} /> : null}</View> : null
 }

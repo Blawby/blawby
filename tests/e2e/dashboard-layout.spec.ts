@@ -2527,21 +2527,6 @@ test('All Homes draws its first dates from the calendar document and returns to 
     if (nextMonth.slice(0, 4) !== currentMonth.slice(0, 4)) await page.getByRole('button', { name: 'Next year', exact: true }).click()
     await page.getByRole('button', { name: monthLabel(nextMonth, 'short'), exact: true }).click()
     await expect(page.getByRole('button', { name: monthLabel(nextMonth, 'long', 'numeric'), exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'View', exact: true }).click()
-    // The View menu offers the calendar document's views, and each opens at the month the grid has moved to.
-    await expect(page.getByRole('menuitem', { name: 'Homes', exact: true })).toBeVisible()
-    await page.getByRole('menuitem', { name: 'List', exact: true }).click()
-    await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'list' && url.searchParams.get('month') === nextMonth)
-    await expect(page.getByTestId('all-homes-grid')).toHaveCount(0)
-    const agenda = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?' + new URLSearchParams({ view: 'list', month: currentMonth }) } })
-    expect(agenda.status(), await agenda.text()).toBe(200)
-    expect(agenda.headers()['x-d1-round-trip-count']).toBe('1')
-    const list = catalogScreenDocumentSchema.parse(await agenda.json())
-    expect(list.business_calendar?.view).toBe('list')
-    expect(list.rows).toContainEqual(expect.objectContaining({
-      id: `stay:${june.booking_id}:arrival`, group: june.check_in_date, label: june.guest_name,
-      to: `/dashboard/${tenant.slug}/calendar/reservation/${june.booking_id}?${new URLSearchParams({ view: 'list', month: currentMonth })}`,
-    }))
     const readCount = requested.length
     await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()

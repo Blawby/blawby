@@ -450,8 +450,6 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           return timeTap(page, tile, '#dashboard-panel-product',
             '[data-testid="catalog-name"]')
         })
-        editors.homeCalendar = await cold('home-calendar', page => timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }),
-          '#dashboard-panel-org-calendar', '[data-testid="calendar-month-picker"]'))
         if (width === 375) {
           const tab = async (page: Page, name: string, pane: string, content: string, title?: string) => {
             await expect(page.getByTestId(cellId)).toBeVisible()

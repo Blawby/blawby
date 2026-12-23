@@ -1,5 +1,5 @@
 import { replyThroughMeta, type MetaProvider, type MetaThreadAddress } from './meta-messages'
-import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, type MessageLink } from '~/shared/messages-contract'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
@@ -489,7 +489,7 @@ async function executeSourceMutation(
 }
 
 /** A member reply, or a scheduled message the workspace saved (no member actor). */
-export interface PaymentRequestMessage { label: string; url: string; note?: string }
+export interface MessageFacts { links: MessageLink[]; request_note?: string }
 
 type ReplyInput = Pick<ExecuteOperationInput, 'conversation' | 'threadId' | 'organizationId' | 'env' | 'idempotencyKey'> & {
   actorUserId: string | null
@@ -498,8 +498,8 @@ type ReplyInput = Pick<ExecuteOperationInput, 'conversation' | 'threadId' | 'org
   retryMessageId?: string
   /** An Instagram or Facebook comment in this conversation to answer publicly, under its post. */
   replyTo?: string
-  /** The payment page the body ends its request with, and the host's own words in it: Blawby's thread draws the page as its label. */
-  paymentRequest?: PaymentRequestMessage
+  /** The links Blawby wrote in the body, and the host's own words in a request for money. */
+  facts?: MessageFacts
   /** What the message announces, written in the message's own batch. */
   extra?: BatchQuery[]
 }
@@ -553,7 +553,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   const recordedReplyTo = recorded ? parseMessagePayload(recorded).comment_reply_to : undefined
   if (recordedReplyTo !== undefined && typeof recordedReplyTo !== 'string') throw new Error(`Reply ${recorded!.id} records a comment it answers that cannot be read`)
   const replyTo = recorded ? recordedReplyTo : input.replyTo
-  const paymentRequest = recorded ? parseMessagePayload(recorded).payment_request : input.paymentRequest
+  const { links, request_note: requestNote } = recorded ? parseMessagePayload(recorded) : input.facts ?? {}
   if (replyTo !== undefined && !social) throw new HTTPError({ statusCode: 422, message: 'Only an Instagram or Facebook comment can be answered publicly', data: { code: 'COMMENT_NOT_FOUND', field: 'reply_to' } })
   if (social && photoCount) throw new HTTPError({ statusCode: 400, message: `Send text to ${social.provider === 'instagram' ? 'Instagram' : 'Facebook'}; photos are not sent there from Blawby`, data: { code: 'CHANNEL_PHOTO_MESSAGE_INVALID', field: 'photos' } })
   if (channel && (photoCount > 1 || (photoCount && body))) throw new HTTPError({ statusCode: 400, message: 'Send one Airbnb photo at a time, separately from text', data: { code: 'CHANNEL_PHOTO_MESSAGE_INVALID', field: 'photos' } })
@@ -576,7 +576,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   const commit = (metaTarget?: Record<string, unknown>) => append(db, {
     conversation: thread, role: 'member', authorKind: actorUserId === null ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recordedAuthor,
     channel: messageChannel, body: messageChannel === 'airbnb' || social ? body : body || null, eventName,
-    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), ...(metaTarget ? { meta_target: metaTarget } : {}), ...(paymentRequest ? { payment_request: paymentRequest } : {}) }, dedupeKey,
+    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), ...(metaTarget ? { meta_target: metaTarget } : {}), links, request_note: requestNote }, dedupeKey,
   }, {
     env: input.env, photos: photoInput, uploaderUserId: actorUserId, recorded, retryMessageId, extra: input.extra,
     receipt: messageChannel === 'web' ? undefined : {
@@ -806,7 +806,7 @@ export async function executeGuestThreadOperation(db: DbClient, input: ExecuteOp
  * A reply nobody is sending right now: an automatic message (no author), or a
  * member's send-later message, sent as that member's own reply.
  */
-export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; paymentRequest?: PaymentRequestMessage; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
+export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; facts?: MessageFacts; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
   const outcome = await sendGuestThreadReply(db, { ...input, actorUserId: input.actorUserId ?? null })
   if (outcome.ok) return { outcome, messageId: outcome.message.id }
   const entry = await findMessageByDedupeKey(db, operationDedupeKey(input))

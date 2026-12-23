@@ -4012,7 +4012,6 @@
   "cms_metadata.messages.order_cancelled": "ยกเลิกคำสั่งซื้อ #{number} แล้ว",
   "cms_metadata.messages.payment_received": "ได้รับการชำระเงินแล้ว",
   "cms_metadata.messages.read_by_guest": "{guest}อ่านแล้ว",
-  "cms_metadata.messages.recorded_locally": "บันทึกในเครื่องแล้ว",
   "cms_metadata.messages.refund_canceled": "ยกเลิกการคืนเงินแล้ว",
   "cms_metadata.messages.refund_failed": "คืนเงินไม่สำเร็จ",
   "cms_metadata.messages.refund_pending": "รอคืนเงิน",

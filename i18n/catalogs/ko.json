@@ -3979,7 +3979,6 @@
   "cms_metadata.messages.order_cancelled": "주문 #{number} 취소됨",
   "cms_metadata.messages.payment_received": "결제를 받았습니다",
   "cms_metadata.messages.read_by_guest": "{guest}님이 읽음",
-  "cms_metadata.messages.recorded_locally": "로컬에 기록됨",
   "cms_metadata.messages.refund_canceled": "환불 취소됨",
   "cms_metadata.messages.refund_failed": "환불 실패",
   "cms_metadata.messages.refund_pending": "환불 대기 중",

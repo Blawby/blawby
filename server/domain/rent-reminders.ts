@@ -1,3 +1,4 @@
+import type { MessageLink } from '~/shared/messages-contract'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -80,7 +81,7 @@ export async function planRentReminders(db: DbClient, organizationId: string, bo
   ], { operation: 'Plan rent reminders' })
 }
 
-export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, id: string, now: string): Promise<string | null> {
+export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, id: string, now: string): Promise<{ body: string; links: MessageLink[] } | null> {
   const state = await rentState(db, organizationId, bookingId, new Date(now))
   const email = state?.booking.guest_email?.toLowerCase()
   if (!state?.settings.reminders_enabled_at || !email || state.settings.reminder_opt_out_email === email) return null
@@ -96,6 +97,8 @@ export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, orga
   const amount = formatMinorAmount(stripe?.amount_minor ?? period.amount_minor - period.paid_minor, state.stay.currency, 'en')
   const url = new URL('/unsubscribe', platformOrigin(env))
   url.search = new URLSearchParams({ rentBooking: bookingId, organization: organizationId, rentToken: await tokenFor(env, organizationId, bookingId, email) }).toString()
+  const optOut = { label: 'Turn off rent reminders', url: url.href }
+  const links: MessageLink[] = [optOut]
   const tense = period.due_on < localDateAt(new Date(now), state.stay.timezone) ? 'was due on' : 'is due on'
   let payment = `${amount} ${tense} ${due}. Please use the payment method agreed with your host. If you’ve already paid, reply so your host can review it.`
   if (stripe?.scheduled_at) {
@@ -103,10 +106,11 @@ export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, orga
     payment = `Stripe has scheduled an automatic payment of ${amount} for ${formatCalendarDate(date, 'en', { month: 'long', day: 'numeric', year: 'numeric' })}. No payment is needed now.`
   } else if (stripe?.pay_url) {
     // The month is part of money already requested: that request's page is the one way to pay it.
-    const pay = stripe.requested_minor ? `Pay the ${formatMinorAmount(stripe.requested_minor, state.stay.currency, 'en')} requested` : 'Pay your rent'
-    payment = `${amount} ${tense} ${due}. ${pay} through Stripe:\n${stripe.pay_url}`
+    const pay = { label: stripe.requested_minor ? `Pay the ${formatMinorAmount(stripe.requested_minor, state.stay.currency, 'en')} requested` : `Pay ${amount}`, url: stripe.pay_url }
+    links.unshift(pay)
+    payment = `${amount} ${tense} ${due}.\n\n${pay.label}:\n${pay.url}`
   }
-  return `Rent for ${state.booking.home_name}\n\n${payment}\n\nTurn off rent reminders:\n${url.href}`
+  return { body: `Rent for ${state.booking.home_name}\n\n${payment}\n\n${optOut.label}:\n${optOut.url}`, links }
 }
 
 

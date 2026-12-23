@@ -417,7 +417,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
         json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, b.rent_settings_json, ${moneyRequestMessageSql('m.created_at')} AS money_request_sent_at,
-        ${moneyRequestMessageSql("json_extract(m.payload_json, '$.payment_request.note')")} AS money_request_note,
+        ${moneyRequestMessageSql("json_extract(m.payload_json, '$.request_note')")} AS money_request_note,
         ${openMoneyRequestSql('amount')} AS money_request_open_minor, ${stayMoneyColumns('b')}
       FROM bookings b
       JOIN organization org ON org.id = b.organization_id

@@ -4012,7 +4012,6 @@
   "cms_metadata.messages.order_cancelled": "注文#{number}がキャンセルされました",
   "cms_metadata.messages.payment_received": "支払いを受領しました",
   "cms_metadata.messages.read_by_guest": "{guest}さんが既読",
-  "cms_metadata.messages.recorded_locally": "ローカルに記録済み",
   "cms_metadata.messages.refund_canceled": "返金キャンセル",
   "cms_metadata.messages.refund_failed": "返金失敗",
   "cms_metadata.messages.refund_pending": "返金保留中",

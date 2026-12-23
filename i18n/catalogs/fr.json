@@ -3979,7 +3979,6 @@
   "cms_metadata.messages.order_cancelled": "Commande #{number} annulée",
   "cms_metadata.messages.payment_received": "Paiement reçu",
   "cms_metadata.messages.read_by_guest": "Lu par {guest}",
-  "cms_metadata.messages.recorded_locally": "Enregistré localement",
   "cms_metadata.messages.refund_canceled": "Remboursement annulé",
   "cms_metadata.messages.refund_failed": "Échec du remboursement",
   "cms_metadata.messages.refund_pending": "Remboursement en attente",

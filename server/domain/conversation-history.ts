@@ -3,7 +3,7 @@ import { conversationDeliveryFailed, guestConversationPath } from '~/shared/mess
 import { workspaceOperationsReadPermission, roleMatchesSql, rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole } from '~/shared/messages-contract'
+import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole, type MessageLink } from '~/shared/messages-contract'
 import { taskReportAction } from '~/server/utils/task-form'
 import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, scheduledGuestMessageText, type GuestMessageBooking } from './guest-message-variables'
 import { sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
@@ -187,10 +187,7 @@ function presentEntries(
     // An Instagram or Facebook comment says it is one, and links the post it is under.
     const comment = payload.comment && typeof payload.comment === 'object' ? payload.comment as { permalink?: unknown } : null
     if (comment) projected.comment = { label: platformText(locale, 'cms.commented_on_your_post'), permalink: typeof comment.permalink === 'string' ? comment.permalink : null }
-    if (payload.payment_request) {
-      const { label, url } = payload.payment_request as { label: string; url: string }
-      projected.payment_link = { label, url }
-    }
+    if (payload.links) projected.links = payload.links as MessageLink[]
     if (side === 'business') {
       if (newestBusiness && !conversationDeliveryFailed(newestBusiness.deliveries)) newestBusiness.receipt = null
       newestBusiness = projected

@@ -4012,7 +4012,6 @@
   "cms_metadata.messages.order_cancelled": "Đã hủy đơn hàng #{number}",
   "cms_metadata.messages.payment_received": "Đã nhận thanh toán",
   "cms_metadata.messages.read_by_guest": "{guest} đã đọc",
-  "cms_metadata.messages.recorded_locally": "Đã ghi nhận cục bộ",
   "cms_metadata.messages.refund_canceled": "Đã hủy hoàn tiền",
   "cms_metadata.messages.refund_failed": "Hoàn tiền thất bại",
   "cms_metadata.messages.refund_pending": "Đang chờ hoàn tiền",

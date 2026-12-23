@@ -1488,7 +1488,7 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
   const pending = () => db.prepare("SELECT id, due_at FROM scheduled_guest_messages WHERE booking_id=? AND template_title='Rent reminder' AND status='pending' ORDER BY due_at").bind(bookingId).all<{ id: string; due_at: string }>()
   const next = (await pending()).results.find(reminder => reminder.id.includes(due(1)))
   assert.ok(next)
-  const body = await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at)
+  const body = (await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at))?.body
   assert.match(body!, /Garden flat/)
   assert.match(body!, /\$250\.00/)
   assert.match(body!, /payment method agreed with your host/)
@@ -1582,9 +1582,9 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
   assert.deepEqual([...fees.values()], mode === 'standard' ? [350, 700, 700] : [])
   assert.deepEqual(scheduled.map(invoice => new Date(Number(invoice.due_at) * 1000).toISOString()), [due(1), day(2), due(2)].map(value => value + 'T09:00:00.000Z'))
   await db.prepare("UPDATE bookings SET rent_settings_json=json_remove(rent_settings_json,'$.reminder_opt_out_email') WHERE id=?").bind(bookingId).run()
-  const scheduledBody = await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at)
-  assert.match(scheduledBody!, /scheduled an automatic payment of \$250\.00/)
-  assert.doesNotMatch(scheduledBody!, /Pay your rent through Stripe/)
+  const scheduledReminder = await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at)
+  assert.match(scheduledReminder!.body, /scheduled an automatic payment of \$250\.00/)
+  assert.deepEqual(scheduledReminder!.links.map(link => link.label), ['Turn off rent reminders'])
   paid = true
   await processPaymentEvent(db, getStripe(env), {
     id: 'evt_first_lease_payment', type: 'invoice.paid', livemode: false, account: 'acct_seller', data: { object: { id: 'in_lease_1' } },
@@ -1604,7 +1604,7 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
   assert.ok(upcoming)
   for (let attempt = 0; attempt < 2; attempt++) {
     const paymentRequest = await rentReminderMessage(db, env, ORG, bookingId, upcoming.id, upcoming.due_at)
-    assert.ok(paymentRequest?.includes(hostedRentUrl))
+    assert.ok(paymentRequest?.body.includes(hostedRentUrl))
   }
   assert.equal(manualInvoices, 1)
   const reminders = (await pending()).results.filter(reminder => reminder.id.includes(day(2)))
@@ -1798,7 +1798,7 @@ test('a month of a stay has one open way to pay it at a time', { timeout: 120_00
 
   // A reminder's link for a month, then a request that covers it: the request takes its place, and the next reminder carries the request.
   await settings({ collection_start: day(-1), reminders_enabled_at: NOW })
-  assert.match((await remind(day(0)))!, /Pay your rent through Stripe/)
+  assert.equal((await remind(day(0)))!.links[0]!.label, 'Pay $1,000.00')
   const [[link] = []] = open()
   // A guest who cannot be reached: the link they already have stays open.
   await db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email',NULL) WHERE id='ask-conversation'").run()
@@ -1809,7 +1809,9 @@ test('a month of a stay has one open way to pay it at a time', { timeout: 120_00
   assert.equal(invoices.get(link as string)!.status, 'void')
   const [[request] = [], ...others] = open()
   assert.deepEqual(others, [])
-  assert.match((await remind(day(0)))!, new RegExp(`Pay the \\$1,500\\.00 requested through Stripe:\\nhttps://invoice\\.stripe\\.com/i/${request}`))
+  const reminded = (await remind(day(0)))!
+  assert.deepEqual(reminded.links[0], { label: 'Pay the $1,500.00 requested', url: `https://invoice.stripe.com/i/${request}` })
+  for (const { label, url } of reminded.links) assert.ok(reminded.body.includes(`\n\n${label}:\n${url}`))
   await assert.rejects(openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(0) }), /already requested/)
   assert.deepEqual(open(), [[request, 150000]])
 
@@ -1899,7 +1901,7 @@ for (const waiting of [false, true]) test(`authorizing later rent takes over an 
  try {
   await connectStripe()
   await db.prepare('UPDATE bookings SET rent_settings_json=? WHERE id=?').bind(JSON.stringify({ collection_start: day(1), reminders_enabled_at: NOW }), bookingId).run()
-  assert.match((await rentReminderMessage(db, env, ORG, bookingId, `${rentReminderPrefix(bookingId)}${day(1)}:-3`, new Date().toISOString()))!, /in_1/)
+  assert.match((await rentReminderMessage(db, env, ORG, bookingId, `${rentReminderPrefix(bookingId)}${day(1)}:-3`, new Date().toISOString()))!.body, /in_1/)
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'due' })
   // All but five cents arrives outside Stripe, less than Stripe charges: it stays owed and the later months are still authorized.
   for (const [month, amount_minor] of [[day(-2), 100000], [day(-1), 100000], [day(0), 99995]] as const) await recordStayPayment(db, env, access, bookingId, { idempotency_key: month, amount_minor, method: 'bank_transfer', paid_on: day(0), period_start: month })

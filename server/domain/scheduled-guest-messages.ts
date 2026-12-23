@@ -463,8 +463,8 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
   return await deliverClaimed(db, env, { ...current, conversation_id: current.conversation_id, status: 'sending', started_at: now, updated_at: now })
 }
 
-/** Send a claimed row and record its outcome: sent, or the one failure with its reason. `resend`: a host asked for it again, with its body already read. */
-async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow & { conversation_id: string; started_at: string }, resend = false): Promise<'sent' | 'failed' | 'not_due'> {
+/** Send a claimed row and record its outcome: sent, or the one failure with its reason. `resend`: a host asked for it again, with its reminder already read. */
+async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow & { conversation_id: string; started_at: string }, resend?: { reminder: Awaited<ReturnType<typeof rentReminderMessage>> }): Promise<'sent' | 'failed' | 'not_due'> {
   const conversationId = sending.conversation_id
   const idempotencyKey = sendKey(sending)
   let sent: Awaited<ReturnType<typeof sendScheduledGuestReply>>
@@ -476,12 +476,14 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
       if (!membership) messagingError(403, 'SEND_LATER_AUTHOR_NOT_MEMBER', 'Its author is no longer a member of this workspace', 'authorUserId')
       await assertConversationAccess(db, memberAccessPrincipal(membership, { env }), conversationId)
     }
-    let body = !resend && sending.booking_id && sending.id.startsWith(rentReminderPrefix(sending.booking_id))
-      ? await rentReminderMessage(db, env, sending.organization_id, sending.booking_id, sending.id, sending.started_at) : sending.body
-    if (body === null) {
+    const isReminder = sending.booking_id !== null && sending.id.startsWith(rentReminderPrefix(sending.booking_id))
+    const reminder = resend ? resend.reminder : isReminder
+      ? await rentReminderMessage(db, env, sending.organization_id, sending.booking_id!, sending.id, sending.started_at) : null
+    if (isReminder && !reminder) {
       await finishSend(db, env, sending, { status: 'skipped', reason: 'Rent reminder is no longer needed', error_code: null, error_field: null, message_id: null, sent_at: null })
       return 'not_due'
     }
+    let body = reminder?.body ?? sending.body
     // What the body contains decides, not its template, which may have been deleted since; a member's own reply is sent as they wrote it.
     if (sending.author_user_id === null && hasGuestMessageVariables(body)) {
       const context = await readGuestMessageBooking(db, sending.organization_id, { query: 'br.id = ?', params: [sending.booking_id] })
@@ -494,7 +496,7 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
       sent = outcome.ok ? { outcome: { ok: true, status: 200, message: outcome.message }, messageId: outcome.message.id }
         : { outcome, messageId: (await findMessageByDedupeKey(db, operationDedupeKey({ threadId: conversationId, idempotencyKey })))?.id ?? null }
     } else {
-      sent = await sendScheduledGuestReply(db, { threadId: conversationId, organizationId: sending.organization_id, body, idempotencyKey,
+      sent = await sendScheduledGuestReply(db, { threadId: conversationId, organizationId: sending.organization_id, body, idempotencyKey, ...(reminder ? { facts: { links: reminder.links } } : {}),
         ...(sending.author_user_id === null ? {} : { actorUserId: sending.author_user_id }), env })
     }
   } catch (error) {
@@ -529,13 +531,13 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
   if (found.status !== 'failed' || found.message_id !== null || found.conversation_id === null) {
     messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message that failed before reaching its conversation can be sent again', 'status')
   }
-  const body = found.booking_id && found.id.startsWith(rentReminderPrefix(found.booking_id))
-    ? await rentReminderMessage(db, env, found.organization_id, found.booking_id, found.id, now) : found.body
-  if (body === null) messagingError(409, 'RENT_REMINDER_NOT_NEEDED', 'This rent reminder is no longer needed', 'status')
+  const isReminder = found.booking_id !== null && found.id.startsWith(rentReminderPrefix(found.booking_id))
+  const reminder = isReminder ? await rentReminderMessage(db, env, found.organization_id, found.booking_id!, found.id, now) : null
+  if (isReminder && !reminder) messagingError(409, 'RENT_REMINDER_NOT_NEEDED', 'This rent reminder is no longer needed', 'status')
   const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL AND updated_at = ?`,
     [now, now, access.organizationId, messageId, found.updated_at])
   if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message changed; open it again', 'updated_at')
-  await deliverClaimed(db, env, { ...found, conversation_id: found.conversation_id, body, status: 'sending', started_at: now, updated_at: now }, true)
+  await deliverClaimed(db, env, { ...found, conversation_id: found.conversation_id, status: 'sending', started_at: now, updated_at: now }, { reminder })
   const saved = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
   if (!saved) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')
   return scheduledGuestMessage(saved)

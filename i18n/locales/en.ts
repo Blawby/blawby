@@ -2259,7 +2259,6 @@ export default {
       "in_count_days": "In {count} days",
       "check_out_tomorrow": "Check out tomorrow",
       "not_delivered": "Not delivered",
-      "recorded_locally": "Recorded locally",
       "read_by_guest": "Read by {guest}",
       "delivered": "Delivered",
       "sent": "Sent",

@@ -3979,7 +3979,6 @@
   "cms_metadata.messages.order_cancelled": "订单 #{number}已取消",
   "cms_metadata.messages.payment_received": "已收到付款",
   "cms_metadata.messages.read_by_guest": "{guest}已读",
-  "cms_metadata.messages.recorded_locally": "已在本地记录",
   "cms_metadata.messages.refund_canceled": "退款已取消",
   "cms_metadata.messages.refund_failed": "退款失败",
   "cms_metadata.messages.refund_pending": "退款待处理",

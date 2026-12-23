@@ -135,6 +135,20 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await expect(page.getByText(/15,000/).first()).toBeVisible()
     const { booking } = await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })).json() as { booking: { installments: Array<{ paid_minor: number }> } }
     expect(booking.installments.map(month => month.paid_minor).slice(0, 2)).toEqual([1_000_000, 500_000])
+
+    // An invitation to authorize later rent draws its page the same way.
+    await page.goto(`${bookingEditorPath(tenant.slug, bookingId)}/payment`)
+    await page.getByTestId('catalog-rent-autopay-invite').click()
+    await page.getByRole('switch', { name: 'I reviewed the rent periods, receipts and first collection.', exact: true }).click()
+    const invited = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
+    await page.getByTestId('catalog-save').click()
+    const invitation = await invited
+    expect(invitation.status(), await invitation.text()).toBe(200)
+    await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
+    const invite = page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'Set up automatic rent payments' })
+    await expect(invite.getByRole('link', { name: 'Save your payment method', exact: true })).toBeVisible()
+    await expect(invite).not.toContainText('https://')
+    await picture('conversation-autopay')
   } finally {
     try {
       localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${

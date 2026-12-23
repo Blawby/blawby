@@ -149,6 +149,8 @@ export async function captureWholePage(page: Page, path: string) {
   await page.setViewportSize({ width: viewport.width, height: viewport.height + 100 })
   const opens = (await hidden()).map((rest, index) => rest < before[index]!)
   await page.setViewportSize(viewport)
+  // A sheet is still sliding or fading in when its controls are ready.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity).map(animation => animation.finished)))
   let { height } = viewport
   for (let turn = 0; turn < 10; turn += 1) {
     const rest = Math.max(0, ...(await hidden()).filter((_, index) => opens[index]))

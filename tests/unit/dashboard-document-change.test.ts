@@ -313,6 +313,9 @@ test('a conversation keeps the list it was opened from, and opened by its addres
   const unread = list(messages + '?unread=1')
   openingFrom(unread, messages + '/one?unread=1')
   assert.equal(list(messages + '/one/reservation/stay').documentPath, unread.documentPath)
+  // Opened by an address that names a filter, the list keeps the filter and holds the conversation; a search lists what it finds.
+  assert.equal(list(messages + '/three?kind=all').documentPath, '/api/messages?kind=all&view=screen&mailbox=current&org=fixture&conversation_id=three')
+  assert.equal(list(messages + '/three?q=omar').documentPath, '/api/messages?q=omar&view=screen&mailbox=current&org=fixture')
   // Leaving Messages forgets it: the conversation's next address reads the list that holds it.
   shownDashboardLevels('/dashboard/fixture')
   assert.equal(list(messages + '/one').documentPath, read + '&conversation_id=one')

@@ -161,6 +161,8 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await expect(ownerRow).toContainText(missedMessage)
       // Opened by its address, the conversation is in the list beside it, under its own kind.
       await expect(ownerPage.getByTestId('inbox-filter-team')).toHaveAttribute('aria-selected', 'true')
+      // Every business has the same filters.
+      await expect(ownerPage.locator('[data-testid^="inbox-filter-"], [data-testid="inbox-unread"]')).toHaveText(['All', 'Unread', 'Guests', 'Support', 'Team', 'Jobs'])
       await ownerPage.screenshot({ path: testInfo.outputPath('messages-opened-by-address-1280.png') })
       const disconnected = ownerSocket.waitForEvent('close')
       const deleted = await owner.post('/api/auth/organization/delete', { headers, data: { organizationId } })

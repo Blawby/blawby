@@ -627,15 +627,17 @@ function requireInboxMembership(result: D1Result | undefined) {
   if (!result?.results[0]) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } })
 }
 
-/** Share the precise list and unread scope between a standalone inbox read and a signed screen's membership batch. */
-export function prepareInboxRead(organization: string | { sql: string } | null, options: Omit<ListGuestThreadsOptions, 'userId'>, user: string | { sql: string }, now = new Date()) {
+/** Share the precise list and unread scope between a standalone inbox read and a signed screen's membership batch. `beside` is the open conversation, read under the same filter whatever page or mailbox holds it. */
+export function prepareInboxRead(organization: string | { sql: string } | null, options: Omit<ListGuestThreadsOptions, 'userId'>, user: string | { sql: string }, now = new Date(), beside?: string) {
   const scope = { ...options, buyerAudience: organization === null }
   return {
-    queries: [conversationListQuery(organization, { ...scope, userId: user }, now), hasUnreadQuery(organization, user, now)],
+    queries: [conversationListQuery(organization, { ...scope, userId: user }, now), hasUnreadQuery(organization, user, now),
+      ...beside === undefined ? [] : [conversationListQuery(organization, { ...scope, userId: user, conversationIds: [beside], mailbox: null, unreadOnly: false, limit: 1, offset: 0 }, now)]],
     first: firstListedConversationQuery(organization, { ...scope, userId: user }, now),
-    read([list, unread]: D1Result[], userId: string) {
+    read([list, unread, open]: D1Result[], userId: string) {
       if (!list) throw new Error('Conversation list could not be read')
-      return { threads: presentConversationList(list.results as ListRow[], { ...scope, userId }, now), has_unread: presentHasUnread(unread) }
+      const present = (result: D1Result, mailbox = scope.mailbox) => presentConversationList(result.results as ListRow[], { ...scope, mailbox, userId }, now)
+      return { threads: present(list), has_unread: presentHasUnread(unread), beside: beside !== undefined && open ? present(open, 'past')[0] : undefined }
     },
   }
 }

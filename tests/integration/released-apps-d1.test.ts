@@ -28,6 +28,7 @@ import templateCreateRoute from '../../server/api/dashboard/message-templates/in
 import templateOfferingsRoute from '../../server/api/dashboard/message-templates/offerings.get.ts'
 import messagesRoute from '../../server/api/messages/index.get.ts'
 import conversationRoute from '../../server/api/messages/[conversation_id].get.ts'
+import archiveRoute from '../../server/api/messages/[conversation_id]/archive.post.ts'
 import conversationScreenRoute from '../../server/api/messages/[conversation_id]/screen.get.ts'
 import helpContactRoute from '../../server/api/public/help/contact.post.ts'
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
@@ -153,6 +154,7 @@ async function boot(t: TestContext) {
   app.get('/api/messages', messagesRoute)
   app.get('/api/messages/:conversation_id', conversationRoute)
   app.get('/api/messages/:conversation_id/screen', conversationScreenRoute)
+  app.post('/api/messages/:conversation_id/archive', archiveRoute)
   app.post('/api/public/help/contact', helpContactRoute)
   app.get('/api/organizations/:organization_id/integrations/discord/channels', discordRoute)
   app.get('/api/organizations/:organization_id/integrations/facebook/pages', facebookRoute)
@@ -573,6 +575,27 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   assert.deepEqual(await inbox({ kind: 'all' }), [['All'], both])
   assert.deepEqual(await inbox({ conversation_id: clean }), [['Jobs'], [title]])
   assert.deepEqual(await inbox({ q: 'omar' }), [['Guests'], both])
+  // Beside the open conversation, a list whose first page ends before it holds its row too, after the newer one; the page that reaches it puts it in its place.
+  const page = async (path: string) => {
+    const { layout } = (await call('GET', path, undefined, 200, 'dashboard')).screen
+    const find = (id: string) => layout.body.children.find((node: { id: string }) => node.id === id)
+    return { ids: find('inbox-list').children.map((node: { id: string }) => node.id.split(':')[1]), more: find('inbox-more')?.action.document.endpoint as string | undefined }
+  }
+  const [newer, older] = (await call('GET', `/api/messages?organization_id=${ORG}`, undefined, 200, 'dashboard')).threads.map((thread: { id: string }) => thread.id)
+  const listPath = `/api/messages?${new URLSearchParams({ view: 'screen', org: ORG, kind: 'all', limit: '1' })}`
+  assert.deepEqual((await page(listPath)).ids, [newer])
+  const beside = await page(`${listPath}&conversation_id=${older}`)
+  assert.deepEqual(beside.ids, [newer, older])
+  assert.deepEqual(await page(beside.more!), { ids: [older], more: undefined })
+  assert.deepEqual((await page(`${listPath}&offset=1&conversation_id=${newer}`)).ids, [older])
+  // So does the list of a conversation the reader has archived, whose row takes it back to Messages.
+  await call('POST', `/api/messages/${clean}/archive`, { archived: true }, 200, 'dashboard')
+  assert.deepEqual(await inbox({ kind: 'jobs' }), [['Jobs'], []])
+  const { layout } = (await call('GET', `/api/messages?${new URLSearchParams({ view: 'screen', org: ORG, conversation_id: clean })}`, undefined, 200, 'dashboard')).screen
+  const [archivedRow] = layout.body.children.find((node: { id: string }) => node.id === 'inbox-list').children
+  assert.deepEqual(archivedRow.children[1].options.map((option: { action: { body: unknown } }) => option.action.body).at(-1), { archived: false })
+  assert.deepEqual(await inbox({ conversation_id: clean }), [['Jobs'], [title]])
+  await call('POST', `/api/messages/${clean}/archive`, { archived: false }, 200, 'dashboard')
   assert.deepEqual(await inbox({ q: 'omar', kind: 'support', unread: '1' }), [['Unread', 'Support'], both])
   assert.deepEqual(await inbox({ mailbox: 'past' }), [['Guests'], []])
   await db.prepare("UPDATE member SET role = 'member' WHERE organizationId = ? AND userId = ?").bind(ORG, OWNER).run()

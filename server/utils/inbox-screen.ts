@@ -1,4 +1,3 @@
-import { isPlatformSite } from '~/utils/site-routing'
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardBackTo } from '~/shared/dashboard-layout'
 import { childAddress } from '~/shared/dashboard-route'
@@ -7,8 +6,8 @@ import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dash
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { INBOX_FILTER_KEYS, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
-import type { InboxListPage } from '~/server/domain/guest-threads/types'
+import { INBOX_FILTER_KEYS, conversationListEndpoint, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
+import type { InboxListPage, InboxRow } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingCountQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLE_GROUPS, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, guestMessageVariableLabel, messageHomesQuery, offersGuestMessageVariable, unsetHomeVariables, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow, type GuestMessageVariable, type MessageHomeRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
@@ -25,7 +24,6 @@ import { BATCH_VIEWER, memberAccessPrincipal, withViewer } from '~/server/utils/
 import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
-import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { messageDayWords } from '~/server/domain/guest-threads/presentation'
@@ -38,7 +36,7 @@ const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: 
 function decoded(segment: string, reason: string): string {
   try { return decodeURIComponent(segment) } catch (cause) { if (cause instanceof URIError) throw bad(reason); throw cause }
 }
-type Scope = { slug: string; vertical: string | null; /** Airbnb Support writes about stays; Blawby's own workspace is sent its help page's cases. */ has_support: boolean; /** The filter chosen while the address names none. */ filter: string }
+type Scope = { slug: string; vertical: string | null; /** The filter chosen while the address names none. */ filter: string; /** The conversation it is beside, opened by its address. */ beside?: string }
 type Link = Extract<Action, { kind: 'route' }>
 const link = (to: string, native: string, presentation: Link['presentation'] = 'page'): Link => ({ kind: 'route', to, native, presentation })
 const label = (id: string, text: string, style = 'text'): Node => ({ id, kind: 'text', text, style })
@@ -87,7 +85,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if (from_settings !== undefined && (typeof from_settings !== 'string' || params.mailbox !== 'past' && params.mailbox !== 'blocked' || org === undefined)) throw bad('Only a workspace’s Past conversations and blocked guests open from its settings')
   const allowed = ['mailbox', 'q', 'kind', 'unread', 'location_id', 'limit', 'offset']
   if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
-  if (conversation_id !== undefined && (typeof conversation_id !== 'string' || !conversation_id || org === undefined || params.kind !== undefined || params.mailbox === 'blocked')) throw bad('Only a workspace’s own list opens beside a conversation')
+  if (conversation_id !== undefined && (typeof conversation_id !== 'string' || !conversation_id || org === undefined || params.q !== undefined || params.mailbox === 'blocked')) throw bad('Only a workspace’s own list opens beside a conversation')
   const parsed = parseGuestThreadListQuery({ limit: '15', ...params })
   if (settings !== undefined) {
     if (settings !== '1' && settings !== 'suggested-replies' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
@@ -103,20 +101,22 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   else delete values.unread
   if (org === undefined) delete values.kind
   if (parsed.q) values.q = parsed.q
-  const options = { ...parsed, locale: applicationLocale(event), includeSentAt: true, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
+  const options = { ...parsed, locale: applicationLocale(event), includeSentAt: true, includeSortKey: true, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
   if (typeof org !== 'string') return { pane: undefined, parsed, values, options }
   // A filter narrows the list; a search looks through every conversation the reader can see. An address that names no filter opens on the reader's own.
-  const filter = values.kind === undefined && values.mailbox !== 'blocked' ? openingFilterQuery(conversation_id as string | undefined) : undefined
+  const beside = conversation_id as string | undefined
+  const filter = values.kind === undefined && values.mailbox !== 'blocked' ? openingFilterQuery(beside) : undefined
   if (parsed.q) Object.assign(options, { kind: null, unreadOnly: false })
   else if (filter) Object.assign(options, { kind: { filter } })
-  const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user }, requestNow(event))
-  const pane: MemberPane<InboxDocument> = { slug: org, statements: [...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }), ...conversation_id && filter ? [filter] : []],
+  const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user }, requestNow(event), beside)
+  const pane: MemberPane<InboxDocument> = { slug: org, statements: [...plan.queries, ...beside && filter ? [filter] : []],
     read: async ({ rows, userId, organization, session }) => {
-      const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
-      const page = guestThreadListPage(plan.read(rows, userId), parsed)
+      const inbox = plan.read(rows, userId)
+      const page = guestThreadListPage(inbox, parsed)
+      if (inbox.beside) page.threads = withOpenConversation(page.threads, inbox.beside, page.pagination.offset)
       const own = defaultInboxFilter(organization.role)
-      const chosen = conversation_id ? (rows[plan.queries.length + 1]!.results[0] as { filter: string }).filter : values.kind
-      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, filter: own, has_support: features.includes('stays') || isPlatformSite({ themeId: organization.theme_id }) }, { ...values, kind: chosen === own ? undefined : chosen }, page, applicationLocale(event)), has_unread: page.has_unread, session_id: session.session.id }
+      const chosen = beside && filter ? (rows[plan.queries.length]!.results[0] as { filter: string }).filter : values.kind
+      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, filter: own, beside }, { ...values, kind: chosen === own ? undefined : chosen }, page, applicationLocale(event)), has_unread: page.has_unread, session_id: session.session.id }
     },
     // The first conversation opens beside the list, and what it opens beside it: each reads the list's first row, as the CTE `opened`, in the
     // list's batch.
@@ -125,6 +125,14 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
     statements: chosen.statements.map(statement => statement.query.includes('FROM opened') ? withCte('opened', plan.first, statement) : statement),
     opens: typeof opens === 'function' ? () => fromOpened(opens()) : opens })
   return { pane }
+}
+
+/** The open conversation at its date in the page beside it. One older than the page ends it, until the page that reaches its date moves it there. */
+function withOpenConversation(threads: InboxRow[], open: InboxRow, offset: number): InboxRow[] {
+  if (threads.some(thread => thread.id === open.id)) return threads
+  const older = threads.findIndex(thread => thread.last_message_at! < open.last_message_at!)
+  if (older === 0 && offset > 0) return threads
+  return threads.toSpliced(older < 0 ? threads.length : older, 0, open)
 }
 
 const p = dashboardPresentation
@@ -254,7 +262,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: t('search_messages'), text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
   if (scope && !blocked) {
     const kinds = [{ label: t('all'), value: 'all' }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
-      ...(scope.has_support ? [{ label: t('support'), value: 'support' }] : []), { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
+      { label: t('support'), value: 'support' }, { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
     // Choosing All clears Unread too; a kind keeps Unread beside it.
     const filter = ({value, label: name}: typeof kinds[number]) => {
       const chosen = value === (values.kind ?? scope.filter) && (value !== 'all' || values.unread !== '1')
@@ -302,7 +310,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     ]), accessibility_label: thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
-    const archived = current && !values.q
+    const archived = current && !values.q && !thread.can_restore
     if (scope) row.children!.push({
       kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
       accessibility_label: t('actions_for_value_1', { value_1: thread.title }), style: 'action', options: [
@@ -329,7 +337,11 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
       : values.mailbox === 'blocked' ? scope?.vertical === 'service' || scope?.vertical === 'agency' ? null : t('guests_you_block_appear_here_until_you_unblock_them') : copy ? t('when_a_value_1_writes_the_conversation_appears_here', { value_1: copy.guestLabel }) : t('your_conversations_with_businesses_will_appear_here')
     body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
   }
-  if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
+  if (page.pagination.has_more && page.pagination.next_offset !== null) {
+    const next = {...values,offset:String(page.pagination.next_offset)}
+    body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',
+      document: scope?.beside ? { kind: 'layout', endpoint: conversationListEndpoint(scope.slug, scope.beside, next) } : inboxScreenLink(slug,next).document}})
+  }
   if (!values.q && current) body.push({...label('inbox-mailbox',t('past_conversations'),'action'),action:target({mailbox:'past'})})
   const first = threads[0]?.children?.[0]?.action
   const read_ahead = [...blocked ? [] : [search.to], ...threads.slice(0, DASHBOARD_READ_AHEAD_LIMIT - 1).flatMap(thread => {

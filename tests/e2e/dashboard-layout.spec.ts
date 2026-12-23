@@ -4342,7 +4342,6 @@ test.describe('dashboard pane hierarchy', () => {
       await captureWholePage(page, testInfo.outputPath('messages-quick-reply-review-375.png'))
       await edit('Scheduled for').click()
       await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('radio', { name: "Don't schedule", exact: true })).toBeVisible()
-      // Focus reaches Close once the sheet has finished opening.
       await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByTestId('dashboard-sheet-close')).toBeFocused()
       await captureWholePage(page, testInfo.outputPath('messages-quick-reply-schedule-375.png'))
       await expect(page.getByRole('radio', { name: '1 day before check-in at 10:00 AM', exact: true })).toBeChecked()

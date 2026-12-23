@@ -1,13 +1,12 @@
 import { markdownRequiresSourceMode } from '~/shared/markdown-editor-mode'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectLocalizedMediaAlt, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { resolveMcpDocumentationBlocks } from '~/server/utils/mcp-documentation'
 import { creationRequestHash, organizationEventQuery } from '~/server/utils/organization-events'
 import { HTTPError } from 'nitro';
 
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '../../db/index.ts'
 import { d1JsonStringSet } from '../../db/d1-limits.ts'
-import { transcriptMarkdown, validateContentBlockData } from '../../../utils/tenant-page-blocks.ts'
+import { InvalidSiteLinkError, transcriptMarkdown, validateContentBlockData } from '../../../utils/tenant-page-blocks.ts'
 import type { content_documents } from '../../db/schema.ts'
 import {
   contentBlockTypes,
@@ -133,12 +132,14 @@ function asObject(value: unknown, field: string) {
   return value as Record<string, unknown>
 }
 
-function mediaFreeBlockData(type: ContentBlockType, value: unknown, field: string) {
+/** `index` is the block's place in the document being written, which the refusal names so an editor can point at it. */
+function mediaFreeBlockData(type: ContentBlockType, value: unknown, field: string, index?: number) {
   let data = asObject(value, field)
   try {
     data = validateContentBlockData(type, data)
   } catch (error) {
-    badRequest(error instanceof Error ? error.message : `${field} contains invalid block data`)
+    throw new HTTPError({ statusCode: 400, statusMessage: error instanceof Error ? error.message : `${field} contains invalid block data`,
+      data: { code: error instanceof InvalidSiteLinkError ? 'CONTENT_BLOCK_LINK_INVALID' : 'CONTENT_BLOCK_INVALID', ...index === undefined ? {} : { block_index: index } } })
   }
   // The markdown contract lives here, on the one batch builder every content
   // document write passes through, because `content_blocks` is one table and a
@@ -286,11 +287,19 @@ function assertDocumentSnapshotQuery(documentId: string, now: string, expectedUp
   }
 }
 
+/** A page's or an article's translation is read in its source's order, so each of its blocks names the one it translates. */
+function assertTranslationBlocksLinked(document: ContentDocumentRow, blocks: readonly { source_block_id?: string | null }[]) {
+  if (document.row_role === 'representation' && (document.kind === 'page' || document.kind === 'article') && blocks.some(block => !block.source_block_id)) {
+    badRequest('Each block of a translation needs source_block_id, the id of the source block it translates')
+  }
+}
+
 function buildDocumentWriteBatch(
   document: ContentDocumentRow,
   blocks: ContentBlockWriteInput[] | undefined,
   opts: ContentDocumentWriteOptions = {},
 ) {
+  assertTranslationBlocksLinked(document, blocks ?? [])
   const now = new Date(Math.max(Date.now(), Date.parse(document.updated_at) + 1)).toISOString()
   const snapshots: Array<ContentBlockSnapshot & { updated_at: string }> = (blocks ?? []).map((block, index) => ({
     id: block.id ?? crypto.randomUUID(),
@@ -302,7 +311,7 @@ function buildDocumentWriteBatch(
     // to hold fifteen blocks at position 0.
     position: index,
     level: block.level ?? null,
-    data: mediaFreeBlockData(block.type, block.data, `content block ${index} data`),
+    data: mediaFreeBlockData(block.type, block.data, `content block ${index} data`, index),
     updated_at: block.updated_at ?? now,
   }))
   const byId = new Map(snapshots.map(block => [block.id, block]))
@@ -453,7 +462,7 @@ async function writeDocumentBlocks(
   } catch (error) {
     const current = await getContentDocumentById(db, document.id)
     if (!current || current.updated_at !== document.updated_at) {
-      throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', cause: error })
+      throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', data: { code: `${document.kind.toUpperCase()}_CHANGED` }, cause: error })
     }
     throw error
   }
@@ -531,7 +540,7 @@ export function formatBlockOutline(block: ContentBlockRow) {
   }
 }
 
-export function contentBlockMediaQuery(document: string | { sql: string }): BatchQuery {
+export function contentBlockMediaQuery(document: string | { sql: string; params?: unknown[] }): BatchQuery {
   return {
     query: `SELECT mp.owner_id, mp.asset_id, mp.slot, mp.sort_order, ma.alt_text,
         ma.public_url, ma.thumbnail_url, ma.kind, ma.width, ma.height
@@ -540,12 +549,12 @@ export function contentBlockMediaQuery(document: string | { sql: string }): Batc
         AND mp.owner_type = 'content_block' AND mp.status = 'active'
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
       WHERE cb.document_id = ${typeof document === 'string' ? '?' : document.sql}
-      ORDER BY cb.position, mp.slot, mp.sort_order`,
-    params: typeof document === 'string' ? [document] : [],
+      ORDER BY mp.slot, mp.sort_order`,
+    params: typeof document === 'string' ? [document] : document.params ?? [],
   }
 }
 
-type ContentBlockPlacementRow = ContentBlockMedia & { owner_id: string }
+export type ContentBlockPlacementRow = ContentBlockMedia & { owner_id: string }
 export function contentBlocksWithMedia(blocks: ReturnType<typeof formatBlockOutline>[], media: ContentBlockPlacementRow[]) {
   const byBlock = new Map<string, ContentBlockMedia[]>()
   for (const item of media) {
@@ -581,11 +590,13 @@ export async function getContentBlock(db: DbClient, blockId: string) {
   return { ...block, data: outlined!.data, media: outlined!.media }
 }
 
-export function contentBlocksQuery(document: string | { sql: string }): BatchQuery {
+/** A document's blocks in order. A translation's stand where the blocks they translate stand, so moving a section moves it in every language. */
+export function contentBlocksQuery(document: string | { sql: string; params?: unknown[] }): BatchQuery {
   return {
-    query: `SELECT id, document_id, source_block_id, parent_block_id, type, position, level, data_json, created_at, updated_at
-      FROM content_blocks WHERE document_id = ${typeof document === 'string' ? '?' : document.sql} ORDER BY position ASC, created_at ASC`,
-    params: typeof document === 'string' ? [document] : [],
+    query: `SELECT b.id, b.document_id, b.source_block_id, b.parent_block_id, b.type, COALESCE(source.position, b.position) AS position, b.level, b.data_json, b.created_at, b.updated_at
+      FROM content_blocks b LEFT JOIN content_blocks source ON source.id = b.source_block_id
+      WHERE b.document_id = ${typeof document === 'string' ? '?' : document.sql} ORDER BY COALESCE(source.position, b.position), b.created_at`,
+    params: typeof document === 'string' ? [document] : document.params ?? [],
   }
 }
 
@@ -660,6 +671,7 @@ export async function appendContentBlock(
 ) {
   const document = await getContentDocumentById(db, documentId)
   if (!document) notFound('Content document not found')
+  assertTranslationBlocksLinked(document, [input])
   const type = assertBlockType(input.type)
   const data = mediaFreeBlockData(type, input.data, 'content block data')
   const now = new Date(Math.max(Date.now(), Date.parse(document.updated_at) + 1)).toISOString()
@@ -756,20 +768,6 @@ export async function deleteContentBlock(
   ]
   await runSingleBlockBatch(db, document, singleBlockBatch(document, { id: blockId, updated_at: input.updated_at }, now, statements, { actorId: input.actorId }))
   return { updated_at: now }
-}
-
-export async function getContentEditorSnapshotForDocument(db: DbClient, document: ContentDocumentRow) {
-  const translated = document.row_role === 'representation'
-  const [blockRows, mediaRows, localizationRows] = await executeBatch(db, [
-    contentBlocksQuery(document.id), contentBlockMediaQuery(document.id),
-    ...(translated ? [publicLocalizationsQuery(document.organization_id, document.locale)] : []),
-  ], { operation: 'Read content editor blocks and media' })
-  const blocks = contentBlocksWithMedia((blockRows!.results as ContentBlockRow[]).map(formatBlockOutline), mediaRows!.results as ContentBlockPlacementRow[])
-  if (translated) {
-    const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[])
-    for (const block of blocks) block.media = projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations)
-  }
-  return { document, blocks }
 }
 
 export async function getContentBlocksForDocument(db: DbClient, documentId: string) {

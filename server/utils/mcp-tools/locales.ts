@@ -101,7 +101,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'put_resource_localization',
-    description: 'Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, and left out keeps the body. A Q&A takes title (question) and summary (answer).',
+    description: 'Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, each with the source_block_id it translates, and left out keeps the body; they show in the source’s order. A Q&A takes title (question) and summary (answer).',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: {

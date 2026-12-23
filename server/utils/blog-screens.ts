@@ -3,7 +3,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { prepareBlogList, prepareBlogPost, siteAuthorsQuery } from '~/server/utils/content/publishing'
 import { richTextLabels } from '~/server/utils/block-fields'
-import { translationBlockKey } from '~/server/utils/dashboard-localization'
+import { articleTranslationFields } from '~/server/utils/dashboard-localization'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
@@ -15,7 +15,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { platformText } from '~/shared/platform-locales'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
-import { tenantPageBlockRegistry, tenantPageLocalizedTextFields, transcriptDefaultLabel, type TenantPageBlock } from '~/utils/tenant-page-blocks'
+import { tenantPageBlockRegistry, transcriptDefaultLabel, type TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { ARTICLE_INSERTS, generatedExcerpt, hasArticleBody, type ArticleBlock } from '~/shared/article-blocks'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
@@ -151,7 +151,9 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
           faq_title: t('authoring_questions_come_from_q_amp_a'), faq_detail: t('authoring_this_block_lists_the_published_q_amp_a_records_for_this_article_add_or_edit_questions_in_the_site_s_q_amp_a_manager'),
           step_name: t('step_name'), step_text: t('authoring_instructions_optional'), step_text_label: t('authoring_step_instructions'), remove_step: t('authoring_remove_step'), add_step: t('authoring_add_step'),
           callout_title: t('title'), callout_body: t('message'), cta_title: t('authoring_what_do_you_want_the_reader_to_do'), cta_detail: t('authoring_supporting_line_optional'), button_text: t('button_text'), button_link: t('button_url'),
-          transcript_name: t('authoring_transcript_label'), transcript_text: t('authoring_paste_the_video_s_transcript') },
+          transcript_name: t('authoring_transcript_label'), transcript_text: t('authoring_paste_the_video_s_transcript'),
+          missing_image: t('article_section_needs_a_photo'), missing_transcript: t('article_section_needs_a_transcript'), missing_heading: t('article_section_needs_a_heading'), missing_step: t('article_steps_need_names'),
+          invalid_duration: t('article_length_format'), invalid_link: t('enter_a_valid_link'), refused_section: t('article_section_could_not_be_saved') },
       } },
   ]
 
@@ -170,8 +172,8 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       action: { kind: 'request', label: t('delete_article'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'DELETE' }],
         confirm: { title: t('delete_article'), detail: post.title, confirm_label: t('delete_article'), cancel_label: t('cancel') } } }] : [],
     save_in_header: true, require_valid_save: true, save_label: post ? t('save') : t('save_draft'),
-    save_status: { saving: t('saving'), failed: t('save_failed'), conflict: t('conflict_reload_to_reconcile'), unsaved: post ? t('unsaved_changes') : t('draft_not_saved'), saved: post ? t('saved') : t('draft_not_saved') },
-    ...post ? {} : { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'id', revision_key: 'post.updated_at', required_field: 'category_id' } },
+    save_status: { saving: t('saving'), failed: t('save_failed'), conflict: t('conflict_reload_to_reconcile'), unsaved: post ? t('unsaved_changes') : t('draft_not_saved'), saved: post ? t('saved') : t('draft_not_saved'), changed: t('article_changed_by_someone_else'), refused: t('article_could_not_be_saved') },
+    ...post ? {} : { error_messages: { ARTICLE_ALREADY_CREATED: t('draft_already_saved') }, publish: { label: t('publish'), save_key: 'publish', required_field: 'category_id' } },
     header_actions: [
       ...view ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] : [],
       ...post ? [{ id: 'settings', label: t('article_settings'), icon: 'i-lucide-ellipsis', menu: [
@@ -185,7 +187,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'),
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
         fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('excerpt'), source: post.excerpt ?? null, multiline: true, rows: 4 },
-          ...blocks.flatMap((block, index) => tenantPageLocalizedTextFields(block as unknown as TenantPageBlock, locale).filter(field => field.value.trim()).map(field => ({ key: translationBlockKey(block.id!, field.path), label: t('article_value_1_value_2', { value_1: index + 1, value_2: field.label }), source: field.value, multiline: true })))] } } : {} }
+          ...blocks.flatMap(block => articleTranslationFields(block as unknown as TenantPageBlock, locale).map(({ key, label, source }) => ({ key, label, source, multiline: true })))] } } : {} }
 }
 
 /** One of an article's settings: its collection and category, its excerpt, its search keywords, or where it is and who can find it. */
@@ -199,10 +201,10 @@ function articleSettingDocument(event: H3Event, slug: string, organization: Dash
   const publishes = setting === 'publishing' && post.status !== 'published'
   const ready = Boolean(post.title.trim() && post.category && hasArticleBody((post.content_document?.blocks ?? []) as unknown as ArticleBlock[]))
   return { title: t(setting === 'publishing' ? 'visibility' : setting), presentation: dashboardPresentation, back_to: article, fields: settingFields(locale, post, setting, trees, collection, slug), rows: [],
-    save_label: publishes ? t('publish') : t('save'), cancel_label: t('cancel'), allow_unchanged: publishes, desktop_cancel: true, require_valid_save: true, required_label: t('this_field_is_required'),
+    save_label: publishes ? t('publish') : t('save'), cancel_label: t('cancel'), allow_unchanged: publishes, error_messages: { SLUG_IN_USE: t('custom_link_taken'), ARTICLE_CHANGED: t('article_changed_by_someone_else') }, desktop_cancel: true, require_valid_save: true, required_label: t('this_field_is_required'),
     ...publishes ? { lead: t('saving_here_publishes_the_article_now_nothing_is_published_later_on_its'),
       publish: { with_save: true as const, ...ready ? {} : { disabled: true as const }, label: t('publish'), path: `${api}/publish`, id_key: 'post.id', revision_key: 'post.updated_at' } } : {},
-    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: { updated_at: post.updated_at }, return_to: article } }
+    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: { updated_at: post.updated_at }, return_to: article, refresh_on_refusal: ['ARTICLE_CHANGED'] } }
 }
 
 /** The fields of an article's setting, as its own screen edits them and as a new article, which has no screens of its own yet, carries the ones it is filed by. */
@@ -228,7 +230,7 @@ function settingFields(locale: string, post: Post | null, setting: ArticleSettin
     placeholder: generatedExcerpt((post?.content_document?.blocks ?? []) as unknown as ArticleBlock[]) }]
   if (setting === 'seo_keywords') return [{ key: 'seo_keywords', label: t('seo_keywords'), kind: post ? 'textarea' : 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500, ...post ? { text_editor: {} } : {} }]
   return [
-    { key: 'slug', label: t('url_slug'), kind: 'text', value: String(post!.slug ?? ''), trim: true, description: t('changing_the_slug_of_a_published_article_creates_a_redirect') },
+    { key: 'slug', label: t('url_slug'), kind: 'text', value: String(post!.slug ?? ''), trim: true, ...post!.status === 'published' ? { description: t('changing_the_slug_of_a_published_article_creates_a_redirect') } : {} },
     { key: 'visibility', label: t('visibility'), kind: 'select', value: String(post!.visibility), choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }],
       description: { listed: t('appears_in_the_blog_search_feeds_and_the_sitemap'), unlisted: t('anyone_with_the_link_can_read_it_it_stays_out_of_the') } },
   ]

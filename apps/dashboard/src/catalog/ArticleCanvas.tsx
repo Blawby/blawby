@@ -37,12 +37,15 @@ function RoundButton({ label, icon, open, ink, onPress }: { label: string; icon:
 }
 
 /** An article written where it is read: its title, its excerpt, its cover and its blocks on one sheet, each edited in place. */
-export default function ArticleCanvas({ field, value, title, change, host, disabled, source, problem, ink: page, failed }: {
+export default function ArticleCanvas({ field, value, title, change, host, disabled, source, problem, refused, ink: page, failed }: {
   field: CatalogField & { article_blocks: NonNullable<CatalogField['article_blocks']>; upload: NonNullable<CatalogField['upload']> }
   value: string; title: { value: string; change(next: string): void; problem?: Problem }; change(next: string): void; host: DashboardHost; disabled: boolean
   /** The blocks edited as their Markdown source, by key: what the rich editor cannot keep. */
   source: { keys: ReadonlySet<string>; add(key: string): void }
-  problem?: Problem; ink: CatalogInk; failed(cause: unknown): void
+  problem?: Problem
+  /** The block a save was refused for, as it was sent, and why. */
+  refused?: { key: string; sent: string; message: string }
+  ink: CatalogInk; failed(cause: unknown): void
 }) {
   const canvas = field.article_blocks
   const { labels } = canvas
@@ -67,6 +70,8 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
     caret.focus()
     if (caret instanceof HTMLTextAreaElement) caret.setSelectionRange(caret.value.length, caret.value.length)
   })
+
+  useEffect(() => { if (web && refused) (sections.current.get(refused.key) as unknown as HTMLElement | undefined)?.scrollIntoView({ block: 'center' }) }, [refused])
 
   const at = (key: string) => latest.current.findIndex(block => keyOf(block) === key)
   const apply = (next: ArticleBlock[]) => { latest.current = next; change(JSON.stringify(next)) }
@@ -251,6 +256,7 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
       {active && open ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canvas.inserts.map(item => <RoundButton key={item.value} icon={item.icon} label={item.label} ink={ink} onPress={() => insert(key, item.value)} />)}</View> : null}
       {content(block, index)}
+      {refused?.key === key && refused.sent === JSON.stringify(block) ? <Text testID="article-block-problem" style={{ color: page.accent, fontSize: 14, lineHeight: 20 }}>{refused.message}</Text> : null}
     </View>
   }
 

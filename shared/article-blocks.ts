@@ -1,5 +1,6 @@
 import { markdownRequiresSourceMode } from './markdown-editor-mode'
-import { youTubeVideoId } from './youtube-video'
+import { isSiteLink } from './site-link'
+import { videoDuration, youTubeVideoId } from './youtube-video'
 
 /** One block of an article on its writing canvas. `key` is the canvas's own name for a block that has no id yet; it is never sent. */
 export interface ArticleBlock {
@@ -47,27 +48,31 @@ export function withTrailingText(blocks: ArticleBlock[]): ArticleBlock[] {
 
 export const parseArticleBlocks = (value: string) => JSON.parse(value) as ArticleBlock[]
 
-/** An image waiting for its picture, a video for its link and a transcript for its text stay on the canvas and out of the saved article. */
-function isSavable(block: ArticleBlock) {
-  if (block.type === 'image') return Boolean(block.media?.length)
-  if (block.type === 'video') return written(block.data.url)
-  if (block.type === 'transcript') return written(block.data.markdown)
-  return true
+/** What keeps a block from being saved, named as the canvas's words for it. */
+export type ArticleBlockProblem = 'missing_image' | 'missing_transcript' | 'missing_heading' | 'missing_step' | 'incomplete_video' | 'invalid_duration' | 'invalid_link' | 'refused_section'
+export function blockProblem({ type, data, media }: ArticleBlock): ArticleBlockProblem | undefined {
+  if (type === 'image' && !media?.length) return 'missing_image'
+  if (type === 'transcript' && !written(data.markdown)) return 'missing_transcript'
+  if (type === 'heading' && !written(data.text)) return 'missing_heading'
+  if (type === 'how_to' && !(Array.isArray(data.steps) && data.steps.length && data.steps.every(step => written(step?.name)))) return 'missing_step'
+  if (type === 'video' && (!youTubeVideoId(data.url) || !written(data.title))) return 'incomplete_video'
+  if (type === 'video' && written(data.duration) && !videoDuration(data.duration)) return 'invalid_duration'
+  if (type === 'cta' && written(data.url) && !isSiteLink(String(data.url))) return 'invalid_link'
 }
-export const hasPendingBlocks = (blocks: ArticleBlock[]) => blocks.some(block => !isSavable(block))
+
+/** An empty line the canvas offers to write in: the writer's place, not the article's. */
+const isPlace = (block: ArticleBlock) => !block.id && isEmptyText(block)
+/** The blocks of the canvas that are the article's, in the order a request carries them. */
+export const articleOf = (canvas: ArticleBlock[]) => canvas.filter(block => !isPlace(block))
 
 /** The article's blocks as a request carries them: a picture is its asset and its slot. */
-export function articleBlocksRequest(blocks: ArticleBlock[]) {
-  return blocks.filter(isSavable).map(({ key: _key, media, ...block }) => ({ ...block,
+export function articleBlocksRequest(canvas: ArticleBlock[]) {
+  return articleOf(canvas).map(({ key: _key, media, ...block }) => ({ ...block,
     ...media ? { media: media.map(({ asset_id, slot, sort_order }) => ({ asset_id, slot, ...sort_order === undefined ? {} : { sort_order } })) } : {} }))
 }
 
-/** A video that was started needs its YouTube link and its title before the article can be saved. */
-export const hasIncompleteVideo = (blocks: ArticleBlock[]) => blocks.some(block => block.type === 'video'
-  && Object.values(block.data).some(written) && (!youTubeVideoId(block.data.url) || !written(block.data.title)))
-
 /** An article with nothing in it but empty text has no body to publish. */
-export const hasArticleBody = (blocks: ArticleBlock[]) => blocks.some(block => isSavable(block) && !isEmptyText(block))
+export const hasArticleBody = (blocks: ArticleBlock[]) => blocks.some(block => !blockProblem(block) && !isEmptyText(block))
 
 /** Puts a new block at an empty text block, or after one with text in it. */
 export function insertBlock(blocks: ArticleBlock[], index: number, type: ArticleInsert): ArticleBlock[] {
@@ -91,18 +96,12 @@ export function moveBlock(blocks: ArticleBlock[], index: number, direction: -1 |
 
 export const removeBlock = (blocks: ArticleBlock[], index: number): ArticleBlock[] => withTrailingText(splice(blocks, index, 1))
 
-/**
- * The saved article on the canvas it was saved from. Each saved block takes the id and content the server stored and keeps its place on screen, and
- * a block still waiting for its picture, link or text stays where it is.
- */
+/** The saved article on the canvas it was saved from: each block takes the id and content the server stored and keeps its place on screen, and so does an empty line. */
 export function reconcileBlocks(canvas: ArticleBlock[], saved: ArticleBlock[]): ArticleBlock[] {
-  // The empty block the canvas ends on is the writer's place, not the saved article's: it stays the same one.
-  const place = canvas.at(-1)
-  if (place && !place.id && isEmptyText(place) && !isTextBlock(saved.at(-1))) return [...canvas.length > 1 ? reconcileBlocks(canvas.slice(0, -1), saved).slice(0, -1) : saved, place]
-  const sent = canvas.filter(isSavable)
+  const sent = articleOf(canvas)
   if (sent.length !== saved.length || sent.some((block, index) => block.type !== saved[index]!.type || block.id && block.id !== saved[index]!.id)) return withTrailingText(saved)
   let at = 0
-  return withTrailingText(canvas.map(block => isSavable(block) ? { ...saved[at++]!, key: block.key ?? block.id } : block))
+  return withTrailingText(canvas.map(block => isPlace(block) ? block : { ...saved[at++]!, key: block.key ?? block.id }))
 }
 
 const PLACEHOLDER = /\{\{\s*component\b[^}]*\}\}/gi
@@ -110,8 +109,11 @@ const plainText = (markdown: string) => markdown
   .replace(PLACEHOLDER, ' ').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
   .replace(/^#{1,6}\s+/gm, '').replace(/[*_~>`-]/g, ' ').replace(/\s+/g, ' ').trim()
 
-/** What an article with no excerpt of its own is introduced by: its first written text, cut at a word. */
-export function generatedExcerpt(blocks: ArticleBlock[], limit = 180) {
-  const prose = blocks.filter(isTextBlock).map(block => plainText(blockText(block))).find(Boolean) ?? ''
+/** How a text begins, without its Markdown, cut at a word. */
+export function textOpening(markdown: string, limit: number) {
+  const prose = plainText(markdown)
   return prose.length <= limit ? prose : `${prose.slice(0, limit - 1).replace(/\s+\S*$/, '')}…`
 }
+
+/** What an article with no excerpt of its own is introduced by: its first written text. */
+export const generatedExcerpt = (blocks: ArticleBlock[]) => blocks.filter(isTextBlock).map(block => textOpening(blockText(block), 180)).find(Boolean) ?? ''

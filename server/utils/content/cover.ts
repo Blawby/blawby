@@ -6,7 +6,8 @@
  * used to live on the document itself was the same picture under a second name,
  * and a post that held the asset in both printed it twice. Readers that need
  * the cover — hero, list cards, share metadata, social cards — all derive it
- * from the same leading block through these two fragments.
+ * from the same leading block through these two fragments. A translation's
+ * leading block is the one that translates the article's.
  */
 
 export interface CoverMedia {
@@ -33,7 +34,8 @@ export const COVER_SELECT =
 export function coverJoinSql(document: string) {
   return `LEFT JOIN content_blocks cover_block ON cover_block.id = (
       SELECT lead.id FROM content_blocks lead
-       WHERE lead.document_id = ${document}.id AND lead.parent_block_id IS NULL AND lead.position = 0 AND lead.type = 'image'
+         LEFT JOIN content_blocks source ON source.id = lead.source_block_id
+       WHERE lead.document_id = ${document}.id AND lead.parent_block_id IS NULL AND COALESCE(source.position, lead.position) = 0 AND lead.type = 'image'
        ORDER BY lead.created_at, lead.id LIMIT 1)
     LEFT JOIN media_placements cover_placement ON cover_placement.owner_type = 'content_block' AND cover_placement.owner_id = cover_block.id AND cover_placement.slot = 'media' AND cover_placement.sort_order = 0 AND cover_placement.status = 'active'
     LEFT JOIN media_assets cover_asset ON cover_asset.id = cover_placement.asset_id AND cover_asset.status = 'active'`

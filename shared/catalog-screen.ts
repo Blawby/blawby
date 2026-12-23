@@ -475,7 +475,9 @@ const catalogFieldSchema = z.object({
     labels: z.object({ add_cover: z.string(), choose_cover: z.string(), choose_image: z.string(), remove_image: z.string(), photo_not_ready: z.string(), caption: z.string(), open_inserts: z.string(), close_inserts: z.string(), remove_block: z.string(),
       paste_video: z.string(), video_link: z.string(), video_title: z.string(), upload_date: z.string(), upload_date_notice: z.string(), duration: z.string(), incomplete_video: z.string(),
       faq_title: z.string(), faq_detail: z.string(), step_name: z.string(), step_text: z.string(), step_text_label: z.string(), remove_step: z.string(), add_step: z.string(),
-      callout_title: z.string(), callout_body: z.string(), cta_title: z.string(), cta_detail: z.string(), button_text: z.string(), button_link: z.string(), transcript_name: z.string(), transcript_text: z.string() }),
+      callout_title: z.string(), callout_body: z.string(), cta_title: z.string(), cta_detail: z.string(), button_text: z.string(), button_link: z.string(), transcript_name: z.string(), transcript_text: z.string(),
+      /** What keeps a block from being saved, said at the block. */
+      missing_image: z.string(), missing_transcript: z.string(), missing_heading: z.string(), missing_step: z.string(), invalid_duration: z.string(), invalid_link: z.string(), refused_section: z.string() }),
   })),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.optional(z.literal(true)),
@@ -836,13 +838,17 @@ const catalogScreenSchema = z.object({
   error_messages: z.optional(z.record(z.string(), z.string())),
   allow_unchanged: z.optional(z.boolean()),
   /** A document's own state, said over it: what it says while saving, once a save is refused or meets someone else's change, with changes to save, and saved. */
-  save_status: z.optional(z.object({ saving: z.string(), failed: z.string(), conflict: z.string(), unsaved: z.string(), saved: z.string() })),
+  save_status: z.optional(z.object({ saving: z.string(), failed: z.string(), conflict: z.string(), unsaved: z.string(), saved: z.string(),
+    /** A save that met a change to something else on the record, which saving again keeps, and one the server refused. */
+    changed: z.string(), refused: z.string() })),
   require_valid_save: z.optional(z.literal(true)),
   require_one_of: z.optional(z.array(z.string())),
   publish: z.optional(z.object({
     /** The form's own save publishes, for a form that says so; `disabled` while the record is not ready to be. */
     with_save: z.optional(z.literal(true)), disabled: z.optional(z.literal(true)),
-    label: z.string(), path: z.string().check(z.startsWith('/api/')), id_key: z.string(), revision_key: z.string(),
+    label: z.string(),
+    /** The request that publishes the saved record, or the key that has the save itself publish it. */
+    path: z.optional(z.string().check(z.startsWith('/api/'))), id_key: z.optional(z.string()), revision_key: z.optional(z.string()), save_key: z.optional(z.string()),
     required_field: z.optional(z.string()),
     any_content: z.optional(z.array(z.string())),
     targets: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.record(z.string(), z.string())) })),

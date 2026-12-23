@@ -13,6 +13,7 @@ import { createDb, executeBatch } from '../../server/db/index.ts'
 import { prepareOrganizationLocalizationProgress } from '../../server/utils/organization-localization-opportunities.ts'
 import { recordTenantPageview, resolvePublicPageIdentity } from '../../server/utils/pageview-tracking.ts'
 import { deleteLocalization, findResourceLocalization, putLocalizationForAuthoring, putResourceLocalization, resolveLocalizedPublicRoute } from '../../server/utils/localization.ts'
+import { readTranslation, writeTranslation } from '../../server/utils/dashboard-localization.ts'
 import { createTenantPage, getPublishedTenantPage } from '../../server/utils/content/pages.ts'
 import { createProduct, setProductLocation } from '../../server/utils/product-management.ts'
 import { addOrganizationLanguage, disableOrganizationLanguage, publishOrganizationLanguage } from '../../server/utils/organization-languages.ts'
@@ -51,7 +52,7 @@ test('public discovery resolves translations through current publication owners'
     for (const [id, path] of [['home', '/'], ['about', '/about']]) await createContentDocumentWithBlocks(db, {
       id, organizationId: 'tenant', kind: 'page', rowRole: 'root', locale: 'en', title: id, path,
       metadata: { page_type: 'custom' },
-    }, [])
+    }, id === 'home' ? [{ id: 'home-body', type: 'markdown', data: { markdown: 'Seasonal cooking.', editor_mode: 'rich' } }] : [])
     await createContentDocumentWithBlocks(db, { id: 'hidden', organizationId: 'tenant',
       kind: 'article', rowRole: 'root', locale: 'en', title: 'Hidden', slug: 'hidden', status: 'published', publishedAt: '2026-01-01T00:00:00.000Z', visibility: 'unlisted' }, [])
     await createContentDocumentWithBlocks(db, { id: 'unpublished', organizationId: 'tenant', kind: 'article', rowRole: 'root',
@@ -73,6 +74,25 @@ test('public discovery resolves translations through current publication owners'
     assert.deepEqual((await listPublishedArticles(db, env, 'platform', 'blog', 'en')).map(row => row.id), ['news'])
     assert.equal((await getPublishedBlogPost(db, 'platform', 'docs', 'guide', 'en', env))?.id, 'guide')
     assert.equal(await getPublishedBlogPost(db, 'platform', 'blog', 'guide', 'en', env), null)
+    // A translation saved from the dashboard changes its words alone, reads in the article's order and needs no words where the article has none.
+    await db.prepare("INSERT INTO user (id,name,email) VALUES ('translator','Translator','translator@example.test')").run()
+    const words = { id: 'words', type: 'markdown', data: { markdown: 'Opening hours', editor_mode: 'rich' } }
+    const visit = { id: 'visit', type: 'cta', data: { title: 'Visit us', url: '/visit' } }
+    const { document: guide } = await createContentDocumentWithBlocks(db, { id: 'visiting', organizationId: 'tenant', kind: 'article', rowRole: 'root', locale: 'en',
+      title: 'Visiting', slug: 'visiting', status: 'published', publishedAt: '2026-01-01T00:00:00.000Z', visibility: 'listed', metadata: { collection: 'blog' } }, [words, visit])
+    await createContentDocumentWithBlocks(db, { id: 'visiting-th', organizationId: 'tenant', kind: 'article', rowRole: 'representation', rootId: guide.id, locale: 'th', title: 'Old title' }, [
+      { id: 'words-th', source_block_id: 'words', type: 'markdown', data: { markdown: 'Old hours', editor_mode: 'rich' } },
+      { id: 'visit-th', source_block_id: 'visit', type: 'cta', data: { title: 'Old visit', url: '/th/visit' } }])
+    const translation = { organizationId: 'tenant', resourceType: 'content_document', resourceId: guide.id, locale: 'th', fields: [{ key: 'title' }] }
+    const table = '| Day | Hours |\n| --- | --- |\n| Mon | 9 |'
+    await writeTranslation(env, db, translation, { title: 'New title', 'content:words:markdown': table, 'content:visit:title': 'New visit' }, (await readTranslation(env, db, translation)).revision, 'translator', 'en')
+    await updateContentDocument(db, guide.id, { updated_at: guide.updated_at, blocks: [visit, words] })
+    const localized = await getPublishedBlogPost(db, 'tenant', 'blog', 'visiting', 'th', env)
+    assert.equal(localized?.title, 'New title')
+    assert.deepEqual((localized?.content_blocks as Array<{ data: unknown }>).map(block => block.data), [{ title: 'New visit', url: '/th/visit' }, { markdown: table, editor_mode: 'source' }])
+    const wordless = { ...translation, resourceId: 'hidden' }
+    await writeTranslation(env, db, wordless, { title: 'Hidden title' }, undefined, 'translator', 'en')
+    assert.equal((await readTranslation(env, db, wordless)).values.title, 'Hidden title')
     // The same authored translations and public discovery work without a subscription.
     assert.equal(await db.prepare("SELECT count(*) AS count FROM subscription WHERE referenceId = 'tenant'").first<number>('count'), 0)
     await db.prepare("INSERT INTO user (id,name,email) VALUES ('discovery-owner','Discovery owner','discovery@example.test')").run()
@@ -121,7 +141,7 @@ test('public discovery resolves translations through current publication owners'
     // charge the existing source page's custom-page capability again.
     await createTenantPage(createDb(db), { env, organizationId: 'tenant', userId: 'discovery-owner',
       data: { page_id: 'home', locale: 'ja', path: '/', title: 'ご来店をお待ちしています',
-        blocks: [{ id: 'home-ja-body', type: 'markdown', data: { markdown: '旬の料理をお楽しみください。', editor_mode: 'rich' } }],
+        blocks: [{ id: 'home-ja-body', source_block_id: 'home-body', type: 'markdown', data: { markdown: '旬の料理をお楽しみください。', editor_mode: 'rich' } }],
       },
     })
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: '/ja' }), null)

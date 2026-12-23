@@ -45,6 +45,10 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await page.getByRole('button', { name: 'Add a cover photo', exact: true }).click()
     await expect(page.getByText('Choose a cover photo', { exact: true })).toBeVisible()
     await expect(save).toBeDisabled()
+    // Titled, it is refused at the cover and nothing is made of it.
+    await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(title)
+    await save.click()
+    await expect(page.getByTestId('article-block-0').getByTestId('article-block-problem')).toHaveText('Add a photo to this section or remove the section.')
     expect(creates).toEqual([])
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
     const titleField = page.getByRole('textbox', { name: 'Post title', exact: true })
@@ -116,6 +120,28 @@ test('a new article saves its composed body as a draft, then publishes and retri
       await expect(visitor.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible()
       await expect(visitor.locator('main')).toContainText(body)
       await expect(visitor.getByText(body, { exact: true })).toBeVisible()
+      // Its translated page follows the order its sections are moved into.
+      const call = async <T>(toolName: string, args: Record<string, unknown>) => {
+        const answer = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: organizationId, ...args } })
+        expect(answer.status(), await answer.text()).toBe(200)
+        return mcpData<T>(await answer.json())
+      }
+      const text = (markdown: string) => ({ type: 'markdown', data: { markdown, editor_mode: 'rich' } })
+      type Sections = { post: { content_blocks: Array<{ id: string; type: string; data: Record<string, unknown> }> } }
+      const { post: { content_blocks: [first, second] } } = await call<Sections>('update_blog_post', { post_id: articleId, content_blocks: [text(body), text('A second section.')] })
+      await call('put_resource_localization', { resource_type: 'content_document', resource_id: articleId, locale: 'th', values: { title: 'บทความ' },
+        content_blocks: [{ ...text('ส่วนแรก'), source_block_id: first!.id }, { ...text('ส่วนที่สอง'), source_block_id: second!.id }] })
+      const translated = new URL(`/th${article.public_path}`, seededSiteURL('restaurant')).toString()
+      await openTenantPage(visitor, translated, seededSiteHeaders('restaurant'))
+      await expect(visitor.locator('main')).toContainText(/ส่วนแรก[\s\S]*ส่วนที่สอง/)
+      expect((await page.goto(`/dashboard/${orgSlug}/website/blog/${articleId}`))?.status()).toBe(200)
+      await page.getByTestId('article-block-0').getByRole('textbox', { name: 'Article body', exact: true }).click()
+      await page.keyboard.press('ControlOrMeta+Shift+ArrowDown')
+      await expect(page.getByTestId('article-block-1').getByRole('textbox', { name: 'Article body', exact: true })).toHaveText(body)
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await openTenantPage(visitor, translated, seededSiteHeaders('restaurant'))
+      await expect(visitor.locator('main')).toContainText(/ส่วนที่สอง[\s\S]*ส่วนแรก/)
     } finally { await anonymous.close() }
   } finally {
     await page.unroute(interceptPublish)

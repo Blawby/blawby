@@ -21,8 +21,10 @@ export default defineHandler(async (event) => {
   try {
     const { env, db, session } = await requireWebsiteAccess(event, organizationId);
 
-    const result = await createBlogPost(db, session.user.id, body as PlatformBlogCreateInput, {
-      organization_id: organizationId, }, env);
+    // The editor publishes a new article in the request that creates it, so a refusal leaves nothing behind.
+    const { publish, ...article } = body as PlatformBlogCreateInput & { publish?: unknown };
+    const result = await createBlogPost(db, session.user.id, article, {
+      organization_id: organizationId, }, env, publish === true);
 
     return jsonResponse(finalizeRequestMetrics(event, 'editor-blog-post-create', result));
   } catch (error) {

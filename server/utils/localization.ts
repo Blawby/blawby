@@ -8,16 +8,22 @@ import { parseSiteProductPath } from '~/utils/product-presentation'
 import { executeBatch, presentProductSql, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import {
+  contentBlockMediaQuery,
+  contentBlocksQuery,
+  contentBlocksWithMedia,
   createContentDocumentWithBlocks,
-  getContentDocumentById,
-  getContentEditorSnapshotForDocument,
+  formatBlockOutline,
   updateContentDocument,
   getContentRepresentation,
   prepareContentDocumentDeletion,
+  type ContentBlockPlacementRow,
+  type ContentBlockRow,
   type ContentDocumentChanges,
   type ContentDocumentKind,
+  type ContentDocumentRow,
   type ContentBlockInput,
 } from '~/server/utils/content/documents'
+import { indexStoredPublicLocalizations, projectLocalizedMediaAlt, publicLocalizationsQuery, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { localizationError } from '~/server/utils/localization-errors'
 import {
   RESOURCE_LOCALIZATION_REGISTRY,
@@ -191,13 +197,20 @@ export async function assertOrganizationLanguage(
   if (!catalog) localizationError(403, 'PLATFORM_LOCALE_UNAVAILABLE', 'The platform locale is unavailable', { locale })
   const source = sourceLocale ?? await getPersistedSourceLocale(db, organizationId)
   if (locale === source.locale) return { locale, source: true, status: source.status }
-  const row = await queryFirst<OrganizationLanguageStateRow & { organization_slug: string | null }>(db, `
+  const { query, params } = organizationLanguageQuery(organizationId, locale)
+  return organizationLanguageFromRow(organizationId, locale, await queryFirst<OrganizationLanguageRow>(db, query, params), requires)
+}
+
+type OrganizationLanguageRow = OrganizationLanguageStateRow & { organization_slug: string | null }
+const organizationLanguageQuery = (organizationId: string, locale: string): BatchQuery => ({ query: `
     SELECT sl.status AS locale_status, o.slug AS organization_slug
       FROM organization o
       LEFT JOIN organization_locales sl ON sl.organization_id = o.id AND sl.locale = ?
      WHERE o.id = ?
      LIMIT 1
-  `, [locale, organizationId])
+  `, params: [locale, organizationId] })
+
+function organizationLanguageFromRow(organizationId: string, locale: string, row: OrganizationLanguageRow | null | undefined, requires: 'available' | 'exists' | 'published') {
   if (!row) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Organization was not found', { organization_id: organizationId })
   const satisfied = requires === 'available' || (requires === 'published' ? row.locale_status === 'published' : Boolean(row.locale_status))
   if (!satisfied) {
@@ -368,17 +381,38 @@ export async function getLocalizationForAuthoring(
   env: CloudflareEnv, db: DbClient, organizationId: string, resourceType: unknown, resourceId: string, localeInput: unknown,
 ) {
   if (resourceType !== 'content_document') return getResourceLocalization(env, db, organizationId, resourceType, resourceId, localeInput)
-  const { locale, source } = await assertOrganizationLanguage(db, organizationId, localeInput)
-  if (source) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Source content is edited through its document')
-  const document = await getContentRepresentation(db, { rootId: resourceId, locale })
-  if (!document || document.organization_id !== organizationId || document.organization_id !== organizationId) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Document representation was not found')
-  const copy = await queryFirst<{ title: string | null; summary: string | null;
-    seo_keywords: string | null; metadata_json: string }>(db,
-    'SELECT title, summary, seo_keywords, metadata_json FROM content_documents WHERE id = ?', [document.id])
-  if (!copy) throw new HTTPError({ statusCode: 500, statusMessage: 'Document representation disappeared during reading' })
-  const { metadata_json, ...fields } = copy
-  return { ...document, ...fields, metadata: JSON.parse(metadata_json) as Record<string, unknown>,
-    content_blocks: (await getContentEditorSnapshotForDocument(db, document)).blocks }
+  const { translation } = await readDocumentTranslation(db, organizationId, resourceId, localeInput)
+  if (!translation) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Document representation was not found')
+  return translation
+}
+
+export type DocumentTranslationRead = Awaited<ReturnType<typeof readDocumentTranslation>>
+
+/** A document and its translation in one language, `null` when there is none yet, with the blocks of both, in one batch. */
+export async function readDocumentTranslation(db: DbClient, organizationId: string, documentId: string, localeInput: unknown) {
+  const locale = assertExactCanonicalLocale(localeInput)
+  if (!platformLocale(locale)) localizationError(403, 'PLATFORM_LOCALE_UNAVAILABLE', 'The platform locale is unavailable', { locale })
+  const translated = { sql: "(SELECT id FROM content_documents WHERE root_id = ? AND organization_id = ? AND row_role = 'representation' AND locale = ?)", params: [documentId, organizationId, locale] }
+  const root = { sql: "(SELECT id FROM content_documents WHERE id = ? AND organization_id = ? AND row_role = 'root')", params: [documentId, organizationId] }
+  const document = (id: { sql: string; params: unknown[] }): BatchQuery => ({ query: `SELECT id, organization_id, kind, row_role, root_id, locale, created_at, updated_at, source, title, summary, seo_keywords, metadata_json
+    FROM content_documents WHERE id = ${id.sql} AND kind <> 'resource'`, params: id.params })
+  const results = await executeBatch(db, [
+    sourceLocaleQuery(organizationId), organizationLanguageQuery(organizationId, locale), document(root), document(translated),
+    contentBlocksQuery(root), contentBlockMediaQuery(root), contentBlocksQuery(translated), contentBlockMediaQuery(translated),
+    publicLocalizationsQuery(organizationId, locale),
+  ], { operation: 'Read a document and its translation' })
+  const rows = <T>(index: number) => results[index]!.results as T[]
+  if (locale === sourceLocaleFromRows(organizationId, rows(0)).locale) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Source content is edited through its document')
+  organizationLanguageFromRow(organizationId, locale, rows<OrganizationLanguageRow>(1)[0], 'exists')
+  type DocumentRow = ContentDocumentRow & { source: string | null; title: string | null; summary: string | null; seo_keywords: string | null; metadata_json: string }
+  const source = rows<DocumentRow>(2)[0]
+  if (!source) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Source document was not found')
+  const existing = rows<DocumentRow>(3)[0]
+  const blocks = (index: number) => contentBlocksWithMedia(rows<ContentBlockRow>(index).map(formatBlockOutline), rows<ContentBlockPlacementRow>(index + 1))
+  const localizations = indexStoredPublicLocalizations(rows<StoredPublicLocalizationRow>(8))
+  const { metadata_json: metadata, source: _source, ...fields } = existing ?? { metadata_json: '{}', source: null }
+  return { locale, source, sourceBlocks: blocks(4), translation: existing ? { ...fields as Omit<DocumentRow, 'metadata_json' | 'source'>, metadata: JSON.parse(metadata) as Record<string, unknown>,
+    content_blocks: blocks(6).map(block => ({ ...block, media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations) })) } : null }
 }
 
 export async function resolveLocalizedPublicRoute(
@@ -667,13 +701,17 @@ export async function putLocalizationForAuthoring(env: CloudflareEnv, db: D1Data
   input: Parameters<typeof putResourceLocalization>[2] & { contentBlocks?: unknown; expectedUpdatedAt?: unknown },
 ) {
   if (input.resourceType !== 'content_document') return putResourceLocalization(env, db, input)
-  const { locale, source } = await assertOrganizationLanguage(db, input.organizationId, input.locale)
-  if (source) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Source content is edited through its document')
-  const root = await getContentDocumentById(db, input.resourceId)
-  if (!root || root.row_role !== 'root' || root.organization_id !== input.organizationId || root.organization_id !== input.organizationId) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Source document was not found')
+  await writeDocumentTranslation(db, await readDocumentTranslation(db, input.organizationId, input.resourceId, input.locale), input)
+  return getLocalizationForAuthoring(env, db, input.organizationId, 'content_document', input.resourceId, input.locale)
+}
+
+/** Writes a document's translation over what `readDocumentTranslation` read of it. */
+export async function writeDocumentTranslation(db: D1Database, read: DocumentTranslationRead,
+  input: { organizationId: string; values: unknown; contentBlocks?: unknown; expectedUpdatedAt?: unknown; userId: string },
+) {
+  const { locale, source: root, translation: existing } = read
   if (root.kind === 'qa') {
-    const authored = await queryFirst(db, "SELECT id FROM content_documents WHERE id = ? AND organization_id = ? AND row_role = 'root' AND source = 'manual'", [root.id, input.organizationId])
-    if (!authored) localizationError(403, 'LOCALIZATION_READ_ONLY', 'Only authored Q&A can be translated')
+    if (root.source !== 'manual') localizationError(403, 'LOCALIZATION_READ_ONLY', 'Only authored Q&A can be translated')
     if (Array.isArray(input.contentBlocks) && input.contentBlocks.length) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Q&A translations contain a question and answer, without content blocks')
   }
   if (!input.values || typeof input.values !== 'object' || Array.isArray(input.values)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'values must be an object')
@@ -704,16 +742,13 @@ export async function putLocalizationForAuthoring(env: CloudflareEnv, db: D1Data
   }
   const provided = new Set(Object.keys(changes.metadata ?? {}))
   const removeMetadata = clearedMetadata.filter(key => !provided.has(key))
-  // A translation is addressed by its source document's slug and path in its locale.
-  const existing = await queryFirst<{ id: string }>(db,
-    "SELECT id FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation' AND locale = ?",
-    [input.organizationId, root.id, locale])
   const blocks = input.contentBlocks
   if (blocks !== undefined && !Array.isArray(blocks)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'content_blocks must be an array')
-  if ((root.kind === 'article' || root.kind === 'page') && !existing && (!Array.isArray(blocks) || !blocks.length)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Translated content blocks are required')
+  if ((root.kind === 'article' || root.kind === 'page') && !existing && !blocks) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Translated content blocks are required')
   const requested = blocks === undefined ? undefined : existing ? blocks as ContentBlockInput[] : remapNewLocalizedBlockIds(blocks as ContentBlockInput[])
   const { prepareTenantBlogContentBlocks } = await import('~/server/utils/content/publishing')
-  const prepared = requested ? await prepareTenantBlogContentBlocks(db, requested, input.organizationId, new Date().toISOString()) : null
+  const prepared = requested ? await prepareTenantBlogContentBlocks(db, requested, input.organizationId, new Date().toISOString(),
+    new Map(existing?.content_blocks.map(block => [block.id, block.media]))) : null
   const after = [...(prepared?.placementQueries ?? []), publicResourceCacheInvalidationQuery(input.organizationId, 'document-localization-put')]
   const removal = (documentId: string): BatchQuery[] => removeMetadata.length
     ? [{ query: `UPDATE content_documents SET metadata_json = json_remove(metadata_json, ${removeMetadata.map(() => '?').join(', ')}) WHERE id = ?`,
@@ -721,7 +756,7 @@ export async function putLocalizationForAuthoring(env: CloudflareEnv, db: D1Data
     : []
   if (existing) {
     if (typeof input.expectedUpdatedAt !== 'string') localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'updated_at is required')
-    await updateContentDocument(db, existing.id, { updated_at: input.expectedUpdatedAt, changes,
+    await updateContentDocument(db, existing, { updated_at: input.expectedUpdatedAt, changes,
       blocks: prepared?.blocks, additionalQueriesAfter: [...removal(existing.id), ...after] })
   } else {
     await createContentDocumentWithBlocks(db, { organizationId: input.organizationId,
@@ -731,7 +766,6 @@ export async function putLocalizationForAuthoring(env: CloudflareEnv, db: D1Data
       metadata: changes.metadata, createdBy: input.userId, updatedBy: input.userId,
     }, prepared?.blocks ?? [], { additionalQueriesAfter: after })
   }
-  return getLocalizationForAuthoring(env, db, input.organizationId, 'content_document', root.id, locale)
 }
 
 export function resourceLocalizationDeletionQueries(resourceType: LocalizedResourceType, resourceIds: BatchQuery, locale?: string): BatchQuery[] {
@@ -936,7 +970,7 @@ function translationLabels(locale: string): Record<string, string> {
     choose: text('choose_a_language'), private: text('not_published_saving_this_translation_keeps_the_language_private'), unpublished: text('not_published_ec3772'),
     loading_languages: text('loading_languages'), loading: text('loading_translation'), none: text('add_another_language_in_languages_before_translating_this_content'),
     manage: text('manage_languages'), list_hint: text('one_item_per_line'), view_source: text('view_value_1_text', { value_1: '{language}' }), reload: text('use_saved_translation'),
-    cancel: text('cancel'), save: text('save'), failed_languages: text('failed_to_load_organization_languages'), failed_load: text('failed_to_load_translation'), failed_save: text('failed_to_save_translation'),
+    cancel: text('cancel'), close: text('close'), save: text('save'), failed_languages: text('failed_to_load_organization_languages'), failed_load: text('failed_to_load_translation'), failed_save: text('failed_to_save_translation'),
   }
 }
 

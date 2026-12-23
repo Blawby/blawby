@@ -46,7 +46,7 @@ import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
 import { useImage, useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
-import { articleBlocksRequest, hasArticleBody, hasIncompleteVideo, hasPendingBlocks, parseArticleBlocks, reconcileBlocks, withTrailingText } from '../../../../shared/article-blocks'
+import { articleBlocksRequest, articleOf, blockProblem, hasArticleBody, parseArticleBlocks, reconcileBlocks, withTrailingText, type ArticleBlock, type ArticleBlockProblem } from '../../../../shared/article-blocks'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
 const RichText = lazy(() => import('./RichText'))
@@ -221,12 +221,9 @@ const grouped = (field: CatalogField, problem: Problem | undefined, control: Rea
   COMPOSITE.has(field.kind) ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)}>{control}</View> : control
 const initialValue = (field: CatalogField) => field.article_blocks ? JSON.stringify(withTrailingText(parseArticleBlocks(field.value))) : field.figure?.money ? localizeMajorAmount(field.value, field.figure.money.locale) : field.value
 const articleBlocks = (field: CatalogField, values: Record<string, string>) => parseArticleBlocks(values[field.key] ?? initialValue(field))
-/** Whether a field's value in the form is another than its saved one. An article's is told by what would be sent, or by a block still waiting for its picture, link or text. */
-const changedFrom = (field: CatalogField, value: string) => {
-  if (!field.article_blocks) return value !== initialValue(field)
-  const blocks = parseArticleBlocks(value)
-  return hasPendingBlocks(blocks) || JSON.stringify(articleBlocksRequest(blocks)) !== JSON.stringify(articleBlocksRequest(parseArticleBlocks(initialValue(field))))
-}
+/** Whether a field's value in the form is another than its saved one. An article's is told by what would be sent. */
+const changedFrom = (field: CatalogField, value: string) => field.article_blocks
+  ? JSON.stringify(articleBlocksRequest(parseArticleBlocks(value))) !== JSON.stringify(articleBlocksRequest(parseArticleBlocks(initialValue(field)))) : value !== initialValue(field)
 // The pair each role is judged by: text against the ground, the action color as a control boundary, and the labels on action and accent fills.
 const ROLE_PAIRS: Record<string, string[]> = {
   text: ['text on ground', 'text on surface'], muted: ['secondary text on ground', 'secondary text on surface'],
@@ -430,13 +427,13 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const [refused, setRefused] = useState<Record<string, { message: string; sent: string }>>({})
   // Fields the reader changed or tried to submit keep their validation feedback.
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+  const [refusedBlock, setRefusedBlock] = useState<{ key: string; sent: string; message: string }>()
   const check = (...keys: string[]) => setChecked(current => keys.every(key => current.has(key)) ? current : new Set([...current, ...keys]))
   const formId = useId()
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const dirty = Object.keys(fileNames).length > 0 || pendingPhotos.length > 0 || doc.fields.some(field => touched.current.has(field.key) && (field.kind === 'tags' || field.kind === 'photos'
     ? JSON.stringify(lists[field.key] ?? []) !== JSON.stringify(field.values ?? [])
     : changedFrom(field, field.slug_preview ? slugifyTitle(draft[field.key] ?? '') : draft[field.key]!)))
-    || doc.fields.some(field => field.article_blocks && hasPendingBlocks(articleBlocks(field, draft)))
   useEffect(() => { unsaved?.(dirty) }, [unsaved, dirty])
   const synced = useRef({ doc, focused })
   // Someone else changed what is being written here: it is not saved over theirs. A change to anything else on the record is no conflict.
@@ -612,6 +609,13 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     return runSave(() => performSave(commit, leaving, overriding, publishing))
   }
 
+  /** An article's block that cannot be saved, said at the block until what it holds is another. */
+  function refuseBlock(field: CatalogField, block: ArticleBlock, problem: ArticleBlockProblem) {
+    const message = field.article_blocks!.labels[problem]
+    setRefusedBlock({ key: block.key ?? block.id!, sent: JSON.stringify(block), message })
+    setFailure(message)
+  }
+
   async function performSave(commit: NonNullable<ReturnType<typeof formCommit>>, leaving: boolean, overriding: boolean, publishing: boolean): Promise<boolean> {
     setBusy(true)
     setFailure('')
@@ -633,8 +637,12 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       const insertion = commit.kind === 'submit_request' ? commit.section_insert : undefined
       const photoParts = commit.kind === 'submit_request' ? commit.photo_parts : undefined
       const publish = doc.publish
-      const unfinished = activeFields.find(field => field.article_blocks && hasIncompleteVideo(articleBlocks(field, draft)))
-      if (unfinished) throw new Said(unfinished.article_blocks!.labels.incomplete_video)
+      const article = activeFields.find(field => field.article_blocks)
+      const unfinished = article && articleOf(articleBlocks(article, draft)).find(blockProblem)
+      if (unfinished) {
+        refuseBlock(article, unfinished, blockProblem(unfinished)!)
+        return false
+      }
       if (commit.kind === 'start_checkout') {
         if (!host.billing || !draft.plan) return false
         await host.billing.startCheckout(draft.plan, commit.service)
@@ -679,6 +687,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         if (commit.step_key && step) body[commit.step_key] = step.id
         if (leaving && commit.exit) Object.assign(body, commit.exit.base)
         if (overriding && commit.override) Object.assign(body, commit.override.base)
+        if (publishing && publish?.save_key) body[publish.save_key] = true
         let response: unknown
         if (photoParts && pendingPhotos.length) {
           if (commit.method !== 'POST' || !host.photos) throw new Error('Photo parts require a POST and a photo transport')
@@ -690,7 +699,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           response = await host.photos.post(commit.path, fields, pendingPhotos.map(photo => [photoParts.field, photo]))
           setPhotoDraft(current => current?.path === commit.path ? null : current)
         } else response = await host.request(commit.path, commit.method, body)
-        if (publishing && publish) {
+        if (publishing && publish?.path && publish.id_key && publish.revision_key) {
           const id = isRecord(response) ? getPath(response, publish.id_key) : undefined
           const revision = isRecord(response) ? getPath(response, publish.revision_key) : undefined
           if (typeof id !== 'string' || typeof revision !== 'string') throw new Error(commit.path)
@@ -787,7 +796,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         return false
       }
       if (commit.kind === 'submit_request' && refused && commit.refresh_on_refusal?.includes(refused.code)) {
-        setFailure(say(cause))
+        setFailure(doc.error_messages?.[refused.code] ?? say(cause))
         await saved(commit.refresh_documents && { documents: commit.refresh_documents })
         return false
       }
@@ -803,12 +812,20 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         }) : [], sent: submission() })
         return false
       }
-      if (doc.save_status && responseStatus(cause) === 409) {
-        setConflict(true)
+      if (doc.save_status && commit.kind === 'submit_request' && commit.method === 'PATCH' && responseStatus(cause) === 409) {
+        // The record is read again. Someone else's change to what is written here is said as a conflict; to anything else, saving again keeps both.
         await saved()
+        setFailure(doc.save_status.changed)
+        return false
+      }
+      const article = doc.fields.find(field => field.article_blocks)
+      const refusedAt = article && typeof refused?.data.block_index === 'number' ? articleOf(articleBlocks(article, draft))[refused.data.block_index] : undefined
+      if (refused && article && refusedAt) {
+        refuseBlock(article, refusedAt, refused.code === 'CONTENT_BLOCK_LINK_INVALID' ? 'invalid_link' : 'refused_section')
         return false
       }
       const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
+        ?? ([400, 409, 422].includes(responseStatus(cause) ?? 0) ? doc.save_status?.refused : undefined)
       const key = refusedField(cause)
       const field = key ? doc.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
       if (field) setRefused(previous => ({ ...previous, [field.key]: { message: catalogMessage ?? say(cause), sent: submission() } }))
@@ -994,7 +1011,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
         : field.article_blocks && field.upload ? <EditorBoundary failed={cause => editorFailed(field.key, cause)}><Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-          <ArticleCanvas field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
+          <ArticleCanvas refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
             title={{ value: draft[field.article_blocks.title_field] ?? '', change: next => change(canvasTitle!, next), problem: canvasTitle && problemOf(canvasTitle) }}
             source={{ keys: source, add: key => setSource(current => new Set(current).add(key)) }} failed={cause => editorFailed(field.key, cause)} />
         </Suspense></EditorBoundary>
@@ -1098,7 +1115,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     ...(focusedFigure ? { justifyContent: 'center', paddingBottom: 40 } : {}),
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
     {doc.save_status ? <View style={{ gap: 8 }}>
-      {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
+      {failure && !conflict ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
       <Text role="status" style={{ color: conflict || failure ? ink.accent : ink.secondary, fontSize: 12, lineHeight: 16 }}>
         {busy ? doc.save_status.saving : conflict ? doc.save_status.conflict : failure ? doc.save_status.failed : dirty ? doc.save_status.unsaved : doc.save_status.saved}</Text>
     </View> : null}

@@ -333,7 +333,7 @@ test('MCP site-page saves and product publication link to the guest page or the 
     await call('add_organization_language', { locale: 'es' })
     const translation = await call('create_site_page', {
       page_id: officePage.page_id, locale: 'es', path: officePage.path,
-      title: 'Información de la oficina', blocks: paragraphs('La oficina de Raleigh ofrece consultas.'),
+      title: 'Información de la oficina', blocks: paragraphs('La oficina de Raleigh ofrece consultas.').map(block => ({ ...block, source_block_id: officePage.blocks[0]!.id })),
     })
     const { page: translatedPage } = mcpData<{ page: SavedPage }>(translation)
     expect(translatedPage.public_url).toBeNull()
@@ -563,7 +563,7 @@ for (const collection of ['blog', 'docs'] as const) {
       await save.click()
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
       const composed = await article()
-      expect(composed.content_blocks.map(block => block.type)).toEqual(['markdown', 'divider', 'how_to', 'markdown'])
+      expect(composed.content_blocks.map(block => block.type)).toEqual(['markdown', 'divider', 'how_to'])
       expect(composed.content_blocks[0]!.data.markdown).toBe('Article keyword editing evidence.')
       expect(composed.content_blocks[2]!.data).toMatchObject({ steps: [{ name: 'Bring the letters' }] })
 
@@ -614,7 +614,7 @@ for (const collection of ['blog', 'docs'] as const) {
         await page.getByTestId('localize-field-title').fill('Palabras clave')
         await page.getByTestId(`localize-field-content:${composed.content_blocks[0]!.id}:markdown`).fill('Pruebas de edición.')
         await page.getByTestId('localize-save').click()
-        await expect(page.getByRole('alert')).toHaveText('Translate Name in article section 3 before saving.')
+        await expect(page.getByRole('alert')).toHaveText('Translate “Name · Bring the letters” before saving.')
         await page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`).fill('Traiga las cartas')
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-translate-375.png')
         await page.getByTestId('localize-save').click()
@@ -623,11 +623,15 @@ for (const collection of ['blog', 'docs'] as const) {
         expect(translated.status(), await translated.text()).toBe(200)
         expect(mcpData<{ localization: { title: string; content_blocks: Array<{ source_block_id: string; type: string; data: unknown }> } }>(await translated.json()).localization).toMatchObject({ title: 'Palabras clave', content_blocks: [
           { source_block_id: composed.content_blocks[0]!.id, type: 'markdown', data: { markdown: 'Pruebas de edición.' } }, { source_block_id: composed.content_blocks[1]!.id, type: 'divider' },
-          { source_block_id: composed.content_blocks[2]!.id, type: 'how_to', data: { steps: [{ name: 'Traiga las cartas' }] } }, { source_block_id: composed.content_blocks[3]!.id, type: 'markdown' },
+          { source_block_id: composed.content_blocks[2]!.id, type: 'how_to', data: { steps: [{ name: 'Traiga las cartas' }] } }
         ] })
+        // The empty line under the last section offers what can be added.
+        await page.getByRole('textbox', { name: 'Article body', exact: true }).last().click()
+        await page.getByRole('button', { name: /^Insert an image, video/ }).click()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-insert-menu-375.png')
         // Moving a section takes its translation with it.
         await page.getByTestId('article-block-0').getByRole('textbox', { name: 'Article body', exact: true }).click()
-        for (const place of [1, 2, 3]) {
+        for (const place of [1, 2]) {
           await page.keyboard.press('ControlOrMeta+Shift+ArrowDown')
           const moved = page.getByTestId(`article-block-${place}`).getByRole('textbox', { name: 'Article body', exact: true })
           await expect(moved).toHaveText('Article keyword editing evidence.')
@@ -635,15 +639,10 @@ for (const collection of ['blog', 'docs'] as const) {
         }
         await save.click()
         await expect(page.getByText('Saved', { exact: true })).toBeVisible()
-        expect((await article()).content_blocks.map(block => block.id)).toEqual([1, 2, 3, 0].map(index => composed.content_blocks[index]!.id))
+        expect((await article()).content_blocks.map(block => block.id)).toEqual([1, 2, 0].map(index => composed.content_blocks[index]!.id))
         expect((await page.goto(`${root}/${id}?editMode=translations&locale=es`))?.status()).toBe(200)
         await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[0]!.id}:markdown`)).toHaveValue('Pruebas de edición.')
         await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`)).toHaveValue('Traiga las cartas')
-        expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
-        // The written section moved to the end, so the empty line is the first of the two.
-        await page.getByRole('textbox', { name: 'Article body', exact: true }).first().click()
-        await page.getByRole('button', { name: /^Insert an image, video/ }).click()
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-insert-menu-375.png')
         expect((await page.goto(`${root}/${id}/category`))?.status()).toBe(200)
         await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeVisible()
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-category-375.png')

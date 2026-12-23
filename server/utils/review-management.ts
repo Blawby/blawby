@@ -180,7 +180,7 @@ function reportReviewFailure(result: ReviewSyncResult, error: unknown) {
   if (!result.reasons.includes(reason)) result.reasons.push(reason)
 }
 
-async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[], readStarted: string, result: ReviewSyncResult, failed?: Map<string, string>, full = false) {
+async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[], readStarted: string, result: ReviewSyncResult, failed?: Map<string, string>) {
   const report = (error: unknown, revision?: { id: string; version: string }) => {
     if (revision) failed?.set(revision.id, revision.version)
     reportReviewFailure(result, error)
@@ -189,7 +189,7 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
   const reviews = values.flatMap(value => {
     const identity = z.object({ id: z.string().min(1), attributes: z.object({ updated_at: z.string().min(1) }) }).safeParse(value)
     const revision = identity.success ? { id: identity.data.id, version: identity.data.attributes.updated_at } : undefined
-    if (!full && revision && failed?.get(revision.id) === revision.version) return []
+    if (revision && failed?.get(revision.id) === revision.version) return []
     try {
       const parsed = reviewResource(value, home.property_id)
       if (revision) failed?.delete(revision.id)
@@ -287,14 +287,12 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
   return unchanged
 }
 
-export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: ReviewHome, full = false): Promise<ReviewSyncResult> {
+export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: ReviewHome): Promise<ReviewSyncResult> {
   const result = emptyReviewSync()
-  let jobId: string | undefined
   const failed = new Map<string, string>()
   try {
-    const previous = await queryFirst<{ id: string; review_sync: string | null }>(db, `SELECT id, review_sync FROM airbnb_sync_jobs
+    const previous = await queryFirst<{ review_sync: string | null }>(db, `SELECT review_sync FROM airbnb_sync_jobs
       WHERE organization_id = ? AND product_id = ? ORDER BY updated_at DESC LIMIT 1`, [home.organization_id, home.product_id])
-    jobId = previous?.id
     if (previous?.review_sync) {
       const checkpoint = z.object({ failed_reviews: z.record(z.string(), z.string()).optional() }).parse(JSON.parse(previous.review_sync))
       for (const [id, version] of Object.entries(checkpoint.failed_reviews ?? {})) failed.set(id, version)
@@ -306,7 +304,7 @@ export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: Re
       const body = await channexRequest(channexAccount(env, home.property_id), `/reviews?${query}`)
       const { data, meta } = z.object({ data: z.array(z.unknown()), meta: z.object({ total: z.int().nonnegative() }) }).parse(body)
       if (!data.length && (page - 1) * 100 < meta.total) throw new Error('Airbnb returned an empty page before the end of the review list.')
-      if (await importReviewPage(db, home, data, started, result, failed, full) && !full) break
+      if (await importReviewPage(db, home, data, started, result, failed)) break
       if (page * 100 >= meta.total) break
     }
     const claims = await queryAll<{ channex_review_id: string }>(db, `SELECT b.channex_review_id FROM bookings b
@@ -320,14 +318,6 @@ export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: Re
     reportReviewFailure(result, error)
   }
   if (failed.size) result.failed_reviews = Object.fromEntries(failed)
-  if (full && jobId) {
-    try {
-      await execute(db, 'UPDATE airbnb_sync_jobs SET review_sync = ? WHERE id = ? AND organization_id = ?',
-        [JSON.stringify(result), jobId, home.organization_id])
-    } catch (error) {
-      reportReviewFailure(result, error)
-    }
-  }
   return result
 }
 

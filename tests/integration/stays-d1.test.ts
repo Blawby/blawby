@@ -821,6 +821,8 @@ test('a channel stay is read-only here and is paid through its channel; an app s
   try {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { default_max_nights: 1, booking_lead_time: 168, max_days_notice: 0 } })
+    const { nights } = await readHomeCalendar(db, manager, { productId: cabin.id, from: '2026-11-20', to: '2026-11-21' })
+    assert.deepEqual(nights.map(({ available, closed }) => ({ available, closed })), [{ available: false, closed: false }])
     // The channel's reservation lands through its revision feed, as every channel stay does.
     const { id: channelStayId } = await applyChannelBooking(db, env, ORG, cabin.id, { provider: 'channex', external_booking_id: 'chx-1', channel_booking_id: 'HMBO1234', channel: 'airbnb',
       revision_id: 'chx-1-revision', provider_updated_at: NOW, cancelled: false, check_in_date: '2026-11-20', check_out_date: '2026-11-22', adults: 2, children: 0, infants: 0,
@@ -1693,6 +1695,8 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     // Exactly 168 hours before day seven's check-in.
     t.mock.timers.setTime(localDateTimeToInstant(date(7), '16:00', 'America/Denver', 'earlier').getTime() - 168 * 3_600_000)
     await saveRules(cabin.id, rules)
+    const hostCalendar = await readHomeCalendar(db, manager, { productId: cabin.id, from: date(60), to: date(62) })
+    assert.deepEqual(hostCalendar.nights.map(({ available, closed }) => [available, closed]), [[true, false], [false, false]])
     await saveRules(instant.id, { ...rules, ...Object.fromEntries(cases.map(({ field }) => [field, true])) })
     // Requests for longer stays are offered on Instant Book too, as Airbnb's: a stay beyond the maximum becomes a request the host approves,
     // one within it still books instantly, and the calendar, the quote and the booking write apply the same rule.

@@ -13,6 +13,7 @@ import { conversationPageFor } from './support/conversation-page.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { createTeamThread } from '../../server/domain/team-messages.ts'
 import { acceptTask, closeTask, createTask, declineTask, getTask, jobEndKeys, jobKey, listTasks, maintenanceOptions, reopenTask, taskViewer, updateTask, type TaskRow, type TaskView } from '../../server/domain/tasks.ts'
+import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { appendMessage, markConversationRead, resolveConversationAccess } from '../../server/domain/conversations.ts'
 import { messagePhotoPlacements, uploadMessagePhotos } from '../../server/domain/guest-threads/attachments.ts'
@@ -162,6 +163,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([await found('Clean up after Dee’s group of 2'), await found('clean up after lee'), await found('Clean up after Dee’s group of 3'), await found('clean up cabin')],
       [[thread.id], [threads.find(item => item.booking_id === lee.id)!.id], [], threads.map(item => item.id).sort()])
     assert.deepEqual([await found('group of 2'), await found('up'), await found('dee’s 2 checks'), await found('cabin’s group')], [[thread.id], threads.map(item => item.id).sort(), [thread.id], []])
+    // When a message was sent is said in the reader's own zone, in the list and in the conversation; the checkout stays the home's.
+    const posted = new Date((await db.prepare('SELECT occurred_at FROM messages WHERE conversation_id = ? ORDER BY sequence DESC LIMIT 1').bind(thread.id).first<{ occurred_at: string }>())!.occurred_at)
+    for (const timezone of ['Asia/Tokyo', 'America/Los_Angeles']) {
+      const clock = new Intl.DateTimeFormat('en', { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(posted)
+      const [row] = await listConversations(db, ORG, { userId: 'cleaner', timezone, conversationIds: [thread.id] }, posted)
+      const page = await loadConversationPage(db, env, { conversationId: thread.id, userId: 'cleaner', timezone }, { before: null, limit: 40 }, posted)
+      assert.deepEqual([row!.time, row!.preview, page.entries.flatMap(entry => entry.type === 'message' ? [entry.time] : [])[0]], [clock, `Checkout: ${checkoutTime}`, clock])
+    }
     // The title is in the reader's language, and so is the search for it.
     const [japanese] = await listConversations(db, ORG, { userId: 'cleaner', locale: 'ja', conversationIds: [thread.id] })
     assert.deepEqual([japanese!.title, (await listConversations(db, ORG, { userId: 'cleaner', locale: 'ja', q: japanese!.title })).map(item => item.id)], ['Deeさんのグループ2名の退室後に清掃', [thread.id]])

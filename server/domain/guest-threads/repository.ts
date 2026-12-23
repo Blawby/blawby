@@ -450,7 +450,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     const when = told ? null : row.record_unit === 'nights' && row.record_starts_at && row.record_stored_ends_at && row.record_timezone
       ? stayWhen(bookingDay(row.record_starts_at, row.record_timezone), bookingDay(row.record_stored_ends_at, row.record_timezone), now, row.time_zone, locale)
       : row.record_starts_at ? `${calendarDate(localDateKey(row.record_starts_at, row.time_zone), locale)}, ${clockTime(row.record_starts_at, row.time_zone, locale)}` : null
-    const time = listTime(message ? message.sentAt : row.created_at, row.time_zone, now, locale)
+    const time = listTime(message ? message.sentAt : row.created_at, opts.timezone ?? row.time_zone, now, locale)
     // Blawby's own notice: an event it recorded, or a team post it wrote with no event (a job). An opening, a scheduled message or a mirrored one is someone's words.
     const notice = Boolean(message && (isEventMessage({ author_kind: message.authorKind, event_name: message.eventName }) || isPlatformMessageAuthor(message.authorKind) && message.eventName === null))
     if (row.kind === 'team') {

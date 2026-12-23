@@ -30,7 +30,7 @@ import { todayIllustration } from '~/server/utils/today-illustration'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { threadScreenPane } from '~/server/utils/thread-screen'
 import { formatTimestampWithZone } from '~/utils/timezone'
-import { requestNow } from '~/server/utils/request-scope'
+import { requestNow, viewerTimeZone } from '~/server/utils/request-scope'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 /** A path segment as written; a malformed escape is a bad link, as any other part of it. */
@@ -100,7 +100,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   else delete values.unread
   if (!parsed.kind) delete values.kind
   if (parsed.q) values.q = parsed.q
-  const options = { ...parsed, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
+  const options = { ...parsed, locale: applicationLocale(event), timezone: viewerTimeZone(event), limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
   if (typeof org !== 'string') return { pane: undefined, parsed, values, options }
   const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user }, requestNow(event))
   const pane: MemberPane<InboxDocument> = { slug: org, statements: [...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],

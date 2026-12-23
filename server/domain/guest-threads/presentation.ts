@@ -18,7 +18,8 @@ import type { TaskStatus } from '~/server/domain/tasks'
   "Yesterday", "Mon" within six days, "Nov 2" this year and "Nov 2, 2025"
   before it; a thread's day headers say Today, Yesterday, the weekday, then the
   date; a stay's dates are "Oct 16 – 23", naming the month once when it does not
-  change. Every one of them is read in the home's own timezone.
+  change. A stay's dates are the home's own; when a message was sent is said in
+  the reader's timezone, in the list and in the conversation alike.
 */
 
 import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp } from '~/utils/timezone'

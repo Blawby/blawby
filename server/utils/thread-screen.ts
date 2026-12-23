@@ -12,6 +12,7 @@ import { platformLocale, platformText } from '~/shared/platform-locales'
 import { THREAD_LABEL_KEYS, threadLabel } from '~/shared/thread-labels'
 import { accountReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
 import { CONVERSATION_MAILBOXES, conversationPath, quickRepliesLink } from '~/shared/inbox-screen'
+import { viewerTimeZone } from '~/server/utils/request-scope'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 
 const THREAD_WINDOW = { before: null, limit: 40 } as const
@@ -20,7 +21,7 @@ const THREAD_WINDOW = { before: null, limit: 40 } as const
 export async function readThreadScreen(event: H3Event, conversationId: string, query: URLSearchParams): Promise<CatalogScreenDocument> {
   const { db, env, user } = await messageSession(event)
   const locale = applicationLocale(event)
-  return threadDocument(locale, query, await loadConversationPage(db, env, { conversationId, userId: user.id, locale }, THREAD_WINDOW), user.id)
+  return threadDocument(locale, query, await loadConversationPage(db, env, { conversationId, userId: user.id, locale, timezone: viewerTimeZone(event) }, THREAD_WINDOW), user.id)
 }
 
 /**
@@ -29,7 +30,7 @@ export async function readThreadScreen(event: H3Event, conversationId: string, q
  */
 export function threadScreenPane(event: H3Event, slug: string, conversation: string | BatchQuery, query: URLSearchParams): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
-  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, locale }, THREAD_WINDOW)
+  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, locale, timezone: viewerTimeZone(event) }, THREAD_WINDOW)
   return { slug, statements: page.queries, read: async ({ db, env, rows, userId }) => {
     const read = await page.read(db, env, rows, userId)
     if (!('conversation' in read)) throw new Error('A conversation pane reads its first page')

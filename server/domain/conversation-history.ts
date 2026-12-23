@@ -32,9 +32,9 @@ import { jobAssigneeSql, jobBookingIdSql, jobPostMatchSql, taskScopeSql } from '
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
-type TranscriptViewer = { conversationId: string; userId: string; organizationId?: string; locale?: string }
+type TranscriptViewer = BatchedViewer & { conversationId: string; userId: string }
 /** The reader and conversation as values, or as the SQL that reads them in the batch the page's statements ride in. */
-type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string }
+type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string; /** The reader's own zone, for when messages were sent. */ timezone?: string | null }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'> & Partial<Pick<ConversationHistory, 'files'>>
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
@@ -210,7 +210,7 @@ export async function loadConversationPage(
 }
 
 /** A conversation page's two statements, and how their rows read for the reader. */
-export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en' }: BatchedViewer, window: ConversationWindow) {
+export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', timezone }: BatchedViewer, window: ConversationWindow) {
   const head = window.before === null
   const user = bound(userId)
   const access = conversationAccessQuery(userId, conversationId, organizationId)
@@ -319,8 +319,9 @@ export function prepareConversationPage({ conversationId, userId, organizationId
   return { queries, read }
 
   async function read(db: DbClient, env: MediaLinkEnv, [headerRows, messageRows]: D1Result[], userId: string, now = new Date()): Promise<ConversationPage | ConversationEntriesPage> {
-    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext) | undefined
-    if (!context) conversationAccessDenied()
+    const header = headerRows!.results[0] as (ConversationAccessRow & HistoryContext) | undefined
+    if (!header) conversationAccessDenied()
+    const context = { ...header, timezone: timezone ?? header.timezone }
     const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
     const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
     const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)

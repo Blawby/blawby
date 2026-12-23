@@ -216,11 +216,12 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
     // How the business gets paid, as the sheet opened from the Menu reads it: the first row, and what may be pressed.
     const payoutSheet = async (from = 'menu', returned = '') => {
       const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/catalog?org=cliff&document=true&view=payments&leaf=payout-method&from=${encodeURIComponent(from)}${returned}`, { headers: { cookie } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-      const document = await response.json() as { rows?: Array<{ label: string }>; save_label?: string; done_label?: string; pinned_action?: { to: string } }
-      return response.status === 200 ? [document.rows![0]!.label, document.save_label ?? document.pinned_action?.to, document.done_label] : [response.status]
+      const document = await response.json() as { rows?: Array<{ label: string }>; save_label?: string; done_label?: string; pinned_action?: { to: string }; data?: { field: string } }
+      return response.status === 200 ? [document.rows![0]!.label, document.save_label ?? document.pinned_action?.to, document.done_label] : [response.status, document.data?.field]
     }
     try {
-      assert.deepEqual(await payoutSheet('nowhere'), [422])
+      assert.deepEqual(await payoutSheet('nowhere'), [422, 'from'])
+      assert.deepEqual(await payoutSheet('messages/%'), [422, 'from'])
       // Before onboarding there is no account to refresh: a coded refusal.
       assert.deepEqual(await call('/status', app_), { status: 409, body: { status: 409, statusText: 'Stripe onboarding has not started', message: 'Stripe onboarding has not started', data: { code: 'CONNECT_NOT_STARTED' } } })
       // A cookie session still needs a same-origin browser request; the app's bearer session does not.

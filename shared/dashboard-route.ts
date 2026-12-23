@@ -324,12 +324,14 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
 const RETURNING_LEAVES = new Set(['dates', 'extension', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
-/** The address `?from=` names under the business's dashboard, with its query, where it is one of its screens. */
+/** The address `?from=` names under the business's dashboard, with its query, where it is one of its screens. A sheet stands over one screen: what that screen was itself opened from is left behind. */
 export function openedFrom(slug: string, from: string | undefined): string | undefined {
   if (!from) return undefined
   const root = `/dashboard/${encodeURIComponent(slug)}`
-  const { pathname, search } = new URL(from === 'today' ? root : `${root}/${from}`, 'https://dashboard.local')
-  return (pathname === root || pathname.startsWith(`${root}/`)) && dashboardLevels(pathname + search).length ? pathname + search : undefined
+  const target = new URL(from === 'today' ? root : `${root}/${from}`, 'https://dashboard.local')
+  if (target.searchParams.has('from')) target.searchParams.delete('from')
+  const { pathname, search } = target
+  return (pathname === root || pathname.startsWith(`${root}/`)) && resolveDashboardLevels(pathname + search).length ? pathname + search : undefined
 }
 
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */

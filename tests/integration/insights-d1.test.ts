@@ -36,7 +36,7 @@ async function insightsIndex(db: DbClient, reader: InsightsReader) {
 async function insightsOverview(db: DbClient, reader: InsightsReader, days: string, opportunities: boolean) {
   const plan = prepareInsightsOverview(db, days, { organization: scope(reader.organizationId), analyticsOrganization: scope(reader.analytics ? reader.organizationId : null),
     opportunitiesOrganization: scope(opportunities ? reader.organizationId : null), reviewScope: reader.analytics ? null : { sql: '0', params: [] } })
-  return plan.read(reader, opportunities, await executeBatch(db, plan.queries))
+  return plan.read(reader, opportunities, opportunities, await executeBatch(db, plan.queries))
 }
 
 

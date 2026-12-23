@@ -93,8 +93,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   await expect(step(1)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Exit', exact: true })).toBeEnabled()
-  const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
-  await expect(continueButton).toBeDisabled()
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await expect(next).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(1)).toBeVisible()
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
@@ -110,7 +110,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)
   // The type cards are words only: the one drawing is the check on the chosen card.
   await expect(page.getByRole('radio', { checked: false }).locator('svg, img')).toHaveCount(0)
-  await expect(continueButton).toBeEnabled()
+  await expect(next).toBeEnabled()
 
   const exitSetup = async () => {
     await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
@@ -140,10 +140,10 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.goto(personalMenu)
   await continueSetup(1)
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
-  await advance('Continue', 2)
+  await advance('Next', 2)
   await page.reload()
   await expect(step(1)).toBeVisible()
-  await advance('Continue', 2)
+  await advance('Next', 2)
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(`${baseURL}${personalMenu}`)
   await page.goto(WEBSITE_ONBOARDING_EXIT_PATH)
@@ -173,7 +173,6 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await advance('Next', 3)
 
   // A country is required, while the street and city can stay empty.
-  const next = page.getByRole('button', { name: 'Next', exact: true })
   await expect(next).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(3)).toBeVisible()
@@ -215,8 +214,10 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(next).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(4)).toBeVisible()
-  await pick('Time zone', /Los Angeles/)
+  // A country with several time zones proposes none, and never the device's.
+  await expect(select('Time zone')).not.toHaveText(/GMT/)
   await capture('timezone')
+  await pick('Time zone', /Los Angeles/)
   await expect(next).toBeEnabled()
   await advance('Next', 5)
   await advance('Back', 4)
@@ -281,8 +282,23 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   await page.reload()
   await expect(step(6)).toBeVisible()
+  // The connection drops once the business exists: pressing Finish again opens that business, and so does reopening the page.
+  const setup = page.url()
+  let finished: () => void
+  const answered = new Promise<void>((resolve) => { finished = resolve })
+  await page.route('**/api/dashboard/onboarding/step', async (route) => {
+    const response = await route.fetch()
+    expect(response.status(), await response.text()).toBe(200)
+    await route.abort('connectionreset')
+    finished()
+  }, { times: 1 })
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await answered
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(page).not.toHaveURL(/\/dashboard\/onboarding/)
+  const opened = page.url()
+  await page.goto(setup)
+  await expect(page).toHaveURL(opened)
 
   const session = await (await page.request.get('/api/auth/get-session')).json() as { session: { activeOrganizationId: string | null } }
   const organizationId = session.session.activeOrganizationId
@@ -547,7 +563,7 @@ test('lodging setup starts on Instant Book', async ({ page, baseURL }, info) => 
   const title = (name: string) => page.getByRole('heading', { name, exact: true })
   await page.getByRole('radio', { name: 'Lodging or vacation rentals' }).click()
   await capture('type-chosen')
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await next.click()
   await expect(title('What’s your business called?')).toBeVisible()
   await page.getByRole('textbox', { name: 'Business name' }).fill('Lodging setup')
   await expect(page.getByTestId('website-address')).toContainText('lodging-setup')

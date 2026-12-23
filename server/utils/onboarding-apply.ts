@@ -20,11 +20,9 @@ import { updateLocation } from '~/server/utils/location-management'
 import { firstMenuSetupApplies, getDraftMedia, normalizeOnboardingDraftInput, onboardingPublicationMissingFields, readOnboardingDraft, upsertActiveOnboardingDraft, type OnboardingDraftInput, onboardingDraftWriteGuard, onboardingPageBlocks, onboardingPagePath, onboardingPageType, parseStoredOnboardingDraftPayload, readActiveOnboardingDraft, type OnboardingDraftPayload, type SavedOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { createMediaAsset, deleteProductMediaPlacementsQuery, insertInitialMediaPlacements, type CreateInput } from '~/server/utils/media-asset-manager'
 import { applyOnboardingTenantPages, prepareTenantPageDelete, refreshTenantPageCard } from '~/server/utils/content/pages'
-import { activateOrganization, completeOnboarding, createOrganization, provisionOrganization, type OrganizationProvisioningResult } from '~/server/utils/organization-provisioning'
+import { activateOrganization, createOrganization, provisionOrganization, type OrganizationProvisioningResult } from '~/server/utils/organization-provisioning'
 import { isOrganizationWideRole, resolveUserOrganization } from '~/server/utils/member-access'
 import { freeSystemSubdomain, organizationPublicUrl } from '~/server/utils/domains'
-import { refreshSocialCard } from '~/server/utils/social-card'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { BUSINESS_CURRENCY_FIXED, businessCurrencyFixed, type CloudflareEnv } from '~/server/utils/auth'
 import type { OrganizationVertical } from '~/utils/vertical-copy'
 import type { CurrencyCode } from '~/shared/currencies'
@@ -61,7 +59,8 @@ export interface OnboardingDraftRow {
   timezone: string | null
 }
 
-export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, userId: string, input: OnboardingDraftInput) {
+/** `newDraftId` is the id a first save gives its draft, when the form that sends it is already addressed by one. */
+export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, userId: string, input: OnboardingDraftInput, newDraftId?: string) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HTTPError({ statusCode: 400, statusMessage: 'Website answers must be an object' })
   if (input.idempotency_key !== undefined && typeof input.idempotency_key !== 'string' || input.draft_id !== undefined && typeof input.draft_id !== 'string' || input.updated_at !== undefined && input.updated_at !== null && typeof input.updated_at !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'Draft identity, revision and creation key must be text' })
   if (input.partial !== undefined && typeof input.partial !== 'boolean'
@@ -97,7 +96,7 @@ export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, us
   }
   const draft = await upsertActiveOnboardingDraft(db, {
     userId, sourceType, ...normalized,
-    updated_at: input.updated_at ?? null, draftId: input.draft_id, idempotencyKey: key,
+    updated_at: input.updated_at ?? null, draftId: input.draft_id, idempotencyKey: key, newDraftId,
   })
   const saved = await readOnboardingDraft(db, userId, draft.id)
   const { row, payload } = saved
@@ -175,15 +174,12 @@ export async function activateOnboardingDraft(env: CloudflareEnv, db: D1Database
     if (!organization || !location || !publicUrl) throw new Error('Website could not be read back')
     if (input.activateSession) await input.activateSession(organizationId)
     if (target) {
-      const applied = await applyOnboardingDraft(env, db, { userId: input.userId, target, payload, draft, activate: input.initialVisibility ?? 'active' })
+      const applied = await applyOnboardingDraft(env, db, { userId: input.userId, target, payload, draft, activate: { visibility: input.initialVisibility ?? 'active', origin: input.origin } })
       if ('error' in applied) throw new HTTPError({ statusCode: applied.status, statusMessage: applied.error })
     } else {
       const now = new Date().toISOString()
       await execute(db, "UPDATE onboarding_drafts SET status = 'committed', committed_at = COALESCE(committed_at, ?), updated_at = ? WHERE id = ? AND user_id = ? AND organization_id = ? AND EXISTS (SELECT 1 FROM organization WHERE id = ? AND onboarding_status = 'active')", [now, now, draft.id, input.userId, organizationId, organizationId])
     }
-    const announced = announceWebsite(env, db, { organizationId, userId: input.userId, origin: input.origin })
-    if (env.waitUntil) env.waitUntil(announced)
-    else await announced
     return {
       organization_id: organizationId, organization_slug: organization.slug, subdomain: target?.subdomain ?? draft.subdomain_candidate,
       vertical: payload.preview.vertical, source_type: draft.source_type,
@@ -201,20 +197,6 @@ export async function activateOnboardingDraft(env: CloudflareEnv, db: D1Database
     const message = error && typeof error === 'object' && 'statusMessage' in error && typeof error.statusMessage === 'string' ? error.statusMessage : error instanceof Error ? error.message : String(error)
     throw new HTTPError({ statusCode, statusMessage: message, data: { code: 'WEBSITE_CREATION_FAILED', ...details, draft_id: draft.id, organization_id: recorded?.organization_id ?? null }, cause: error })
   }
-}
-
-/** What follows a created website: its conversion, the owner's welcome and its social card. A request sends these after its response, and the runtime records one that fails. */
-async function announceWebsite(env: CloudflareEnv, db: D1Database, input: { organizationId: string; userId: string; origin: { headers: Headers } | null }) {
-  const { organizationId } = input
-  const [completion, card] = await Promise.allSettled([
-    completeOnboarding(env, db, organizationId, input.origin),
-    refreshSocialCard({ db, env, owner: { owner_type: 'organization', owner_id: organizationId }, actorId: input.userId }).finally(() => purgePublicResourceCacheNow(env, organizationId)),
-  ])
-  const failures = [
-    ...(completion.status === 'fulfilled' ? [completion.value.measurement, completion.value.owner_welcome_email].flatMap(outcome => outcome.status === 'failed' ? [outcome.reason] : []) : [completion.reason]),
-    ...(card.status === 'rejected' ? [card.reason] : []),
-  ]
-  if (failures.length) throw new Error(`Website ${organizationId} was created, but: ${failures.join('; ')}`)
 }
 
 function summarizeBatchQueries(batchQueries: BatchQuery[]) {
@@ -350,7 +332,7 @@ export async function applyOnboardingDraft(
     target: OnboardingTarget
     payload: OnboardingDraftPayload
     draft: Pick<SavedOnboardingDraft, 'id' | 'user_id' | 'updated_at'>
-    activate?: 'active' | 'inactive'
+    activate?: { visibility: 'active' | 'inactive'; origin: { headers: Headers } | null }
   },
 ): Promise<{ locationSlug: string | null } | { error: string; status: number }> {
   const { userId, payload } = input
@@ -627,6 +609,6 @@ export async function applyOnboardingDraft(
   }
   await publishStayProducts(env, deletedHomes)
   for (const page of productPages) await refreshTenantPageCard(db, env, page, userId)
-  if (input.activate) await activateOrganization(db, organizationId, writeGuard, input.draft, input.activate)
+  if (input.activate) await activateOrganization(db, organizationId, writeGuard, input.activate.origin, input.draft, input.activate.visibility)
   return { locationSlug }
 }

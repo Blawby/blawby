@@ -5,21 +5,21 @@ import { validatedInternalPath } from '~/shared/auth/return-target'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { currencyChoices } from '~/shared/currencies'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
-import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
+import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, WEBSITE_ONBOARDING_PATH, onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { ADDRESS_LABELS, addressFields } from '~/server/utils/address-fields'
 import { TIMEZONE_OPTIONS, isValidTimezone, timezoneLabel } from '~/utils/timezone'
 import { listPhoneCountries } from '~/utils/phone'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
-import { executeBatch } from '~/server/db'
+import { executeBatch, queryFirst, type BatchQuery } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { activateOnboardingDraftAndRoute } from '~/server/utils/onboarding-activation'
 import { saveOnboardingDraft } from '~/server/utils/onboarding-apply'
 import { onboardingAnswers, onboardingFlow, readOnboardingFlow, type OnboardingFlow } from '~/server/utils/onboarding-flow'
 import { freeSystemSubdomain } from '~/server/utils/domains'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
+import { parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type SavedOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
 import { deleteAbandonedDraftTenant } from '~/server/utils/tenant-deletion'
 
 type ActiveDraft = NonNullable<ReturnType<ReturnType<typeof prepareActiveOnboardingDraft>['read']>>
@@ -47,7 +47,7 @@ const NEUTRAL_EXAMPLE: Example = { text: 'your_business_website', image: '/image
 const emptyAnswers = (): Answers => onboardingAnswers.parse({ vertical: null, source: null, placeId: null, name: '', sourceLocale: null, country: '', timezone: '', currency: null })
 
 /** A dashboard path the owner came from, which Save & exit returns to. Onboarding and the native app shell are not places to return to. */
-export function onboardingReturnTarget(value: unknown) {
+function onboardingReturnTarget(value: unknown) {
   const target = validatedInternalPath(value)
   const pathname = target?.split(/[?#]/, 1)[0]
   if (!pathname?.startsWith('/dashboard/') || /^\/dashboard\/(?:onboarding|app)(?:\/|$)/i.test(pathname)) return undefined
@@ -112,7 +112,7 @@ export async function readNativeOnboardingFlow(env: CloudflareEnv, locale: strin
     ...flow,
     subdomainError: flow.subdomainError && t(flow.subdomainError === 'taken' ? 'that_website_address_is_taken_choose_another' : 'start_and_end_with_a_letter_or_number'),
     steps: flow.steps.map(step => ({ ...step, title: t(STEP_TITLES[step.id]),
-      nextLabel: t(step.action === 'commit' ? 'finish' : step.id === 'type' ? 'continue' : 'next'),
+      nextLabel: t(step.action === 'commit' ? 'finish' : 'next'),
       fields: fields[step.id].map(field => ({ key: field, label: t(FIELD_LABELS[field]) })) })),
     exitLabel: t(answers.vertical ? 'save_and_exit' : 'exit'), backLabel: t('back'),
     neutralWebsiteExample: named(NEUTRAL_EXAMPLE),
@@ -135,7 +135,7 @@ function onboardingSteps(flow: OnboardingFlow, locale: string): NonNullable<Cata
   return flow.steps.map(({ id, action }, index) => ({
     id, title: t(STEP_TITLES[id]),
     progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: flow.steps.length }),
-    next_label: t(action === 'commit' ? 'finish' : id === 'type' ? 'continue' : 'next'), fields: STEP_FIELDS[id].map(key),
+    next_label: t(action === 'commit' ? 'finish' : 'next'), fields: STEP_FIELDS[id].map(key),
     ...(id === 'location' ? { apply: { response_key: 'proposed_currency', field: key('currency') } } : {}),
   }))
 }
@@ -162,8 +162,34 @@ export async function readNameAddress(env: CloudflareEnv, db: D1Database, userId
   return { address: websiteHost(env, await nameAddress(env, db, await readSavedAnswers(db, userId), name)) }
 }
 
+const newDraftId = z.uuid()
+
+/**
+ * Website setup at the address that names its draft, which is what a reload or a second Finish after a lost answer finds it by: a finished
+ * draft opens its business, and an address naming no draft of this owner's moves to the one that does. The released apps name none and get the form.
+ */
+export function prepareOnboardingScreen(env: CloudflareEnv, locale: string, user: string | BatchQuery, params: URLSearchParams) {
+  const active = prepareActiveOnboardingDraft(user, true)
+  const owner = typeof user === 'string' ? { query: '?', params: [user] } : user
+  const draftId = params.get('draft')
+  const returnTo = onboardingReturnTarget(params.get('returnTo'))
+  const named = { query: `SELECT d.status, o.slug FROM onboarding_drafts d LEFT JOIN organization o ON o.id = d.organization_id
+      AND EXISTS (SELECT 1 FROM member WHERE organizationId = o.id AND userId = d.user_id)
+    WHERE d.id = ? AND d.user_id = ${owner.query}`, params: [draftId, ...owner.params ?? []] }
+  return { queries: [active.query, named], async read(userId: string, [activeRows, namedRows]: D1Result[]): Promise<CatalogScreenDocument> {
+    const found = active.read(activeRows!)
+    const existing = namedRows!.results[0] as { status: string; slug: string | null } | undefined
+    const moved = (redirect_to: string): CatalogScreenDocument => ({ title: '', presentation: dashboardPresentation, rows: [], fields: [], redirect_to })
+    if (existing?.status === 'committed' && existing.slug) return moved(`/dashboard/${encodeURIComponent(existing.slug)}`)
+    if (draftId !== null && (found ? found.id !== draftId : existing || !newDraftId.safeParse(draftId).success)) {
+      return moved(`${WEBSITE_ONBOARDING_PATH}?${new URLSearchParams({ draft: found?.id ?? crypto.randomUUID(), ...returnTo ? { returnTo } : {} })}`)
+    }
+    return readOnboardingScreen(env, locale, userId, found, draftId, returnTo)
+  } }
+}
+
 /** Website setup as one form in steps. The answers go under `answers`; the server checks each step before the next opens and saves the draft when the owner exits or finishes. */
-export async function readOnboardingScreen(env: CloudflareEnv, locale: string, userId: string, found: ActiveDraft | null, returnTo?: string): Promise<CatalogScreenDocument> {
+async function readOnboardingScreen(env: CloudflareEnv, locale: string, userId: string, found: ActiveDraft | null, draftId: string | null, returnTo?: string): Promise<CatalogScreenDocument> {
   const t = (name: string, values?: Record<string, string | number>) => platformText(locale, `cms.${name}`, values)
   // A draft whose discard stopped part-way still holds its pending site: the owner retries the discard, which reports what failed; nothing else cleans it up.
   if (found?.status === 'abandoned') {
@@ -211,7 +237,7 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
     commit: { kind: 'submit_request', path: STEP_PATH, method: 'POST', step_key: 'step', next_key: 'next', steps_key: 'steps', return_key: 'to', created_organization_key: 'organization_id',
       next_failed_label: t('the_server_did_not_return_a_setup_destination'),
-      base: { ...(row ? { draft_id: row.id, revision: row.updated_at } : {}), ...(returnTo ? { return_to: returnTo } : {}) },
+      base: { ...(row ? { draft_id: row.id, revision: row.updated_at } : draftId ? { draft_id: draftId } : {}), ...(returnTo ? { return_to: returnTo } : {}) },
       exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: key('vertical'), label: t('exit') } } },
   }
 }
@@ -241,6 +267,14 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   const exiting = action === 'exit'
   const to = onboardingReturnTarget(return_to) ?? WEBSITE_ONBOARDING_EXIT_PATH
   if (exiting && !sent.vertical) return { to }
+  // Without a revision the form was opened before its draft was saved: the draft is this form's own, or is still to be made.
+  const own = draftId ? await queryFirst<Pick<SavedOnboardingDraft, 'status' | 'updated_at'>>(db, 'SELECT status, updated_at FROM onboarding_drafts WHERE id = ? AND user_id = ?', [draftId, userId]) : null
+  if (draftId && own?.status === 'committed') {
+    const activated = await activateOnboardingDraftAndRoute(event, env, db, { userId, draftId, updated_at: own.updated_at })
+    return { to: activated.next_url, organization_id: activated.organization_id }
+  }
+  const makes = !own && !revision && draftId
+  if (makes && !newDraftId.safeParse(draftId).success) throw new HTTPError({ statusCode: 400, message: 'Send a website setup step and its answers', data: { code: 'INVALID_BODY' } })
 
   // A website that already exists keeps its address and language, which the form does not send.
   const saved = await readSavedAnswers(db, userId)
@@ -272,7 +306,7 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
 
   const complete = flow.canFinish && (!exiting || current?.action === 'commit')
   const { row } = await saveOnboardingDraft(env, db, userId, {
-    draft_id: draftId, updated_at: revision ?? null,
+    draft_id: makes ? undefined : draftId, updated_at: revision ?? own?.updated_at ?? null,
     source_type: answers.source ?? 'manual', google_place_id: answers.placeId,
     name: answers.name.trim(), subdomain: complete ? subdomain : base.savedSubdomain || answers.name.trim() === base.name ? undefined : null, vertical: answers.vertical,
     partial: !complete || undefined, paused_step: complete ? undefined : step,
@@ -285,7 +319,7 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
       source_locale: sent.source_locale === undefined ? undefined : sent.source_locale || null,
       confirmation_mode: sent.confirmation_mode || null,
     },
-  })
+  }, makes || undefined)
   if (exiting) return { to }
   const activated = await activateOnboardingDraftAndRoute(event, env, db, { userId, draftId: row.id, updated_at: row.updated_at })
   return { to: activated.next_url, organization_id: activated.organization_id }

@@ -51,6 +51,7 @@ import { orderPlacedMessage, orderCancelledMessage,
   stayCancelledMessage,
   stayTurnoverAlert,
   taskAlertMessage,
+  ownerWelcomeMessage,
   REPLY_NOTE } from '~/server/notifications/events'
 import type { MemberAlertMessage, NotificationMessage } from '~/server/notifications/messages'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -64,6 +65,8 @@ import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
+import { organizationPublicUrl } from '~/server/utils/domains'
+import { PLATFORM_CONTACT_EMAIL } from '~/utils/site-routing'
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { indexStoredPublicLocalizations, type ExactPublicLocalization, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
@@ -429,6 +432,8 @@ async function sendEmailNotification(
     to: string
     /** Who a reply to this email speaks as; the address names the delivery's message. */
     replyAs?: ReplyAs
+    /** Another sender's name, and the address their replies go to, when no conversation holds them. */
+    from?: { name: string; replyTo: string }
     template: string
     title: string
     payload: Record<string, string>
@@ -457,6 +462,7 @@ async function sendEmailNotification(
   const email = {
     to: opts.to, subject: opts.email.subject,
     ...(opts.replyAs ? { replyTo: await buildReplyToAddress(env, requireDeliveryMessage(deliveryContext), opts.replyAs) } : {}),
+    ...(opts.from ? { fromName: opts.from.name, replyTo: opts.from.replyTo } : {}),
     html: opts.email.html, text: opts.email.text, emailPurpose: opts.email.emailPurpose,
     unsubscribeOneClickUrl: opts.unsubscribeOneClickUrl ?? null,
   }
@@ -966,6 +972,30 @@ export async function notifyOwner(
   const sends = [...results.map(result => ({ result, task: 'ownerAlert' })), ...operatorResults.map(result => ({ result, task: 'operatorCopy' }))]
   const reportFailures = opts.surfaceDeliveryFailures ? raiseFailures : raiseUnrecordedOwnerAlertFailures
   reportFailures('notifyOwner', `organization ${opts.organizationId}`, sends)
+}
+
+/** The founder's personal welcome to the owner of a new business, recorded on the audit row that says they were told. */
+export async function notifyBusinessCreated(env: NotificationEnv, db: D1Database, { organizationId, ownerId }: { organizationId: string; ownerId: string | null }) {
+  if (!ownerId) throw new Error(`Organization ${organizationId} has no owner`)
+  const [business, owner, siteUrl] = await Promise.all([
+    queryFirst<{ name: string; slug: string; vertical: string | null; status: string }>(db, 'SELECT name, slug, vertical, status FROM organization WHERE id = ?', [organizationId]),
+    queryFirst<{ name: string; email: string }>(db, 'SELECT name, email FROM user WHERE id = ?', [ownerId]),
+    organizationPublicUrl(env, db, organizationId),
+  ])
+  if (!business || !owner) throw new Error(`Welcome email for ${organizationId} is missing its business or owner`)
+  if (!siteUrl) throw new Error(`Organization ${organizationId} has no active site address`)
+  const platformDomain = getPlatformDomain(env)
+  const message = ownerWelcomeMessage({
+    organizationName: business.name, ownerName: owner.name, siteUrl, dashboardUrl: `https://${platformDomain}/dashboard/${business.slug}`,
+    vertical: business.vertical, privateSite: business.status === 'inactive',
+  })
+  const anchor = await auditAnchor(db, { organizationId, eventKey: `owner_welcome:${organizationId}`, template: 'owner_welcome', entityType: 'organization', entityId: organizationId })
+  await sendEmailNotification(env, db, {
+    organizationId, organizationName: business.name, to: owner.email, from: { name: 'Paul at Blawby', replyTo: PLATFORM_CONTACT_EMAIL },
+    template: 'owner_welcome', title: message.title, payload: {},
+    email: { subject: message.title, ...await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain }) },
+    delivery: threadDelivery(anchor, 'owner_alert', 'email', 'owner_welcome', owner.email),
+  })
 }
 
 /**

@@ -696,11 +696,12 @@ export async function upsertActiveOnboardingDraft(db: D1Database, input: {
   updated_at: string | null
   draftId?: string
   idempotencyKey?: string
+  newDraftId?: string
 }): Promise<OnboardingDraftUpsertResult> {
   const existing = await readActiveOnboardingDraft(db, input.userId)
   const key = input.idempotencyKey?.trim()
   if (input.idempotencyKey !== undefined && (!key || key.length > 200)) throw new HTTPError({ statusCode: 400, statusMessage: 'idempotency_key must contain 1 to 200 characters' })
-  const id = input.draftId ?? (key ? `mcp-website-${await creationRequestHash({ userId: input.userId, key })}` : crypto.randomUUID())
+  const id = input.draftId ?? (key ? `mcp-website-${await creationRequestHash({ userId: input.userId, key })}` : input.newDraftId ?? crypto.randomUUID())
   const keyed = key ? await queryFirst<SavedOnboardingDraft>(db, 'SELECT * FROM onboarding_drafts WHERE id = ? AND user_id = ?', [id, input.userId]) : null
   const preview = input.payload.preview
   const fingerprint = await creationRequestHash({ ...input.payload, request: undefined, preview: preview ? { ...preview, content: preview.content.map(content => ({ ...content, updated_at: undefined })) } : null })

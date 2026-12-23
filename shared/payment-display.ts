@@ -33,10 +33,10 @@ export function paymentRefundsDisplay(value:unknown):PaymentRefundDisplay[] {
  })
 }
 /** One catalog currency formatter for payment principal and fee projections. */
-export function paymentMoney(amount:unknown,currency:unknown,locale?:string):string {
+export function paymentMoney(amount:unknown,currency:unknown,locale?:string,precision?:Parameters<typeof formatMinorAmount>[3]):string {
  if(typeof amount!=='number'||!Number.isSafeInteger(amount)||!isCurrencyCode(currency))throw new Error('Invalid currency-safe payment amount')
  const value=amount
- return `${value<0?'-':''}${formatMinorAmount(Math.abs(value),currency,locale)}`
+ return `${value<0?'-':''}${formatMinorAmount(Math.abs(value),currency,locale,precision)}`
 }
 /** What a reader is told about a payment, in the words the booking screen uses; one place for both the business and the buyer. */
 export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|'refunded_amount'>,locale:string='en'):string {

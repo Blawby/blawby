@@ -318,7 +318,7 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
             <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
             {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}
             {card.value ? <Text style={{ color: ink.text, fontSize: p.body_size, fontWeight: '600' }}>{card.value}</Text> : null}
-            {card.badge ? <Text style={{ color: ink.rating_accent, fontSize: p.body_size }}>{card.badge.label}</Text> : null}
+            {card.badge ? <Text style={{ color: ink.accent, fontSize: p.body_size }}>{card.badge.label}</Text> : null}
             {card.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: p.body_size }}>{line}</Text>)}
             {card.open_label ? <Pressable testID={`dashboard-menu-${card.id}-open`} disabled={unavailable} {...nav}
               style={{ alignSelf: 'flex-start', padding: 10, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>

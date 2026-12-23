@@ -1,4 +1,7 @@
 import type { H3Event } from 'nitro'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
+import { groupMediaPlacements } from '~/server/utils/media-asset-manager'
+import { cfImageVariant } from '~/utils/cf-image'
 import { HTTPError } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import type { MemberPane } from '~/server/utils/dashboard-context'
@@ -108,14 +111,15 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   if (booking && paid) {
     const whole = paid.payment.captured_amount > 0 && paid.payment.refunded_amount === paid.payment.captured_amount
     add({ id: 'amount', group: 'amount', heading: true, portrait: true, label: received!, icon: whole ? 'i-lucide-undo-2' : 'i-lucide-credit-card', ...(paid.payment.captured_amount && !whole ? { status: 'success' as const } : {}) })
-    add({ id: 'state', group: 'state', label: state!, summary: madeOn, ...(paid.payment.receipt_url ? { external_url: paid.payment.receipt_url, open_label: paymentReceiptLabel(locale) } : {}) })
     const guest = booked.guest_name ?? purchase.guest_name, home = booked.booked_name ?? purchase.name
+    add({ id: 'state', group: 'state', label: state!, summary: madeOn, ...(purchase.guest_name && purchase.guest_name !== guest ? { lines: [t('paid_by_value_1', { value_1: purchase.guest_name })] } : {}), ...(paid.payment.receipt_url ? { external_url: paid.payment.receipt_url, open_label: paymentReceiptLabel(locale) } : {}) })
+    const picture = booked.product_id && mediaStillUrl(groupMediaPlacements(JSON.parse(booked.pictures) as unknown[]).get(booked.product_id)?.[0])
     add({ id: 'summary', group: 'summary', heading: true, portrait: true, image_size: 64, label: guest ?? home, summary: [booked.booked_kind === 'stay' ? t('home') : null, bookedDays(booked, locale)].filter(Boolean).join(' · '),
-      ...(guest ? { lines: [home], avatars: [{ label: guest, image: guest === purchase.guest_name ? purchase.guest_image_url : null }] } : {}) })
+      ...(guest ? { lines: [home], avatars: [{ label: guest, image: guest === purchase.guest_name ? purchase.guest_image_url : null }], ...(picture ? { image: cfImageVariant(picture, { width: 96, height: 96, fit: 'cover' }) } : {}) } : {}) })
     add({ id: 'booking', group: 'summary', label: t('confirmation_code'), summary: booked.channel_booking_id ?? booking.slice(0, 8).toUpperCase(), open_label: t('details'), to: destination.to })
   } else add({ id: 'summary', group: 'summary', label: [state, madeOn].filter(Boolean).join(' · ') })
-  // Who paid, when the screen does not already open with them.
-  if (purchase.guest_name && !(booking && purchase.guest_name === (booked.guest_name ?? purchase.guest_name))) {
+  // Who paid. A booking's payment names them on its first card, and only when they are not the guest.
+  if (purchase.guest_name && !booking) {
     add({ id: 'buyer', group: 'buyer', label: purchase.guest_name, avatar: true })
     if (purchase.conversation_id) add({ id: 'message', group: 'buyer', label: t('message_value_1', { value_1: t('buyer') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(purchase.conversation_id)}` })
     if (purchase.guest_phone) add({ id: 'call', group: 'buyer', label: t('call_value_1', { value_1: t('buyer') }), icon: 'i-lucide-phone', external_url: `tel:${purchase.guest_phone}` })
@@ -207,7 +211,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       dispute.evidence_due_at && dispute.status.endsWith('needs_response') ? t('due_value_1', { value_1: day(dispute.evidence_due_at) }) : null].filter(Boolean).join(' · '),
     ...(dispute.status.endsWith('needs_response') ? { status: 'error' as const } : {}) })
 
-  const labels: Record<string, string> = booking ? { amount: '', state: '', summary: '', payments: t('earnings'), refund: '', buyer: t('buyer'), disputes: t('disputes') } : { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info'), disputes: t('disputes') }
+  const labels: Record<string, string> = booking ? { amount: '', state: '', summary: '', payments: t('earnings'), refund: '', disputes: t('disputes') } : { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info'), disputes: t('disputes') }
   return { ...(booking && received ? { title: received, title_in_body: true as const } : { title: purchase.name }), presentation: dashboardPresentation, fields: [], rows,
     groups: Object.entries(labels).map(([id, label]) => ({ id, label, ...(booking && id === 'state' ? { card: 'state' } : booking && (id === 'summary' || id === 'payments') ? { card: 'booking' } : {}) })), back_to: `/dashboard/${org}` }
 }

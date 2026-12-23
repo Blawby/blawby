@@ -176,7 +176,7 @@ const catalogRowSchema = z.object({
   footnote: z.optional(z.literal(true)),
   /** A heading's people as overlapping round pictures (a name's first letter without one), then how many more there are. */
   avatars: z.optional(z.array(z.object({ label: z.string(), image: z.nullable(z.string()) }))), avatars_more: z.optional(z.object({ label: z.string(), spoken: z.string() })),
-  /** The heading opens a person's record: their picture large and centred, then their name, as Airbnb's reservation. With an `icon` it opens a sum of money instead: the mark, checked when its status is success, over the amount. */
+  /** The heading opens a person's record: their picture large and centred, then their name, as Airbnb's reservation. With an `icon` it opens a sum of money instead: the mark, checked when its status is success, over the amount. A person's `image` is what they booked, a small square over the corner of their picture. */
   portrait: z.optional(z.literal(true)),
   /** One line of a sum of money: small, its amount at the end; the `total` closes it under a rule. */
   ledger: z.optional(z.enum(['line', 'total'])),

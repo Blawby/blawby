@@ -319,9 +319,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
     groups: ['transactions', 'more'].map(id => ({ id, label: '' })),
     rows: [
-      // As Airbnb's Paid: the day, then in one line what happened and who paid, and what the business receives of it at the end, as the payment's own page totals it.
+      // As Airbnb's Paid: the day, then in one line what happened and whose booking it was, as the payment's own page names them, and what the business receives of it at the end, as the payment's own page totals it.
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', label: row.day.startsWith(current.slice(0, 4)) ? shortDate(row.day) : date(row.day), label_lines: 1, summary_lines: 1, value_align: 'end' as const,
-        summary: [row.kind === 'payment' && row.refunded_amount ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : transactionStateLabel(row, locale), row.buyer_name].filter(Boolean).join(' · '),
+        summary: [row.kind === 'payment' && row.refunded_amount ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : transactionStateLabel(row, locale), row.guest_name].filter(Boolean).join(' · '),
         value: money(row.net_amount, row.currency), to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),

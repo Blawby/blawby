@@ -88,6 +88,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     return <View style={{ alignItems: 'center', gap: 8, paddingVertical: 8 }}>
       {row.avatars?.map((person, index) => <View key={person.label + index} style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 }}>
         <View accessibilityLabel={person.label} style={row.avatars_more ? { marginTop: 12 } : null}><Avatar image={person.image} label={person.label} size={size} ink={ink} /></View>
+        {row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode="cover" style={{ alignSelf: 'flex-end', width: rest + 4, height: rest + 4, borderRadius: 10, marginLeft: -16, borderWidth: 2, borderColor: ink.card }} /> : null}
         {row.avatars_more ? <View accessibilityLabel={row.avatars_more.spoken} style={{ width: rest, height: rest, borderRadius: rest / 2, marginLeft: -16, borderWidth: 3, borderColor: ink.background, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
           <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' as const }}>{row.avatars_more.label}</Text></View> : null}
       </View>)}
@@ -281,7 +282,7 @@ export function Avatar({ image, label, size, ink, mark, more }: { image?: string
 }
 
 /** Words shown to `lines` lines; an unclamped copy laid out unseen at the same width says whether any were cut. */
-function Clamped({ text, lines, open, measured, style }: { text: string; lines: number; open: boolean; measured(clipped: boolean): void; style: TextStyle }) {
+export function Clamped({ text, lines, open, measured, style }: { text: string; lines: number; open: boolean; measured(clipped: boolean): void; style: TextStyle }) {
   const heights = useRef({ shown: 0, full: 0 })
   const settle = (key: 'shown' | 'full', height: number) => { heights.current[key] = height; if (heights.current.shown && heights.current.full) measured(heights.current.full > heights.current.shown + 1) }
   return <View>

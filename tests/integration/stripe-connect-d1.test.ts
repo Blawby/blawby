@@ -13,6 +13,7 @@ import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
 import connectDashboardRoute from '../../server/api/dashboard/connect/dashboard.post.ts'
 import connectStatusRoute from '../../server/api/dashboard/connect/status.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import menuRoute from '../../server/api/dashboard/menu.get.ts'
 import { processStripeWebhookEvent } from '../../server/utils/stripe-webhook-events.ts'
 import { createProduct, getProduct, updateProduct } from '../../server/utils/product-management.ts'
@@ -135,6 +136,7 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
     app.post('/api/dashboard/connect/dashboard', connectDashboardRoute)
     app.get('/api/dashboard/payments', paymentsRoute)
     app.get('/api/dashboard/menu', menuRoute)
+    app.get('/api/dashboard/catalog', catalogRoute)
     app.put('/api/editor/organizations/:organization_id/products/:product_id/booking', bookingConfigRoute)
     const login = await createAuth(env).api.signInEmail({ body: { email: 'owner@example.test', password: 'PayoutsProof123!' }, asResponse: true })
     const token = login.headers.get('set-auth-token')!
@@ -211,7 +213,14 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       }
       throw new Error(`unexpected Stripe request ${method} ${url.pathname}`)
     })
+    // How the business gets paid, as the sheet opened from the Menu reads it: the first row, and what may be pressed.
+    const payoutSheet = async (from = 'menu') => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/catalog?org=cliff&document=true&view=payments&leaf=payout-method&from=${encodeURIComponent(from)}`, { headers: { cookie } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const document = await response.json() as { rows?: Array<{ label: string }>; save_label?: string; done_label?: string }
+      return response.status === 200 ? [document.rows![0]!.label, document.save_label, document.done_label] : [response.status]
+    }
     try {
+      assert.deepEqual(await payoutSheet('nowhere'), [422])
       // Before onboarding there is no account to refresh: a coded refusal.
       assert.deepEqual(await call('/status', app_), { status: 409, body: { status: 409, statusText: 'Stripe onboarding has not started', message: 'Stripe onboarding has not started', data: { code: 'CONNECT_NOT_STARTED' } } })
       // A cookie session still needs a same-origin browser request; the app's bearer session does not.
@@ -264,15 +273,18 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       const status = await call('/status', app_)
       assert.equal(status.status, 200)
       assert.deepEqual((status.body.account as { requirements: unknown }).requirements, [{ awaiting_action_from: 'user', deadline_status: 'currently_due', description: 'Provide a bank account for payouts', errors: [] }])
+      assert.deepEqual(await payoutSheet(), ['Stripe needs more information', 'Continue Stripe setup', undefined])
       account.requirements.entries = []
       const pending = await call('/status', app_)
       assert.equal(pending.status, 200)
       assert.equal((pending.body.account as { status: string }).status, 'pending_review')
-      assert.deepEqual(await suggested(), photos, 'Stripe review leaves only the existing photo suggestions')
+      assert.deepEqual(await suggested(), ['payments.connect:org', ...photos], 'payments stay offered while Stripe reviews them')
+      assert.deepEqual(await payoutSheet(), ['Pending review', undefined, 'Done'])
       account.configuration.merchant.capabilities.card_payments.status = 'active'
       const ready = await call('/status', app_)
       assert.equal(ready.status, 200)
       assert.equal((ready.body.account as { status: string }).status, 'ready')
+      assert.deepEqual(await payoutSheet(), ['Ready', undefined, 'Done'])
       // Payments are ready: only the experience with a price above zero is offered taking payment at booking.
       assert.deepEqual(await suggested(), photos, 'ready payments leave only the existing photo suggestions')
 

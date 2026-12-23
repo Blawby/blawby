@@ -260,7 +260,7 @@ test.describe('Plan and billing', () => {
     const picture = (at: Page, testInfo: TestInfo, name: string) => at.screenshot({ animations: 'disabled', path: testInfo.outputPath(`upsell-${name}.png`) })
     const sheet = page.getByRole('dialog')
     const at = (path: string) => new URL(path, baseURL).href
-    await page.setViewportSize({ width: 375, height: 900 })
+    await page.setViewportSize({ width: 375, height: 1200 })
 
     // Free plan: the introduction leads to Business, and Stripe's checkout leads back into payment setup.
     await loginAs(page.request, baseURL!, undefined, lodging.organizationId)
@@ -286,6 +286,12 @@ test.describe('Plan and billing', () => {
     await sheet.getByRole('link', { name: 'Set up payments', exact: true }).click()
     const upgradePath = `${cove}/billing/upgrade?service=payments&from=menu`
     await expect(page).toHaveURL(at(upgradePath))
+    await expect(sheet.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
+    // A step goes back to the introduction; only the introduction closes.
+    await expect(sheet.getByTestId('dashboard-navbar-close')).toHaveCount(0)
+    await sheet.getByTestId('dashboard-navbar-back').click()
+    await expect(page).toHaveURL(at(`${cove}/billing/payments?from=menu`))
+    await sheet.getByRole('link', { name: 'Set up payments', exact: true }).click()
     await expect(sheet.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
     await picture(page, info, 'upgrade-375')
     const checkouts: unknown[] = []
@@ -313,10 +319,34 @@ test.describe('Plan and billing', () => {
       await expect(page).toHaveURL(at(`${ember}/payments/payout-method?from=menu`))
       await expect(sheet.getByRole('heading', { name: 'How you get paid', exact: true })).toBeVisible()
       await expect(sheet.getByRole('button', { name: 'Verify your business', exact: true })).toBeVisible()
+      await expect(sheet.getByRole('radio', { name: 'Standard', exact: true })).toBeChecked()
+      await expect(sheet.getByText('1.4% of captured volume, billed monthly. Stripe costs for your account are billed on the same Business subscription.', { exact: true })).toBeVisible()
       await picture(page, info, 'setup-375')
 
-      sql(`INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, status, card_payments_status)
-        VALUES ('upsell-connected', '${restaurant.organizationId}', 'acct_upsell', 'US', 0, 'ready', 'active')`)
+      // The next offer, as the native Menus and assistants read it.
+      const offered = async () => ((await (await page.request.get(`/api/dashboard/menu?org=${restaurant.slug}`)).json()) as { promo: { id: string } | null }).promo?.id
+      // Submitted, and with Stripe: nothing to press but Done, and still offered. Stripe's hosted onboarding does not run here, so its answer is stored for it.
+      sql(`INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, status, card_payments_status, stripe_refreshed_at)
+        VALUES ('upsell-connected', '${restaurant.organizationId}', 'acct_upsell', 'US', 0, 'pending_review', 'pending', '2026-12-01T00:00:00.000Z')`)
+      await open(page, `${ember}/insights`)
+      const opportunity = page.getByRole('link', { name: /Blawby Payments/ })
+      await expect(opportunity).toContainText('Set up payments')
+      await picture(page, info, 'opportunity-375')
+      await opportunity.click()
+      await expect(page).toHaveURL(at(`${ember}/billing/payments?from=insights`))
+      await sheet.getByRole('link', { name: 'Set up payments', exact: true }).click()
+      await expect(sheet.getByText('Stripe is reviewing the submitted business information.', { exact: true })).toBeVisible()
+      await expect(sheet.getByRole('button', { name: 'Continue Stripe setup', exact: true })).toHaveCount(0)
+      await picture(page, info, 'review-375')
+      await page.setViewportSize({ width: 1280, height: 1100 })
+      await picture(page, info, 'review-1280')
+      await page.setViewportSize({ width: 375, height: 1200 })
+      await sheet.getByRole('button', { name: 'Done', exact: true }).click()
+      await expect(page).toHaveURL(at(`${ember}/insights`))
+      expect(await offered()).toBe('payments')
+
+      sql(`UPDATE stripe_connected_accounts SET status = 'ready', card_payments_status = 'active' WHERE id = 'upsell-connected'`)
+      expect(await offered()).toBe('managed_ads')
       await open(page, `${ember}/payments?tab=payouts&stripe_connect=returned&from=menu`)
       await expect(sheet.getByText('Stripe has enabled card payments for this business.', { exact: true })).toBeVisible()
       await picture(page, info, 'return-375')
@@ -328,27 +358,35 @@ test.describe('Plan and billing', () => {
       await picture(page, info, 'menu-managed-ads-375')
       await ads.click()
       await expect(sheet.getByText('10% of monthly ad spend', { exact: true })).toBeVisible()
+      await expect(sheet.getByText('Billed at the end of each month on your Business subscription. Connecting Google Ads and reading its results in Insights is free.', { exact: true })).toBeVisible()
       await expect(sheet.getByRole('link', { name: 'Connect Google Ads', exact: true })).toHaveAttribute('href', `${ember}/integrations/google-ads?service=managed-ads&from=menu`)
       await picture(page, info, 'intro-managed-ads-375')
 
       sql(`INSERT INTO organization_services (id, organization_id, service, terms_version, agreed_at) VALUES ('upsell-managed-ads', '${restaurant.organizationId}', 'managed_ads', '2026-10-18.2', '2026-12-01T00:00:00.000Z')`)
+      expect(await offered()).toBe('strategy')
       await open(page, `${ember}/menu`)
       const strategy = page.getByTestId('dashboard-menu-strategy')
       await expect(strategy).toContainText('Julia leads your SEO strategy and meets with you weekly.')
       await picture(page, info, 'menu-strategy-375')
       await strategy.click()
       await expect(sheet.getByText('$2,000 per month', { exact: true })).toBeVisible()
+      await expect(sheet.getByText('Julia maps what your diners search for and where you can win.', { exact: true })).toBeVisible()
       await expect(sheet.getByRole('button', { name: 'Agree and turn on', exact: true })).toBeEnabled()
       await picture(page, info, 'intro-strategy-375')
 
       // On a wide page the introduction stands in the middle, over the Menu it was opened from.
-      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.setViewportSize({ width: 1280, height: 1100 })
       const box = (await sheet.boundingBox())!
       expect(box.width).toBe(576)
       expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(1)
-      expect(Math.abs(box.y + box.height / 2 - 400)).toBeLessThan(1)
+      expect(Math.abs(box.y + box.height / 2 - 550)).toBeLessThan(1)
       await expect(strategy).toBeVisible()
       await picture(page, info, 'intro-strategy-1280')
+      for (const [path, name] of [['menu', 'menu-1280'], ['billing/managed-ads?from=menu', 'intro-managed-ads-1280'], ['billing/payments?from=menu', 'intro-payments-1280']] as const) {
+        await open(page, `${ember}/${path}`)
+        if (path !== 'menu') await expect(sheet.getByTestId('catalog-artwork').locator('img')).toHaveJSProperty('naturalWidth', 1024)
+        await picture(page, info, name)
+      }
     } finally {
       try {
         sql(`DELETE FROM organization_services WHERE id = 'upsell-managed-ads'`)

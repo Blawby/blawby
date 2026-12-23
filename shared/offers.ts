@@ -13,11 +13,6 @@ const ILLUSTRATIONS = '/images/offers'
 const PAYMENTS_NAME = 'Blawby Payments'
 const PAYMENTS_ILLUSTRATION = '/images/empty-states/payments.webp'
 
-/** Where Stripe's checkout ends when it is paid: the screen it returns to, told the plan that was bought. */
-export function checkoutPaid(returnTo: string, plan: string): string {
-  return `${returnTo}${returnTo.includes('?') ? '&' : '?'}${new URLSearchParams({ success: 'true', plan })}`
-}
-
 /** A capability a plan includes: its name, its picture and the plan it comes with. */
 export interface PlanFeature { id: 'calendar_sync' | 'airbnb_sync' | 'google_ads' | 'custom_domain' | 'payments'; plan: NewSalePlanId; name: string; illustration: string }
 

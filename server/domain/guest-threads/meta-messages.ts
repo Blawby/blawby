@@ -351,7 +351,7 @@ async function receiveMetaItem(env: MetaEnv, item: MetaInboundItem): Promise<boo
   })
   if (!entry) return false
   if (item.attachments.length) await mirrorMessagePhotos(db, env, connected.organization_id, entry.id, item.attachments, META_GONE_STATUSES)
-  await publishConversationEvent(env, db, { conversationId: thread.conversation_id, type: 'MESSAGE_CREATE' })
+  await publishConversationEvent(env, db, { conversationId: thread.conversation_id, type: 'MESSAGE_CREATE', chat: true })
   if (item.fromBusiness || (!entry.body?.trim() && !item.attachments.length)) return true
   const request = await getGuestRequest(db, thread.conversation_id)
   if (!request) throw new Error(`Conversation ${thread.conversation_id} could not be read`)

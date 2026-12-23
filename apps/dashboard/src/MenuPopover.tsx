@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useState } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Modal } from './Dialog'
+import { useAnchor } from './KeyboardSpace'
 import { Text } from './Typography'
 import type { MenuChoice } from './host'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -66,12 +67,11 @@ export function AnchoredMenu({ anchor, open, close, ink, choices, testID, choose
   dismissed?(): void
 }) {
   const screen = useWindowDimensions()
-  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const at = useAnchor(anchor, open)
   const [size, setSize] = useState<{ width: number; height: number }>()
   useLayoutEffect(() => {
-    if (!open) { setAt(undefined); setSize(undefined); return }
-    anchor.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))
-  }, [open, anchor, screen.width, screen.height])
+    if (!open) setSize(undefined)
+  }, [open])
   // The menu is as wide as its labels (MenuPopover), its end under the button's end, and kept 8 px inside both edges of the screen.
   const frame = menuWidth(screen.width)
   const left = at && size ? Math.max(8, Math.min(at.x + at.width - size.width, screen.width - 8 - size.width)) : 0

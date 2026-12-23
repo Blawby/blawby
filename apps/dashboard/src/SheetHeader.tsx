@@ -27,10 +27,12 @@ export function SheetTitle({ ink, title, leave, compact, heading }: { ink: Ink; 
 }
 
 /** The header of a sheet that is not a pane: its title, centred, and Close at its top left. */
-export function SheetHeader({ ref, ink, title, closeLabel, onClose, disabled }: { ref?: Ref<React.ComponentRef<typeof Pressable>>; ink: Ink; title: string; closeLabel: string; onClose(): void; disabled?: boolean }) {
+export function SheetHeader({ ref, ink, title, closeLabel, onClose, disabled, actions }: { ref?: Ref<React.ComponentRef<typeof Pressable>>; ink: Ink; title: string; closeLabel: string; onClose(): void; disabled?: boolean
+  /** What it holds opposite Close. */
+  actions?: ReactNode }) {
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 }}>
     <SheetTitle ink={ink} title={title} heading={{ accessibilityRole: 'header', 'aria-level': 2 }}
-      leave={<Round ref={ref} ink={ink} label={closeLabel} testID="dashboard-sheet-close" disabled={disabled} onPress={onClose}><X size={20} color={ink.text} /></Round>} />
-    <View style={{ width: 40 }} />
+      leave={<Round ref={ref} ink={ink} label={closeLabel} testID="dashboard-sheet-close" disabled={disabled} onPress={onClose}><X size={20} color={disabled ? ink.disabled : ink.text} /></Round>} />
+    {actions ?? <View style={{ width: 40 }} />}
   </View>
 }

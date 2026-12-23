@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ActivityIndicator, Platform, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -14,7 +14,7 @@ import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
-import { createHost, createWriting, dashboardAddress } from '../../src/host'
+import { createHost, createWriting, dashboardAddress, dismiss } from '../../src/host'
 import { platform } from '../../src/platform'
 import { readDashboardPage } from '../../src/page'
 import { readTodayWork, useWorkspace } from '../../src/workspace'
@@ -93,14 +93,15 @@ function DashboardRoute({ top }: { top: string }) {
   const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, session.data?.session)
   const levels = useMemo(() => resolveDashboardLevels(url), [url])
   const user = session.data?.user
-  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id })
+  const navigation = useNavigation()
+  const stack = useRef(navigation)
+  stack.current = navigation
+  const leave = useCallback((to: string) => dismiss(stack.current, to), [])
+  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id, covered, dismiss: leave })
   const org = levels.at(-1)?.org ?? null
   // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
-  const navigation = useNavigation()
-  const stack = useRef(navigation)
-  stack.current = navigation
   const [writing] = useState(() => browserWriting ?? createWriting())
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack, writing }), loaded: (document: Parameters<typeof shell.loaded>[0]) => {
     shell.loaded(document)

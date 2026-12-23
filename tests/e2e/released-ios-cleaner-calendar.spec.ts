@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
-import { addLocalDays, localDateAt } from '../../utils/timezone'
+import { addLocalDays } from '../../utils/timezone'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 
@@ -8,7 +8,7 @@ test('the released iPhone Calendar reads only the cleaner’s assigned stays', a
   const workspace = seededTenant('lodging')
   const home = workspace.products['cabin-42']!
   const cleaner = findE2eAuthFixture('user-e2e-lodging-host')
-  const today = localDateAt(new Date(), workspace.timezone)
+  const today = workspace.seedDay
   const org = { org: workspace.slug }
   const dates = { ...org, from: today, to: addLocalDays(today, 5) }
 

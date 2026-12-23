@@ -1,0 +1,103 @@
+import React, { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
+// TextInput is read for the field that has the keyboard, never drawn.
+// eslint-disable-next-line no-restricted-imports
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
+import type { Caret } from './catalog/caret'
+
+/** Who measures again when the keyboard's space is laid out or its form scrolls. */
+const Moved = createContext<Set<() => void> | null>(null)
+
+/**
+ * A surface's content in the space the device's keyboard leaves it, so a pinned footer, a composer or a sheet's foot stands on the keyboard. The
+ * shell wraps its panes in one and every modal has its own (Dialog.tsx); the browser moves its page itself.
+ */
+export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
+  /** The surface is an iPhone's page sheet, which ends at the screen's bottom and whose own window coordinates start at the sheet's top. */
+  pageSheet?: boolean
+  /** Another surface has the keyboard. */
+  idle?: boolean
+  children: React.ReactNode
+}) {
+  const window = useWindowDimensions()
+  // Where the surface starts on the screen the keyboard is measured on.
+  const [top, setTop] = useState(0)
+  const content = useRef<React.ComponentRef<typeof View>>(null)
+  const moved = useRef(new Set<() => void>()).current
+  if (Platform.OS === 'web') return children
+  return <KeyboardAvoidingView behavior="padding" enabled={!idle} keyboardVerticalOffset={top} style={{ flex: 1, minHeight: 0 }}
+    onLayout={({ nativeEvent: { layout } }) => {
+      if (pageSheet && Platform.OS === 'ios') setTop(window.height - layout.height)
+      else content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setTop(pageY - layout.y))
+    }}>
+    <View ref={content} onLayout={() => moved.forEach(measure => measure())} style={{ flex: 1, minHeight: 0 }}><Moved.Provider value={moved}>{children}</Moved.Provider></View>
+  </KeyboardAvoidingView>
+}
+
+/** Where the control a panel hangs from is in the window while the panel is open, measured again when the keyboard leaves or returns: the content around the control moves with it. The panel takes the keyboard from the field that had it, which the form would otherwise scroll back to. */
+export function useAnchor(anchor: React.RefObject<React.ComponentRef<typeof View> | null>, open: boolean) {
+  const { width, height } = useWindowDimensions()
+  const moved = useContext(Moved)
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  useLayoutEffect(() => {
+    if (!open) return setAt(undefined)
+    if (Platform.OS !== 'web') Keyboard.dismiss()
+    const measure = () => anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
+    measure()
+    moved?.add(measure)
+    return () => { moved?.delete(measure) }
+  }, [open, anchor, width, height, moved])
+  return at
+}
+
+type Editing = { view: React.ComponentRef<typeof View>; caret: Caret }
+const FollowCaret = createContext<((editing: Editing | null) => void) | null>(null)
+
+/** An editor that is a web page (RichText, TokenText): its caret stays in view as the field being typed in does. */
+export function CaretInView({ children }: { children(onCaret: (caret: Caret | null) => Promise<void>): React.ReactNode }) {
+  const follow = useContext(FollowCaret)
+  const view = useRef<React.ComponentRef<typeof View>>(null)
+  return <View ref={view} collapsable={false}>{children(async caret => follow?.(caret && view.current ? { view: view.current, caret } : null))}</View>
+}
+
+/** The scroll of a screen with fields. When the keyboard shortens it, the field being typed in stays in view; the browser does that itself. */
+export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.ComponentProps<typeof ScrollView>) {
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const height = useRef(0)
+  const offset = useRef(0)
+  const editing = useRef<Editing | null>(null)
+  const moved = useContext(Moved)
+  const attach = useCallback((node: React.ComponentRef<typeof ScrollView> | null) => {
+    scroll.current = node
+    if (typeof ref === 'function') return ref(node)
+    if (ref) ref.current = node
+  }, [ref])
+  const show = useCallback(() => {
+    const content = scroll.current?.getInnerViewRef()
+    if (!content) return
+    const between = (least: number, lowest: number) => {
+      if (offset.current < least || offset.current > lowest) scroll.current?.scrollTo({ y: Math.max(0, Math.min(least, lowest)), animated: true })
+    }
+    const field = TextInput.State.currentlyFocusedInput()
+    if (field && content.contains(field)) field.measureLayout(content, (_x, y, _width, tall) => between(y + tall + 16 - height.current, y - 16))
+    else if (editing.current) {
+      const { view, caret } = editing.current
+      view.measureLayout(content, (_x, y) => {
+        const least = y + caret.bottom + 16 - height.current
+        // From the editor's own top when the caret shows from there, so nothing above it is cut through.
+        if (offset.current < least && least <= y - 4) scroll.current?.scrollTo({ y: y - 4, animated: true })
+        else between(least, y + caret.top - 16)
+      })
+    }
+  }, [])
+  const follow = useCallback((next: Editing | null) => { editing.current = next; if (next) show() }, [show])
+  if (Platform.OS === 'web') return <ScrollView ref={ref} onLayout={onLayout} onScroll={onScroll} {...props} />
+  return <FollowCaret.Provider value={follow}><ScrollView {...props} ref={attach} scrollEventThrottle={props.scrollEventThrottle ?? 16}
+    onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; moved?.forEach(measure => measure()); onScroll?.(event) }}
+    onLayout={event => {
+      const room = event.nativeEvent.layout.height
+      const shorter = room < height.current
+      height.current = room
+      onLayout?.(event)
+      if (shorter) show()
+    }} /></FollowCaret.Provider>
+}

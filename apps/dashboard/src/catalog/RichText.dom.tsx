@@ -3,6 +3,7 @@ import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../sh
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useId, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
+import { followCaret, type Caret } from './caret'
 import { Editor, Extension } from '@tiptap/core'
 import { Suggestion } from '@tiptap/suggestion'
 import { isTextShape, type ArticleInsert } from '../../../../shared/article-blocks'
@@ -54,7 +55,7 @@ const MENU_WIDTH = 216, MENU_HEIGHT = 276
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, run, onMarks, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss }: {
+export default function RichText({ label, canvas, run, onMarks, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss, onCaret }: {
   label: string
   /** Drawn as the text it is, with no frame or toolbar: "/" on an empty line lists `inserts`, and the formatting is run from outside. */
   canvas?: boolean
@@ -85,6 +86,8 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
   /** The editor could not start: the field says so and cannot be saved. */
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
   fontCss?: string
+  /** The apps': their scroll follows the caret. The browser scrolls to it itself. */
+  onCaret?(caret: Caret | null): Promise<void>
   dom?: DOMProps
 }) {
   const element = useRef<HTMLDivElement>(null)
@@ -101,7 +104,7 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
   const latest = useRef({ onChange, onFocusChange, onSplit, onBlockKey, slash })
   latest.current = { onChange, onFocusChange, onSplit, onBlockKey, slash }
 
-  const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
+  const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), 'aria-readonly': String(!editable),
     ...describedBy ? { 'aria-describedby': describedBy } : {}, ...option ? { 'aria-controls': menuId, 'aria-activedescendant': option } : {} })
   const editorProps = () => ({ attributes: attributes(), handleKeyDown: (view: Editor['view'], event: KeyboardEvent) => {
     const send = latest.current.onBlockKey
@@ -161,7 +164,8 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
     }
     if (created.getMarkdown() !== value) { created.destroy(); void onSource(); return }
     setEditor(created)
-    return () => created.destroy()
+    const unfollow = onCaret && followCaret(created, caret => { void onCaret(caret) })
+    return () => { unfollow?.(); created.destroy() }
   }, [])
 
   useEffect(() => {
@@ -173,7 +177,7 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
     reported.current = [value]
   }, [editor, value])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
-  useEffect(() => { editor?.setOptions({ editorProps: editorProps() }) }, [editor, label, invalid, required, describedBy, option])
+  useEffect(() => { editor?.setOptions({ editorProps: editorProps() }) }, [editor, label, invalid, required, editable, describedBy, option])
   // The cursor stays in the writing while the arrows move down the menu.
   useEffect(() => { if (option) document.getElementById(option)?.scrollIntoView({ block: 'nearest' }) }, [option])
 

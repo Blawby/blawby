@@ -1,6 +1,7 @@
 import React, { useRef, useState, type ReactNode } from 'react'
-import { Platform, ScrollView, View, useWindowDimensions, type Pressable } from 'react-native'
+import { Platform, View, useWindowDimensions, type Pressable } from 'react-native'
 import { Modal } from './Dialog'
+import { FieldScroll } from './KeyboardSpace'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Backdrop } from './Backdrop'
@@ -51,7 +52,7 @@ export function DocumentSheet({ visible, sheet: offered, ink: offeredInk, surfac
       }}>
         {compact ? <SheetHandle ink={ink} /> : null}
         <SheetHeader ref={closeButton} ink={ink} title={sheet.accessibility_label} closeLabel={sheet.close_label} onClose={dismiss} disabled={busy} />
-        <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ alignItems: 'center' }}>{children()}</ScrollView>
+        <FieldScroll style={{ flexGrow: 0, flexShrink: 1 }} bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ alignItems: 'center' }}>{children()}</FieldScroll>
         {footer?.()}
       </View>
     </View>}

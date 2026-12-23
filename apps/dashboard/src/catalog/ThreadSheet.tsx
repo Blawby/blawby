@@ -8,6 +8,7 @@ import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { Avatar as SupportAvatar, type ThreadWords } from './Thread'
 import { Avatar } from './Rows'
+import { newRequestId } from '../requestId'
 import { DocumentSheet } from '../DocumentSheet'
 import { Picture } from '../Picture'
 import { ChevronRight } from '../Glyphs'
@@ -46,7 +47,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
   const [allPhotos, setAllPhotos] = useState(false)
   const [busy, setBusy] = useState(false)
   const keys = useRef(new Map<string, string>())
-  const key = (identity: string) => { const known = keys.current.get(identity) ?? globalThis.crypto.randomUUID(); keys.current.set(identity, known); return known }
+  const key = (identity: string) => { const known = keys.current.get(identity) ?? newRequestId(); keys.current.set(identity, known); return known }
   const guestPath = `/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}`
   const party = data.party
   const currentRead = useRef({ host, L })

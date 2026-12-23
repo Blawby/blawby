@@ -9,6 +9,14 @@ export function calendarOpensReservation(destination: URL, calendar: URL) {
   return destination.pathname.startsWith(calendar.pathname.replace(/\/$/, '') + '/reservation/')
 }
 
+/** What a home's name opens on web: its settings carry the calendar the settings button carries, so both return to the same days. */
+export function calendarHomeTo(to: string, settingsTo: string | undefined) {
+  const [path, query] = to.split('?')
+  const scope = new URLSearchParams(query)
+  for (const [name, value] of new URLSearchParams(settingsTo?.split('?')[1])) scope.set(name, value)
+  return path + (scope.size ? '?' + scope : '')
+}
+
 /** A stay drawn on a home's row: the whole stay, or one home's part of a stay the host moved partway through. */
 export type CalendarBarStay = CalendarStay & { segment_key?: string; continues_from?: boolean; continues_to?: boolean }
 

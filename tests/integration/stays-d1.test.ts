@@ -1966,8 +1966,27 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await saveRules(instant.id, { ...rules, allow_rtb_below_booking_lead_time: true })
     const shortNotice = await submit(instant.slug, 'review', 5, 7, 'instant-short-notice')
     assert.equal(shortNotice.status, 201, await shortNotice.clone().text())
-    assert.partialDeepStrictEqual(await getStay(db, manager, (await shortNotice.json()).booking_id), { status: 'pending', request_status: 'awaiting_approval' })
+    const shortNoticeId = (await shortNotice.json()).booking_id
+    assert.partialDeepStrictEqual(await getStay(db, manager, shortNoticeId), { status: 'pending', request_status: 'awaiting_approval' })
     assert.equal(intentCount, 0)
+    // The host stops taking them after a guest's quote: the new claim is refused and leaves nothing, and the request already sent is still that guest's.
+    const quotedHome = await readPublicStayHome(db, ORG, instant.id)
+    const quoted = await quoteStay(db, ORG, quotedHome, { check_in_date: date(3), check_out_date: date(5), adults: 2 })
+    assert.equal(quoted.confirmation_mode, 'review')
+    const sendQuoted = () => createStayRequest(db, env, { organizationId: ORG, buyerUserId: buyer, key: 'short-notice-late', fingerprint: 'short-notice-late', home: quotedHome, quote: quoted,
+      policy: stayCheckoutPolicy(quotedHome.guestTerms, quoted), guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
+    const written = async () => (await db.batch<{ n: number }>(['bookings', 'stay_nights', 'conversations', 'tasks'].map(table => db.prepare(`SELECT count(*) AS n FROM ${table}`)))).map(result => result.results[0]!.n)
+    await saveRules(instant.id, { ...rules, allow_rtb_below_booking_lead_time: false })
+    const before = await written()
+    await assert.rejects(sendQuoted(), code('STAY_NIGHTS_UNAVAILABLE'))
+    assert.deepEqual(await written(), before)
+    const resent = await submit(instant.slug, 'review', 5, 7, 'instant-short-notice')
+    assert.equal(resent.status, 200, await resent.clone().text())
+    assert.partialDeepStrictEqual(await resent.json(), { booking_id: shortNoticeId, replayed: true })
+    assert.deepEqual(await written(), before)
+    // With the exception back on the same quote is claimed.
+    await saveRules(instant.id, { ...rules, allow_rtb_below_booking_lead_time: true })
+    assert.equal((await sendQuoted()).status, 'pending')
     await saveRules(instant.id, { turnover_days: 2 })
 
     const decision = await executeGuestThreadOperation(db, { threadId: activity, organizationId: ORG, action: 'confirm', actorUserId: OWNER,

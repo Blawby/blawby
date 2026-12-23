@@ -14,7 +14,7 @@ import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
-import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
 import { markedToday } from '../../../../shared/year-calendar'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
@@ -147,7 +147,7 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
 }
 
 type RowProps = {
-  row: CalendarRow; columns: Column[]; stays: StayParts; bars?: HomeStays
+  row: CalendarRow; to?: string; columns: Column[]; stays: StayParts; bars?: HomeStays
   left: number; homeWidth: number; bodyWidth: number; scale: number; cellWidth: number; rowHeight: number; trackWidth: number
   today: string; compact: boolean; dayLabel: (date: string) => string; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   /** Whether nights are selected at any home, so a home's name adds or removes that home. */
@@ -238,14 +238,14 @@ function Crowd({ crowd, testID, label, open, colors }: {
   </>
 }
 
-const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, selecting, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, selecting, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
   const link = useLink()
   // A home's name adds it to the selected nights or opens its settings; where the viewer can do neither it is only its name.
-  const Name = (selecting ? row.night_editor : row.to) ? Pressable : View
+  const Name = (selecting ? row.night_editor : to) ? Pressable : View
   const named = Name === View ? {} : { accessibilityLabel: home.internal_name, ...selecting ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
-    : link(row.to, () => press(home.product_id)) }
+    : link(to, () => press(home.product_id)) }
   const compactStatus = compact && Boolean(row.status_label)
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
   const cells = columns.map((column, index) => {
@@ -644,9 +644,9 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   }, [documentPath, host, jump, openAt, routeSearch, scope, search, webRoute])
   // Opening a sheet changes the route. Keep the grid's cell handlers stable as it opens.
   // On the web a home's settings keep the calendar's dates, as Settings does, so closing them returns to the same nights.
-  const settingsScope = useMemo(() => webRoute && document.settings_to ? Object.fromEntries(new URL(document.settings_to, host.apiBaseUrl).searchParams) : undefined, [webRoute, document.settings_to, host.apiBaseUrl])
-  const gridRoutes = useRef({ open, settingsScope, calendarTo, dismiss: host.dismiss, say })
-  useLayoutEffect(() => { gridRoutes.current = { open, settingsScope, calendarTo, dismiss: host.dismiss, say } }, [open, settingsScope, calendarTo, host.dismiss, say])
+  const homeTo = useCallback((row: CalendarRow) => row.to && webRoute ? calendarHomeTo(row.to, document.settings_to) : row.to, [webRoute, document.settings_to])
+  const gridRoutes = useRef({ open, homeTo, calendarTo, dismiss: host.dismiss, say })
+  useLayoutEffect(() => { gridRoutes.current = { open, homeTo, calendarTo, dismiss: host.dismiss, say } }, [open, homeTo, calendarTo, host.dismiss, say])
   const selectRange = useCallback((anchor: GridPosition, target: GridPosition) => {
     const { rows } = displayed.current
     const first = rows.findIndex(row => row.home.product_id === anchor.home)
@@ -678,13 +678,13 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     } else select({ ids: [id], start: day, end: day })
   }, [])
   const press = useCallback((id: string, day?: string, stay?: CalendarStay) => {
-    const { open, settingsScope } = gridRoutes.current
+    const { open, homeTo } = gridRoutes.current
     selectionAnchor.current = undefined
     const row = displayed.current.rows.find(row => row.home.product_id === id)
     if (!row) return
     const selected = selection.current
     if (!day) {
-      if (!selected) { if (row.to) void open(row.to, settingsScope); return }
+      if (!selected) { const to = homeTo(row); if (to) void open(to); return }
       if (!row.night_editor) return
       const ids = selected.ids.includes(id) ? selected.ids.filter(entry => entry !== id) : [...selected.ids, id]
       select(ids.length ? { ...selected, ids } : null)
@@ -793,11 +793,11 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   }, [resizeRows, focusCell])
   const dayLabel = useCallback((date: string) => format.bookingDay.format(Date.parse(date)), [format])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
-    <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
+    <HomeRow row={item} to={homeTo(item)} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} bodyWidth={bodyWidth} scale={Math.max(1, fontScale)} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
       today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} dayLabel={dayLabel} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null} selecting={selected !== null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
+  ), [homeTo, columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const addStay = !refreshing && document.add_stay_to

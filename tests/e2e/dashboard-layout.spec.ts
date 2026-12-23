@@ -948,8 +948,10 @@ test('All Homes and selected-night pricing render from the calendar at phone and
 
   // With no night selected, a home's name opens the same settings for that home.
   await open(page, gridPath)
-  await grid.getByRole('link', { name: 'Cabin 01', exact: true }).click()
-  await expect(page).toHaveURL(url => url.pathname === `${root}/calendar/settings/stay` && url.searchParams.get('product_id') === home.id)
+  const homeName = grid.getByRole('link', { name: 'Cabin 01', exact: true })
+  const homeLink = await homeName.getAttribute('href')
+  await homeName.click()
+  await expect(page).toHaveURL(url => url.pathname === `${root}/calendar/settings/stay` && url.searchParams.get('product_id') === home.id && url.pathname + url.search === homeLink)
   await expect(page.getByTestId('catalog-nightly')).toBeVisible()
 
   const windowPath = `${root}/calendar/settings/stay/availability-window?product_id=${home.id}&category=availability`

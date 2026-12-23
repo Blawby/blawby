@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { SeedTenantKey } from '../../../config/development-auth-fixtures.ts'
+import { calendarDayOffset } from '../../../shared/calendar-date.ts'
+import { localDateAt } from '../../../utils/timezone.ts'
 
 /** Each seeded business's subdomain; tests address its public site with it. */
 export const SEED_SUBDOMAINS: Record<SeedTenantKey, string> = { restaurant: 'demo', experience: 'clayhouse', legal: 'harbor-legal', lodging: 'cove-cabins', agency: 'northlight' }
@@ -54,4 +56,9 @@ export function seededTenant(key: SeedTenantKey): SeedTenant {
   const tenant = seed().tenants[key]
   if (!tenant) throw new Error(`The E2E seed has no ${key} tenant`)
   return tenant
+}
+
+/** How many days after `seedDay` it is now in the business, for a screen that takes no date and reads the clock: 1 once a run has crossed its midnight. */
+export function daysSinceSeed(tenant: SeedTenant): number {
+  return calendarDayOffset(tenant.seedDay, localDateAt(new Date(), tenant.timezone))
 }

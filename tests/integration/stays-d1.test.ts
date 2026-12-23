@@ -8,7 +8,7 @@ import test from 'node:test'
 import { prepareBookingValueReport } from '../../server/domain/payments/earnings.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import { accountTodayPane, listAgenda } from '../../server/utils/dashboard-agenda.ts'
-import type { AccountSession } from '../../server/utils/dashboard-context.ts'
+import { prepareDashboardLocations, type AccountSession } from '../../server/utils/dashboard-context.ts'
 import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
@@ -20,7 +20,7 @@ import { createProduct, deleteProduct, getProduct, listOrganizationProducts, rem
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { addConnectedCalendar, exportStayCalendar, listConnectedCalendars, refreshConnectedCalendars, removeConnectedCalendar, replaceStayCalendarExportAddress, stayCalendarExportAddress } from '../../server/domain/stay-connected-calendars.ts'
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
-import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
+import { closeTask, createTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
 import { endOngoingRent, maintainOngoingRent } from '../../server/domain/rent-reminders.ts'
 import { rentState } from '../../server/domain/rent-settings.ts'
@@ -2324,7 +2324,9 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     await updateStayHome(env, db, manager, cabin.id, { timezone: 'UTC', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
     await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
-    const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    // One start for the whole test: a run that crosses midnight UTC keeps its dates.
+    const started = Date.now()
+    const date = (offset: number) => new Date(started + offset * 86_400_000).toISOString().slice(0, 10)
     const submit = async (key: string, offset: number) => {
       const listing = await readPublicStayHome(db, ORG, cabin.id)
       const quote = await quoteStay(db, ORG, listing, { check_in_date: date(offset), check_out_date: date(offset + 2), adults: 2 })
@@ -2857,6 +2859,14 @@ test('a home with past stays is removed and kept for them, one with a stay to co
     for (const id of [past.id, coming.id, bare.id]) await updateProduct(db, { env, organizationId: ORG, productId: id, actor: { actorId: OWNER }, patch: { active: true } })
     const left = await createStay(db, env, manager, { product_id: past.id, idempotency_key: 'left', check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
     await createStay(db, env, manager, { product_id: coming.id, idempotency_key: 'coming', check_in_date: '2027-01-10', check_out_date: '2027-01-12', ...guest })
+    const protectedHomes: Array<{ id: string; site: string }> = []
+    for (const [site, slug, google] of [['first-site', 'main', null], ['google-site', 'google-site', 'google-place']]) {
+      await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, google_place_id) SELECT ?, organization_id, ?, ?, timezone, ? FROM business_locations WHERE id = 'lake-site'").bind(site, slug, site, google).run()
+      const { id } = await home(db, env, { name: site!, location: site! })
+      await updateProduct(db, { env, organizationId: ORG, productId: id, actor: { actorId: OWNER }, patch: { active: true } })
+      await createStay(db, env, manager, { product_id: id, idempotency_key: site!, check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
+      protectedHomes.push({ id, site: site! })
+    }
     // The Lake house syncs an Airbnb listing.
     await db.prepare("INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage, enabled) VALUES ('lake-listing', ?, ?, 'airbnb-channel', 'complete', 1)").bind(ORG, coming.id).run()
     t.mock.timers.setTime(Date.parse('2026-12-01T18:00:00.000Z'))
@@ -2886,11 +2896,42 @@ test('a home with past stays is removed and kept for them, one with a stay to co
     const corrected = await updateStay(db, env, manager, left.id, { version: left.version, check_out_date: '2026-11-04' }, 'en')
     assert.deepEqual([corrected.check_out_date, corrected.total_minor, corrected.extension?.from, corrected.extension?.nights], ['2026-11-04', left.total_minor, '2026-11-03', 1])
 
+    // Its location is kept for the stay, off the site and out of Locations.
+    const places = async () => {
+      const plan = prepareDashboardLocations(ORG, undefined, true)
+      return plan.read(await executeBatch(db, plan.queries)).locations.map(location => location.id)
+    }
+    assert.equal(await db.prepare("SELECT status FROM business_locations WHERE id = 'cabin-site'").first('status'), 'inactive')
+    assert(!(await places()).includes('cabin-site'))
+    // The business's first location, and one linked to Google, are not retired with their home, and stay listed when their owner turns them off.
+    for (const { id, site } of protectedHomes) {
+      assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: id, actorId: OWNER }), { deleted: false })
+      assert.equal(await db.prepare('SELECT status FROM business_locations WHERE id = ?').bind(site).first('status'), 'active', site)
+      assert.equal((await updateLocation(db, ORG, site, { status: 'inactive' }, OWNER, env)).status, 200)
+      assert.equal(await db.prepare('SELECT status FROM business_locations WHERE id = ?').bind(site).first('status'), 'inactive', site)
+      assert((await places()).includes(site), site)
+    }
+
     // A home with no history is deleted.
     assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: bare.id, actorId: OWNER }), { deleted: true })
     assert.equal(await db.prepare('SELECT count(*) AS n FROM products WHERE id = ?').bind(bare.id).first<number>('n'), 0)
     assert.deepEqual(await homes(), [coming.id])
     assert(!(await listed()).includes(bare.id))
+    // Another home is at its location, which stays; a location only it used goes with it.
+    assert.equal(await db.prepare("SELECT status FROM business_locations WHERE id = 'lake-site'").first('status'), 'active')
+    await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone) SELECT 'alone-site', organization_id, 'alone-site', 'Alone', timezone FROM business_locations WHERE id = 'lake-site'").run()
+    const alone = await home(db, env, { name: 'Alone loft', location: 'alone-site' })
+    assert((await places()).includes('alone-site'))
+    assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: alone.id, actorId: OWNER }), { deleted: true })
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM business_locations WHERE id = 'alone-site'").first<number>('n'), 0)
+    assert((await places()).includes('lake-site'))
+    // A location with a job of its own is turned off with its last home, and the job stays.
+    await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone) SELECT 'job-site', organization_id, 'job-site', 'Job site', timezone FROM business_locations WHERE id = 'lake-site'").run()
+    const tended = await home(db, env, { name: 'Tended loft', location: 'job-site' })
+    const owner = await taskViewer(memberAccessPrincipal({ userId: OWNER, role: 'owner', memberId: `m-${OWNER}`, organizationId: ORG } as never, { env }))
+    const { task: job } = await createTask(db, owner, { kind: 'maintenance', title: 'Repair the gate', location_id: 'job-site', assigned_member_id: `m-${OWNER}`, idempotency_key: 'gate' })
+    assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: tended.id, actorId: OWNER }), { deleted: false })
+    assert.deepEqual(await db.prepare("SELECT t.title, l.status FROM tasks t JOIN business_locations l ON l.id = t.location_id WHERE t.id = ?").bind(job.id).first(), { title: 'Repair the gate', status: 'inactive' })
   } finally {
     await runtime.dispose()
   }
@@ -2947,6 +2988,8 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.deepEqual(parts((await calendarPage(db, { ...window, productId: null, page: { size: 1 } })).drawn), [expected[0]])
     const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
     assert.deepEqual(parts(grid.drawn), expected)
+    // The calendar tells parts read before a move from those after it by the booking's version.
+    assert.equal(grid.records.find(record => record.id === stay.id)?.version, moved.version)
     // The window's bookings keep one row per stay, at the home it is at, for the released apps.
     assert.deepEqual(parts(grid.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
     // A cleaner reads the stay's part at each home they clean, whether or not it is the home the guest is at now, and none at another.

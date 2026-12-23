@@ -764,6 +764,7 @@ export interface BookedRecordInRange {
   id: string
   /** A stay moved partway through: its runs of nights per home (staySegmentsSql); null for every other booking. */
   segments_json?: string | null
+  version: number
   organization_id: string
   organization_name: string
   vertical: string
@@ -889,7 +890,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         WHERE ${live}
       ), grid_bookings AS MATERIALIZED (
         SELECT b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
-          b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency,
+          b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency, b.version,
           json_extract(b.rent_settings_json, '$.rent_due_day') AS rent_due_day,
           json_extract(b.rent_settings_json, '$.rent_schedule') AS rent_schedule_json,
           CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
@@ -921,7 +922,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
         b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,
         b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.currency, b.request_status,
-        ${overbookedStaySql('b')} AS overbooked, ${staySegmentsSql('b')} AS segments_json,
+        ${overbookedStaySql('b')} AS overbooked, ${staySegmentsSql('b')} AS segments_json, b.version,
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
       FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
@@ -979,7 +980,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${calendarGuestName} AS guest_name,
         ${readable('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
-        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, b.total_minor, b.monthly_rate_minor,
+        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, b.version, b.total_minor, b.monthly_rate_minor,
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
         ${paid} AS paid_minor${owed},
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId

@@ -1,6 +1,6 @@
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { HTTPError } from 'nitro'
-import { publishAirbnbSync, type AirbnbSyncMessage } from '~/server/events'
+import { publishAirbnbSync, publishAirbnbSyncs, type AirbnbSyncMessage } from '~/server/events'
 import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { execute, executeBatch, MAX_D1_BATCH_STATEMENTS, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -173,7 +173,7 @@ function prepareSyncJobs(env: CloudflareEnv, organizationId: string, requestedBy
         completed_at = NULL, updated_at = excluded.updated_at`,
     params: [job.id, organizationId, job.listing, job.product, job.action, job.details, requestedBy, at, at] }))
   return { writes, listings: new Set(pending.map(job => job.listing)), async dispatch() {
-    for (const job of pending) await publishAirbnbSync(env, { type: 'airbnb.sync_step', organization_id: organizationId, job_id: job.id })
+    await publishAirbnbSyncs(env, pending.map(job => ({ type: 'airbnb.sync_step', organization_id: organizationId, job_id: job.id })))
   } }
 }
 

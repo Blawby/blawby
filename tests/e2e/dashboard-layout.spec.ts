@@ -632,6 +632,9 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
       expect(replacedLocation.status()).toBe(200)
       expect((await replacedLocation.json()).location.address).toEqual(chosen)
     }
+    await open(page, `${listing}/location/address/${place.slug}`)
+    await expect(neighbourhood).toHaveValue(replacement.sublocality)
+    await picture('address-thailand')
 
     originalBeds = previous.beds
     expect(previous.beds).toBeNull()
@@ -2749,6 +2752,9 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
     expect(matching.status(), await matching.text()).toBe(200)
     expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
     await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await page.screenshot({ path: testInfo.outputPath('menu-parity-catalog-search-375.png'), animations: 'disabled' })
+    await page.setViewportSize(WIDE)
     await page.getByRole('searchbox', { name: 'Search practice areas', exact: true }).fill('Pineapple')
     await expect(page.getByText('No practice areas or consultations match your search.', { exact: true })).toBeVisible()
     await expect(page.getByText('Éstate Planning', { exact: true })).toHaveCount(0)
@@ -3404,6 +3410,11 @@ test.describe('dashboard pane hierarchy', () => {
         await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
         const roleRow = page.getByTestId('catalog-role').filter({ visible: true })
         await expect(roleRow.getByText('Role', { exact: true })).toBeVisible()
+        if (add.source === '^Admin') {
+          await page.setViewportSize(EVIDENCE_PHONE)
+          await page.screenshot({ path: testInfo.outputPath('menu-parity-team-member-375.png'), animations: 'disabled' })
+          await page.setViewportSize(WIDE)
+        }
         await roleRow.click()
         const save = page.getByTestId('catalog-save')
         await expect(save).toBeDisabled()
@@ -4418,6 +4429,9 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(introduction).toBeVisible()
       // The photo, the description and the price can each be left out, and each says so.
       await expect(kind.getByText('Optional', { exact: true })).toHaveCount(3)
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await page.screenshot({ path: info.outputPath('menu-parity-practice-area-details-375.png'), animations: 'disabled' })
+      await page.setViewportSize(WIDE)
       await kind.getByRole('button', { name: 'Back', exact: true }).dblclick()
       await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(name)
       await next.dblclick()
@@ -4576,6 +4590,9 @@ test.describe('dashboard pane hierarchy', () => {
         await page.getByRole('button', { name: monthName(at + (target - at >= 12 ? 12 : 1)), exact: true }).click()
       }
       await page.getByTestId('date-2031-01-15').click()
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await page.screenshot({ path: info.outputPath('menu-parity-closure-375.png'), animations: 'disabled' })
+      await page.setViewportSize(WIDE)
       await closureScreen.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)
       expect(await storedExceptions()).toEqual([...exceptionsBefore, { kind: 'closure', starts_on: '2031-01-15', ends_on: null, note: null }])

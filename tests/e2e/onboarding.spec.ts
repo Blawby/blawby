@@ -105,6 +105,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await choice('Restaurant, café or bar').click()
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)
+  // The type cards are words only: the one drawing is the check on the chosen card.
+  await expect(page.getByRole('radio', { checked: false }).locator('svg, img')).toHaveCount(0)
   await expect(continueButton).toBeEnabled()
 
   const exitSetup = async () => {
@@ -148,7 +150,16 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   page.on('request', (sent) => {
     if (sent.url().includes('/api/dashboard/google-places/')) placesRequests.push(sent.url())
   })
+  // The address follows the name as it is typed; one another website has becomes the next free one, and neither can be edited.
+  const address = page.getByTestId('website-address')
+  const siteHost = new URL(baseURL!).host
+  const taken = seededTenant('restaurant').slug
+  await page.getByRole('textbox', { name: 'Business name' }).fill(taken.replaceAll('-', ' '))
+  await expect(address).toHaveText(`${taken}-2.${siteHost}`)
+  await expect(page.getByRole('textbox', { name: 'Website address' })).toHaveCount(0)
   await page.getByRole('textbox', { name: 'Business name' }).fill(name)
+  const derived = name.toLowerCase().replaceAll(' ', '-')
+  await expect(address).toHaveText(`${derived}.${siteHost}`)
   await expect(page.getByRole('textbox', { name: 'Import from Google Maps', exact: true })).toHaveAttribute('placeholder', 'Search for your business')
   await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue(name)
   await exitSetup()
@@ -171,6 +182,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Ao Nang')
   await advance('Next', 4, 5)
   await expect(choice('English')).toBeVisible()
+  await expect(page.getByRole('radio', { checked: false }).locator('svg, img')).toHaveCount(0)
   await expect(select('Time zone')).toHaveCount(0)
   await advance('Back', 3, 5)
   await page.getByRole('textbox', { name: 'City or town' }).clear()
@@ -197,6 +209,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(saved.status(), await saved.text()).toBe(200)
   const initialDraft = (await saved.json() as { draft: { draft_id: string; organization_id: string; updated_at: string; subdomain_candidate: string } }).draft
   const subdomain = initialDraft.subdomain_candidate
+  expect(subdomain).toBe(derived)
   expect(initialDraft).toMatchObject({
     source_type: 'manual', google_place_id: null,
     details: { name, currency: 'THB', timezone: 'America/Los_Angeles', country: 'US', street_address: null },
@@ -494,6 +507,38 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   } finally {
     await owner.dispose()
   }
+})
+
+test('lodging setup starts on Instant Book', async ({ page, baseURL }, info) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Requires isolated CI data')
+  await loginAs(page.request, baseURL!, 'user-e2e-onboarding-wizard')
+  const discarded = await page.request.delete('/api/dashboard/onboarding/drafts/active')
+  expect(discarded.status(), await discarded.text()).toBe(200)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/dashboard/onboarding')
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  const title = (name: string) => page.getByRole('heading', { name, exact: true })
+  await page.getByRole('radio', { name: 'Lodging or vacation rentals' }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(title('What’s your business called?')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Business name' }).fill('Lodging setup')
+  await next.click()
+  await page.getByRole('combobox', { name: 'Country', exact: true }).click()
+  await page.getByRole('option', { name: 'Thailand', exact: true }).click()
+  await next.click()
+  await page.getByRole('radio', { name: 'English', exact: true }).click()
+  await next.click()
+  await expect(page.getByRole('combobox', { name: 'Pricing currency', exact: true })).toHaveText('Thai Baht (THB)')
+  await next.click()
+  const options = page.getByRole('radio')
+  await expect(options).toHaveCount(2)
+  await expect(options.nth(0)).toHaveAccessibleName(/^Instant Book/)
+  await expect(options.nth(0)).toHaveAttribute('aria-checked', 'true')
+  await expect(options.nth(1)).toHaveAccessibleName(/^Approve all reservations/)
+  await expect(options.nth(1)).toHaveAttribute('aria-checked', 'false')
+  await expect(options.nth(1).locator('svg, img')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Finish', exact: true })).toBeEnabled()
+  await page.screenshot({ path: info.outputPath('account-setup-booking-375.png') })
 })
 
 test('a guided consultation duration stays visible when empty and filled at 375 px', async ({ page, baseURL }, info) => {

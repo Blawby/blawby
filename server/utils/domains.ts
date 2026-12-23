@@ -208,6 +208,22 @@ export async function isSystemSubdomainSpent(
   return Boolean(spent)
 }
 
+/** The wanted website address when no website has or had it, or else the next free one: `cafe`, `cafe-2`, `cafe-3`. */
+export async function freeSystemSubdomain(env: DomainEnv, db: D1Database, wanted: string): Promise<string> {
+  const host = platformHostname(env)
+  // A numbered address still fits a hostname label.
+  const root = wanted.slice(0, 57).replace(/-+$/, '')
+  const rows = await queryAll<{ name: string }>(db, `
+    SELECT slug AS name FROM organization WHERE slug = ?1 OR slug GLOB ?2
+    UNION SELECT subdomain FROM organization WHERE subdomain = ?1 OR subdomain GLOB ?2
+    UNION SELECT substr(domain, 1, length(domain) - length(?3)) FROM organization_domains WHERE domain = ?1 || ?3 OR domain GLOB ?2 || ?3
+  `, [wanted, `${root}-[0-9]*`, `.${host}`])
+  const held = new Set([...rows.map(row => row.name), ...host === BLAWBY_FREE_SITE_HOST ? blawbyInfrastructureSubdomains : []])
+  let free = wanted
+  for (let number = 2; held.has(free); number++) free = `${root}-${number}`
+  return free
+}
+
 export async function createSystemSubdomain(
   env: DomainEnv,
   db: D1Database,

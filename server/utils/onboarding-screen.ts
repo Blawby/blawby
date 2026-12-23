@@ -5,18 +5,22 @@ import { validatedInternalPath } from '~/shared/auth/return-target'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { currencyChoices } from '~/shared/currencies'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
-import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, type OnboardingStepId } from '~/shared/onboarding-flow'
+import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { TIMEZONE_OPTIONS, isValidTimezone, timezoneLabel } from '~/utils/timezone'
-import { listPhoneCountries } from '~/utils/phone'
+import { getPhoneCountry, listPhoneCountries } from '~/utils/phone'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { executeBatch } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { activateOnboardingDraftAndRoute } from '~/server/utils/onboarding-activation'
 import { saveOnboardingDraft } from '~/server/utils/onboarding-apply'
-import { onboardingAnswers, proposedOnboardingSubdomain, readOnboardingFlow, type OnboardingFlow } from '~/server/utils/onboarding-flow'
-import { isOnboardingSubdomain, parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
+import { onboardingAnswers, onboardingFlow, readOnboardingFlow, type OnboardingFlow } from '~/server/utils/onboarding-flow'
+import { freeSystemSubdomain } from '~/server/utils/domains'
+import { autocompletePlaces, getPlaceDetails } from '~/server/utils/google-places'
+import { HOUR_MS, incrementHourlyRateLimit } from '~/server/utils/hourly-rate-limit'
+import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
+import { parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
 import { deleteAbandonedDraftTenant } from '~/server/utils/tenant-deletion'
 
 type ActiveDraft = NonNullable<ReturnType<ReturnType<typeof prepareActiveOnboardingDraft>['read']>>
@@ -79,10 +83,11 @@ export async function discardAbandonedOnboardingDraft(env: CloudflareEnv, row: A
 }
 
 const STEP_PATH = '/api/dashboard/onboarding/step'
+const ADDRESS_PATH = '/api/dashboard/onboarding/address'
 const key = (name: string) => `answers.${name}`
 
 const STEP_FIELDS: Record<OnboardingStepId, string[]> = {
-  type: ['vertical'], business: ['name', 'place_query', 'subdomain'], location: ['country', 'street_address', 'address_line_2', 'city', 'region', 'postal_code'],
+  type: ['vertical'], business: ['name', 'place_query'], location: ['country', 'street_address', 'address_line_2', 'city', 'region', 'postal_code'],
   timezone: ['timezone'], language: ['source_locale'], currency: ['currency'], booking: ['confirmation_mode'],
 }
 
@@ -98,7 +103,7 @@ export async function readNativeOnboardingFlow(env: CloudflareEnv, locale: strin
   const flow = await readOnboardingFlow(env, answers, options)
   const named = (example: Example) => ({ name: 'name' in example ? example.name : t(example.text), image: example.image })
   const zone = answers.timezone || flow.proposedTimezone
-  const asksAddress = !answers.savedSubdomain && (answers.subdomain !== undefined || flow.subdomainError !== undefined || Boolean(answers.name.trim()) && !isOnboardingSubdomain(proposedOnboardingSubdomain(answers)))
+  const asksAddress = !answers.savedSubdomain && (answers.subdomain !== undefined || flow.subdomainError !== undefined)
   const fields: Record<OnboardingStepId, StepField[]> = {
     type: [], business: ['name', ...asksAddress ? ['subdomain' as const] : []],
     location: ['country', 'streetAddress', 'addressLine2', 'city', 'region', 'postalCode', ...flow.proposedTimezone ? ['timezone' as const] : []],
@@ -107,16 +112,16 @@ export async function readNativeOnboardingFlow(env: CloudflareEnv, locale: strin
   return {
     ...flow,
     subdomainError: flow.subdomainError && t(flow.subdomainError === 'taken' ? 'that_website_address_is_taken_choose_another' : 'start_and_end_with_a_letter_or_number'),
-    steps: flow.steps.map(step => ({ ...step, title: t(STEP_TITLES[step.id]), ...(step.id === 'booking' ? { detail: t('you_can_change_this_anytime') } : {}),
+    steps: flow.steps.map(step => ({ ...step, title: t(STEP_TITLES[step.id]),
       nextLabel: t(step.action === 'commit' ? 'finish' : step.id === 'type' ? 'continue' : 'next'),
-      fields: fields[step.id].map(field => ({ key: field, label: t(FIELD_LABELS[field]), ...(field === 'subdomain' ? { description: t('use_letters_a_z_numbers_or_hyphens') } : {}) })) })),
+      fields: fields[step.id].map(field => ({ key: field, label: t(FIELD_LABELS[field]) })) })),
     exitLabel: t(answers.vertical ? 'save_and_exit' : 'exit'), backLabel: t('back'),
     neutralWebsiteExample: named(NEUTRAL_EXAMPLE),
     businessLookup: { importLabel: t('import_from_google_maps'), manualLabel: t('enter_details_manually'), searchPlaceholder: t('search_for_your_business') },
     countries: listPhoneCountries(), currencies: currencyChoices(),
     timezones: [...new Set([...isValidTimezone(zone) ? [zone] : [], ...TIMEZONE_OPTIONS])].map(value => ({ value, label: timezoneLabel(value) })),
     bookingChoices: answers.vertical === 'lodging' ? lodgingBookingChoices(locale) : [],
-    languages: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label, icon: 'i-lucide-languages' })),
+    languages: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label })),
     businessTypes: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), icon: BUSINESS_TYPES[value].icon, example: named(BUSINESS_TYPES[value].example),
       ...(BUSINESS_TYPES[value].description ? { description: t(BUSINESS_TYPES[value].description!) } : {}) })),
   }
@@ -130,11 +135,45 @@ export function readDraftOnboardingFlow(env: CloudflareEnv, locale: string, row:
 function onboardingSteps(flow: OnboardingFlow, locale: string): NonNullable<CatalogScreenDocument['steps']> {
   const t = (name: string, values?: Record<string, string | number>) => platformText(locale, `cms.${name}`, values)
   return flow.steps.map(({ id, action }, index) => ({
-    id, title: t(STEP_TITLES[id]), ...(id === 'booking' ? { detail: t('you_can_change_this_anytime') } : {}),
+    id, title: t(STEP_TITLES[id]),
     progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: flow.steps.length }),
     next_label: t(action === 'commit' ? 'finish' : id === 'type' ? 'continue' : 'next'), fields: STEP_FIELDS[id].map(key),
-    ...(id === 'location' ? { apply: { response_key: 'proposed_currency', field: key('currency') } } : {}),
+    ...(id === 'location' ? { apply: [{ response_key: 'proposed_timezone', field: key('timezone') }, { response_key: 'proposed_currency', field: key('currency') }] } : {}),
   }))
+}
+
+/** The host visitors open a website at. */
+const websiteHost = (env: CloudflareEnv, subdomain: string) => new URL(tenantOrganizationOrigin({
+  platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain,
+})).host
+
+/** The address a business name gets: the one its saved draft chose, or the name's own, or the next free one when another website has it. */
+async function nameAddress(env: CloudflareEnv, db: D1Database, base: Answers, name: string) {
+  const wanted = name.trim() === base.name && base.subdomain?.trim().toLowerCase() || onboardingSubdomainCandidate(name)
+  return wanted && await freeSystemSubdomain(env, db, wanted)
+}
+
+async function readSavedAnswers(db: D1Database, userId: string) {
+  const plan = prepareActiveOnboardingDraft(userId, false)
+  const stored = plan.read((await executeBatch(db, [plan.query]))[0]!)
+  return stored ? draftAnswers(stored, parseStoredOnboardingDraftPayload(stored.payload_json)) : emptyAnswers()
+}
+
+/** The website address shown under the business name as it is typed. */
+export async function readNameAddress(env: CloudflareEnv, db: D1Database, userId: string, name: string) {
+  return { address: websiteHost(env, await nameAddress(env, db, await readSavedAnswers(db, userId), name)) }
+}
+
+/** The time zone Google Maps gives a typed address, in a country with several; none when the address names no place there. */
+async function addressTimezone(env: CloudflareEnv, db: D1Database, userId: string, sent: z.infer<typeof sentAnswers>) {
+  const lines = [sent.street_address, sent.city, sent.region, sent.postal_code].map(line => line.trim()).filter(Boolean)
+  if (!lines.length || !env.GOOGLE_PLACES_API_KEY) return null
+  if (!await incrementHourlyRateLimit(db, `rate:places-autocomplete:user:${userId}:${Math.floor(Date.now() / HOUR_MS)}`, 120, HOUR_MS)) throw new HTTPError({ statusCode: 429, message: 'Too many searches. Please try again later.', data: { code: 'RATE_LIMITED' } })
+  const sessionToken = crypto.randomUUID()
+  const [found] = await autocompletePlaces(env.GOOGLE_PLACES_API_KEY, [...lines, getPhoneCountry(sent.country)!.name].join(', ').slice(0, 200), sessionToken)
+  if (!found) return null
+  const place = await getPlaceDetails(env.GOOGLE_PLACES_API_KEY, found.google_place_id, { sessionToken, purpose: 'address' })
+  return place.address?.regionCode === sent.country ? place.timezone : null
 }
 
 /** Website setup as one form in steps. The answers go under `answers`; the server checks each step before the next opens and saves the draft when the owner exits or finishes. */
@@ -158,9 +197,10 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
   const zone = answers.timezone || flow.proposedTimezone || ''
   const fields: CatalogField[] = [
     { key: key('vertical'), label: t(STEP_TITLES.type), kind: 'radio', value: answers.vertical ?? '',
-      choices: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), icon: BUSINESS_TYPES[value].icon, ...BUSINESS_TYPES[value].description ? { description: t(BUSINESS_TYPES[value].description!) } : {} })),
+      choices: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), ...BUSINESS_TYPES[value].description ? { description: t(BUSINESS_TYPES[value].description!) } : {} })),
       choice_preview: { previews: Object.fromEntries(ALL_VERTICALS.map(value => [value, caption(BUSINESS_TYPES[value].example)])), empty: caption(NEUTRAL_EXAMPLE) } },
-    text('name', t('business_name'), answers.name, { optional: false }),
+    text('name', t('business_name'), answers.name, { optional: false,
+      website_address: locked ? { address: websiteHost(env, answers.savedSubdomain!) } : { path: ADDRESS_PATH, suffix: websiteHost(env, 'a').slice(1) } }),
     { key: key('place_query'), label: t('import_from_google_maps'), kind: 'place', value: '', optional: true, placeholder: t('search_for_your_business'),
       place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details', min_length: 3, attribution: 'Google Maps',
         empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
@@ -168,8 +208,6 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
         targets: { name: key('name'), place_id: key('place_id'), address: key('street_address'), address_line_2: key('address_line_2'), city: key('city'),
           state: key('region'), zip_code: key('postal_code'), country: key('country'), timezone: key('timezone') } } },
     text('place_id', t('google_maps_place'), answers.placeId),
-    text('subdomain', t('website_address'), answers.savedSubdomain ?? answers.subdomain, { disabled: locked,
-      hint: `${t('use_letters_a_z_numbers_or_hyphens')}${flow.includedDomain ? ` .${flow.includedDomain}` : ''}`, max_length: 63 }),
     { key: key('country'), label: t('country'), kind: 'select', joined: true, value: answers.country, clears: [key('timezone'), key('currency')],
       choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },
     text('street_address', t('street_address'), details?.street_address, { joined: true }),
@@ -180,10 +218,10 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
     { key: key('timezone'), label: t('time_zone'), kind: 'select', value: zone,
       choices: [...new Set([zone, ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) },
     { key: key('source_locale'), label: t('website_language'), kind: 'radio', value: answers.sourceLocale ?? '', disabled: locked,
-      choices: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label, icon: 'i-lucide-languages' })) },
+      choices: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label })) },
     { key: key('currency'), label: t('pricing_currency'), kind: 'select', value: answers.currency ?? flow.proposedCurrency ?? '', choices: currencyChoices() },
-    { key: key('confirmation_mode'), label: t(STEP_TITLES.booking), kind: 'radio', value: answers.confirmationMode ?? '',
-      choices: lodgingBookingChoices(locale).map(({ value, label, description, icon }) => ({ value, label, description, icon })) },
+    { key: key('confirmation_mode'), label: t(STEP_TITLES.booking), kind: 'radio', value: answers.confirmationMode ?? 'instant',
+      choices: lodgingBookingChoices(locale).map(({ value, label, description }) => ({ value, label, description })) },
   ]
   return {
     title: t(STEP_TITLES[flow.resumeStep]), presentation: dashboardPresentation, rows: [], fields, steps: onboardingSteps(flow, locale), active_step: flow.resumeStep,
@@ -196,7 +234,7 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
 }
 
 const sentAnswers = z.object({
-  vertical: z.string(), name: z.string(), place_id: z.string(), subdomain: z.string().optional(),
+  vertical: z.string(), name: z.string(), place_id: z.string(),
   country: z.string(), street_address: z.string(), address_line_2: z.string(), city: z.string(), region: z.string(), postal_code: z.string(),
   timezone: z.string(), source_locale: z.string().optional(), currency: z.string(), confirmation_mode: z.string(),
 })
@@ -222,11 +260,9 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   if (exiting && !sent.vertical) return { to }
 
   // A website that already exists keeps its address and language, which the form does not send.
-  const plan = prepareActiveOnboardingDraft(userId, false)
-  const stored = plan.read((await executeBatch(db, [plan.query]))[0]!)
-  const base = stored ? draftAnswers(stored, parseStoredOnboardingDraftPayload(stored.payload_json)) : emptyAnswers()
+  const base = await readSavedAnswers(db, userId)
   const placeId = sent.place_id.trim() || null
-  const subdomain = base.savedSubdomain ? undefined : sent.subdomain?.trim() || undefined
+  const subdomain = base.savedSubdomain ? undefined : await nameAddress(env, db, base, sent.name)
   const flowAnswers = onboardingAnswers.safeParse({
     ...base, vertical: sent.vertical || null, source: placeId ? 'google_places' : 'manual', placeId, name: sent.name, subdomain,
     sourceLocale: sent.source_locale === undefined ? base.sourceLocale : sent.source_locale || null,
@@ -234,19 +270,18 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   })
   if (!flowAnswers.success) throw new HTTPError({ statusCode: 400, message: 'Choose from the website setup options', data: { code: 'INVALID_BODY' } })
   const answers = flowAnswers.data
-  const flow: OnboardingFlow = await readOnboardingFlow(env, answers, { validateSubdomain: true })
+  const flow = onboardingFlow(answers, { subdomainTaken: false })
   const current = flow.steps.find(entry => entry.id === step)
   const finishing = !exiting && current?.action === 'commit'
 
   const locale = applicationLocale(event)
   const t = (name: string) => platformText(locale, `cms.${name}`)
   if (!exiting) {
-    if (current ? !current.canAdvance : step !== 'timezone') invalid(t(flow.subdomainError === 'taken' ? 'that_website_address_is_taken_choose_another'
-      : flow.subdomainError === 'invalid' ? 'start_and_end_with_a_letter_or_number' : 'answer_this_question_to_continue'))
+    if (current ? !current.canAdvance : step !== 'timezone') invalid(t('answer_this_question_to_continue'))
     if (!finishing) {
       const following = ONBOARDING_STEP_IDS.slice(ONBOARDING_STEP_IDS.indexOf(step) + 1).find(id => flow.steps.some(entry => entry.id === id))
       if (!following) invalid(t('there_is_no_step_after_this_one'))
-      return { next: following, proposed_currency: flow.proposedCurrency, steps: onboardingSteps(flow, locale) }
+      return { next: following, proposed_timezone: step === 'location' && !flow.proposedTimezone && !sent.timezone ? await addressTimezone(env, db, userId, sent) : null, proposed_currency: flow.proposedCurrency, steps: onboardingSteps(flow, locale) }
     }
     if (!flow.canFinish) invalid(t('finish_the_earlier_questions_first'))
   }
@@ -255,7 +290,7 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   const { row } = await saveOnboardingDraft(env, db, userId, {
     draft_id: draftId, updated_at: revision ?? null,
     source_type: answers.source ?? 'manual', google_place_id: answers.placeId,
-    name: answers.name.trim(), subdomain: sent.subdomain?.trim() || undefined, vertical: answers.vertical,
+    name: answers.name.trim(), subdomain: complete ? subdomain : base.savedSubdomain || answers.name.trim() === base.name ? undefined : '', vertical: answers.vertical,
     partial: !complete || undefined, paused_step: complete ? undefined : step,
     details: {
       name: answers.name.trim(), country: sent.country.trim().toUpperCase(),

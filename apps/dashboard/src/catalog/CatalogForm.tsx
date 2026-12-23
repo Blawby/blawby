@@ -32,6 +32,7 @@ import { PhotosControl } from './Photos'
 import { LibraryButton } from './MediaLibrary'
 import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
+import { WebsiteAddress } from './WebsiteAddress'
 import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Plus, Search, X } from '../Glyphs'
@@ -714,10 +715,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           const nextPlan = planned?.data ?? steps!
           const next = nextPlan.find(entry => entry.id === following)
           if (!next) throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
-          const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
-          if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) {
-            touched.current.add(step.apply.field)
-            setDraft(current => ({ ...current, [step.apply!.field]: applied }))
+          for (const { response_key, field } of step.apply ?? []) {
+            const applied = isRecord(response) ? response[response_key] : undefined
+            if (typeof applied !== 'string' || draft[field]) continue
+            touched.current.add(field)
+            setDraft(current => ({ ...current, [field]: applied }))
           }
           if (next.controls) setDraft(current => ({ ...current, ...Object.fromEntries(next.controls!.filter(field => !touched.current.has(field.key)).map(field => [field.key, initialValue(field)])) }))
           setSteps(nextPlan)
@@ -1056,6 +1058,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {boxedLine ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, marginTop: 4 }}>{boxedLine}</Text> : null}
       {/* The address the link makes, once; it says nothing changed only when what was typed still makes the saved link. */}
       {field.slug_preview ? <Text style={{ color: ink.secondary }}>{field.slug_preview.prefix + slugifyTitle(draft[field.key] ?? '')}{(draft[field.key] ?? '') !== field.value && slugifyTitle(draft[field.key] ?? '') === field.value ? ` · ${field.slug_preview.unchanged}` : ''}</Text> : null}
+      {field.website_address ? <WebsiteAddress address={field.website_address} name={(draft[field.key] ?? '').trim()} host={host} ink={ink} /> : null}
       {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
           return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}

@@ -22,7 +22,7 @@ import { createMediaAsset, deleteProductMediaPlacementsQuery, insertInitialMedia
 import { applyOnboardingTenantPages, getPublishedTenantPage, prepareTenantPageDelete, refreshTenantPageCard } from '~/server/utils/content/pages'
 import { activateOrganization, completeOnboarding, createOrganization, provisionOrganization, type OrganizationProvisioningResult } from '~/server/utils/organization-provisioning'
 import { isOrganizationWideRole, resolveUserOrganization } from '~/server/utils/member-access'
-import { organizationPublicUrl } from '~/server/utils/domains'
+import { freeSystemSubdomain, organizationPublicUrl } from '~/server/utils/domains'
 import { refreshSocialCard } from '~/server/utils/social-card'
 import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { BUSINESS_CURRENCY_FIXED, businessCurrencyFixed, type CloudflareEnv } from '~/server/utils/auth'
@@ -90,7 +90,11 @@ export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, us
       place = await getPlaceDetails(env.GOOGLE_PLACES_API_KEY, placeId)
     }
   }
-  const normalized = normalizeOnboardingDraftInput(input, existingRow, existing, sourceType, placeId, place)
+  const { derived, ...normalized } = normalizeOnboardingDraftInput(input, existingRow, existing, sourceType, placeId, place)
+  // An address made from the name is the owner's only when no other website has it; otherwise the next free one is.
+  if (derived && !existingRow?.organization_id && normalized.subdomain && normalized.payload.preview) {
+    normalized.subdomain = normalized.payload.preview.subdomainCandidate = await freeSystemSubdomain(env, db, normalized.subdomain)
+  }
   const draft = await upsertActiveOnboardingDraft(db, {
     userId, sourceType, ...normalized,
     updated_at: input.updated_at ?? null, draftId: input.draft_id, idempotencyKey: key,

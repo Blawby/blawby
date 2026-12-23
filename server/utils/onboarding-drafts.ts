@@ -17,7 +17,7 @@ import { isLodgingConfirmationMode, type LodgingConfirmationMode } from '~/share
 import { STARTER_PALETTES } from '~/shared/site-palette'
 import { isOrganizationFontPreset } from '~/shared/organization-fonts'
 import { LOGO_SHAPES } from '~/shared/media-placement-contract'
-import type { OnboardingStepId } from '~/shared/onboarding-flow'
+import { onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { slugifyTitle } from '~/utils/post-slugs'
 
 type DraftSourceType = 'google_places' | 'manual'
@@ -329,10 +329,6 @@ export interface PlaceDetailsSnapshot {
   reviews: PlaceReview[]
 }
 
-export function onboardingSubdomainCandidate(name: string) {
-  return slugifyTitle(name.normalize('NFKD').replace(/\p{M}/gu, '')).slice(0, 40).replace(/-+$/, '')
-}
-
 export function isOnboardingSubdomain(value: string) {
   return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value)
 }
@@ -631,7 +627,7 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
       preview: previousPreview ?? null,
       ...(previousPreview && !existingRow?.organization_id ? { subdomain_answer: typedSubdomain } : {}),
     }
-    return { name, vertical, payload, subdomain: previousPreview ? existingRow?.subdomain_candidate ?? null : typedSubdomain }
+    return { name, vertical, payload, subdomain: previousPreview ? existingRow?.subdomain_candidate ?? null : typedSubdomain, derived: false }
   }
   const products: DraftProductInput[] = input.products === undefined
     ? (previousPreview?.vertical === vertical ? previousPreview.products : []).map(product => ({ name: product.name, category: product.collection, unit_amount: product.price?.unit_amount ?? null }))
@@ -658,10 +654,11 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
     hero_image: draftImage(brand?.hero_image, existing ? getDraftMedia(existing, 'hero') : null),
   }
   const payload = buildOnboardingDraftPayload({ name, vertical, place, details, brandDraft, products })
-  const subdomain = (typedSubdomain ?? savedSubdomain)?.trim().toLowerCase() || payload.preview.subdomainCandidate
+  const chosen = (typedSubdomain ?? savedSubdomain)?.trim().toLowerCase()
+  const subdomain = chosen || payload.preview.subdomainCandidate
   if (!isOnboardingSubdomain(subdomain)) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a website address using Latin letters, digits or hyphens', data: { missing_fields: ['subdomain'] } })
   payload.preview.subdomainCandidate = subdomain
-  return { name, vertical, payload, subdomain }
+  return { name, vertical, payload, subdomain, derived: !chosen }
 }
 
 export function onboardingPublicationMissingFields(draft: Pick<SavedOnboardingDraft, 'subdomain_candidate'>, payload: StoredOnboardingDraftPayload) {

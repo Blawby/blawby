@@ -133,7 +133,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
     fields.push(...own)
     steps.push({ id: step.id, title: step.title, progress: t('step_value_1_of_value_2', { value_1: steps.length + 1, value_2: flow.steps.length }), ...('detail' in step && step.detail ? { detail: step.detail } : {}), next_label: step.action, fields: own.map(field => field.key),
       ...(stage >= 0 ? { introduction: { progress: { label: t('step_value_1_of_value_2', { value_1: stage + 1, value_2: stages.length }), position: stage, total: stages.length, segmented: true }, title: t(`setup_stage_${step.id}`), detail: t(`setup_stage_${step.id}_detail`), image: `/images/empty-states/${step.id === 'property' ? 'homes' : step.id === 'amenities' ? 'photos' : 'tasks'}.webp` } } : {}),
-      ...(step.id === 'highlights' ? { apply: { response_key: 'suggested_description', field: key('description') } } : {}) })
+      ...(step.id === 'highlights' ? { apply: [{ response_key: 'suggested_description', field: key('description') }] } : {}) })
   }
   const requestedReturn = event.url.searchParams.get('return_to')
   const destination = offeringReturnTo(requestedReturn, organization.slug)

@@ -356,6 +356,8 @@ const catalogFieldSchema = z.object({
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
   slug_preview: z.optional(z.object({ prefix: z.string(), unchanged: z.string() })),
+  /** The website address a business name gets, read-only under it: a website's own, or the one `path` answers with while the name is typed. */
+  website_address: z.optional(z.union([z.object({ address: z.string() }), z.object({ path: z.string().check(z.startsWith('/api/')), suffix: z.string() })])),
   video_url: z.optional(z.literal(true)),
   initial_group: z.optional(z.string().check(z.minLength(1))),
   choice_style: z.optional(z.enum(['person', 'chips'])),
@@ -600,7 +602,7 @@ const catalogStepSchema = z.object({
   instructions: z.optional(z.array(z.string())),
   rows: z.optional(z.array(catalogRowSchema)),
   finish: z.optional(z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) })).check(z.minLength(1)) })),
-  apply: z.optional(z.object({ response_key: z.string(), field: z.string() })),
+  apply: z.optional(z.array(z.object({ response_key: z.string(), field: z.string() }))),
 })
 /** The ordered steps and their display text, used in the first document and when an answer changes the rest of the plan. */
 export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1))

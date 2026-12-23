@@ -1631,7 +1631,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const allReview = await settings()
     assert.equal(allReview.display.booking_summary, 'All homes require approval')
     assert.equal(allReview.lodging_booking?.confirmation_mode, 'review')
-    assert.deepEqual(allReview.lodging_booking_choices?.map(choice => choice.value), ['review', 'instant'])
+    assert.deepEqual(allReview.lodging_booking_choices?.map(choice => choice.value), ['instant', 'review'])
     const newHome = await home(db, env, { name: 'New Cottage', location: 'lake-site' })
     assert.equal((await getProduct(db, ORG, newHome.id)).stay?.confirmation_mode, 'instant')
     const mixed = await settings()

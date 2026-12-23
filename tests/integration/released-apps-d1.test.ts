@@ -22,6 +22,7 @@ import templatesRoute from '../../server/api/dashboard/message-templates/index.g
 import templateCreateRoute from '../../server/api/dashboard/message-templates/index.post.ts'
 import templateOfferingsRoute from '../../server/api/dashboard/message-templates/offerings.get.ts'
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
+import onboardingAddressRoute from '../../server/api/dashboard/onboarding/address.get.ts'
 import onboardingFlowRoute from '../../server/api/dashboard/onboarding/flow.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
 import settingsRoute from '../../server/api/dashboard/settings.get.ts'
@@ -128,6 +129,7 @@ async function boot(t: TestContext) {
   app.put('/api/dashboard/message-templates/:template_id', templateSaveRoute)
   app.get('/api/dashboard/onboarding/drafts/active', activeDraftRoute)
   app.post('/api/dashboard/onboarding/flow', onboardingFlowRoute)
+  app.get('/api/dashboard/onboarding/address', onboardingAddressRoute)
   app.get('/api/dashboard/payments', paymentsRoute)
   app.get('/api/dashboard/settings', settingsRoute)
   app.get('/api/dashboard/stay-homes', homesRoute)
@@ -214,6 +216,20 @@ test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next q
   check(next)
   assert.equal(next.steps.find((step: { id: string }) => step.id === 'business').canAdvance, true)
   assert.deepEqual(next.steps.find((step: { id: string }) => step.id === 'business').fields.map((field: { key: string }) => field.key), ['name'])
+  // A released app never asks for an address: a name another website has, or one with no Latin letters, still moves on and saves the next free one.
+  for (const [name, address] of [['Inn', 'inn-2'], ['ร้านมุม', 'website']]) {
+    const flow = await call('POST', '/api/dashboard/onboarding/flow', { ...answers, name })
+    const business = flow.steps.find((step: { id: string }) => step.id === 'business')
+    assert.equal(business.canAdvance, true)
+    assert.deepEqual(business.fields.map((field: { key: string }) => field.key), ['name'])
+    assert.equal(flow.subdomain_validation, 'available')
+    assert.deepEqual(await call('GET', `/api/dashboard/onboarding/address?${new URLSearchParams({ name: name! })}`, undefined, 200, 'dashboard'), { address: `${address}.proof.example` })
+  }
+  // An address the owner typed is still refused when another website has it.
+  const typed = await call('POST', '/api/dashboard/onboarding/flow', { ...answers, subdomain: 'inn' })
+  assert.equal(typed.subdomain_validation, 'taken')
+  assert.equal(typed.subdomainError, 'That website address is taken. Choose another.')
+  assert.equal(typed.steps.find((step: { id: string }) => step.id === 'business').canAdvance, false)
 })
 
 test('Swift HostawayMigrationContext, Preview, Receipt and Verification: a reviewed export moves once', { timeout: 120_000 }, async (t) => {

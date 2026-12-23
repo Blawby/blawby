@@ -2990,6 +2990,7 @@
   "cms.stay_setup_property": "宿泊先に最も当てはまるタイプはどれですか？",
   "cms.stay_setup_access": "ゲストはどのスペースを利用できますか？",
   "cms.stay_setup_pin": "ピンの位置は合っていますか？",
+  "cms.stay_setup_pin_detail": "住所は、ゲストが予約した後にのみ共有されます。",
   "cms.stay_setup_visibility": "ゲストに表示する場所を選択",
   "cms.stay_setup_rooms": "宿泊先の基本情報を入力",
   "cms.stay_setup_rooms_detail": "宿泊できる人数と、ゲストが使えるスペースをお知らせください。",

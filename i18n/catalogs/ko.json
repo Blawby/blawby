@@ -2955,6 +2955,7 @@
   "cms.stay_setup_property": "어떤 유형이 숙소를 가장 잘 설명하나요?",
   "cms.stay_setup_access": "게스트는 어떤 공간을 이용하나요?",
   "cms.stay_setup_pin": "핀이 올바른 위치에 있나요?",
+  "cms.stay_setup_pin_detail": "주소는 게스트가 예약을 완료한 후에만 공유됩니다.",
   "cms.stay_setup_visibility": "게스트에게 위치를 표시하는 방식 선택",
   "cms.stay_setup_rooms": "숙소의 기본 정보 공유",
   "cms.stay_setup_rooms_detail": "숙박할 수 있는 인원과 이용할 수 있는 공간을 알려주세요.",

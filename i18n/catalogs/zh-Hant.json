@@ -2955,6 +2955,7 @@
   "cms.stay_setup_property": "下列哪一項最符合你的房源？",
   "cms.stay_setup_access": "房客可以使用哪些空間？",
   "cms.stay_setup_pin": "圖釘的位置正確嗎？",
+  "cms.stay_setup_pin_detail": "房客預訂後，才會看到你的地址。",
   "cms.stay_setup_visibility": "選擇向房客顯示位置的方式",
   "cms.stay_setup_rooms": "填寫房源的基本資訊",
   "cms.stay_setup_rooms_detail": "告訴房客可入住的人數與可使用的空間。",

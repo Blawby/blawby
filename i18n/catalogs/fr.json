@@ -2955,6 +2955,7 @@
   "cms.stay_setup_property": "Quel type décrit le mieux votre logement ?",
   "cms.stay_setup_access": "De quel espace les voyageurs disposeront-ils ?",
   "cms.stay_setup_pin": "Le repère est-il au bon endroit ?",
+  "cms.stay_setup_pin_detail": "Votre adresse n’est communiquée aux voyageurs qu’une fois leur réservation effectuée.",
   "cms.stay_setup_visibility": "Choisissez comment les voyageurs voient votre emplacement",
   "cms.stay_setup_rooms": "Indiquez les caractéristiques de votre logement",
   "cms.stay_setup_rooms_detail": "Indiquez combien de personnes peuvent séjourner et de quel espace elles disposeront.",

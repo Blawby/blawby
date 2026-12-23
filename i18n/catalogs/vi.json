@@ -2990,6 +2990,7 @@
   "cms.stay_setup_property": "Lựa chọn nào mô tả đúng nhất chỗ ở của bạn?",
   "cms.stay_setup_access": "Khách sẽ được dùng không gian nào?",
   "cms.stay_setup_pin": "Ghim đã ở đúng vị trí chưa?",
+  "cms.stay_setup_pin_detail": "Địa chỉ của bạn chỉ được chia sẻ với khách sau khi họ đã đặt phòng.",
   "cms.stay_setup_visibility": "Chọn cách khách nhìn thấy vị trí chỗ ở",
   "cms.stay_setup_rooms": "Chia sẻ thông tin cơ bản về chỗ ở",
   "cms.stay_setup_rooms_detail": "Cho khách biết chỗ ở đón được bao nhiêu người và họ có thể dùng những không gian nào.",

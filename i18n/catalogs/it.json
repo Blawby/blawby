@@ -2955,6 +2955,7 @@
   "cms.stay_setup_property": "Quale opzione descrive meglio il tuo alloggio?",
   "cms.stay_setup_access": "Quale spazio avranno a disposizione gli ospiti?",
   "cms.stay_setup_pin": "Il segnaposto è nel punto giusto?",
+  "cms.stay_setup_pin_detail": "Il tuo indirizzo viene condiviso con gli ospiti solo dopo che hanno effettuato una prenotazione.",
   "cms.stay_setup_visibility": "Scegli come mostrare la posizione agli ospiti",
   "cms.stay_setup_rooms": "Condividi alcune informazioni di base sull’alloggio",
   "cms.stay_setup_rooms_detail": "Indica quante persone possono soggiornare e quali spazi avranno a disposizione.",

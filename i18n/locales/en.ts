@@ -4439,6 +4439,7 @@ export default {
     "stay_setup_property": "Which of these best describes your place?",
     "stay_setup_access": "What space will guests have?",
     "stay_setup_pin": "Is the pin in the right spot?",
+    "stay_setup_pin_detail": "Your address is only shared with guests after they’ve made a reservation.",
     "stay_setup_visibility": "Choose how guests see your location",
     "stay_setup_rooms": "Share some basics about your place",
     "stay_setup_rooms_detail": "Tell guests how many people can stay and what space they’ll have.",

@@ -1155,6 +1155,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-map-drawn', 'true', { timeout: 30_000 })
         await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
         await expect(page.getByText('Drag the map to reposition the pin', { exact: true })).toBeVisible()
+        await expect(page.getByText("Your address is only shared with guests after they’ve made a reservation.", { exact: true })).toBeVisible()
         await expect(page.getByText('100 Ocean Avenue, Santa Monica, California, 90401, US', { exact: true })).toBeVisible()
         await captureWholePage(page, testInfo.outputPath(`account-setup-pin-${entrance}-375.png`))
       }
@@ -1185,9 +1186,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     if (step.id === 'discounts') expect(flow.draft?.answers).toMatchObject({ weekly_percent_enabled: 1, weekly_percent: 10 })
   }
 
-  // The unfinished listing is removed from its card's menu, asked first; inside the setup the same Remove listing sits beside Save & exit.
-  await page.goto(setup)
-  await expect(page.getByRole('button', { name: 'Remove listing', exact: true })).toBeVisible()
+  // The unfinished listing is removed from its card's menu, asked first.
   await page.goto(catalog)
   await page.getByTestId('catalog-intro').getByRole('button', { name: 'More options', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Remove listing', exact: true }).click()

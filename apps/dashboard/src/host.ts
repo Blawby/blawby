@@ -57,6 +57,8 @@ export interface DashboardHost {
   titled?(screen: CatalogHead): void
   /** The form's Save in the pane's header; a form that publishes adds Publish beside it as the primary action. */
   formCommit?(action: { label: string; disabled: boolean; busy: boolean; run(): void; publish?: { label: string; disabled: boolean; run(): void } } | undefined): void
+  /** A setup's Save & exit, in the pane's header on every step, as Airbnb's. */
+  formExit?(action: { label: string; disabled: boolean; run(): void } | undefined): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
   account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void>
     linkProvider(provider: 'apple' | 'google', returnPath: string): Promise<void>; revokeSession(token: string): Promise<void>

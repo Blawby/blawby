@@ -5,7 +5,7 @@ import { stayAccessFor } from '~/server/domain/stays'
 import { dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
-import { prepareStayHomeSetup, removeUnfinishedListing, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
+import { prepareStayHomeSetup, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -144,8 +144,6 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step === 'address-search' ? 'address' : draft.step } : {}),
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
     back_to: returnTo,
-    // A saved draft can be removed from inside its setup, beside Save & exit.
-    ...(draft ? { footer_action: { id: 'remove-listing', label: t('remove_listing'), action: removeUnfinishedListing(locale, organization.slug, returnTo) } } : {}),
     commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/setup?org=${encodeURIComponent(organization.slug)}`, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', next_failed_label: t('the_server_did_not_return_a_setup_destination'), ...(draft ? {} : { idempotency_key: 'idempotency_key' }),
       base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...defaults } } } } }
 }

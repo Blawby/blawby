@@ -2955,6 +2955,7 @@
   "cms.stay_setup_property": "Was beschreibt deine Unterkunft am besten?",
   "cms.stay_setup_access": "Welchen Bereich haben Gäste zur Verfügung?",
   "cms.stay_setup_pin": "Ist die Markierung an der richtigen Stelle?",
+  "cms.stay_setup_pin_detail": "Deine Adresse wird Gästen erst mitgeteilt, nachdem sie gebucht haben.",
   "cms.stay_setup_visibility": "Wähle, wie Gäste deinen Standort sehen",
   "cms.stay_setup_rooms": "Teile ein paar Eckdaten zu deiner Unterkunft",
   "cms.stay_setup_rooms_detail": "Gib an, wie viele Gäste Platz haben und welche Räume ihnen zur Verfügung stehen.",

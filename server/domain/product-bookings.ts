@@ -838,11 +838,11 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   /** Whether each record names its session's conversation the viewer answers; the agenda does not draw it. */
   sessionConversations?: boolean;
   /**
-   * Read the days the records hold instead of the records: one row per night held (`kind` night, `at` the date, at the home the night is
-   * at), and one per timed start (`kind` slot, `at` its UTC minute, with the `timezone` that names its day). Only records with a guest
-   * conversation count, as the agenda's. `search` keeps the records whose guest or home matches, by the one search rule.
+   * Read the days the timed records start on instead of the records: one row per start (`kind` slot, `at` its UTC minute, with the `timezone`
+   * that names its day). Only records with a guest conversation count, as the agenda's. `search` keeps the records whose guest or offering
+   * matches, by the one search rule.
    */
-  days?: { slots: boolean; nights: boolean; locationId?: string; search?: string };
+  days?: { slots: boolean; locationId?: string; search?: string };
 }): BatchQuery {
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
@@ -950,22 +950,16 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const days = range.days
   if (days) {
     if (!range.from || !range.to || range.guest) throw new Error('Booked days are read for a host over a date range')
-    const match = days.search ? searchFieldsMatchSql(days.search, [`CASE WHEN k.viewer_known THEN json_extract(r.payload_json, '$.guest.name') END`, 'COALESCE(sc.internal_name, p.name)']) : null
+    const match = days.search ? searchFieldsMatchSql(days.search, [`CASE WHEN k.viewer_known THEN json_extract(r.payload_json, '$.guest.name') END`, 'p.name']) : null
     return {
-      query: `SELECT DISTINCT CASE WHEN b.product_session_id IS NULL THEN 'night' ELSE 'slot' END AS kind,
-          CASE WHEN b.product_session_id IS NULL THEN n.date ELSE substr(b.starts_at, 1, 16) END AS at,
-          CASE WHEN b.product_session_id IS NOT NULL THEN b.timezone END AS timezone
+      query: `SELECT DISTINCT 'slot' AS kind, substr(b.starts_at, 1, 16) AS at, b.timezone AS timezone
         ${records}
         JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
         JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
-        LEFT JOIN stay_nights n ON b.product_session_id IS NULL AND n.organization_id = b.organization_id AND n.booking_id = b.id AND n.date >= ? AND n.date <= ?
-        -- A night counts at the home it was held at, so a guest moved partway through counts under each home's own location.
-        LEFT JOIN product_stay_configs sc ON sc.organization_id = b.organization_id AND sc.product_id = COALESCE(n.product_id, b.product_id)
-       WHERE (k.viewer_known OR ${calendar})
-         AND CASE WHEN b.product_session_id IS NULL THEN ${days.nights ? 1 : 0} AND n.date IS NOT NULL ELSE ${days.slots ? 1 : 0} END
-         ${days.locationId ? 'AND CASE WHEN b.product_session_id IS NULL THEN sc.location_id ELSE b.location_id END = ?' : ''}
+       WHERE (k.viewer_known OR ${calendar}) AND ${days.slots ? 'b.product_session_id IS NOT NULL' : '0'}
+         ${days.locationId ? 'AND b.location_id = ?' : ''}
          ${match ? `AND ${match.sql}` : ''}`,
-      params: [...recordParams, range.from, range.to, ...days.locationId ? [days.locationId] : [], ...match?.params ?? []],
+      params: [...recordParams, ...days.locationId ? [days.locationId] : [], ...match?.params ?? []],
     }
   }
   return {

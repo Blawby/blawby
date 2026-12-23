@@ -16,9 +16,6 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
   const inset = useBreakpoints().sm ? 24 : 12
   const operation = document?.business_calendar?.operation
   const homes = calendarHomesOperation(document)
-  const editsNights = Boolean(document?.business_calendar?.night_selection)
-  const { subscribeBeside } = host
-  useEffect(() => editsNights ? subscribeBeside?.(() => { void reading.reload() }) : undefined, [editsNights, subscribeBeside, reading.reload])
   const ownsHeader = Boolean(homes || document?.business_calendar?.header)
   const systemScheme = useColorScheme()
   const controls = useMemo(() => ({ ...host, titled: undefined }), [host])
@@ -37,9 +34,7 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
       <SurfaceInset.Provider value={ownsHeader ? inset : 24}><Suspense fallback={placeholder}><CatalogDocumentView host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} document={reading} unreadable={unreadable} headless={ownsHeader || !host.titled} /></Suspense></SurfaceInset.Provider>
     </View>}
     {homes ? <Suspense fallback={placeholder}>
-      <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} route={route} colorScheme={colorScheme}
-        filters={document?.business_calendar?.header ? { label: document.business_calendar.header.filters_label, location: document.business_calendar.location_filter } : undefined}
-        views={document?.filters ? { choices: document.filters, active: document.active_filter } : undefined} />
+      <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} route={route} colorScheme={colorScheme} />
     </Suspense>
       : operation?.kind === 'inventory' && operation.places ? <View style={{ flex: 1, minHeight: 0 }}>
         <Suspense fallback={placeholder}><PlacesScreen host={host} endpoint={operation.endpoint} config={operation.places} colorScheme={colorScheme} /></Suspense>

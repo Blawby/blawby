@@ -1120,11 +1120,6 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     assert.deepEqual(reservedDays, ['arrival', 'departure'].map(stay_moment => ({
       booking_id: stay.id, title: 'Cabin', conversation_id: null, guest_first_name: null, stay_moment, to: null,
     })))
-    // A day inside the stay, opened from the calendar, lists the stay that covers it, at its home and to its checkout.
-    const hosted = await listAgenda(db, { organizationId: ORG }, { from: '2026-11-02', to: '2026-11-02', spanningStays: true, principal: { env, membership: calendarMembership }, organizationSlug: 'org' })
-    assert.deepEqual(hosted.items.map(({ booking_id, product_id, stay_moment, day_key, check_out_date }) => ({ booking_id, product_id, stay_moment, day_key, check_out_date })),
-      [{ booking_id: stay.id, product_id: cabin.id, stay_moment: 'current', day_key: '2026-11-02', check_out_date: '2026-11-03' }])
-
     // MCP returns the same projection, and each tool's output schema admits both views.
     const ajv = new Ajv({ strict: false })
     const mcp = async (membership: typeof ownerMembership, role: McpOrganizationContext['role'], toolName: string, args: Record<string, unknown>) => {
@@ -2424,7 +2419,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const hostRequest = (method: 'GET' | 'POST' | 'PATCH', path: string, body?: object, params: Record<string, string> = {}, locale = 'en') => dashboard.request(Object.assign(new Request(`https://proof.example${path}?${new URLSearchParams({ org: ORG, ...params })}`, {
       method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json', 'accept-language': locale }, body: JSON.stringify(body),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-    const calendar = `/dashboard/${ORG}/calendar?${new URLSearchParams({ view: 'month', product_id: cabin.id })}`
+    const calendar = `/dashboard/${ORG}/calendar?${new URLSearchParams({ view: 'homes', product_id: cabin.id })}`
     const selection = await hostRequest('POST', '/api/dashboard/stay-homes/nights/dates', {
       product_ids: [cabin.id], calendar, ranges: [[date(31), null], [date(33), date(34)]],
     })

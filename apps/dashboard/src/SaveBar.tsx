@@ -11,8 +11,6 @@ export const SurfaceInset = createContext<DimensionValue>(0)
 export const SurfaceBack = createContext<React.ReactNode>(null)
 /** A sheet as tall as its content: the styles its screen's column and scroll take, where the pane is that sheet. */
 export const SurfaceFit = createContext<{ column: ViewStyle; scroll: ViewStyle } | undefined>(undefined)
-/** The measured height of the sheet drawn over the screens under it, from the window's foot; 0 where none covers them, as a panel beside them does not. */
-export const SheetCover = createContext(0)
 
 /**
  * A form's footer: its text steps (Cancel, Back) at the start and its one filled step at the end, kept in view at the foot of the page while the form scrolls.

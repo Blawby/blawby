@@ -87,8 +87,6 @@ export interface AgendaQuery {
   organizationSlug?: string
   /** Today alone includes currently hosted guests for managers. Calendar keeps dated moments. */
   currentStaysAt?: Date
-  /** A day or week opened from the calendar includes the stays that span it, as the home's own nights do. */
-  spanningStays?: boolean
 }
 
 export interface AgendaLocation {
@@ -102,10 +100,6 @@ export interface AgendaPayload {
   items: AgendaItem[]
   available_kinds: AgendaKind[]
   locations: AgendaLocation[]
-  stays?: Array<{ id: string; product_id: string; product_name: string; guest_name: string | null; guest_image_url: string | null;
-    check_in_date: string; check_out_date: string; viewer_can_read_details: boolean
-    /** One home's part of a stay moved partway through: the stay goes on at, or came from, another home. */
-    segment_key?: string; continues_from?: boolean; continues_to?: boolean }>
 }
 
 interface SourceRow {
@@ -216,9 +210,9 @@ function publishedPostsFrom(org: string, orgParams: unknown[], wide: string | nu
 }
 
 /**
- * The days a host's calendar year marks, from the agenda's own records, posts and access, aggregated in SQL in one statement: each night
- * held once, at the home it was held at; each timed start and published post once by its minute, whose day is its own zone's. `q` keeps
- * what matches by the one search rule: a booking by its guest or home, a post by its title. With which kinds the business offers.
+ * The days a host's calendar year marks, from the agenda's own records, posts and access, aggregated in SQL in one statement: each timed
+ * start and published post once by its minute, whose day is its own zone's. `q` keeps what matches by the one search rule: a booking by its
+ * guest or offering, a post by its title. With which kinds the business offers.
  */
 export function prepareAgendaDays(query: { from: string; to: string; locationId?: string; assignedMemberId?: string; kinds?: readonly AgendaKind[]; q?: string }) {
   assertCalendarDate(query.from)
@@ -228,7 +222,7 @@ export function prepareAgendaDays(query: { from: string; to: string; locationId?
   const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide }, {
     from: query.from, to: query.to, includeAssignedStays: true, includeCalendarGrants: true, sessionConversations: false,
     timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
-    days: { slots: wants('booking'), nights: wants('stay') && !query.assignedMemberId, locationId: query.locationId, search: query.q },
+    days: { slots: wants('booking'), locationId: query.locationId, search: query.q },
   })
   // As the agenda's: posts are the business's, so a filter by the member they are assigned to leaves them out.
   const posts = wants('post') && !query.assignedMemberId ? publishedPostsFrom(BATCH_VIEWER.organization, [], wide, query) : null
@@ -239,19 +233,18 @@ export function prepareAgendaDays(query: { from: string; to: string; locationId?
         UNION SELECT 'post' AS kind, substr(p.published_at, 1, 16) AS at, s.timezone AS timezone ${posts.sql}${postMatch ? ` AND ${postMatch.sql}` : ''}` : ''})
       SELECT (SELECT json_group_array(json_array(kind, at, timezone)) FROM agenda_days) AS days, offered.booking, offered.stay
       FROM (${offered.query}) offered`, params: [...booked.params ?? [], ...posts?.params ?? [], ...postMatch?.params ?? [], ...offered.params ?? []] } satisfies BatchQuery,
-    /** Nights held, and days with a timed booking or post. Posts reach only a reader who is not staff: the agenda's own `wide` test gates their scan in SQL. */
+    /** Days with a timed booking or post. Posts reach only a reader who is not staff: the agenda's own `wide` test gates their scan in SQL. */
     read(result: D1Result, isStaff: boolean) {
       const row = result.results[0] as { days: string; booking: number; stay: number } | undefined
       if (!row) throw new Error('The calendar year was read without its booked days')
-      const held = new Set<string>(), scheduled = new Set<string>()
-      for (const [kind, at, timezone] of JSON.parse(row.days) as Array<['night' | 'slot' | 'post', string, string | null]>) {
-        if (kind === 'night') { held.add(at); continue }
+      const scheduled = new Set<string>()
+      for (const [kind, at, timezone] of JSON.parse(row.days) as Array<['slot' | 'post', string, string | null]>) {
         if (!timezone || !isValidTimezone(timezone)) throw new Error(`A calendar ${kind} has no valid timezone`)
         const day = localDateAt(instantDate(at + ':00Z'), timezone)
         if (day >= query.from && day <= query.to) scheduled.add(day)
       }
       const offers = { booking: Boolean(row.booking), stay: Boolean(row.stay), post: !isStaff }
-      return { held, scheduled, available_kinds: AGENDA_KINDS.filter(kind => offers[kind]) }
+      return { scheduled, available_kinds: AGENDA_KINDS.filter(kind => offers[kind]) }
     },
   }
 }
@@ -260,7 +253,7 @@ export function prepareAgenda(
   scope: AgendaPlanScope,
   query: AgendaQuery,
   staff: ResolvedMembership | null,
-  document?: { membership?: BatchQuery; calendarStays?: boolean },
+  document?: { membership?: BatchQuery },
 ) {
   assertCalendarDate(query.from)
   assertCalendarDate(query.to)
@@ -380,8 +373,8 @@ export function prepareAgenda(
     // narrows by instants a day wider either side and each stay's days decide.
     const stays = !requestedKinds.has('stay') || query.assignedMemberId ? [] : visible.filter(record => record.unit === 'nights')
       .map(record => ({ ...record, conversation_id: record.conversation_id!, guest_image_url: isStaff || scope.buyerUserId ? null : record.guest_image_url,
-        check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: (query.spanningStays ? record.actual_check_out_date : null) ?? bookingDay(record.ends_at, record.timezone) }))
-      .filter(row => scope.buyerUserId || query.spanningStays || query.currentStaysAt && !isStaff ? row.check_in_date <= query.to && row.check_out_date >= query.from
+        check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: bookingDay(record.ends_at, record.timezone) }))
+      .filter(row => scope.buyerUserId || query.currentStaysAt && !isStaff ? row.check_in_date <= query.to && row.check_out_date >= query.from
         : (row.check_in_date >= query.from && row.check_in_date <= query.to) || (row.check_out_date >= query.from && row.check_out_date <= query.to))
 
     const owners = new Map<string, { organizationId: string; ownerType: PictureOwnerType; ids: Set<string> }>()
@@ -455,9 +448,6 @@ export function prepareAgenda(
         const today = localDateAt(query.currentStaysAt, stay.timezone)
         if (stay.check_in_date < today && today < stay.check_out_date) moments.push(['current', today, stay.starts_at])
       }
-      if (query.spanningStays && stay.check_in_date < query.from && stay.check_out_date > query.to) {
-        moments.push(['current', query.from, stay.starts_at])
-      }
       const turnover = sameDayArrival(stay)
       // A guest moved partway through a stay arrived at the home of its first part, and is hosted on a day at the part that covers it, as the Month draws it.
       const parts = staySegmentsFrom(stay.segments_json)
@@ -480,23 +470,6 @@ export function prepareAgenda(
 
     return {
       items, available_kinds: availableKinds,
-      ...(document?.calendarStays && requestedKinds.has('stay') && !query.assignedMemberId ? {
-        stays: visible.filter(record => record.unit === 'nights').flatMap(record => {
-          const stay = {
-            id: record.id, product_id: record.product_id, product_name: record.product_name,
-            guest_name: isStaff ? stayGuestFirstName(record.guest_name) : record.guest_name,
-            guest_image_url: isStaff ? null : record.guest_image_url,
-            check_in_date: bookingDay(record.starts_at, record.timezone),
-            check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone),
-            viewer_can_read_details: Boolean(record.viewer_can_read_details),
-          }
-          // A guest moved partway through a stay is drawn at each home they slept at, as that home's part of the stay.
-          const parts = staySegmentsFrom(record.segments_json)
-          return parts ? parts.map((part, index) => ({ ...stay, product_id: part.product_id, product_name: part.name, check_in_date: part.from,
-            check_out_date: index === parts.length - 1 ? stay.check_out_date : part.to,
-            segment_key: `${record.id}:${index}`, continues_from: index > 0, continues_to: index < parts.length - 1 })) : [stay]
-        }),
-      } : {}),
       locations: locations.map(location => ({ id: location.id, organization_id: location.organization_id, title: location.title, image_url: pictures.get(`${location.organization_id}\nbusiness_location\n${location.id}`) ?? null })),
     }
   }

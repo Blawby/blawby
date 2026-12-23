@@ -414,12 +414,12 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
     const found = (await call('GET', `/api/dashboard/bookings/search?org=${ORG}&q=Dylan`, undefined, 200, from)).bookings[0]
     const all = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=all_homes&unit=nights&from=2026-12-01&to=2026-12-31`, undefined, 200, from)
     const scope = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=scope`, undefined, 200, from)
-    return { search: new URL(found.to, 'https://proof.example').pathname.replace(found.booking_id, 'id'), month: new URL(all.homes[0].to, 'https://proof.example').searchParams.get('view'),
+    return { search: new URL(found.to, 'https://proof.example').pathname.replace(found.booking_id, 'id'), home: new URL(all.homes[0].to, 'https://proof.example').searchParams.get('view'),
       nights: new URL(all.homes[0].night_editor.to, 'https://proof.example').pathname, add: scope.all_homes.add_stay_to, endpoint: scope.all_homes.booking_search.endpoint }
   }
   const endpoint = `/api/dashboard/bookings/search?org=${ORG}`
-  assert.deepEqual(await opens('app'), { search: `/dashboard/${ORG}/bookings/id`, month: null, nights: `/dashboard/${ORG}/calendar`, add: `/dashboard/${ORG}/bookings/stay/new`, endpoint })
-  assert.deepEqual(await opens('dashboard'), { search: `/dashboard/${ORG}/calendar/reservation/id`, month: 'month', nights: `/dashboard/${ORG}/calendar/nights`, add: `/dashboard/${ORG}/calendar/stays/new`, endpoint })
+  assert.deepEqual(await opens('app'), { search: `/dashboard/${ORG}/bookings/id`, home: null, nights: `/dashboard/${ORG}/calendar`, add: `/dashboard/${ORG}/bookings/stay/new`, endpoint })
+  assert.deepEqual(await opens('dashboard'), { search: `/dashboard/${ORG}/calendar/reservation/id`, home: 'homes', nights: `/dashboard/${ORG}/calendar/nights`, add: `/dashboard/${ORG}/calendar/stays/new`, endpoint })
 })
 
 test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready account and earnings without a Stripe request, connection states and an invitation’s delivery', { timeout: 120_000 }, async (t) => {

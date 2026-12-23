@@ -6,7 +6,7 @@ import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-dat
 import {
   homeCalendarToday, homeCalendarWindowSchema,
   type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow,
-  type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow, type NightSheetWords,
+  type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow,
 } from '../../../../shared/home-calendar-viewport'
 
 export { addLocalDays as addCalendarDays, calendarDayOffset } from '../../../../shared/calendar-date'
@@ -17,8 +17,8 @@ export type {
 } from '../../../../shared/home-calendar-viewport'
 
 /** The night sheet while its nights are read: only what is already certain, never a control the read could take away. */
-export function nightSheetPreview(words: NightSheetWords | undefined, lead: string): CatalogScreenDocument | undefined {
-  return words && { title: words.title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [], rows: [] }
+export function nightSheetPreview(title: string, lead: string | undefined): CatalogScreenDocument {
+  return { title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [], rows: [] }
 }
 
 type DisplayNight = CalendarNight & { priceLabel: CalendarPriceLabel | null }

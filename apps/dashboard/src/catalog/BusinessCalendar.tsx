@@ -2,8 +2,6 @@ import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { Text } from '../Typography'
-import { nightSheetPreview } from '../calendar/data'
-import { formatCalendarRange } from '../../../../utils/timezone'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -147,7 +145,6 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     <Text style={{ color: saving || extra.disabled ? ink.disabled : extra.solid ? ink.background : ink.text }}>{label}</Text></Pressable>
   const chosen = selection.range
   const picking = control.selection
-  const nightPicking = control.night_selection
   const header = control.header
   const searchCards: CatalogScreenDocument = { ...doc, row_style: 'cards' }
   // A query keeps its field open with the query in it, as All Homes does.
@@ -161,7 +158,6 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       <SelectField label={filter.label} value={filter.value} choices={filter.choices} pill icon={filter === control.location_filter ? MapPin : undefined} ink={ink}
         setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) { closePicker(); go(choice.to, true) } }} />
     </View>)}
-    {control.home_picker ? button(control.home_picker.label, () => { closePicker(); go(control.home_picker!.to, true) }) : null}
     {control.clear_filters ? button(control.clear_filters.label, () => { closePicker(); go(control.clear_filters!.to, true) }) : null}
   </>
   const steps = doc.toolbar?.filter(item => item.replace) ?? []
@@ -214,27 +210,22 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
           : <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
         {control.search ? <RoundButton testID="calendar-search" label={control.search.label} icon={Search} ink={ink} selected={searchOpen}
           onPress={() => { if (searchOpen) type(''); setSearching(!searchOpen) }} /> : null}
-        {filters.length || control.home_picker ? <View ref={filtersAnchor}>
+        {filters.length ? <View ref={filtersAnchor}>
           <RoundButton label={header.filters_label} icon={SlidersHorizontal} ink={ink} selected={picker === 'filters'} onPress={() => setPicker('filters')} />
           <Popover anchor={filtersAnchor} open={picker === 'filters'} close={closePicker} width={300} ink={ink}>{filterContents}</Popover>
         </View> : null}
-        {!compact && (picking || nightPicking) && !selection.selecting ? button((picking ?? nightPicking)!.label, selection.start) : null}
+        {!compact && picking && !selection.selecting ? button(picking.label, selection.start) : null}
       </View>
       {searchOpen ? <View style={{ maxWidth: 320 }}>{searchField}</View> : null}
-      {compact && (steps.length > 0 || picking || nightPicking) ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+      {compact && (steps.length > 0 || picking) ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
         <Steps items={steps} ink={ink} go={go} />
-        {(picking || nightPicking) && !selection.selecting ? button((picking ?? nightPicking)!.label, selection.start) : null}
+        {picking && !selection.selecting ? button(picking.label, selection.start) : null}
       </View> : null}
     </> : <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
       {filterContents}
       {searchField}
       {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
     </View>}
-    {selection.selecting && nightPicking ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {button(nightPicking.cancel_label, selection.stop)}
-      {button(nightPicking.edit_label, () => chosen && go(withValue(withValue(nightPicking.to, 'from', chosen.from), 'to', addLocalDays(chosen.to, 1)), false,
-        nightSheetPreview(nightPicking.sheet, [doc.lead, formatCalendarRange(chosen.from, chosen.to, header!.locale)].filter(Boolean).join(' · '))), { disabled: !chosen, solid: true })}
-    </View> : null}
     {control.day && control.location_filter?.choices.length === 2 ? <Text style={{ color: ink.secondary }}>{control.location_filter.choices[1]?.label}</Text> : null}
     {control.location_hint ? <Text style={{ color: ink.secondary }}>{control.location_hint}</Text> : null}
     {control.availability ? <View style={{ padding: 16, gap: 8, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>

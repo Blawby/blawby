@@ -2,7 +2,6 @@ import type { DocumentChange } from '../../../shared/dashboard-document-change'
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
-import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
@@ -12,7 +11,7 @@ export { isUnreachable, message, readRefused, Said } from './catalog/ink'
 export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'date_chip_to' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'title_to' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
   step_heading?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
@@ -37,7 +36,6 @@ export interface DashboardHost {
   openRoute(action: HostRoute): Promise<void>
   /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
   dismiss(to: string): Promise<void>
-  selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places', date: string): Promise<void>
   currentLocation?(): Promise<{ latitude: number; longitude: number } | null>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>

@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
-import { ActivityIndicator, Dimensions, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
@@ -24,8 +24,6 @@ import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirm
 import { EmptyState, FooterAction, ViewBar } from './Chrome'
 import { Button } from '../agreement/ui'
 import { DateGrid } from './DateGrid'
-import { nightSheetPreview } from '../calendar/data'
-import { formatCalendarDate } from '../../../../utils/timezone'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
@@ -147,16 +145,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (!into || !scroll) return
     target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }))
   }, [])
-  /** Scrolls a range of the screen into the space above the sheet over it: centred there when it fits, its first part at the top when it does not. */
-  const revealAbove = useCallback((first: React.ComponentRef<typeof View>, last: React.ComponentRef<typeof View>, cover: number) => {
-    const into = scrolled.current, scroll = scroller.current
-    if (!into || !scroll) return
-    scroll.measureInWindow((_x, top, _width, height) => first.measureLayout(into, (_firstX, start) => last.measureLayout(into, (_lastX, end, _w, lastHeight) => {
-      const space = Math.min(height, Dimensions.get('window').height - cover - top)
-      const span = end + lastHeight - start
-      scroll.scrollTo({ y: Math.max(0, span > space ? start : start - (space - span) / 2), animated: true })
-    })))
-  }, [])
 
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
@@ -180,7 +168,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
-  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, date_chip_to: doc.date_chip_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act<T>(run: () => Promise<T>): Promise<boolean> {
@@ -229,10 +217,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (activeAction.current) queued.current = action
     else void host.openRoute(action).catch(cause => setFailure(say(cause)))
   }, [host, say])
-  // A home's night opens as the sheet its document will fill, already at its height, so the month above it stays in view while the nights are read.
-  const nightSheet = doc?.business_calendar?.night_selection?.sheet
-  const goDay = useCallback((to: string, day?: string) => go(to, undefined, day && to.includes('/calendar/nights?')
-    ? nightSheetPreview(nightSheet, [doc!.title, formatCalendarDate(day, doc!.business_calendar!.header!.locale, { month: 'short', day: 'numeric' })].join(' · ')) : undefined), [go, nightSheet, doc?.title])
   const goAfterSave = (to: string, replace?: boolean) => {
     queued.current = undefined
     void host.openRoute(destination(to, replace)).catch(cause => setFailure(say(cause)))
@@ -386,9 +370,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       else { const unhandled: never = action; return unhandled }
     })
   }
-  const selectedFrom = search.get('from')
-  const selectedTo = search.get('to')
-  const selectedNights = search.has('product_ids') && selectedFrom && selectedTo ? { from: selectedFrom, to: selectedTo } : undefined
   const phone = useWindowDimensions().width < 768
   const footerGroups = phone ? doc?.groups?.filter(group => group.phone_footer) : undefined
   const scrollGroups = phone || host.titled ? doc?.groups?.filter(group => !group.phone_footer) : doc?.groups
@@ -398,15 +379,12 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {stored.result && stored.failure ? <ReadFailure message={stored.failure} retry={stored.retry} color={ink.accent} label={raw?.values_from?.retry_label} /> : null}
       {failedRead ? <ReadFailure {...failedRead} disabled={busy} color={ink.accent} /> : null}
       {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
-      {doc.date_chip && !doc.compact_sheet ? <View style={{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: ink.muted }}>
-        <Text style={{ color: ink.text }}>{doc.date_chip}</Text>
-      </View> : null}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} headless={headless} />}
       <Gallery doc={doc} ink={ink} />
       <Artwork doc={doc} />
-      {!((doc.date_grid || doc.year_grid) && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />}
+      <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
@@ -417,8 +395,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
       <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
-      {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={goDay} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} reveal={revealAbove} hideTitle={Boolean(doc.business_calendar?.header)}
-        aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} /> : undefined} />}
+      {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} hideTitle={Boolean(doc.business_calendar?.header)} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
       {doc.link_cards_before_fields && <LinkCards doc={doc} host={host} ink={ink} />}

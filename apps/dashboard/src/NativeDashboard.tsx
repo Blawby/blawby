@@ -11,7 +11,6 @@ import { apiPath, handRouteDraft, type DashboardHost, type DashboardProps, type 
 interface NativeProps extends Omit<DashboardProps, 'host'> {
   hostId: string
   apiBaseUrl: string
-  calendarModeSelection?: boolean
 }
 
 const appearanceKey = 'blawby.appearance.colorScheme'
@@ -23,7 +22,7 @@ function readAppearance() {
   return Brownfield.getSharedStateValue<'light' | 'dark'>(appearanceKey)
 }
 
-function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
+function connect({ hostId, apiBaseUrl }: NativeProps) {
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
   const refresh = new Set<() => void>()
   const deviceListeners = new Set<() => void>()
@@ -67,7 +66,6 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
       try { await rpc('openRoute', { action }) } catch (cause) { handRouteDraft(action.to, undefined); throw cause }
     },
     async dismiss(to) { await rpc('openRoute', { action: { to, presentation: 'page', replace: true } }) },
-    selectCalendarMode: calendarModeSelection ? async (mode, date) => { await rpc('selectCalendarMode', { mode, date }) } : undefined,
     async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },
     subscribeRefresh(fn) { refresh.add(fn); return () => refresh.delete(fn) },
     subscribeDevice(fn) { deviceListeners.add(fn); return () => deviceListeners.delete(fn) },
@@ -104,7 +102,7 @@ function NativeToday(props: DashboardProps) {
 
 export function NativeDashboard(props: NativeProps) {
   const appearance = useSyncExternalStore(subscribeAppearance, readAppearance)
-  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.calendarModeSelection])
+  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl])
   const [active, setActive] = React.useState<typeof connection>()
   useEffect(() => {
     const stop = connection.start()

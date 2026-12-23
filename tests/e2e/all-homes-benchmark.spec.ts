@@ -124,10 +124,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         expect(save.status(), await save.text()).toBe(200)
       }
     }
-    const first = grouped[0]!, to = addLocalDays(anchor, 30)
+    const to = addLocalDays(anchor, 30)
     const routes = [
       ['all-homes', '/api/dashboard/bookings/calendar', { view: 'screen', path, pagination: 'grid' }],
-      ['home-month', '/api/dashboard/bookings/calendar', { view: 'screen', path: `${path}?product_id=${first.id}&view=month&month=${anchor.slice(0, 7)}` }],
       ['today', '/api/dashboard/today', { org: tenant.slug, range: 'today', document: 'true' }],
       ['reservations', '/api/dashboard/bookings', { org: tenant.slug, unit: 'nights', from: anchor, to }],
     ] as const
@@ -443,7 +442,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         editors.selectedNights = await cold('selected-nights', async page => {
           await page.getByTestId(cellId).click()
           return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), '#dashboard-panel-stay-nights',
-            '[data-testid="dashboard-menu-night-price"]:is(a,[role="link"])')
+            ':is([data-testid="catalog-night-price"], [data-testid="dashboard-menu-night-price"]):is(a,[role="link"])')
         })
         editors.listing = await cold('listing', async page => {
           await page.locator('#root').getByRole('link', { name: 'Catalog', exact: true }).click()

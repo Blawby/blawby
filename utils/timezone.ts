@@ -98,13 +98,15 @@ export function formatCalendarDate(value: string, locale: string, options: Intl.
 /**
  * Two calendar dates as one range, as Airbnb writes a stay: the month written
  * once when it does not change ("Oct 16 – 23", "Nov 7 – Dec 5"), and no years,
- * also across the new year ("Nov 1 – Jan 1").
+ * also across the new year ("Nov 1 – Jan 1"). With `today`, dates outside its
+ * year carry theirs ("Jan 12 – 14, 2027").
  */
-export function formatCalendarRange(start: string, end: string, locale: string): string {
+export function formatCalendarRange(start: string, end: string, locale: string, today?: string): string {
   assertCalendarDate(start)
   assertCalendarDate(end)
   if (start > end) throw new Error(`The range ${start} – ${end} ends before it starts`)
-  const format = dateTimeFormat(locale, { month: 'short', day: 'numeric', calendar: 'gregory', timeZone: 'UTC' })
+  const year = today !== undefined && (start.slice(0, 4) !== today.slice(0, 4) || end.slice(0, 4) !== today.slice(0, 4))
+  const format = dateTimeFormat(locale, { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' as const } : {}), calendar: 'gregory', timeZone: 'UTC' })
   const from = new Date(`${start}T00:00:00Z`), to = new Date(`${end}T00:00:00Z`)
   // Intl names both years when they differ; Airbnb's range does not.
   const range = from.getUTCFullYear() === to.getUTCFullYear() ? format.formatRange(from, to) : `${format.format(from)} – ${format.format(to)}`

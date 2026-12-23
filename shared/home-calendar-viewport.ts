@@ -16,9 +16,6 @@ const calendarOperation = z.object({
   endpoint: path, anchor: calendarDate, max_days: positive,
 })
 
-export const nightSheetWordsSchema = z.object({ title: z.string() })
-export type NightSheetWords = z.infer<typeof nightSheetWordsSchema>
-
 export const homeCalendarViewportSchema = z.object({
   organization_id: z.string().check(z.minLength(1)),
   timezone: z.string().check(z.minLength(1)),
@@ -36,10 +33,7 @@ export const homeCalendarViewportSchema = z.object({
   presentation: calendarPresentationSchema,
   settings_to: z.optional(path),
   add_stay_to: z.optional(path),
-  /** One home's calendar goes back to every home. */
-  back_to: z.optional(path),
   labels: z.object({
-    night_sheet: z.optional(nightSheetWordsSchema),
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
     blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()),
     /** What a bar's colour says of its payment; `paid_through` names a lease's last billed night in "{value_1}". */
@@ -47,13 +41,15 @@ export const homeCalendarViewportSchema = z.object({
     edit_selection: z.string(), select_nights_by_dates: z.optional(z.string()), cancel: z.string(), loading: z.string(),
     load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
     search_homes: z.string(), add_stay: z.string(), close: z.string(), minimum_nights: z.string(),
-    month: z.string(), previous_year: z.string(), next_year: z.string(), view: z.string(), places: z.string(),
+    month: z.string(), previous_year: z.string(), next_year: z.string(),
+    /** The released iOS 1.9.6 (74) dashboard's document requires both; its menu names its views with them. */
+    view: z.string(), places: z.string(),
     /** The empty grid's picture. */
     empty_image: z.optional(z.string()),
     /** A selection's words: "{value_1} selected" homes, its length in days, and why a member who cannot edit nights sees Edit disabled. */
     selected: z.optional(z.string()), one_night: z.optional(z.string()), nights: z.optional(z.string()), cannot_edit: z.optional(z.string()),
-    /** One home's Back, and what a search of the homes says when none match. */
-    back: z.optional(z.string()), no_match: z.optional(z.string()), change_minimum_nights: z.optional(z.string()),
+    /** What a search of the homes says when none match. */
+    no_match: z.optional(z.string()), change_minimum_nights: z.optional(z.string()),
   }),
 })
 

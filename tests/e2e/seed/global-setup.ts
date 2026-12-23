@@ -14,6 +14,9 @@ export default async function globalSetup(config: FullConfig) {
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
   execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
     '--persist-to', `.wrangler/e2e-state-${new URL(baseURL).port}`, '--command', `
+      -- The homes were there through every range Insights compares, not added today.
+      UPDATE products SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-3 years')
+        WHERE organization_id = ${quote(lodging.organizationId)} AND kind = 'stay';
       INSERT INTO reviews (id, organization_id, product_id, rating, content, status, original_review_date) VALUES
         ('quality-cabin-low', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-01']!.id)}, 4,
           'The floors needed another pass.', 'approved', date('now', '-1 day')),

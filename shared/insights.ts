@@ -50,10 +50,31 @@ export function insightsWording(booked: readonly InsightsKind[], kind: InsightsK
   }
 }
 
+/**
+ * What the overview's headline numbers are called at a business that books stays and something else, each naming the kinds it covers.
+ * Consultation and Reservation already name theirs.
+ */
+export function mixedHeadlineLabels(booked: readonly InsightsKind[], locale = 'en') {
+  const others = booked.filter(kind => kind !== 'stay')
+  const named = only(others, 'service') || only(others, 'table')
+  // Each language writes a kind the way it stands beside "bookings": "experience", "Erlebnis-", "d’expériences".
+  const label = (key: 'booking_value' | 'bookings' | 'booking_income', kinds: readonly InsightsKind[]) => {
+    const text = platformText(locale, `cms.insights_kind_${key}`, {
+      value_1: new Intl.ListFormat(locale).format(kinds.map(kind => platformText(locale, `cms.insights_kind_${kind}`))),
+    })
+    return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1)
+  }
+  return {
+    stay_value: label('booking_value', ['stay']),
+    bookings: named ? pageTitle('rates/bookings', others, 'all', locale) : label('bookings', others),
+    income: named ? insightsWording(others, 'all', locale).income : label('booking_income', others),
+  }
+}
+
 /** What one row of a page's offering list is. */
 export function offeringsWord(booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
   const kinds = wordingKinds(booked, kind)
-  return only(kinds, 'stay') ? platformText(locale, 'cms.homes') : only(kinds, 'service') ? platformText(locale, 'cms.insights_practice_areas') : only(kinds, 'experience') ? platformText(locale, 'site.header.experiences') : only(kinds, 'table') ? platformText(locale, 'cms.insights_tables') : platformText(locale, 'cms.insights_offerings')
+  return only(kinds, 'stay') ? platformText(locale, 'cms.home') : only(kinds, 'service') ? platformText(locale, 'cms.insights_practice_areas') : only(kinds, 'experience') ? platformText(locale, 'site.header.experiences') : only(kinds, 'table') ? platformText(locale, 'cms.insights_tables') : platformText(locale, 'cms.insights_offerings')
 }
 
 export function sectionTitle(section: InsightsPageDefinition['section'], booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
@@ -67,7 +88,7 @@ export function sectionTitle(section: InsightsPageDefinition['section'], booked:
 export function pageTitle(id: InsightsPageId, booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
   const kinds = wordingKinds(booked, kind)
   switch (id) {
-    case 'quality/overall-rating': return platformText(locale, 'cms.overall_rating')
+    case 'quality/overall-rating': return platformText(locale, 'cms.insights_overall_quality')
     case 'rates/occupancy-rate': return platformText(locale, 'cms.insights_occupancy_rate')
     case 'rates/bookings': return only(kinds, 'service') ? platformText(locale, 'vertical.service.page_kicker') : only(kinds, 'table') ? platformText(locale, 'site.header.reservations') : platformText(locale, 'vertical.experience.page_kicker')
     case 'rates/cancellation-rate': return platformText(locale, 'cms.insights_cancellation_rate')
@@ -94,6 +115,20 @@ export function pageTitle(id: InsightsPageId, booked: readonly InsightsKind[], k
   }
 }
 
+
+/** What a page's charts say while its period has nothing in it: what will bring the first number. */
+export function emptyChart(page: InsightsPageDefinition, booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
+  const kinds = wordingKinds(booked, kind)
+  const first = page.section === 'quality' ? 'review'
+    : page.id === 'rates/occupancy-rate' ? 'night'
+      : page.id === 'rates/orders' ? 'order'
+        : page.id === 'marketing/instagram' ? 'post'
+          : page.id === 'marketing/google-ads' ? 'ad_click'
+            : page.id === 'marketing/youtube' ? 'video_view'
+              : page.id === 'conversion/booking-conversion' || page.filters === 'range' ? 'visit'
+                : only(kinds, 'service') ? 'consultation' : only(kinds, 'table') ? 'reservation' : 'booking'
+  return platformText(locale, `cms.insights_empty_until_${first}`, { value_1: pageTitle(page.id, booked, kind, locale) })
+}
 
 /** Localize known canonical channel IDs; preserve source/provider names outside that fixed vocabulary. */
 export function attributionChannelLabel(channel: string, locale = 'en'): string {

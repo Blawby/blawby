@@ -19,6 +19,10 @@ export function addLocalDays(value: string, days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
+/** The same month and day a year earlier; February 29 has none, so a range starting or ending there uses `lastYearBoundary`. */
+export const lastYear = (date: string) => `${Number(date.slice(0, 4)) - 1}${date.slice(4)}`
+export const lastYearBoundary = (date: string) => date.endsWith('-02-29') ? `${lastYear(date).slice(0, 7)}-28` : lastYear(date)
+
 export function calendarDayOffset(from: string, to: string): number {
   assertCalendarDate(from)
   assertCalendarDate(to)

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:78dda30b108f789bf61964a605b3bb8b98980208b70f8d71265cd6d63bec26e7",
-  "documentationFingerprint": "sha256:0757db52f920cded45e5d21e5e17c2061b6429ab19b8a01c8ee643485b32a506",
+  "documentationFingerprint": "sha256:0f56223a6f729d6190865ce6400432877cf5c1c008cf3f5f6142672dda4352ff",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -58345,6 +58345,9 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "change_label": {
+                              "type": "string"
+                            },
                             "columns": {
                               "items": {
                                 "additionalProperties": false,
@@ -58366,6 +58369,9 @@
                             "heading": {
                               "type": "string"
                             },
+                            "rate_label": {
+                              "type": "string"
+                            },
                             "rows": {
                               "items": {
                                 "additionalProperties": false,
@@ -58376,11 +58382,26 @@
                                     },
                                     "type": "array"
                                   },
+                                  "change": {
+                                    "type": "string"
+                                  },
+                                  "image_url": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "key": {
                                     "type": "string"
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "share": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -58402,6 +58423,9 @@
                           "type": "object"
                         },
                         "type": "array"
+                      },
+                      "change_label": {
+                        "type": "string"
                       },
                       "columns": {
                         "items": {
@@ -58428,6 +58452,9 @@
                         "const": "rows",
                         "type": "string"
                       },
+                      "rate_label": {
+                        "type": "string"
+                      },
                       "rows": {
                         "items": {
                           "additionalProperties": false,
@@ -58438,11 +58465,26 @@
                               },
                               "type": "array"
                             },
+                            "change": {
+                              "type": "string"
+                            },
+                            "image_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "key": {
                               "type": "string"
                             },
                             "label": {
                               "type": "string"
+                            },
+                            "share": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -58471,8 +58513,94 @@
                       "empty": {
                         "type": "string"
                       },
+                      "heading": {
+                        "type": "string"
+                      },
+                      "homes": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "change_label": {
+                            "type": "string"
+                          },
+                          "columns": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "label"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "empty": {
+                            "type": "string"
+                          },
+                          "heading": {
+                            "type": "string"
+                          },
+                          "rate_label": {
+                            "type": "string"
+                          },
+                          "rows": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cells": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "change": {
+                                  "type": "string"
+                                },
+                                "image_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "key": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "share": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label",
+                                "cells"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "heading",
+                          "columns",
+                          "rows",
+                          "empty"
+                        ],
+                        "type": "object"
+                      },
                       "kind": {
                         "const": "reviews",
+                        "type": "string"
+                      },
+                      "read_more": {
                         "type": "string"
                       },
                       "reviews": {
@@ -58500,6 +58628,12 @@
                             "id": {
                               "type": "string"
                             },
+                            "image_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "line": {
                               "type": "string"
                             },
@@ -58513,6 +58647,9 @@
                               "maximum": 5,
                               "minimum": 1,
                               "type": "integer"
+                            },
+                            "rating_label": {
+                              "type": "string"
                             },
                             "status": {
                               "type": [
@@ -58531,6 +58668,7 @@
                             "id",
                             "author",
                             "rating",
+                            "rating_label",
                             "status",
                             "line",
                             "categories",
@@ -58541,10 +58679,16 @@
                           "type": "object"
                         },
                         "type": "array"
+                      },
+                      "show_all": {
+                        "type": "string"
                       }
                     },
                     "required": [
                       "kind",
+                      "heading",
+                      "read_more",
+                      "show_all",
                       "reviews",
                       "empty"
                     ],
@@ -58697,6 +58841,9 @@
                   "type": "object"
                 },
                 "type": "array"
+              },
+              "empty": {
+                "type": "string"
               },
               "period_labels": {
                 "items": false,
@@ -149622,7 +149769,7 @@
       "toolContracts": {
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
-        "get_organization_analytics": "sha256:664fba94edfb819d5021718d901bd590024f010e0bcdbc2ef83257959f07877e",
+        "get_organization_analytics": "sha256:d52733e17ebae4f59339397db2167aa1d13b0036b593656bcc45c9f3a8c8b8ec",
         "get_product": "sha256:e38f15371df68850efd2803080ca41a8795d51430b16089119f9c0c7ad75accc",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:539c385904400f7a8bf213a6e2b04d541f83321e4fd8102c462337d610b9cd1d",

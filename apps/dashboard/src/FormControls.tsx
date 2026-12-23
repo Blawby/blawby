@@ -335,12 +335,12 @@ export function Checkbox({ label, description, checked, setChecked, disabled, pr
 }
 
 /** An icon-only action, Vue's ghost `UButton` at `lg`: a 40 px square, rounded 8, its 20 px icon in the text colour, shaded on hover; named for readers. */
-export function IconButton({ icon: Icon, label, onPress, disabled, soft, ink, testID }: {
-  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean
+export function IconButton({ icon: Icon, label, onPress, disabled, expanded, soft, ink, testID }: {
+  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; expanded?: boolean
   /** Vue's soft `UButton` at `md`, laid over a photo: 32 px, rounded 6, always filled in the muted colour. */
   soft?: boolean; ink: Ink; testID?: string
 }) {
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={soft ? 6 : 2}
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} aria-expanded={expanded} disabled={disabled} onPress={onPress} hitSlop={soft ? 6 : 2}
     style={({ hovered }: { hovered?: boolean }) => ({ width: soft ? 32 : 40, height: soft ? 32 : 40, borderRadius: soft ? 6 : 8, alignItems: 'center', justifyContent: 'center',
       backgroundColor: soft || hovered && !disabled ? ink.muted : undefined })}>
     <Icon size={20} color={disabled ? ink.disabled : ink.text} />

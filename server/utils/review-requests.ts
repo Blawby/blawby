@@ -67,6 +67,7 @@ export interface ReviewBookingContext {
   review_id: string | null
   organization_name: string | null
   organization_vertical?: string | null
+  organization_timezone: string
   organization_public_url: string | null
   location_title: string | null
   google_place_id: string | null
@@ -147,7 +148,7 @@ export async function getReviewBookingContext(
     b.status, ${historicalNoShowSql('r')} AS no_show, b.ends_at,
     (SELECT MIN(COALESCE(rr.first_sent_at, rr.submitted_at, rr.revoked_at)) FROM review_requests rr WHERE rr.booking_id = b.id) AS review_request_closed_at,
     (SELECT rv.id FROM reviews rv WHERE rv.organization_id = b.organization_id AND rv.booking_id = b.id ORDER BY rv.created_at LIMIT 1) AS review_id,
-    s.name AS organization_name, s.vertical AS organization_vertical, (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = s.id AND role = 'canonical' AND status = 'active') AS organization_public_url,
+    s.name AS organization_name, s.vertical AS organization_vertical, s.timezone AS organization_timezone, (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = s.id AND role = 'canonical' AND status = 'active') AS organization_public_url,
     bl.title AS location_title, bl.google_place_id, bl.google_review_url,
     b.starts_at AS visit_starts_at, b.timezone AS visit_timezone, b.party_size, b.product_id, p.kind AS product_kind, p.name AS product_title
     FROM bookings b JOIN conversations r ON r.booking_id = b.id AND r.organization_id = b.organization_id AND r.kind = 'booking'

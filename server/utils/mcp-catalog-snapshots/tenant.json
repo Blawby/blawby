@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:39b600ca7046462a0eb258f8e59ed1b529d753e2f8dcad01a2f621796b083a8e",
-  "documentationFingerprint": "sha256:43aac45f8756cfa5729912327d2a9ab571a1ac238e4e4e2709be39046795e7e9",
+  "fingerprint": "sha256:9222ca540fabcecf0da3c0dc25769f830f79bb702deb5a4d912636b5ca4a1736",
+  "documentationFingerprint": "sha256:fac5580b435d96161f96680c3af6a7c178241960f3b018e62fa60629c762442e",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -86750,7 +86750,7 @@
     {
       "name": "put_resource_localization",
       "title": "Put resource localization",
-      "description": "Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, and left out keeps the body. A Q&A takes title (question) and summary (answer).",
+      "description": "Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, each with the source_block_id it translates, and left out keeps the body; they show in the source’s order. A Q&A takes title (question) and summary (answer).",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -89551,10 +89551,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "heading",
@@ -89570,7 +89568,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "heading",
                   "type": "object"
@@ -89605,10 +89604,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "markdown",
@@ -89624,7 +89621,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "markdown",
                   "type": "object"
@@ -89659,10 +89657,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "image",
@@ -89678,7 +89674,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "image",
                   "type": "object"
@@ -89713,10 +89710,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "gallery",
@@ -89732,7 +89727,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "gallery",
                   "type": "object"
@@ -89767,10 +89763,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "video",
@@ -89786,7 +89780,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "video",
                   "type": "object"
@@ -89821,10 +89816,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "faq",
@@ -89840,7 +89833,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "faq",
                   "type": "object"
@@ -89875,10 +89869,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "how_to",
@@ -89894,7 +89886,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "how_to",
                   "type": "object"
@@ -89929,10 +89922,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "divider",
@@ -89948,7 +89939,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "divider",
                   "type": "object"
@@ -89983,10 +89975,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "cta",
@@ -90002,7 +89992,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "cta",
                   "type": "object"
@@ -90037,10 +90028,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "contact_cta",
@@ -90056,7 +90045,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "contact_cta",
                   "type": "object"
@@ -90091,10 +90081,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "booking_cta",
@@ -90110,7 +90098,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "booking_cta",
                   "type": "object"
@@ -90145,10 +90134,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "callout",
@@ -90164,7 +90151,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "callout",
                   "type": "object"
@@ -90199,10 +90187,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "hero",
@@ -90218,7 +90204,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "hero",
                   "type": "object"
@@ -90253,10 +90240,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "button_group",
@@ -90272,7 +90257,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "button_group",
                   "type": "object"
@@ -90307,10 +90293,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "feature_grid",
@@ -90326,7 +90310,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "feature_grid",
                   "type": "object"
@@ -90361,10 +90346,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "comparison",
@@ -90380,7 +90363,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "comparison",
                   "type": "object"
@@ -90415,10 +90399,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "stat_grid",
@@ -90434,7 +90416,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "stat_grid",
                   "type": "object"
@@ -90469,10 +90452,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "workflow_grid",
@@ -90488,7 +90469,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "workflow_grid",
                   "type": "object"
@@ -90523,10 +90505,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "showcase",
@@ -90542,7 +90522,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "showcase",
                   "type": "object"
@@ -90577,10 +90558,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "language_reach",
@@ -90596,7 +90575,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "language_reach",
                   "type": "object"
@@ -90631,10 +90611,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "steps",
@@ -90650,7 +90628,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "steps",
                   "type": "object"
@@ -90685,10 +90664,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "video_feature",
@@ -90704,7 +90681,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "video_feature",
                   "type": "object"
@@ -90739,10 +90717,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "media_text",
@@ -90758,7 +90734,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "media_text",
                   "type": "object"
@@ -90793,10 +90770,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "contact_form",
@@ -90812,7 +90787,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "contact_form",
                   "type": "object"
@@ -90847,10 +90823,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "subscribe",
@@ -90866,7 +90840,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "subscribe",
                   "type": "object"
@@ -90901,10 +90876,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "team_grid",
@@ -90920,7 +90893,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "team_grid",
                   "type": "object"
@@ -90955,10 +90929,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "testimonial_grid",
@@ -90974,7 +90946,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "testimonial_grid",
                   "type": "object"
@@ -91009,10 +90982,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "donation_choices",
@@ -91028,7 +90999,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "donation_choices",
                   "type": "object"
@@ -91063,10 +91035,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "page_grid",
@@ -91082,7 +91052,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "page_grid",
                   "type": "object"
@@ -91117,10 +91088,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "product_grid",
@@ -91136,7 +91105,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "product_grid",
                   "type": "object"
@@ -91171,10 +91141,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "location_grid",
@@ -91190,7 +91158,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "location_grid",
                   "type": "object"
@@ -91225,10 +91194,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "social_posts",
@@ -91244,7 +91211,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "social_posts",
                   "type": "object"
@@ -91279,10 +91247,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "ai_assistance",
@@ -91298,7 +91264,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "ai_assistance",
                   "type": "object"
@@ -91333,10 +91300,8 @@
                       ]
                     },
                     "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "description": "The id of the source block this one translates.",
+                      "type": "string"
                     },
                     "type": {
                       "const": "transcript",
@@ -91352,7 +91317,8 @@
                   },
                   "required": [
                     "type",
-                    "data"
+                    "data",
+                    "source_block_id"
                   ],
                   "title": "transcript",
                   "type": "object"
@@ -91523,10 +91489,8 @@
                   ]
                 },
                 "source_block_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "description": "The id of the source block this one translates.",
+                  "type": "string"
                 },
                 "type": {
                   "enum": [
@@ -91577,7 +91541,8 @@
               },
               "required": [
                 "type",
-                "data"
+                "data",
+                "source_block_id"
               ],
               "type": "object"
             },

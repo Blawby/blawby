@@ -7,7 +7,7 @@ import { HTTPError } from 'nitro'
 import { createContentDocumentWithBlocks, updateContentDocument } from '../../server/utils/content/documents.ts'
 import { searchPublicResources } from '../../server/utils/public-search.ts'
 import { listSocialCardOwners } from '../../server/utils/social-card.ts'
-import { getPublishedBlogPost, listPublishedArticles } from '../../server/utils/content/publishing.ts'
+import { deleteBlogPost, getPublishedBlogPost, listPublishedArticles } from '../../server/utils/content/publishing.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { createDb, executeBatch } from '../../server/db/index.ts'
 import { prepareOrganizationLocalizationProgress } from '../../server/utils/organization-localization-opportunities.ts'
@@ -90,6 +90,7 @@ test('public discovery resolves translations through current publication owners'
     const localized = await getPublishedBlogPost(db, 'tenant', 'blog', 'visiting', 'th', env)
     assert.equal(localized?.title, 'New title')
     assert.deepEqual((localized?.content_blocks as Array<{ data: unknown }>).map(block => block.data), [{ title: 'New visit', url: '/th/visit' }, { markdown: table, editor_mode: 'source' }])
+    await deleteBlogPost(db, guide.id, 'tenant')
     const wordless = { ...translation, resourceId: 'hidden' }
     await writeTranslation(env, db, wordless, { title: 'Hidden title' }, undefined, 'translator', 'en')
     assert.equal((await readTranslation(env, db, wordless)).values.title, 'Hidden title')

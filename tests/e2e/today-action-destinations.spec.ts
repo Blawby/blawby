@@ -106,7 +106,7 @@ test('a new article saves its composed body as a draft, then publishes and retri
     expect(creates).toEqual([`${editor}/blog/posts`])
     const read = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
     expect(read.status()).toBe(200)
-    const article = mcpData<{ post: { title: string; status: string; public_path: string; category: { id: string; name: string }; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await read.json()).post
+    const article = mcpData<{ post: { title: string; status: string; updated_at: string; public_path: string; category: { id: string; name: string }; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await read.json()).post
     expect(article).toMatchObject({ title, status: 'published', category: { id: kitchen[0]!.id, name: kitchen[0]!.name }, content_blocks: [{ type: 'markdown', data: { markdown: body } }] })
     const listRead = await page.request.get(resolveDashboardRoute(`/dashboard/${orgSlug}/website/blog?collection=blog`)!.documentPath)
     expect(listRead.status(), await listRead.text()).toBe(200)
@@ -128,7 +128,7 @@ test('a new article saves its composed body as a draft, then publishes and retri
       }
       const text = (markdown: string) => ({ type: 'markdown', data: { markdown, editor_mode: 'rich' } })
       type Sections = { post: { content_blocks: Array<{ id: string; type: string; data: Record<string, unknown> }> } }
-      const { post: { content_blocks: [first, second] } } = await call<Sections>('update_blog_post', { post_id: articleId, content_blocks: [text(body), text('A second section.')] })
+      const { post: { content_blocks: [first, second] } } = await call<Sections>('update_blog_post', { post_id: articleId, updated_at: article.updated_at, content_blocks: [text(body), text('A second section.')] })
       await call('put_resource_localization', { resource_type: 'content_document', resource_id: articleId, locale: 'th', values: { title: 'บทความ' },
         content_blocks: [{ ...text('ส่วนแรก'), source_block_id: first!.id }, { ...text('ส่วนที่สอง'), source_block_id: second!.id }] })
       const translated = new URL(`/th${article.public_path}`, seededSiteURL('restaurant')).toString()

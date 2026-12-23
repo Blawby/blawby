@@ -333,11 +333,12 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
     // A block sent without its media keeps its pictures; only media sent replaces them.
     for (const id of ['photo-a', 'photo-b']) await db.prepare("INSERT INTO media_assets (id,organization_id,kind,provider,source,public_url,status) VALUES (?,'slug-org','image','cloudflare_r2','uploaded',?,'active')").bind(id, `https://media.example.test/${id}.jpg`).run()
     const gallery = async () => (await getContentBlocksForDocument(db, post.id))!.find(block => block.type === 'gallery')!
-    await mcp('update_blog_post', { post_id: post.id, content_blocks: [{ type: 'gallery', data: { caption: 'Shop' }, media: [{ asset_id: 'photo-a', slot: 'gallery' }, { asset_id: 'photo-b', slot: 'gallery' }] }] })
+    const setBody = async (content_blocks: unknown[]) => await mcp('update_blog_post', { post_id: post.id, updated_at: (await getContentDocumentById(db, post.id))!.updated_at, content_blocks })
+    await setBody([{ type: 'gallery', data: { caption: 'Shop' }, media: [{ asset_id: 'photo-a', slot: 'gallery' }, { asset_id: 'photo-b', slot: 'gallery' }] }])
     const { id: galleryId } = await gallery()
-    await mcp('update_blog_post', { post_id: post.id, content_blocks: [{ id: galleryId, type: 'gallery', data: { caption: 'The shop' } }] })
+    await setBody([{ id: galleryId, type: 'gallery', data: { caption: 'The shop' } }])
     assert.deepEqual([(await gallery()).data.caption, (await gallery()).media.map(item => item.asset_id)], ['The shop', ['photo-a', 'photo-b']])
-    await mcp('update_blog_post', { post_id: post.id, content_blocks: [{ id: galleryId, type: 'gallery', data: { caption: 'The shop' }, media: [] }] })
+    await setBody([{ id: galleryId, type: 'gallery', data: { caption: 'The shop' }, media: [] }])
     assert.deepEqual((await gallery()).media, [])
 
     // The editor publishes a new article in the write that creates it: refused, it leaves nothing.

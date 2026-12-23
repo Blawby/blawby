@@ -290,7 +290,7 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   const { row } = await saveOnboardingDraft(env, db, userId, {
     draft_id: draftId, updated_at: revision ?? null,
     source_type: answers.source ?? 'manual', google_place_id: answers.placeId,
-    name: answers.name.trim(), subdomain: complete ? subdomain : base.savedSubdomain || answers.name.trim() === base.name ? undefined : '', vertical: answers.vertical,
+    name: answers.name.trim(), subdomain: complete ? subdomain : base.savedSubdomain || answers.name.trim() === base.name ? undefined : null, vertical: answers.vertical,
     partial: !complete || undefined, paused_step: complete ? undefined : step,
     details: {
       name: answers.name.trim(), country: sent.country.trim().toUpperCase(),

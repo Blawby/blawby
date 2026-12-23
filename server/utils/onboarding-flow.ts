@@ -44,7 +44,7 @@ export const onboardingAnswers = z.object({
 })
 
 export function proposedOnboardingSubdomain(answers: z.infer<typeof onboardingAnswers>) {
-  return answers.savedSubdomain ?? (answers.subdomain ?? onboardingSubdomainCandidate(answers.name.trim())).trim().toLowerCase()
+  return answers.savedSubdomain ?? (answers.subdomain?.trim().toLowerCase() || onboardingSubdomainCandidate(answers.name))
 }
 
 export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, options: { includedDomain?: string; subdomainTaken?: boolean } = {}): OnboardingFlow {

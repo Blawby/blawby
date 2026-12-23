@@ -2484,7 +2484,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const villa = await home(db, env, { name: 'Villa', location: 'lake-site' })
     const [first, second, third, end] = [1, 2, 3, 4].map(ahead => { const day = new Date(`${date(0).slice(0, 7)}-01T00:00:00Z`); day.setUTCMonth(day.getUTCMonth() + ahead); return day.toISOString().slice(0, 10) }) as [string, string, string, string]
     const month = (from: string, next: string) => `Villa · ${formatCalendarRange(from, addLocalDays(next, -1), 'en')}`
-    const lease = await createStay(db, env, manager, { product_id: villa.id, idempotency_key: 'rent-months', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Grace Becker' })
+    const lease = await createStay(db, env, manager, { product_id: villa.id, idempotency_key: 'rent-months', check_in_date: first, check_out_date: end, ...guest, guest_name: 'Élise Đặng' })
     await updateStay(db, env, manager, lease.id, { version: lease.version, monthly_rate_minor: 180_000, rent_due_day: 1, rent_full_installments: true, rent_ongoing: true, rent_first_due_on: first }, 'en')
     for (const [id, period_start, period_end] of [['rent-second', second, third], ['rent-third', third, end]] as const) {
       await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, refunded_amount, price_snapshot_json, created_at, updated_at)
@@ -2494,23 +2494,24 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     }
     await recordStayPayment(db, env, manager, lease.id, { idempotency_key: 'rent-first', amount_minor: 180_000, period_start: first, method: 'cash', paid_on: NOW.slice(0, 10) })
     for (const action of ['refund', 'cancel_booking']) await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at) VALUES (?, ?, ?, 'rent-second', ?, NULL, '2999-01-01T00:00:00.000Z')").bind(`approve-${action}`, ORG, OWNER, action).run()
-    assert.deepEqual((await screen(earningsScreenEndpoint(ORG, 'refunds'))).rows.filter(row => row.label === 'Grace Becker').map(row => row.summary).sort(), [month(second, third), month(third, end)].sort())
+    assert.deepEqual((await screen(earningsScreenEndpoint(ORG, 'refunds'))).rows.filter(row => row.label === 'Élise Đặng').map(row => row.summary).sort(), [month(second, third), month(third, end)].sort())
     for (const [id, days] of [['rent-second', month(second, third)], ['rent-third', month(third, end)]] as const) assert.deepEqual(ledger(await screen(purchaseScreenEndpoint(ORG, id, 'detail'))), [[days.replace('Villa · ', ''), '$1,800.00'], ['Refund sent', '-$50.00'], ['Total (USD)', '$1,750.00']])
     // Transactions gives each payment its day, what happened and who paid in one line, and what was kept; the foot holds their total and the export. Two months of rent are one home's earnings.
     const paidOn = { year: NOW.slice(0, 4), month: NOW.slice(0, 7) }
     const transactions = await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))
     // Midnight on 14 October in UTC is the evening of the 13th in the business's clock; the host recorded the cash on its own 14th.
     assert.deepEqual(transactions.rows.filter(row => row.group === 'transactions').map(row => [row.label, row.summary, row.value, row.image, row.lines, row.value_detail]), [
-      ['Oct 14', 'Cash · Grace Becker', '$1,800.00', undefined, undefined, undefined],
-      ['Oct 13', 'Refunded $50.00 · Grace Becker', '$1,750.00', undefined, undefined, undefined],
-      ['Oct 13', 'Refunded $50.00 · Grace Becker', '$1,750.00', undefined, undefined, undefined],
+      ['Oct 14', 'Cash · Élise Đặng', '$1,800.00', undefined, undefined, undefined],
+      ['Oct 13', 'Refunded $50.00 · Élise Đặng', '$1,750.00', undefined, undefined, undefined],
+      ['Oct 13', 'Refunded $50.00 · Élise Đặng', '$1,750.00', undefined, undefined, undefined],
       ['Oct 13', 'Paid · Priya Nair', '$450.00', undefined, undefined, undefined],
     ])
     assert.deepEqual([transactions.footer_action?.label, transactions.footer_action?.lines, transactions.footer_action?.action?.kind], ['Export CSV', ['$5,750.00 USD'], 'download'])
-    // A search keeps a guest's own lines, card and recorded, and the total at the foot is theirs.
-    for (const [q, lines, total] of [['grace', 3, '$5,300.00 USD'], ['priya', 1, '$450.00 USD']] as const) {
+    // A search keeps a guest's own lines, card and recorded, whatever the accents typed, and the total at the foot is theirs. A guest whose stay another person paid for is found by either name.
+    await db.prepare("UPDATE payments SET buyer_user_id = ? WHERE id = 'family-paid'").bind(CLEANER).run()
+    for (const [q, lines, total] of [['elise dang', 3, '$5,300.00 USD'], ['ĐẶNG', 3, '$5,300.00 USD'], ['priya', 1, '$450.00 USD'], [family.id.slice(0, 8).toUpperCase(), 1, '$450.00 USD']] as const) {
       const found = await screen(earningsScreenEndpoint(ORG, 'transactions', { ...paidToday, q }))
-      assert.deepEqual([found.rows.filter(row => row.group === 'transactions').length, found.footer_action?.lines], [lines, [total]])
+      assert.deepEqual([found.rows.filter(row => row.group === 'transactions').length, found.footer_action?.lines], [lines, [total]], q)
     }
     // The landing draws the chosen month alone, a bar for each of its sources, and opens Performance; it lists no payments.
     const landing = await screen(earningsScreenEndpoint(ORG, 'index', paidOn))
@@ -2543,6 +2544,13 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.equal(await approvalFor('refund'), month(second, third))
     // Cancelling gives back every month, so it names the lease: the day it began and no checkout.
     assert.equal(await approvalFor('cancel_booking'), `Villa · ${formatCalendarRange(first, first, 'en')}`)
+    // A refund on its way is one line, and its money has left the total; one asked for whole is what the others leave.
+    const onItsWay = [['part-back', 10_000, 'pending', ['-$100.00'], '$336.65'], ['rest-back', null, 'queued', ['-$100.00', '-$350.00'], '-$13.35']] as const
+    for (const [id, amount, status, refunds, total] of onItsWay) {
+      await db.prepare("INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES (?, 'family-paid', ?, ?, 'business', ?, ?, ?)").bind(id, id, amount, status, NOW, NOW).run()
+      assert.deepEqual(ledger(await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'detail'))),
+        [['Amount paid', '$450.00'], ...refunds.map(value => ['Refund on its way', value]), ['Service fee', '-$13.35'], ['Total (USD)', total]])
+    }
 
     const [created, edited] = await Promise.all([
       hostRequest('POST', '/api/dashboard/bookings', {

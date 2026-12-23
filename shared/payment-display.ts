@@ -50,6 +50,15 @@ export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|
 
 export const paymentReceiptLabel = (locale = 'en') => platformText(locale, 'cms.get_receipt')
 
+/** What each refund that was sent or is on its way gives back, by its id. One asked for whole takes what the others leave; one that failed or was cancelled gives nothing. */
+export function refundsReturned(payment: Pick<PaymentDisplay, 'captured_amount' | 'refunded_amount'>, refunds: PaymentRefundDisplay[]): Map<string, number> {
+  const live = refunds.filter(refund => refund.status !== 'failed' && refund.status !== 'canceled')
+  const sent = live.filter(refund => refund.status === 'succeeded')
+  const sum = (list: PaymentRefundDisplay[]) => list.reduce((total, refund) => total + (refund.amount ?? 0), 0)
+  return new Map(live.map(refund => [refund.id, refund.amount ?? (refund.status === 'succeeded' ? payment.refunded_amount - sum(sent)
+    : payment.captured_amount - payment.refunded_amount - sum(live.filter(other => other.status !== 'succeeded')))]))
+}
+
 export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRefundDisplay[], locale: string, timeZone: string) {
   const money = (amount: number) => paymentMoney(amount, payment.currency, locale)
   const lines: { id: string; label: string; amount: string; detail?: string }[] = [{
@@ -60,16 +69,14 @@ export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRef
   }]
   // Each refund reads once: its state, its amount and the day it was sent, with the host's note. A refund made outside Blawby
   // (in Stripe's dashboard) has no row of its own and reads as Refunded.
-  const sent = refunds.filter(refund => refund.status === 'succeeded')
-  const whole = sent.find(refund => refund.amount === null)
-  const named = sent.reduce((sum, refund) => sum + (refund.amount ?? 0), 0)
-  const outside = whole ? 0 : payment.refunded_amount - named
+  const returned = refundsReturned(payment, refunds)
+  const outside = payment.refunded_amount - refunds.filter(refund => refund.status === 'succeeded').reduce((sum, refund) => sum + returned.get(refund.id)!, 0)
   if (outside > 0) lines.push({ id: 'amount-refunded', label: platformText(locale, 'cms.refunded'), amount: money(outside) })
   for (const refund of refunds) {
     const label = platformText(locale, refund.status === 'succeeded' ? 'cms.refund_sent' : refund.status === 'failed' ? 'cms.refund_failed'
       : refund.status === 'canceled' ? 'cms.refund_cancelled' : 'cms.refund_on_its_way')
-    const amount = refund.amount !== null ? money(refund.amount) : refund === whole ? money(payment.refunded_amount - named)
-      : platformText(locale, 'cms.everything_still_held_for_this_payment')
+    const given = returned.get(refund.id) ?? refund.amount
+    const amount = given !== null ? money(given) : platformText(locale, 'cms.everything_still_held_for_this_payment')
     lines.push({ id: refund.id, label, amount, detail: [formatTimestamp(refund.created_at, locale, timeZone, { dateStyle: 'medium' }), refund.note ? `“${refund.note}”` : null].filter(Boolean).join(' · ') })
   }
   return lines

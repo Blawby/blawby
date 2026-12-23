@@ -821,6 +821,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await search.press('Enter')
     await expect(visibleRow(page, fixture)).toHaveCount(0)
     await expect(visibleRow(page, `${fixture}-stay`)).toBeVisible()
+    await wholePicture(page, info, 'transactions-search')
     await page.getByRole('button', { name: 'Close', exact: true }).filter({ visible: true }).click()
     await expect(visibleRow(page, fixture)).toBeVisible()
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
@@ -832,8 +833,18 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await refund.click()
     await expect(page.getByText(/can be refunded/)).toBeVisible()
     await wholePicture(page, info, 'refund-form')
+    // One refund sent and one on its way: each is a line of its own.
+    sql(`UPDATE payments SET refunded_amount = 50000 WHERE id = '${fixture}-stay'`)
+    sql(`INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES
+      ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}')`)
+    await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
+    for (const label of ['Refund sent', 'Refund on its way']) await expect(page.getByText(label, { exact: true })).toBeVisible()
+    await wholePicture(page, info, 'payment-refunded')
   } finally {
-    try { sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`) } finally { await release() }
+    try {
+      sql(`DELETE FROM payment_refunds WHERE payment_id = '${fixture}-stay'`)
+      sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`)
+    } finally { await release() }
   }
 })
 

@@ -271,7 +271,7 @@ function RecentIssues({ data, open, pageLink, colors }: { data: InsightsOverview
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         <Text style={{ color: colors.text, ...strongText }}>{issue.line}</Text>
-        <Text style={{ color: colors.secondary }}>{[issue.author, '★'.repeat(issue.rating)].filter(Boolean).join(' · ')}</Text>
+        <Text style={{ color: colors.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
         {issue.content ? <Text style={{ color: colors.secondary }}>{issue.content}</Text> : null}
       </View>
     </Pressable>)}

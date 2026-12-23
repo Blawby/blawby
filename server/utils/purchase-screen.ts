@@ -17,7 +17,7 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentMoney, paymentRows, paymentStateLabel, refundsReturned } from '~/shared/payment-display'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
@@ -179,10 +179,10 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       : booked.period_start ? [line('period', paidDays(booked, locale)!, payment.amount)] : []
     const tax = payment.captured_amount - payment.amount - payment.surcharge_amount
     const made = payment.captured_amount && priced.length ? [...priced, ...(tax > 0 ? [line('tax', tx('payment.tax'), tax)] : []), ...(payment.surcharge_amount ? [line('surcharge', tx('payment.surcharge'), payment.surcharge_amount)] : [])] : []
-    const refunds = rest.filter(row => row.value).map(row => {
-      const refund = entry.refunds.find(refund => row.id === `${payment.id}-${refund.id}`)
-      return refund && (refund.amount === null && refund.status !== 'succeeded' || refund.status === 'failed' || refund.status === 'canceled') ? row : { ...row, value: `-${row.value}` }
-    })
+    // A refund on its way has left the total already, as one sent has; one that failed or was cancelled takes nothing from it.
+    const returned = refundsReturned(payment, entry.refunds)
+    const held = payment.captured_amount - payment.refunded_amount - entry.refunds.filter(refund => refund.status !== 'succeeded').reduce((sum, refund) => sum + (returned.get(refund.id) ?? 0), 0)
+    const refunds = rest.filter(row => row.value).map(row => entry.refunds.some(refund => row.id === `${payment.id}-${refund.id}` && !returned.has(refund.id)) ? row : { ...row, value: `-${row.value}` })
     const balance = booked.capture_balance_json ? JSON.parse(booked.capture_balance_json) as CaptureBalance : null
     const fees = [...balance ? [{ id: 'deducted', label: t('service_fee'), amount: -balance.deducted_fee_amount, currency: balance.currency }] : [],
       ...(JSON.parse(booked.billed_costs_json) as PaymentFeeCredit[]).map(cost => ({ id: `billed-${cost.currency}`, label: t('processing_fees_billed_separately'), amount: -cost.amount, currency: cost.currency })),
@@ -194,8 +194,8 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     // The amount alone is already said: by the title of a booking's payment, or by its own line on any other purchase.
     const lines = [...(made.length ? made : booking && !changes.length ? [] : [amountPaid!]), ...changes]
     rows.push(...lines, ...(payment.captured_amount && (booking || lines.length > 1) ? [line('total', `${t('total')} (${payment.currency})`,
-      payment.captured_amount - payment.refunded_amount + fees.filter(fee => fee.currency === payment.currency).reduce((sum, fee) => sum + fee.amount, 0))] : []), ...other, ...rest.filter(row => !row.value))
-    if (payment.captured_amount > payment.refunded_amount) add({ id: `${payment.id}-refund`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: payment.id }) })
+      held + fees.filter(fee => fee.currency === payment.currency).reduce((sum, fee) => sum + fee.amount, 0))] : []), ...other, ...rest.filter(row => !row.value))
+    if (held > 0) add({ id: `${payment.id}-refund`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: payment.id }) })
   }
 
   for (const dispute of disputes) add({ id: `dispute-${dispute.id}`, group: 'disputes', label: formatMinorAmount(dispute.amount, dispute.currency.toUpperCase() as never, locale),

@@ -15,6 +15,7 @@ import type { ProductKind } from '~/shared/product-details'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
+import { searchFieldsMatchSql } from '~/server/domain/search'
 import { authorizePayments, ONGOING_RENT_SQL, PAYER_NAME_SQL, PAYMENT_GUEST_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
 
 /**
@@ -412,19 +413,24 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const olderStart = shiftInstant(input.from, -14), olderEnd = shiftInstant(fromLatest, 12)
   const newerStart = shiftInstant(addLocalDays(throughEarliest, 1), -14), newerEnd = shiftInstant(addLocalDays(input.through, 1), 12)
   const location = input.location_id ?? null, type = input.earnings_type ?? null
-  const q = input.q?.trim()
-  const found = (name: string, booking: string) => q ? ` AND (instr(lower(${name}), lower(?)) > 0 OR lower(substr(${booking}, 1, 8)) = lower(?))` : ''
-  const words = q ? [q, q] : []
+  const search = (fields: string[]) => {
+    const match = searchFieldsMatchSql(input.q ?? '', fields)
+    return { sql: match ? ` AND ${match.sql}` : '', params: match?.params ?? [] }
+  }
+  // Both names a payment is known by: the payer's its line shows, and the guest's its page and its booking show. The code is the one those show too.
+  const code = (booking: string) => `(SELECT COALESCE(cb.channel_booking_id, substr(cb.id, 1, 8)) FROM bookings cb WHERE cb.id = ${booking})`
+  const card = search([PAYER_NAME_SQL, PAYMENT_GUEST_SQL('name'), `CASE WHEN p.subject_type = 'booking' THEN ${code('p.subject_id')} END`])
+  const receipts = search(["(SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking')", code('b.id')])
   // A payment that charged nothing is not a transaction when it is an order's or never became a booking or order; a booking's is listed in any state.
   const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json
       FROM payments p WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
-        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))${found(PAYER_NAME_SQL, 'p.subject_id')}${input.blawby_only ? '' : `
+        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))${card.sql}${input.blawby_only ? '' : `
     UNION ALL
     SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL, NULL, NULL
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
       WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on <= ?
-        AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))${found(`(SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking')`, 'b.id')}`}`,
-  params: [...orgParams, olderStart, newerEnd, location, location, type, type, ...words, ...input.blawby_only ? [] : [...orgParams, input.from, input.through, location, location, type, type, ...words]] }
+        AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))${receipts.sql}`}`,
+  params: [...orgParams, olderStart, newerEnd, location, location, type, type, ...card.params, ...input.blawby_only ? [] : [...orgParams, input.from, input.through, location, location, type, type, ...receipts.params]] }
   const order = 'ORDER BY sort_at DESC, id DESC'
   // The newer band, whole, on the first page; the rest a page at a time below it (and below the cursor), with one more to say whether a page follows.
   const newer: BatchQuery | null = after || input.all ? null : { query: `SELECT * FROM (${entries.query}) WHERE sort_at >= ? ${order}`, params: [...entries.params!, newerStart] }

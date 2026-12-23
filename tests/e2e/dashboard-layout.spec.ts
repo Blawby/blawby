@@ -12,7 +12,7 @@ import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../sha
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
-import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
+import { addLocalDays, calendarDayOffset, lastYearBoundary } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
@@ -1819,9 +1819,8 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
 
   const legend = page.getByTestId('insights-period-legend').locator('> *')
   const year = (date: string) => formatCalendarDate(date, 'en', { month: 'short', day: 'numeric', year: 'numeric' })
-  const lastYear = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`
   await expect(legend.first()).toHaveText(`${year(today)} – ${year(addLocalDays(today, 2))}`)
-  await expect(legend.last()).toHaveText(new RegExp(`^${year(lastYear)} – `))
+  await expect(legend.last()).toHaveText(new RegExp(`^${year(lastYearBoundary(today))} – `))
 
   const plot = page.getByTestId('insights-chart').locator('svg:has(polyline)')
   await plot.waitFor({ state: 'visible' })

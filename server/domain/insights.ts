@@ -10,6 +10,7 @@ import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, supportsInsightsListingFilters, type InsightsComparison, type InsightsListingFilter, type InsightsOverview } from '~/shared/insights-contract'
 import { isStayAmenity, stayAmenities } from '~/shared/stay-listing'
+import { lastYear, lastYearBoundary } from '~/shared/calendar-date'
 import { localDateBounds, parseAnalyticsRange } from '~/server/utils/analytics-calendar'
 import { assignedGuestThreadScope, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { loadInstagramInsights } from '~/server/utils/instagram-insights'
@@ -276,8 +277,6 @@ function formatter(format: Format, currency: string | null, locale: string): (va
   if (format === 'seconds') return value => `${Math.floor(value / 60)}:${String(Math.round(value % 60)).padStart(2, '0')}`
   return value => count(value, locale)
 }
-const lastYear = (date: string) => `${Number(date.slice(0, 4)) - 1}${date.slice(4)}`
-const lastYearBoundary = (date: string) => date.endsWith('-02-29') ? `${lastYear(date).slice(0, 7)}-28` : lastYear(date)
 function comparisonRange(range: PageContext['range'], compare: InsightsComparison): PageContext['range'] {
   if (compare === 'none') return { ...range, previousStartDate: range.startDate, previousEndDate: range.endDate }
   return compare === 'last_year'

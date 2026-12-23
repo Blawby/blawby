@@ -116,12 +116,12 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   }
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
-  /** Scrolls one of the page's own views to the middle of the screen. */
+  /** Scrolls one of the page's own views to the middle of the screen, or to its top when it is taller than the screen. */
   const reveal = useCallback((target: React.ComponentRef<typeof View>) => {
     const into = scrolled.current, scroll = scroller.current
     if (!into || !scroll) return
     scroll.measureInWindow((_x, _top, _width, space) => target.measureLayout(into, (_left, y, _w, height) =>
-      scroll.scrollTo({ y: Math.max(0, y - (space - height) / 2), animated: false })))
+      scroll.scrollTo({ y: Math.max(0, y - (space - Math.min(height, space)) / 2), animated: false })))
   }, [])
   if (!slug) throw new Error('Insights needs the organization in its document path')
   if (error && !shown) return <CatalogReadPlaceholder unread={error} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />

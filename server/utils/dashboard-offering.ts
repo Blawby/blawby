@@ -106,7 +106,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const name = t(stay ? 'listing_title' : 'name')
     const airbnbMapped = stay && stock.mapped === 1
     const field_documents: Record<string, CatalogScreenDocument> = {
-      name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: airbnbMapped ? { counter_limit: 50, counter: t('value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' }) } : {} }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
+      name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: { counted: true, ...airbnbMapped ? { counter_limit: 50 } : {} } }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
     }
     const definitions = productDetailFields(product.kind, locale).filter(definition => !['pricing_note'].includes(definition.key) && !isStayFocusedDetail(definition.key))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''
@@ -177,7 +177,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       return { locations, collections, offering: null, field_documents, assigned_member_name: assigned, pricing: null, kind_options: [] }
     }
     field_documents.description = form(description, [
-      { key: 'description', label: description, kind: 'textarea', value: product.description, optional: true, trim: true, max_length: PRODUCT_LIMITS.description, text_editor: {} },
+      { key: 'description', label: description, kind: 'textarea', value: product.description, optional: true, trim: true, max_length: PRODUCT_LIMITS.description, text_editor: { counted: true } },
     ])
     field_documents['order-url'] = form(orderUrlLabel, [
       { key: 'order_url', label: t('website_address'), kind: 'url', value: product.order_url ?? '', optional: true, trim: true,

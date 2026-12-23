@@ -21,7 +21,7 @@ import { NOT_HANDLED, optionalString, requiredString, resolveUserUploadedMediaFi
 */
 
 const text = { type: 'string' }, nullableText = { type: ['string', 'null'] }
-const conversationId = { type: 'string', minLength: 1, description: 'A conversation_id from list_conversations, start_conversation or a booking read.' }
+const conversationId = { type: 'string', minLength: 1, description: 'From list_conversations or a booking.' }
 const participant = { type: 'object', properties: { id: text, member_id: text, name: text, image: nullableText }, required: ['id', 'member_id', 'name', 'image'] }
 const listRow = { type: 'object', properties: {
   conversation_id: text,
@@ -55,50 +55,44 @@ const messagePage = { type: 'object', properties: {
   capabilities,
 }, required: ['conversation', 'entries', 'page', 'viewer_role', 'capabilities'] }
 const earlierPage = { type: 'object', properties: { conversation_id: text, entries: messageEntries, page: messageWindow }, required: ['conversation_id', 'entries', 'page'] }
-const readState = { type: 'object', properties: { conversation_id: text, unread: { type: 'boolean' }, last_read_message_id: nullableText }, required: ['conversation_id', 'unread', 'last_read_message_id'], additionalProperties: false }
+const CONVERSATION_STATES = ['read', 'unread', 'archived', 'restored', 'muted', 'unmuted']
 
 export const CONVERSATION_TOOLS: McpToolDefinition[] = [
-  organizationTool({ name: 'list_conversations', domain: 'conversations', minimumRole: 'member', description: 'Read Messages: every conversation you can see, newest first — guests (contacts and bookings: classes, consultations, tables and stays, and each class or experience date’s own conversation with everyone booked into it), Airbnb Support, your team conversations and those of jobs (cleans and repairs) — with unread counts per kind as the filter menu shows them. Filter by kind, current/past/blocked, unread, type and words. Follow page_info. Read one with get_conversation.',
+  organizationTool({ name: 'list_conversations', domain: 'conversations', minimumRole: 'member', description: 'List your conversations, newest first: guests, support, team and jobs. Read one with get_conversation.',
     inputSchema: {
-      kind: { type: 'string', enum: [...INBOX_FILTERS], description: 'jobs: team conversations a clean or repair was posted in; team: every other team conversation.' }, mailbox: { type: 'string', enum: ['current', 'past', 'blocked'] },
-      unread: { type: 'boolean', description: 'Only conversations with a message from someone else you have not read.' },
+      kind: { type: 'string', enum: [...INBOX_FILTERS], description: 'jobs: team conversations a clean or repair was posted in; team: the rest.' }, mailbox: { type: 'string', enum: ['current', 'past', 'blocked'] },
+      unread: { type: 'boolean' },
       type: { type: 'string', enum: ['contact', 'booking', 'stay'], description: 'Guest conversations of this kind only.' },
-      q: { type: 'string', minLength: 1, maxLength: 200, description: 'Find conversations in Current and Past: every word must appear, ignoring case and accents, in the guest’s name or email, the home or the messages.' },
+      q: { type: 'string', minLength: 1, maxLength: 200, description: 'Every word must match the guest, home or messages.' },
       location_id: { type: 'string', minLength: 1 }, ...paginationInputSchema,
     },
     outputSchema: { type: 'object', properties: { conversations: { type: 'array', items: listRow }, has_unread: { type: 'boolean', description: 'Your Current mailbox holds an unread conversation, whatever this page\'s filters.' }, page_info: pageInfoObject }, required: ['conversations', 'has_unread', 'page_info'] },
   }),
-  organizationTool({ name: 'get_conversation', domain: 'conversations', minimumRole: 'member', description: 'Read the latest page of a conversation you participate in. Entries are in sequence order. Pass page.before to read older messages. Reading does not acknowledge messages.',
+  organizationTool({ name: 'get_conversation', domain: 'conversations', minimumRole: 'member', description: 'Read a conversation’s latest messages; pass page.before for older ones. It isn’t marked read.',
     inputSchema: { conversation_id: conversationId, before: { type: 'integer', minimum: 1 } }, required: ['conversation_id'],
     outputSchema: { type: 'object', anyOf: [messagePage, earlierPage] },
   }),
-  organizationTool({ name: 'send_message', domain: 'conversations', minimumRole: 'member', description: 'Send text and/or one photo in a conversation, as you. Check conversation.composer.channel from get_conversation. Airbnb replies accept text or one photo, sent separately. Email replies accept text, a photo or both. A guest with neither email nor account is refused with GUEST_UNREACHABLE. In a session conversation (conversation.session) it reaches everyone booked into that date, in their inbox and by email; SESSION_EMAIL_FAILED names whose email did not go, and the same idempotency_key retries only those. Team replies reach participants according to their notification choices. Reuse the same idempotency_key for an identical retry. A failed Airbnb attempt may retry only when retry_with_same_idempotency_key is true; a realtime failure may report committed:true and must retry that same request. A saved message does not prove delivery.',
-    inputSchema: { conversation_id: conversationId, message: { ...text, minLength: 1, maxLength: 5000, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' }, file: { ...fileInput, description: 'Optional photo, as a file object.' }, idempotency_key: { ...text, minLength: 8, maxLength: 128, pattern: '^[a-zA-Z0-9_-]{8,128}$' }, anyOf: [{ required: ['message'] }, { required: ['file'] }] }, required: ['conversation_id', 'idempotency_key'], fileParams: ['file'],
+  organizationTool({ name: 'send_message', domain: 'conversations', minimumRole: 'member', description: 'Send text or a photo in a conversation, as you. Airbnb takes text and photos in separate messages. In a class or experience date’s conversation it reaches everyone booked. After a failure, retry with the same idempotency_key only.',
+    inputSchema: { conversation_id: conversationId, message: { ...text, minLength: 1, maxLength: 5000, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' }, file: { ...fileInput, description: 'A photo.' }, idempotency_key: { ...text, minLength: 8, maxLength: 128, pattern: '^[a-zA-Z0-9_-]{8,128}$' }, anyOf: [{ required: ['message'] }, { required: ['file'] }] }, required: ['conversation_id', 'idempotency_key'], fileParams: ['file'],
     outputSchema: { type: 'object', properties: { conversation_id: text, message: { type: 'object', properties: { id: text, sequence: { type: 'integer', minimum: 1 } }, required: ['id', 'sequence'] } }, required: ['conversation_id', 'message'] },
   }),
-  organizationTool({ name: 'mark_conversation_read', domain: 'conversations', minimumRole: 'member', description: 'Mark a conversation read for you, through its newest message or through message_id (the newest one you were shown). Needs a message from someone else (409 NOTHING_TO_MARK). Changes only your own read position; sends nothing and changes nobody else’s unread state.',
-    inputSchema: { conversation_id: conversationId, message_id: { ...text, minLength: 1 } }, required: ['conversation_id'], outputSchema: readState,
+  organizationTool({ name: 'set_conversation_state', domain: 'conversations', minimumRole: 'member', description: 'Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent, no booking changes and everyone else’s Messages stay the same. Archived moves it to Past until someone else writes. Muted stops your email, WhatsApp and push alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).',
+    inputSchema: { conversation_id: conversationId, state: { type: 'string', enum: CONVERSATION_STATES },
+      message_id: { ...text, minLength: 1, description: 'With read: the newest message you saw.' },
+      allOf: [{ if: { required: ['message_id'] }, then: { properties: { state: { const: 'read' } } } }] },
+    required: ['conversation_id', 'state'],
+    outputSchema: { type: 'object', properties: { conversation_id: text, unread: { type: 'boolean' }, last_read_message_id: nullableText, archived: { type: 'boolean' },
+      muted_at: { ...nullableText, description: 'When you muted it; null when it is not muted.' } }, required: ['conversation_id'], additionalProperties: false },
   }),
-  organizationTool({ name: 'mark_conversation_unread', domain: 'conversations', minimumRole: 'member', description: 'Mark a conversation unread for you: its newest message from someone else is unread again. Needs a message from someone else (409 NOTHING_TO_MARK). Changes only your own read position.',
-    inputSchema: { conversation_id: conversationId }, required: ['conversation_id'], outputSchema: readState,
-  }),
-  organizationTool({ name: 'set_conversation_archived', domain: 'conversations', minimumRole: 'member', description: 'Archive a conversation for yourself (it moves to Past until someone else writes in it) or restore it. It cancels no booking, sends nothing and leaves everyone else’s Messages unchanged. A conversation quiet for 30 days stays in Past; a blocked one is in Blocked.',
-    inputSchema: { conversation_id: conversationId, archived: { type: 'boolean' } }, required: ['conversation_id', 'archived'],
-    outputSchema: { type: 'object', properties: { conversation_id: text, archived: { type: 'boolean' } }, required: ['conversation_id', 'archived'], additionalProperties: false },
-  }),
-  organizationTool({ name: 'set_conversation_seat', domain: 'conversations', minimumRole: 'member', description: 'Mute a conversation for yourself. muted_at true: you get no email, WhatsApp or push alert for its new messages until you unmute it; it stays in Messages and unread still shows. false unmutes it. The answer gives the time it was muted; muting again keeps that time. Nobody else’s Messages or alerts change, and nothing is sent.',
-    inputSchema: { conversation_id: conversationId, muted_at: { type: 'boolean' } }, required: ['conversation_id', 'muted_at'],
-    outputSchema: { type: 'object', properties: { conversation_id: text, muted_at: nullableText }, required: ['conversation_id', 'muted_at'], additionalProperties: false },
-  }),
-  organizationTool({ name: 'list_conversation_recipients', domain: 'conversations', minimumRole: 'member', description: 'Read the current organization members you can start a team conversation with. Select actual user IDs from these results; current_user_id identifies you. It does not include guests.',
+  organizationTool({ name: 'list_conversation_recipients', domain: 'conversations', minimumRole: 'member', description: 'List the teammates you can start a conversation with.',
     outputSchema: { type: 'object', properties: { current_user_id: text, members: { type: 'array', items: { ...participant, properties: { ...participant.properties, email: text, role: text }, required: [...participant.required, 'email', 'role'] } } }, required: ['current_user_id', 'members'] },
   }),
-  organizationTool({ name: 'start_conversation', domain: 'conversations', minimumRole: 'member', description: 'Start a team conversation with explicitly selected workspace members. Direct and booking/location conversations reuse the same participants and context. A manual conversation with at least three people is a distinct group, can have a name, and requires a stable idempotency_key; reuse that key only for an identical retry. Maximum 50 people including you. This sends no message and invites nobody. Choose actual users from list_conversation_recipients. Guests are never added; a guest conversation starts when the guest writes or books.',
-    inputSchema: { member_user_ids: { type: 'array', minItems: 1, maxItems: 49, uniqueItems: true, items: { ...text, minLength: 1 } }, name: { ...text, minLength: 1, maxLength: 100, description: 'Optional name for a manually created group of at least three people; unavailable for direct or booking/location conversations.' }, idempotency_key: { ...text, minLength: 1, maxLength: 200, description: 'Required for a manually created group. Keep the same key for an identical retry.' }, booking_id: { ...text, minLength: 1, description: 'Optional booking ID you may read, a stay’s included.' }, location_id: { ...text, minLength: 1, description: 'Optional explicit location context you may read.' } }, required: ['member_user_ids'],
+  organizationTool({ name: 'start_conversation', domain: 'conversations', minimumRole: 'member', description: 'Start a team conversation with teammates from list_conversation_recipients. It sends nothing. Three or more people make a group, which can have a name. Guests can’t be added.',
+    inputSchema: { member_user_ids: { type: 'array', minItems: 1, maxItems: 49, uniqueItems: true, items: { ...text, minLength: 1 } }, name: { ...text, minLength: 1, maxLength: 100, description: 'Groups of three or more only.' }, idempotency_key: { ...text, minLength: 1, maxLength: 200, description: 'Required for a group; reuse only to retry.' }, booking_id: { ...text, minLength: 1 }, location_id: { ...text, minLength: 1 } }, required: ['member_user_ids'],
     outputSchema: { type: 'object', properties: { conversation_id: text, created: { type: 'boolean' } }, required: ['conversation_id', 'created'] },
   }),
-  organizationTool({ name: 'update_conversation_group', domain: 'conversations', minimumRole: 'member', description: 'Rename, add people to, remove someone from, or leave a manually created team group. The creator and participating workspace owners/admins can manage it; any participant can leave. Read capabilities.can_manage_participants and capabilities.can_leave from get_conversation. Direct chats, guest conversations and booking/location conversations are protected. No action deletes the conversation or its messages. New members can read its history; removed members lose access. Use a stable idempotency_key and retry exactly the same action if committed:true is returned.',
-    inputSchema: { conversation_id: conversationId, action: { type: 'string', enum: ['rename', 'add', 'remove', 'leave'] }, idempotency_key: { ...text, minLength: 1, maxLength: 200 }, name: { type: ['string', 'null'], minLength: 1, maxLength: 100, description: 'Rename only: a name, or null to clear it.' }, member_user_ids: { type: 'array', minItems: 1, maxItems: 49, uniqueItems: true, items: { ...text, minLength: 1 }, description: 'Add only: current workspace users to add.' }, user_id: { ...text, minLength: 1, description: 'Remove only: the participant to remove. Use leave to remove yourself.' }, oneOf: [
+  organizationTool({ name: 'update_conversation_group', domain: 'conversations', minimumRole: 'member', description: 'Rename a team group, add or remove people, or leave it. Creators, owners and admins manage it. New people see its history.',
+    inputSchema: { conversation_id: conversationId, action: { type: 'string', enum: ['rename', 'add', 'remove', 'leave'] }, idempotency_key: { ...text, minLength: 1, maxLength: 200 }, name: { type: ['string', 'null'], minLength: 1, maxLength: 100, description: 'Rename only: a name, or null to clear it.' }, member_user_ids: { type: 'array', minItems: 1, maxItems: 49, uniqueItems: true, items: { ...text, minLength: 1 }, description: 'Add only: current workspace users to add.' }, user_id: { ...text, minLength: 1, description: 'With remove; use leave for yourself.' }, oneOf: [
       { properties: { action: { const: 'rename' } }, required: ['name'] },
       { properties: { action: { const: 'add' } }, required: ['member_user_ids'] },
       { properties: { action: { const: 'remove' } }, required: ['user_id'] },
@@ -138,26 +132,31 @@ export async function handleConversationTools(ctx: McpExecutorContext): Promise<
   }
   const conversation = await assertConversationAccess(db, principal, conversationId)
   switch (toolName) {
-    case 'mark_conversation_read':
-    case 'mark_conversation_unread': {
-      const guard = await conversationAccessSql('c', principal)
-      const position = toolName === 'mark_conversation_read'
-        ? await markConversationRead(db, { organizationId, conversationId: conversation.id, userId, guard, throughMessageId: optionalString(args, 'message_id') })
-        : await markConversationUnread(db, { organizationId, conversationId: conversation.id, userId, guard })
+    case 'set_conversation_state': {
+      const scope = { organizationId, conversationId: conversation.id, userId }
+      let saved: Record<string, unknown>
+      switch (args.state) {
+        case 'read':
+        case 'unread': {
+          const guard = await conversationAccessSql('c', principal)
+          const position = args.state === 'read'
+            ? await markConversationRead(db, { ...scope, guard, throughMessageId: optionalString(args, 'message_id') })
+            : await markConversationUnread(db, { ...scope, guard })
+          saved = { unread: !position.read, last_read_message_id: position.last_read_message_id }
+          break
+        }
+        case 'archived':
+        case 'restored':
+          saved = { archived: (await archiveConversation(db, { ...scope, guard: await conversationAccessSql('c', principal), archived: args.state === 'archived' })).archived }
+          break
+        case 'muted':
+        case 'unmuted':
+          saved = await setConversationSeat(db, { ...scope, muted_at: args.state === 'muted' })
+          break
+        default: throw new HTTPError({ statusCode: 400, message: `state must be one of ${CONVERSATION_STATES.join(', ')}`, data: { code: 'VALIDATION_ERROR', field: 'state' } })
+      }
       await publishConversationAck(env, { organizationId, conversationId: conversation.id, targetUserId: userId })
-      return { conversation_id: conversation.id, unread: !position.read, last_read_message_id: position.last_read_message_id }
-    }
-    case 'set_conversation_archived': {
-      if (typeof args.archived !== 'boolean') throw new HTTPError({ statusCode: 400, message: 'archived must be true or false', data: { code: 'VALIDATION_ERROR', field: 'archived' } })
-      const result = await archiveConversation(db, { organizationId, conversationId: conversation.id, userId, guard: await conversationAccessSql('c', principal), archived: args.archived })
-      await publishConversationAck(env, { organizationId, conversationId: conversation.id, targetUserId: userId })
-      return { conversation_id: conversation.id, archived: result.archived }
-    }
-    case 'set_conversation_seat': {
-      if (typeof args.muted_at !== 'boolean') throw new HTTPError({ statusCode: 400, message: 'muted_at must be true or false', data: { code: 'VALIDATION_ERROR', field: 'muted_at' } })
-      const seat = await setConversationSeat(db, { organizationId, conversationId: conversation.id, userId, muted_at: args.muted_at })
-      await publishConversationAck(env, { organizationId, conversationId: conversation.id, targetUserId: userId })
-      return { conversation_id: conversation.id, ...seat }
+      return { conversation_id: conversation.id, ...saved }
     }
     case 'update_conversation_group': {
       return await operateTeamGroup(env, db, principal, conversation.id, { ...args, action: args.action, idempotency_key: args.idempotency_key })

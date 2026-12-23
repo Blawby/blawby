@@ -96,10 +96,10 @@ export function renderMcpPrompt(name: string, args: Record<string, string>): { d
         description: "Build out Products from a description",
         text: [
           `Update the catalog from: ${itemsDescription}`,
-          'Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs.',
+          'Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs.',
           'For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order.',
-          'For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries.',
-          'Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion.',
+          'For other products, use create_product for new entries or update_product for partial edits.',
+          'Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion.',
         ].join(' '),
       };
     }
@@ -133,11 +133,11 @@ export function renderMcpPrompt(name: string, args: Record<string, string>): { d
       return {
         description: "Summarize guest, team and job conversations, pending bookings, and unreplied reviews",
         text: [
-          'Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, Airbnb Support, team conversations and jobs — cleans and repairs, under kind jobs and not team — with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts.',
-          'Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; mark_conversation_read and mark_conversation_unread change only the caller’s read position.',
+          'Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, support, team conversations and jobs — cleans and repairs, under kind jobs and not team — with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts.',
+          'Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; set_conversation_state changes it for the caller only.',
           'Summarize unanswered messages and pending bookings. Use send_message with a stable idempotency_key only for the message or photo the user requests, then read it back. Use get_product_booking before confirm_product_booking, reject_product_booking, cancel_product_booking or request_product_booking_change for table reservations, classes, consultations and stays.',
           'A proposal emails the guest and keeps the existing allocation until accepted. Consultations always require client acceptance. An allowed move with apply: true changes the allocation immediately; use the returned change_status and read back the booking before reporting the outcome. Financial actions requiring the dashboard remain incomplete; report the returned handoff.',
-          'Use list_locations and list_location_reviews to read reviews separately; provider reviews and imported Google Q&A remain managed in Google.',
+          'Use list_locations and list_reviews with location_id to read reviews separately; provider reviews and imported Google Q&A remain managed in Google.',
           'Report failed deliveries and actions awaiting guest acceptance accurately.',
         ].join(' '),
       };

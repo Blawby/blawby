@@ -15,7 +15,7 @@ import { listOrganizationReviews, setReviewStatus } from '../../server/utils/org
 import validateRoute from '../../server/api/public/review-requests/validate.get.ts'
 import submitRoute from '../../server/api/public/review-requests/submit.post.ts'
 import googleClickRoute from '../../server/api/public/review-requests/google-click.post.ts'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -121,7 +121,8 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
       await nameConversationBooking(db, T[id]!, `${id}-record`)
     }
 
-    await reservation('dinner', 'g-dinner', 'room', at(-25 * HOUR))
+    // Dinner two evenings ago, 7 to 9 PM at the restaurant: one date, whatever the hour this runs at.
+    await reservation('dinner', 'g-dinner', 'room', localDateTimeToInstant(addLocalDays(localDateAt(new Date(), 'Asia/Bangkok'), -2), '21:00', 'Asia/Bangkok').toISOString())
     await reservation('early', 'g-early', 'room', at(-2 * HOUR))
     await reservation('cancelled', 'g-cancelled', 'room', at(-25 * HOUR), 'cancelled')
     await reservation('old', 'g-old', 'patio', at(-40 * 24 * HOUR))
@@ -309,12 +310,8 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     assert.deepEqual(owner.map(review => review.id).sort(), [consultationReviewId, dinnerReviewId].sort())
     assert.equal(owner.filter(review => review.private_feedback !== null).length, 2)
     assert.equal(owner.find(review => review.id === dinnerReviewId)?.categories, 'Atmosphere 3 · Food 5')
-    // The seating ended 25 hours ago, so by the hour the test runs it can pass midnight in Bangkok, and then names both days.
-    const dined = (await db.prepare("SELECT starts_at, ends_at FROM bookings WHERE id = 'dinner-record'").first<{ starts_at: string; ends_at: string }>())!
-    const [from, to] = [dined.starts_at, dined.ends_at].map(instant => localDateAt(new Date(instant), organization.timezone)) as [string, string]
-    const line = owner.find(review => review.id === dinnerReviewId)?.line
-    if (from === to) assert.equal(line, `${formatCalendarDate(from, 'en')} • room tables`)
-    else assert.equal(line, `${formatCalendarRange(from, to, 'en', '')} • room tables`)
+    const dined = await db.prepare("SELECT starts_at FROM bookings WHERE id = 'dinner-record'").first<string>('starts_at')
+    assert.equal(owner.find(review => review.id === dinnerReviewId)?.line, `${formatCalendarDate(localDateAt(new Date(dined!), organization.timezone), 'en')} • room tables`)
     const host = await feedbackFor('host', false)
     assert.deepEqual(host.map(review => [review.id, review.private_feedback]), [[dinnerReviewId, 'The patio heater was broken.']])
     assert.deepEqual(await feedbackFor('other', false), [])

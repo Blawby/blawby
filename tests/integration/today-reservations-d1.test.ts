@@ -531,7 +531,8 @@ test('All Homes opens on the business’s today and marks each home’s civil da
       const { all_homes, all_homes_window: opening } = await read(month, zone)
       assert.deepEqual([all_homes.today, all_homes.viewport.anchor], [today, anchor])
       assert.equal(opening.from, anchor === today ? addLocalDays(today, -1) : anchor)
-      assert.deepEqual(opening.homes.map(row => [row.nights[0]?.date, addLocalDays(row.nights.at(-1)!.date, 1)]), opening.homes.map(() => [opening.from, opening.to]))
+      assert.deepEqual(opening.homes.map(row => [row.home.timezone, row.nights[0]?.date, addLocalDays(row.nights.at(-1)!.date, 1)]),
+        ['Asia/Bangkok', 'America/Los_Angeles'].map(site => [site, opening.from, opening.to]))
     }
     clock.setTime(Date.parse('2026-12-15T19:35:00Z'))
     await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()

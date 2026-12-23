@@ -118,7 +118,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   }
   if (!slug) throw new Error('Insights needs the organization in its document path')
   if (error && !shown) return <CatalogReadPlaceholder unread={error} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />
-  return <ScrollView refreshControl={pullControl(pulled, () => { setPulled(true); retry() }, colors.secondary)} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
+  return <ScrollView refreshControl={pullControl(pulled, () => { setPulled(true); retry(); setNumbersAttempt(count => count + 1) }, colors.secondary)} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
     {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days}

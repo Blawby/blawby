@@ -242,7 +242,9 @@ export const platform: Platform = {
     let was: boolean | undefined
     const network = Network.addNetworkStateListener(state => { const now = reachable(state); if (now && was === false) fn(); was = now })
     const unlist = live.subscribeRefresh(fn)
-    return () => { subscription.remove(); network.remove(); unlist() }
+    // What happened while the connection was down was never announced.
+    const stop = realtime.subscribe(signal => { if (signal.kind === 'reconnect' && signal.epoch > 0) fn() })
+    return () => { subscription.remove(); network.remove(); unlist(); stop() }
   },
   subscribeConversation: live.subscribeConversation,
   async printItinerary(itinerary) {

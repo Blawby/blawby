@@ -102,7 +102,7 @@ tag in `Blawby/blawby-ios-app` (tag each build uploaded to Apple) and its
    be identified by this mechanism: retain the API contracts they use until
    those builds are no longer supported.
 
-   The Expo app sends both headers on every request, on iPhone and Android, and
+   The Expo app sends both headers on its API requests, on iPhone and Android, and
    opens its App Store listing from the update screen. Answers kept in an
    earlier shape for the Swift builds go only to versions below 2.0.0.
 

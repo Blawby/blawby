@@ -1,6 +1,4 @@
 import { useEffect } from 'react'
-import type { Href } from 'expo-router'
-import { router } from 'expo-router/build/imperative-api'
 import { uuid } from 'expo'
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../shared/dashboard-invalidations'
 import { CONVERSATION_LEVEL_ID } from '../../../shared/dashboard-route'
@@ -297,7 +295,7 @@ export function createLive(realtime: Realtime) {
       })
     },
     /** Keeps the connection in the workspace on screen. An inbox reads again when a conversation of its mailbox changes; the conversation the reader has just left closes for its list. */
-    useConnection({ pathname, url, levels, organizationId: business, userId, sessionId, covered }: ShellState) {
+    useConnection({ pathname, url, levels, organizationId: business, userId, sessionId, covered, dismiss }: ShellState) {
       useEffect(() => { if (!covered) realtime.scope(socketPath(pathname, userId, sessionId === undefined), userId) }, [pathname, userId, sessionId, covered])
       useEffect(() => covered ? undefined : realtime.subscribe((signal) => {
         if (signal.kind !== 'event' || !levels.some(level => level.tab === 'messages')) return
@@ -310,10 +308,10 @@ export function createLive(realtime: Realtime) {
         // The open conversation and the mailbox list it was opened from are levels of the route table, whichever mailbox that is.
         const open = levels.findIndex(level => level.id === CONVERSATION_LEVEL_ID || level.id === 'account-message')
         if (event.type === 'CONVERSATION_LEAVE' && open > 0 && decodeURIComponent(levels[open]!.path.split('/').at(-1)!) === event.conversation_id) {
-          router.replace((levels[open - 1]!.path + (url.includes('?') ? url.slice(url.indexOf('?')) : '')) as Href)
+          dismiss(levels[open - 1]!.path + (url.includes('?') ? url.slice(url.indexOf('?')) : ''))
         }
         heard(event.event_id, () => refreshers.forEach(fn => fn()))
-      }), [pathname, url, levels, business, userId, covered])
+      }), [pathname, url, levels, business, userId, covered, dismiss])
     },
   }
 }

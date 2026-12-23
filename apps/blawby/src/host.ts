@@ -28,6 +28,7 @@ export interface ShellState {
   sessionId: string | undefined
   /** The apps have pushed another screen over this one; the browser has one screen. */
   covered: boolean
+  dismiss(to: string): void
 }
 
 /** The one file a single pick chose, or nothing when it was cancelled; a file it could not use is its error. */
@@ -91,6 +92,20 @@ const sameAddress = (a: string, b: string) => {
 /** The app's stack of screens, as the screen drawing this host sees it. */
 interface Stack { getState(): { index: number; routes: readonly { name: string; params?: object }[] } | undefined; dispatch(action: { type: 'POP'; payload: { count: number } }): void }
 
+/**
+ * Leaving goes back to `to` as it was left when the reader came from it, and puts it in this screen's place otherwise. Every dashboard address
+ * is one route name, so Expo Router's dismissTo cannot tell them apart: it would rewrite this screen in place.
+ */
+export function dismiss(stack: Stack, to: string) {
+  if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
+  const state = stack.getState()
+  if (!state) throw new Error('This screen is in no stack')
+  const { index, routes } = state
+  const at = routes.slice(0, index).findLastIndex(route => route.name === 'dashboard/[...path]' && sameAddress(dashboardAddress({ ...route.params }), to))
+  if (at >= 0) stack.dispatch({ type: 'POP', payload: { count: index - at } })
+  else router.replace(to as Href)
+}
+
 export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: Stack } }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (replace) router.replace(to as Href)
@@ -126,17 +141,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
       return answer
     },
-    // Leaving goes back to `to` as it was left when the reader came from it, and puts it in this screen's place otherwise. Every dashboard address
-    // is one route name, so Expo Router's dismissTo cannot tell them apart: it would rewrite this screen in place.
-    async dismiss(to) {
-      if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
-      const state = context.stack.current.getState()
-      if (!state) throw new Error('This screen is in no stack')
-      const { index, routes } = state
-      const at = routes.slice(0, index).findLastIndex(route => route.name === 'dashboard/[...path]' && sameAddress(dashboardAddress({ ...route.params }), to))
-      if (at >= 0) context.stack.current.dispatch({ type: 'POP', payload: { count: index - at } })
-      else router.replace(to as Href)
-    },
+    async dismiss(to) { dismiss(context.stack.current, to) },
     async openRoute(action) {
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)

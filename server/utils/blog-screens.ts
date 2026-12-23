@@ -185,7 +185,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'),
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
         fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('excerpt'), source: post.excerpt ?? null, multiline: true, rows: 4 },
-          ...blocks.flatMap((block, index) => articleTextFields(block, locale).map(field => ({ key: articleBlockKey(index, field.path), label: t('article_value_1_value_2', { value_1: index + 1, value_2: field.label }), source: field.value, multiline: true })))] } } : {} }
+          ...blocks.flatMap((block, index) => articleTextFields(block, locale).filter(field => field.value.trim()).map(field => ({ key: articleBlockKey(index, field.path), label: t('article_value_1_value_2', { value_1: index + 1, value_2: field.label }), source: field.value, multiline: true })))] } } : {} }
 }
 
 /** One of an article's settings: its collection and category, its excerpt, its search keywords, or where it is and who can find it. */

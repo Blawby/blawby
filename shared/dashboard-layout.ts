@@ -13,7 +13,7 @@ export function dashboardBackTo(slug: string, path: string) {
 }
 
 const length = z.number().check(z.nonnegative())
-const ink = z.enum(['background', 'card', 'text', 'secondary', 'border', 'accent', 'error'])
+const ink = z.enum(['background', 'card', 'text', 'secondary', 'border', 'accent', 'success_accent', 'error'])
 const alignment = z.enum(['start', 'center', 'end', 'stretch'])
 
 export const dashboardLayoutStyleSchema = z.strictObject({
@@ -73,6 +73,7 @@ const nodeFields = z.strictObject({
 export type DashboardLayoutNode = z.infer<typeof nodeFields> & { children?: DashboardLayoutNode[] }
 /** A toggle is a control with no visible text of its own, so the document names it. */
 export const dashboardLayoutNodeSchema: z.ZodMiniType<DashboardLayoutNode> = z.extend(nodeFields, {
+  /** A text's children go on its own line after its words, each in its own style. */
   children: z.optional(z.lazy(() => z.array(dashboardLayoutNodeSchema))),
 }).check(z.refine(node => node.kind !== 'toggle' || Boolean(node.accessibility_label), { message: 'A toggle needs an accessibility_label', path: ['accessibility_label'] }))
 export const dashboardLayoutSchema = z.strictObject({
@@ -83,6 +84,8 @@ export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>
 export const layoutScreenSchema = z.object({ title: z.string(), read_ahead: dashboardReadAheadSchema, auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), header_dismiss: z.optional(z.literal(true)),
   /** Below the pane width the sheet is as tall as what it holds, as a catalog screen's `fit_sheet`. */
   fit_sheet: z.optional(z.literal(true)),
+  /** The screen's one action, floating at the bottom centre over its content, as Airbnb's Create over its quick replies. */
+  floating: z.optional(dashboardLayoutNodeSchema),
   /** Where the header's Back goes when it is not the level above, as a list opened from a sheet returns to that sheet: a path in the same workspace's dashboard (`dashboardBackTo`). */
   back_to: z.optional(z.string().check(z.refine(isDashboardPath))), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_control: z.optional(dashboardLayoutNodeSchema), refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>

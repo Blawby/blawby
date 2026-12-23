@@ -188,8 +188,11 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
         {node.children?.map(child => renderChild(child, rowMenu))}
       </View>{note(failure)}</View>}
   </RowGestures>
+  const words = node.kind !== 'text' ? null : node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined
+    : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} />
+      : <>{node.text}{node.children?.map(part => <Text key={part.id} testID={part.id} style={textStyle(part.style ? styles[part.style]! : s, ink)}>{part.text}</Text>)}</>
   const children = node.kind === 'text'
-    ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} /> : node.text}</Text>
+    ? <Text style={label}>{words}</Text>
     : node.children?.map(child => renderChild(child))
   // A row's menu runs its choice as that row's own action: the menu's icon spins, and a failure is said on the row.
   if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} compact={props.rowMenu?.compact} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
@@ -236,7 +239,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   }
   if (node.kind === 'text') {
     return <Text {...aria} numberOfLines={s.max_lines} style={[frame, label]}>
-      {node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} /> : node.text}
+      {words}
     </Text>
   }
   // The arrow keys, Home and End move between a tablist's tabs, as Vue's range toggle; only the chosen tab is in the Tab order.

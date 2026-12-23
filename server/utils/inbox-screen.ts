@@ -159,7 +159,9 @@ const styles: DashboardLayout['styles'] = {
     cards: { fill_width: true, align: 'stretch', gap: p.gap },
     preview_line: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, max_lines: 1 },
     coverage: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
-    primary: { background: 'text', foreground: 'background', min_height: 40, padding_x: 16, justify: 'center', align: 'center', radius: 20, font_family: 'Poppins', font_weight: 600, font_size: 15, line_height: 22 },
+    scheduledCoverage: { foreground: 'success_accent', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
+    create: { background: 'text', height: 56, padding_x: 24, gap: 8, justify: 'center', align: 'center', radius: 28, shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } },
+    createIcon: { width: 18, height: 18, foreground: 'background' }, createLabel: { foreground: 'background', font_family: 'Poppins', font_weight: 600, font_size: 16, line_height: 24 },
   }
 /** Back to Messaging settings, over the inbox as it was filtered when they opened the page. */
 const settingsBackTo = (slug: string, inbox?: string | null) => dashboardBackTo(slug, messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(inbox ?? ''))).to)
@@ -175,7 +177,11 @@ function messagingSettings(slug: string, vertical: string | null, locale: string
     { kind: 'icon', id: 'messaging-chevron-' + id, style: 'chevron', icon: 'i-lucide-chevron-right', symbol: 'chevron.right' },
   ]), accessibility_label: text, action })
   const links: Node[] = [
-    entry('quick-replies', t('quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { inbox: inboxScreenFilters(new URLSearchParams(inbox)) }) }),
+    entry('quick-replies', t('manage_quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { inbox: inboxScreenFilters(new URLSearchParams(inbox)) }) }),
+    group('row', 'messaging-suggestions-row', 'settingRow', [
+      { kind: 'icon', id: 'messaging-icon-suggestions', style: 'icon', icon: 'i-lucide-sparkles', symbol: 'sparkles' },
+      { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: t('suggested_replies'), accessibility_label: t('suggested_replies'), style: 'settingLabel' },
+    ]),
     entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past', from_settings: inbox }) }),
     entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(scheduledMessagesLink(slug, new URLSearchParams(inbox && { from_settings: inbox })).to, 'scheduled_messages')),
     entry('blocked', t('blocked_value_1', { value_1: getVerticalCopy(vertical, locale).guestsLabelPlural }), 'i-lucide-ban', 'nosign',
@@ -188,8 +194,6 @@ function messagingSettings(slug: string, vertical: string | null, locale: string
       styles,
       header: group('row', 'messaging-settings-header', 'headerLine', [{ ...label('messaging-settings-title', title, 'pushedTitle'), role: 'heading' }]),
       body: group('column', 'messaging-settings-body', 'body', [
-        { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: t('suggested_replies'), accessibility_label: t('suggested_replies'), style: 'bold' },
-        { kind: 'divider', id: 'messaging-divider-suggestions', style: 'divider' },
         ...rows,
       ]),
     },
@@ -359,18 +363,23 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   const t = words(locale)
   const title = t(conversationId ? 'quick_replies' : 'manage_quick_replies')
   const heading: Node[] = [{ ...label('quick-replies-title', title, under === undefined ? 'pushedTitle' : 'heading'), role: 'heading' }]
-  if (access.manage && !conversationId) heading.push({ ...label('quick-reply-new', t('create'), 'primary'), action: detail('new'), accessibility_label: t('new_quick_reply') })
+  const create: Node | null = access.manage && !conversationId ? { ...group('row', 'quick-reply-new', 'create', [
+    { kind: 'icon', id: 'quick-reply-new-icon', style: 'createIcon', icon: 'i-lucide-pencil', symbol: 'pencil' }, label('quick-reply-new-label', t('create'), 'createLabel'),
+  ]), action: detail('new'), accessibility_label: t('new_quick_reply') } : null
   const variableLabels = messageVariableLabels(organization.vertical)
   const scope = scheduleWords(organization.vertical)
   const offered = (rows[1]!.results[0] as { count: number }).count
   /** A quick reply as Airbnb's card: its title, its text on one line, how many homes it is for and when it is sent. One without a schedule is for all of them; a business with nothing to book has neither to say. */
   const card = (template: typeof templates[number]): Node => {
-    const schedule = template.schedule || offered ? [t(`schedule_${scope}_scope_count`, { count: template.schedule?.product_ids.length ?? offered }),
-      ...template.schedule ? [t('scheduled'), messageScheduleLabel(template.schedule, organization.vertical, locale)] : [t('quick_reply_not_scheduled')]].join(' · ') : null
+    const id = 'quick-reply-schedule:' + template.id
+    const count = t(`schedule_${scope}_scope_count`, { count: template.schedule?.product_ids.length ?? offered }) + ' · '
+    const schedule: Node | null = template.schedule
+      ? { ...label(id, count, 'coverage'), children: [label(id + ':when', t('scheduled') + ' · ' + messageScheduleLabel(template.schedule, organization.vertical, locale), 'scheduledCoverage')] }
+      : offered ? label(id, count + t('quick_reply_not_scheduled'), 'coverage') : null
     return { ...group('column', 'quick-reply:' + template.id, 'card', [
       label('quick-reply-name:' + template.id, template.title, 'title'),
       { ...label('quick-reply-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => t(variableLabels[key])) },
-      ...schedule ? [label('quick-reply-schedule:' + template.id, schedule, 'coverage')] : [],
+      ...schedule ? [schedule] : [],
     ]), role: 'listitem', ...access.manage ? { action: detail(template.id) } : {} }
   }
   /** One to send in the open conversation: its text as this guest would read it, or that the conversation is missing what it needs. */
@@ -391,7 +400,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   } })
   if (conversationId && access.manage) body.push({ ...label('quick-replies-manage', t('manage_quick_replies'), 'action'), action: { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { conversationId, mailbox, manage: true }) } })
   // The list's Back is its route's own: to the conversation, the picker or Messaging settings it was opened from, as Airbnb's Manage quick replies.
-  return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true,
+  return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...create && { floating: create },
     layout: { styles, header: group('row', 'quick-replies-header', 'headerLine', heading), body: group('column', 'quick-replies-body', 'body', body) } } }
 }
 

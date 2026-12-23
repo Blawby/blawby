@@ -3851,7 +3851,7 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page).toHaveURL(settings)
     const panel = page.getByRole('dialog', { name: 'Messaging settings', exact: true })
     await expect(panel.getByText('Blocked guests', { exact: true })).toBeInViewport({ ratio: 1 })
-    await expect(panel.getByText(/^(Suggested replies|Quick replies|Past conversations|Sent and upcoming|Blocked guests)$/)).toHaveText(['Suggested replies', 'Quick replies', 'Past conversations', 'Sent and upcoming', 'Blocked guests'])
+    await expect(panel.getByText(/^(Manage quick replies|Suggested replies|Past conversations|Sent and upcoming|Blocked guests)$/)).toHaveText(['Manage quick replies', 'Suggested replies', 'Past conversations', 'Sent and upcoming', 'Blocked guests'])
     await page.screenshot({ path: testInfo.outputPath('messaging-settings-panel-375.png') })
     await panel.getByTestId('dashboard-navbar-close').click()
     await expect(page).toHaveURL(messages)
@@ -3864,7 +3864,7 @@ test.describe('dashboard pane hierarchy', () => {
     // What they open goes back to them, still over the inbox as it was filtered.
     for (const [name, url, id] of [['Past conversations', 'past?from_settings=unread%3D1', 'messages-past'], ['Blocked guests', 'blocked?from_settings=unread%3D1', 'messages-blocked'],
       ['Sent and upcoming', 'scheduled?from_settings=unread%3D1', 'scheduled-guest-messages'],
-      ['Quick replies', 'settings/quick-replies?unread=1', 'quick-replies']] as const) {
+      ['Manage quick replies', 'settings/quick-replies?unread=1', 'quick-replies']] as const) {
       await open(page, `${settings}?unread=1`)
       await panel.getByText(name, { exact: true }).click()
       await expect(page).toHaveURL(`${messages}/${url}`)
@@ -3885,7 +3885,7 @@ test.describe('dashboard pane hierarchy', () => {
     await page.setViewportSize(EVIDENCE_PHONE)
     // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
     await open(page, settings)
-    await page.getByText('Quick replies', { exact: true }).click()
+    await page.getByText('Manage quick replies', { exact: true }).click()
     await expect(page).toHaveURL(path)
     await expect(back('quick-replies')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-row-01-manage-quick-replies-back-375.png') })
@@ -3954,6 +3954,9 @@ test.describe('dashboard pane hierarchy', () => {
     const quickList = await quickDocument.json()
     expect(JSON.stringify(quickList)).toContain(title)
     await expect(page.getByTestId(`quick-reply-schedule:${created.id}`)).toHaveText('1 home · Scheduled · 1 day before check-in at 10:00 AM')
+    // Only when it is sent is in the success ink.
+    await expect(page.getByTestId(`quick-reply-schedule:${created.id}:when`)).toHaveText('Scheduled · 1 day before check-in at 10:00 AM')
+    await expect(page.getByTestId(`quick-reply-schedule:${created.id}:when`)).toHaveCSS('color', 'rgb(21, 128, 61)')
     await writeFile(testInfo.outputPath('calendar-saved-message-quick-document.json'), JSON.stringify(quickList))
     const nativePage = await page.request.get(api)
     expect(nativePage.status()).toBe(200)

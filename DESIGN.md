@@ -310,7 +310,7 @@ vertical; managers create, change and delete them. Every confirmed stay also get
 server, with no template. The outbox holds automatic delivery snapshots for
 managers and each member's own Send later replies; managers can cancel pending
 ones. In a conversation, + adds photos or Send later, and ⋯ holds Messaging
-settings (Suggested replies, Quick replies, Past conversations, the outbox and
+settings (Manage quick replies, Suggested replies, Past conversations, the outbox and
 Blocked guests). A suggested reply is the
 composer's placeholder until Use or Tab fills the field.
 

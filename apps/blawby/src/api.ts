@@ -26,9 +26,18 @@ export const useUpdateRequired = () => useSyncExternalStore(fn => { versions.add
 
 /** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message, its status and the body key it names as `field`. */
 export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {
-  if (method === 'GET') return answer(path, method, body, json, signal, priority)
+  if (method === 'GET') return heard(answer(path, method, body, json, signal, priority))
   writing++
-  try { return await answer(path, method, body, json, signal) } finally { answered() }
+  try { return await heard(answer(path, method, body, json, signal)) } finally { answered() }
+}
+
+/** Leaving a page cancels its unanswered requests, and a page that is gone runs no further task: a failure told one task later is only heard by a
+ * page still open, so a cancelled read is never taken for a server that could not be reached. */
+async function heard<T>(request: Promise<T>): Promise<T> {
+  try { return await request } catch (cause) {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    throw cause
+  }
 }
 
 async function answer(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {

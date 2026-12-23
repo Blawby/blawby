@@ -3,7 +3,7 @@ import { execute, executeBatch, type DbClient } from '~/server/db'
 import { hydrateMediaAssetRefs, mediaAssetRefsQuery, resolveMediaAssetRefs, type MediaAsset } from '~/server/utils/media-asset-manager'
 import { creationDedupeKey, creationRequestHash } from '~/server/utils/organization-events'
 import type { ViewerTerms } from '~/server/utils/member-access'
-import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
+import { organizationFeaturesFromRow, organizationFeaturesQuery, staysRequired } from '~/server/utils/cms-capabilities'
 import { parsePostalAddress } from '~/utils/postal-address'
 import { isCurrencyCode } from '~/shared/currencies'
 import { stayHomeDraftInput, STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_MIN_PHOTOS, STAY_SETUP_TITLE_LIMIT, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, type StayHomeDraftInput, type StayHomeSetupResponse } from '~/shared/stay-home-setup'
@@ -155,7 +155,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
       { query: draft, params: [] }, photos,
     ],
     read([features, workspaceRows, mainRows, draftRows, photoRows]: D1Result[]): Extract<StayHomeSetupResponse, { steps: unknown }> {
-      if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) throw new HTTPError({ statusCode: 422, message: 'This business has no places to stay', data: { code: 'STAYS_REQUIRED' } })
+      if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) throw staysRequired()
       const workspace = workspaceRows!.results[0] as { timezone: string | null; default_currency: string; confirmation_mode: unknown } | undefined
       if (!isCurrencyCode(workspace?.default_currency)) throw new Error('Workspace is missing its pricing currency')
       const currency = workspace.default_currency

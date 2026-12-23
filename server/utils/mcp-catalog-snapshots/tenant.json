@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:049e71a4d2d80a2d710e2e8f3eedb249dd4847b8159e7797cea45a03de37d477",
-  "documentationFingerprint": "sha256:07e1811482c23dd2d83179c45df508159ea7350303cec59261cab0b805549ac1",
+  "fingerprint": "sha256:26890782bcd17d3ac95570abb7286c496300b3ff4c3103a3b25be0629c9b49c0",
+  "documentationFingerprint": "sha256:f85e289e366001bea02b4876a4429fca5c5bb43c35d972732abbed1e0e2566f0",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -97314,7 +97314,7 @@
                   "type": "string"
                 },
                 "name": {
-                  "description": "Shown in dateRange.",
+                  "description": "Each row names its range in dateRange.",
                   "maxLength": 40,
                   "type": "string"
                 },
@@ -97334,7 +97334,7 @@
             "type": "array"
           },
           "dimensions": {
-            "description": "GA4 API dimension names.",
+            "description": "GA4 API dimension names; never dateRange.",
             "items": {
               "pattern": "^[A-Za-z0-9_:]+$",
               "type": "string"

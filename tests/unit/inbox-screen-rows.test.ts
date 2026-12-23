@@ -57,5 +57,7 @@ test('a chosen filter with no conversations says so for that filter, not the emp
   assert.deepEqual(empty({ unread: '1' }), ['No unread messages', 'You’re all caught up.'])
   assert.deepEqual(empty({ kind: 'team' }), ['No conversations in Team', undefined])
   assert.deepEqual(empty({ kind: 'jobs' }), ['No conversations in Jobs', undefined])
+  assert.deepEqual(empty({ mailbox: 'blocked' }), ['No blocked guests', 'Guests you block appear here until you unblock them.'])
+  assert.deepEqual(empty({ mailbox: 'past' }), ['No conversations yet.', 'Conversations move here when you archive them or 30 days after they go quiet.'])
   assert.deepEqual(empty({}), ['No conversations yet.', 'When a guest writes, the conversation appears here.'])
 })

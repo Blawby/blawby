@@ -240,8 +240,6 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         setDocument(appendLayoutPage(first, next, action))
         pages.current++
         if (interrupted) await current.current.refresh()
-      } else if (action.kind === 'refresh') {
-        await current.current.refresh()
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }
@@ -276,10 +274,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     dismissFailure: (item: string) => setFailures(current => { const next = new Map(current); next.delete(item); return next }),
   }), [])
   const deviceView = useMemo(() => ({ device, states: sheet?.states }), [device, sheet?.states])
-  const header = screen?.layout.header
-  const refreshControl = screen?.refresh_control
-  // The header with its refresh control is one node across the screen's renders, so a device reading or a running action does not redraw it.
-  const head = useMemo(() => header && (refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header), [header, refreshControl])
+  const head = screen?.layout.header
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !layoutInk) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}

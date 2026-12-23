@@ -435,10 +435,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{L('cms.job')}</Text>
           {(() => {
-            // The job's state in its tone: done and confirmed in success, not confirmed yet as a warning, cancelled and skipped neutral.
+            // The job's state in its tone: done and confirmed in success, cancelled and skipped neutral. A job nobody has accepted yet carries no state.
             const badge = entry.job_status === 'done' ? { label: L('cms.done'), tone: 'success' as const } : entry.job_status === 'cancelled' ? { label: L('cms.cancelled'), tone: 'neutral' as const }
-              : entry.job_status === 'skipped' ? { label: L('cms.skipped'), tone: 'neutral' as const } : entry.job_confirmation === 'confirmed' ? { label: L('cms.confirmed'), tone: 'success' as const }
-              : entry.job_confirmation === 'not_confirmed' ? { label: L('cms.not_confirmed_yet'), tone: 'warning' as const } : null
+              : entry.job_status === 'skipped' ? { label: L('cms.skipped'), tone: 'neutral' as const } : entry.job_confirmation === 'confirmed' ? { label: L('cms.confirmed'), tone: 'success' as const } : null
             return badge ? <Text style={{ color: tones(ink)[badge.tone], fontSize: 14, lineHeight: 20 }}>{badge.label}</Text> : null
           })()}
         </View>

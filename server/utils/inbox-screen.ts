@@ -213,19 +213,20 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const next = Object.fromEntries(Object.entries({ ...values, offset: undefined, ...patch }).filter(([,value]) => value !== undefined))
     return { kind: 'route', presentation: 'page', replace: true, ...inboxScreenLink(slug, next) }
   }
-  const searchOpen = Boolean(values.q || values.search)
+  const blocked = values.mailbox === 'blocked'
+  const searchOpen = !blocked && Boolean(values.q || values.search)
   const search = target({ search: searchOpen ? undefined : '1', q: undefined })
-  // Past conversations and blocked guests are pages under Messages, searched or not: a compact title on one line, the shared Back to the inbox, and only search beside it.
+  // Past conversations and blocked guests are pages under Messages: a compact title on one line and the shared Back. Past is searched and filtered as the inbox is; Blocked is a plain list.
   // Back stands beside the title alone, so the search field and the filters start the body.
   const pushed = !current
-  const headerLine: Node[] = [{ ...label('inbox-title', title, pushed ? 'pushedTitle' : 'heading'), role: 'heading' },
-    { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: search }]
+  const headerLine: Node[] = [{ ...label('inbox-title', title, pushed ? 'pushedTitle' : 'heading'), role: 'heading' }]
+  if (!blocked) headerLine.push({ id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: search })
   if (scope && !pushed) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
     accessibility_label: t('messaging_settings'), action: { kind: 'route', presentation: 'page', ...messagingSettingsLink(scope.slug, { ...values, offset: undefined }) } })
   if (scope && !pushed) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: t('message_your_team'), action: link(base + '/new', 'message_team') })
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
   if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: t('search_messages'), text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
-  if (scope) {
+  if (scope && !blocked) {
     const kinds = [{ label: t('all'), value: undefined }, { label: scope.vertical === 'agency' ? copy!.guestsLabelPlural : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
       ...(scope.has_support ? [{ label: t('support'), value: 'support' }] : []), { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
     // All is chosen only while no filter is, and choosing it clears them all; a kind keeps Unread beside it.
@@ -297,16 +298,16 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     // A chosen filter names itself when it holds nothing, as Airbnb's Messages: Unread, then the kind.
     const kindLabel = scope && values.kind ? (scope.vertical === 'agency' && values.kind === 'guests' ? copy!.guestsLabelPlural
       : t(values.kind === 'guests' ? scope.vertical === 'service' ? 'clients' : 'guests' : values.kind === 'support' ? 'support' : values.kind === 'jobs' ? 'jobs' : 'team')) : null
-    const empty = values.q ? t('no_results_for_value_1', { value_1: values.q })
+    const empty = blocked ? t('no_blocked_value_1', { value_1: copy!.guestsLabelPlural }) : values.q ? t('no_results_for_value_1', { value_1: values.q })
       : values.unread === '1' ? t('no_unread_messages') : kindLabel ? t('nothing_in_value_1', { value_1: kindLabel }) : t('no_conversations_yet')
-    const detail = values.q ? null : values.unread === '1' ? t('you_have_read_every_conversation') : filtered ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_once_they_have_been')
+    const detail = values.q ? null : values.unread === '1' ? t('you_have_read_every_conversation') : filtered ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_30_days_after')
       : values.mailbox === 'blocked' ? scope?.vertical === 'service' || scope?.vertical === 'agency' ? null : t('guests_you_block_appear_here_until_you_unblock_them') : copy ? t('when_a_value_1_writes_the_conversation_appears_here', { value_1: copy.guestLabel }) : t('your_conversations_with_businesses_will_appear_here')
     body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
   }
   if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
   if (!values.q && current) body.push({...label('inbox-mailbox',t('past_conversations'),'action'),action:target({mailbox:'past'})})
   const first = threads[0]?.children?.[0]?.action
-  const read_ahead = [search.to, ...threads.slice(0, DASHBOARD_READ_AHEAD_LIMIT - 1).flatMap(thread => {
+  const read_ahead = [...blocked ? [] : [search.to], ...threads.slice(0, DASHBOARD_READ_AHEAD_LIMIT - 1).flatMap(thread => {
     const action = thread.children?.[0]?.action
     return action?.kind === 'route' ? [action.to] : []
   })]
@@ -483,11 +484,10 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     next.set('offset', String(pagination.next_offset))
     body.push({ ...label('scheduled-more', t('more_scheduled_messages'), 'action'), action: { kind: 'append', list_id: 'scheduled-list', control_id: 'scheduled-more', document: scheduledMessagesLink(slug, next).document } })
   }
-  const refresh_control: Node = { kind: 'icon', id: 'scheduled-refresh', icon: 'i-lucide-repeat-2', accessibility_label: t('refresh_status'), style: 'icon', action: { kind: 'refresh' } }
   const heading: Node[] = [{ ...label('scheduled-title-text', title, 'pushedTitle'), role: 'heading' }]
   // A conversation's outbox closes to it, and the business's goes back to Messaging settings.
   const back_to = conversationId ? undefined : settingsBackTo(slug, url.searchParams.get('from_settings'))
-  return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...back_to && { back_to }, refresh_control, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', heading), body: group('column', 'scheduled-body', 'body', body) } } }
+  return { session_id: session.session.id, screen: { title, presentation: p, header_dismiss: true, ...back_to && { back_to }, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', heading), body: group('column', 'scheduled-body', 'body', body) } } }
 }
 
 /** Creating or editing a quick reply, in Airbnb's two steps: its name and text, then what it is for and when it is sent. A business with nothing to book has the first alone. */
@@ -597,7 +597,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     { id: 'edit', title, progress: '', next_label: text('next'), fields: writing.map(item => item.key) },
     { id: 'review', title: text('review_quick_reply'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
       review: { edit_label: text('edit'), apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close'), rows: [
-        { id: 'template', label: text('edit_quick_reply'), step: 'edit', value: { field: 'title' } },
+        { id: 'template', label: text('quick_reply'), step: 'edit', value: { field: 'title' } },
         // Which homes and channels a reply is for is part of its schedule: without one it is for all of them.
         { id: 'offerings', label: text(`schedule_${scope}_choose`), value: { field: 'schedule.product_ids', count: text('value_1_selected', { value_1: '{count}' }) },
           sheet: { title: text(`schedule_${scope}_choose`), fields: ['schedule.product_ids'] },

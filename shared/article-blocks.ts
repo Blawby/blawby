@@ -1,3 +1,4 @@
+import { markdownRequiresSourceMode } from './markdown-editor-mode'
 import { youTubeVideoId } from './youtube-video'
 
 /** One block of an article on its writing canvas. `key` is the canvas's own name for a block that has no id yet; it is never sent. */
@@ -28,7 +29,9 @@ const STARTS: Record<ArticleInsert, () => Record<string, unknown>> = {
 
 let made = 0
 const create = (type: string, data: Record<string, unknown>): ArticleBlock => ({ key: `new-${++made}`, type, data, ...type === 'image' ? { media: [] } : {} })
-const text = (markdown = '') => create('markdown', { markdown, editor_mode: 'rich' })
+/** A text block's words, edited as Markdown source once they hold a table or HTML the rich editor cannot keep. */
+export const markdownData = (markdown: string, mode: unknown = 'rich') => ({ markdown, editor_mode: mode === 'source' || markdownRequiresSourceMode(markdown) ? 'source' : 'rich' })
+const text = (markdown = '') => create('markdown', markdownData(markdown))
 
 /** A block the writer types into. */
 export const isTextBlock = (block: ArticleBlock | undefined) => block?.type === 'markdown' || block?.type === 'heading'
@@ -77,13 +80,13 @@ export const addTextAfter = (blocks: ArticleBlock[], index: number): ArticleBloc
 /** Puts a block at the cursor of a text block: the text before it stays, and the text after it follows the new block. */
 export function splitBlock(blocks: ArticleBlock[], index: number, type: ArticleInsert, before: string, after: string): ArticleBlock[] {
   const block = blocks[index]!
-  return withTrailingText(splice(blocks, index, 1, { ...block, data: { ...block.data, markdown: before } }, create(type, STARTS[type]()), ...after ? [text(after)] : []))
+  return withTrailingText(splice(blocks, index, 1, { ...block, data: { ...block.data, ...markdownData(before, block.data.editor_mode) } }, create(type, STARTS[type]()), ...after ? [text(after)] : []))
 }
 
 export function moveBlock(blocks: ArticleBlock[], index: number, direction: -1 | 1): ArticleBlock[] {
   const target = index + direction
   if (target < 0 || target >= blocks.length) return blocks
-  return splice(splice(blocks, index, 1), target, 0, blocks[index]!)
+  return withTrailingText(splice(splice(blocks, index, 1), target, 0, blocks[index]!))
 }
 
 export const removeBlock = (blocks: ArticleBlock[], index: number): ArticleBlock[] => withTrailingText(splice(blocks, index, 1))

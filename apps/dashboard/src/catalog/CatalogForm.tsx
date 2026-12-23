@@ -441,12 +441,13 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const synced = useRef({ doc, focused })
   // Someone else changed what is being written here: it is not saved over theirs. A change to anything else on the record is no conflict.
   const [conflict, setConflict] = useState(false)
-  const settled = useRef(doc)
+  const settled = useRef(new Map<string, CatalogField['value']>())
   useLayoutEffect(() => {
     const previous = synced.current
     synced.current = { doc, focused }
-    if (!touched.current.size) settled.current = doc
-    if (previous.doc !== doc) setConflict(Boolean(doc.save_status) && doc.fields.some(field => touched.current.has(field.key) && field.value !== settled.current.fields.find(entry => entry.key === field.key)?.value))
+    // A field is held against the value its writer started from; one not being written keeps up with the record.
+    for (const field of doc.fields) if (!touched.current.has(field.key) && (field.article_blocks || field.key !== focused || !settled.current.has(field.key))) settled.current.set(field.key, field.value)
+    if (previous.doc !== doc) setConflict(Boolean(doc.save_status) && doc.fields.some(field => touched.current.has(field.key) && field.value !== settled.current.get(field.key)))
     if (!doc.fields.length || previous.doc === doc && (!previous.focused || previous.focused === focused)) return
     setDraft(current => ({ ...keepDraft(initial(doc), current, focused),
       ...Object.fromEntries(doc.fields.filter(field => field.article_blocks && !touched.current.has(field.key) && current[field.key] !== undefined)

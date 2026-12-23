@@ -475,7 +475,7 @@ const catalogFieldSchema = z.object({
     labels: z.object({ add_cover: z.string(), choose_cover: z.string(), choose_image: z.string(), remove_image: z.string(), photo_not_ready: z.string(), caption: z.string(), open_inserts: z.string(), close_inserts: z.string(), remove_block: z.string(),
       paste_video: z.string(), video_link: z.string(), video_title: z.string(), upload_date: z.string(), upload_date_notice: z.string(), duration: z.string(), incomplete_video: z.string(),
       faq_title: z.string(), faq_detail: z.string(), step_name: z.string(), step_text: z.string(), step_text_label: z.string(), remove_step: z.string(), add_step: z.string(),
-      cta_title: z.string(), cta_detail: z.string(), button_text: z.string(), button_link: z.string(), transcript_name: z.string(), transcript_text: z.string() }),
+      callout_title: z.string(), callout_body: z.string(), cta_title: z.string(), cta_detail: z.string(), button_text: z.string(), button_link: z.string(), transcript_name: z.string(), transcript_text: z.string() }),
   })),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.optional(z.literal(true)),

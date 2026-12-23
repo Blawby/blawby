@@ -36,10 +36,9 @@ import { creationDedupeKey, creationRequestHash, organizationEventQuery, readCre
 import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
-import { buildSingleMediaPlacementQueries, hydrateMediaPlacementRefs, insertInitialMediaPlacements } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs, insertInitialMediaPlacements } from '~/server/utils/media-asset-manager'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql } from '~/server/utils/content/cover'
 import { attachPageQa } from '~/server/utils/location-qa'
-import { isSingleMediaPlacement } from '~/shared/media-placement-contract'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -267,10 +266,7 @@ async function contentBlockPlacementQueries(
         const current = currentBySlot.get(slot) ?? []
         const requested = (bySlot.get(slot) ?? []).map(item => item.asset_id)
         if (current.length === requested.length && current.every((assetId, index) => assetId === requested[index])) continue
-        if (!isSingleMediaPlacement({ owner_type: 'content_block', slot })) {
-          badRequest(`content_blocks.${block.id}.media cannot replace an existing gallery; use attach/remove/reorder media operations`)
-        }
-        queries.push(...buildSingleMediaPlacementQueries({
+        queries.push(...buildMediaPlacementReplacementQueries({
           ...scope,
           placement: { owner_type: 'content_block', owner_id: block.id, slot },
           media: bySlot.get(slot) ?? [],

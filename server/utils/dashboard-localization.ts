@@ -3,7 +3,6 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { getTenantPageById, listTenantPages, createTenantPage, updateTenantPage } from '~/server/utils/content/pages'
 import { getLocalizationForAuthoring, putLocalizationForAuthoring } from '~/server/utils/localization'
 import { getContentDocumentById, getContentEditorSnapshotForDocument } from '~/server/utils/content/documents'
-import type { ArticleBlock } from '~/shared/article-blocks'
 import { platformText } from '~/shared/platform-locales'
 import type { DbClient } from '~/server/db'
 import { isRecord } from '~/server/utils/type-guards'
@@ -16,7 +15,8 @@ export interface TranslationField { key: string; kind?: 'text' | 'string-list' }
 export type TranslationValues = Record<string, string | string[]>
 export interface TranslationTarget { organizationId: string; resourceType: string; resourceId: string; locale: string; fields: readonly TranslationField[] }
 
-const pageKey = (blockId: string, path: readonly (string | number)[]) => `content:${blockId}:${path.join('.')}`
+/** A field of a translated section: the source section it translates and its path inside the block. */
+export const translationBlockKey = (blockId: string, path: readonly (string | number)[]) => `content:${blockId}:${path.join('.')}`
 const present = (value: unknown) => typeof value === 'string' && value.trim() !== '' || Array.isArray(value) && value.length > 0
 const notFound = (cause: unknown) => isRecord(cause) && cause.statusCode === 404
 
@@ -33,26 +33,14 @@ async function readPageTranslation(db: DbClient, target: TranslationTarget) {
   return { source, variant, blocks }
 }
 
-/** A field of an article's section: its place in the article and its path inside the block. */
-export const articleBlockKey = (index: number, path: readonly (string | number)[]) => `content:${index}:${path.join('.')}`
-export const articleTextFields = (block: ArticleBlock, locale?: string) => tenantPageLocalizedTextFields(block as unknown as TenantPageBlock, locale)
 const translatesBlocks = (target: TranslationTarget) => target.resourceType === 'content_document' && target.fields.some(field => field.key.startsWith('content:'))
 
-/** An article's sections in another language: the source's own, in order, each text the one its stored translation holds or blank. */
-async function readArticleBlocks(db: DbClient, target: TranslationTarget, stored: unknown) {
+/** An article's sections in another language, each matched to the source section it translates. */
+async function readArticleBlocks(db: DbClient, target: TranslationTarget, stored: TenantPageBlock[] | undefined) {
   const root = await getContentDocumentById(db, target.resourceId)
   if (!root || root.organization_id !== target.organizationId) throw new HTTPError({ statusCode: 404, message: 'The source article is unavailable.' })
-  const source = (await getContentEditorSnapshotForDocument(db, root)).blocks as unknown as ArticleBlock[]
-  const prior = Array.isArray(stored) ? stored as ArticleBlock[] : []
-  const blocks = source.map((block, index): ArticleBlock => {
-    const translated = prior[index]?.type === block.type ? prior[index] : undefined
-    const copy: ArticleBlock = { type: block.type, level: block.level ?? null, data: structuredClone(block.data), id: translated?.id ?? crypto.randomUUID(),
-      media: (block.media ?? []).map(({ asset_id, slot, sort_order }) => ({ asset_id, slot, sort_order })) }
-    const texts = new Map(translated ? articleTextFields(translated).map(field => [field.path.join('.'), field.value]) : [])
-    for (const field of articleTextFields(copy)) writeTenantPageLocalizedText(copy as unknown as TenantPageBlock, field.path, texts.get(field.path.join('.')) ?? '')
-    return copy
-  })
-  return { source, blocks }
+  const source = (await getContentEditorSnapshotForDocument(db, root)).blocks as unknown as TenantPageBlock[]
+  return { source, blocks: stored ? alignTenantPageTranslationBlocks(source, stored) : createTenantPageTranslationBlocks(source) }
 }
 
 /** The generic resources' fields are dotted paths into the stored translation; a list is its strings, one to a line. */
@@ -66,7 +54,7 @@ export async function readTranslation(env: CloudflareEnv, db: DbClient, target: 
     for (const sourceBlock of source.blocks) {
       const block = blocks.find(candidate => tenantPageTranslationSourceBlockId(candidate) === sourceBlock.id)
       if (!block) throw new Error(`The translation for source block ${sourceBlock.id} is unavailable.`)
-      for (const field of tenantPageLocalizedTextFields(block)) values[pageKey(sourceBlock.id, field.path)] = field.value
+      for (const field of tenantPageLocalizedTextFields(block)) values[translationBlockKey(sourceBlock.id, field.path)] = field.value
     }
     return { values }
   }
@@ -82,8 +70,8 @@ export async function readTranslation(env: CloudflareEnv, db: DbClient, target: 
   }
   const values: TranslationValues = {}
   if (translatesBlocks(target)) {
-    const { blocks } = await readArticleBlocks(db, target, stored.content_blocks)
-    blocks.forEach((block, index) => { for (const field of articleTextFields(block)) values[articleBlockKey(index, field.path)] = field.value })
+    const { source, blocks } = await readArticleBlocks(db, target, stored.content_blocks as TenantPageBlock[] | undefined)
+    blocks.forEach((block, index) => { for (const field of tenantPageLocalizedTextFields(block)) values[translationBlockKey(source[index]!.id, field.path)] = field.value })
   }
   if (target.resourceType === 'product') {
     const details = isRecord(stored.details) ? stored.details : {}
@@ -111,7 +99,7 @@ export async function writeTranslation(env: CloudflareEnv, db: D1Database, targe
       const block = blocks.find(candidate => tenantPageTranslationSourceBlockId(candidate) === sourceBlock.id)
       if (!block) throw new Error(`The translation for source block ${sourceBlock.id} is unavailable.`)
       for (const field of tenantPageLocalizedTextFields(block)) {
-        const value = submitted[pageKey(sourceBlock.id, field.path)]
+        const value = submitted[translationBlockKey(sourceBlock.id, field.path)]
         if (typeof value === 'string') writeTenantPageLocalizedText(block, field.path, value)
       }
     }
@@ -169,19 +157,19 @@ export async function writeTranslation(env: CloudflareEnv, db: D1Database, targe
 
 /** An article's sections with the submitted words. Every text the article has needs one in the other language, or its page would show a gap. */
 async function writtenArticleBlocks(env: CloudflareEnv, db: DbClient, target: TranslationTarget, submitted: TranslationValues, uiLocale: string) {
-  let stored: unknown
+  let stored: TenantPageBlock[] | undefined
   try {
-    stored = (await getLocalizationForAuthoring(env, db, target.organizationId, target.resourceType, target.resourceId, target.locale) as Record<string, unknown>).content_blocks
+    stored = (await getLocalizationForAuthoring(env, db, target.organizationId, target.resourceType, target.resourceId, target.locale) as { content_blocks: TenantPageBlock[] }).content_blocks
   } catch (cause) {
     if (!notFound(cause)) throw cause
   }
   const { source, blocks } = await readArticleBlocks(db, target, stored)
   source.forEach((original, index) => {
-    for (const field of articleTextFields(original, uiLocale)) {
-      const value = submitted[articleBlockKey(index, field.path)]
+    for (const field of tenantPageLocalizedTextFields(original, uiLocale)) {
+      const value = submitted[translationBlockKey(original.id, field.path)]
       if (field.value.trim() && !(typeof value === 'string' && value.trim())) throw new HTTPError({ statusCode: 422,
         message: platformText(uiLocale, 'cms.translate_value_1_in_article_section_value_2_before_saving', { value_1: field.label, value_2: index + 1 }) })
-      writeTenantPageLocalizedText(blocks[index] as TenantPageBlock, field.path, typeof value === 'string' ? value : '')
+      writeTenantPageLocalizedText(blocks[index]!, field.path, typeof value === 'string' ? value : '')
     }
   })
   return blocks

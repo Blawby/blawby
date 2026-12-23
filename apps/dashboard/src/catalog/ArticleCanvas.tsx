@@ -5,7 +5,7 @@ import { Picture } from '../Picture'
 import { DateTimeField, dateKind } from '../DateTimeField'
 import { IconButton, OutlineButton, TextField, type Problem } from '../FormControls'
 import { Plus, X } from '../Glyphs'
-import { addCoverBlock, addTextAfter, blockText, insertBlock, isEmptyText, isTextBlock, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
+import { addCoverBlock, addTextAfter, blockText, insertBlock, isEmptyText, isTextBlock, markdownData, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
@@ -65,12 +65,19 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
     if (!caret) return
     wanted.current = undefined
     caret.focus()
+    if (caret instanceof HTMLTextAreaElement) caret.setSelectionRange(caret.value.length, caret.value.length)
   })
 
   const at = (key: string) => latest.current.findIndex(block => keyOf(block) === key)
   const apply = (next: ArticleBlock[]) => { latest.current = next; change(JSON.stringify(next)) }
   const update = (key: string, edit: (block: ArticleBlock) => ArticleBlock) => apply(latest.current.map(block => keyOf(block) === key ? edit(block) : block))
   const setData = (key: string, data: Record<string, unknown>) => update(key, block => ({ ...block, data: { ...block.data, ...data } }))
+  function write(key: string, markdown: string) {
+    const data = markdownData(markdown)
+    // The block turns into its source field, and the writer goes on typing in it.
+    if (data.editor_mode === 'source') wanted.current = key
+    setData(key, data)
+  }
   function move(key: string, direction: -1 | 1) {
     wanted.current = key
     apply(moveBlock(latest.current, at(key), direction))
@@ -103,17 +110,20 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
     placeholder={options.placeholder ?? label} value={String(block.data[name] ?? '')} editable={!disabled} multiline={Boolean(options.rows)} rows={options.rows}
     inputMode={options.url ? 'url' : undefined} autoCapitalize={options.url ? 'none' : undefined} onChangeText={next => setData(key, { [name]: next || null })} />
 
+  const library = (pick: React.ComponentProps<typeof LibraryButton>['pick']) => <LibraryButton host={host} uploadPath={field.upload.path} accept="image" disabled={disabled} ink={page} pick={pick}
+    upload={{ ...field.upload, label: field.upload.choose_label, unavailable: field.upload.unavailable_label!, failed: field.upload.unverified_label!, notReady: labels.photo_not_ready }} />
+
   function content(block: ArticleBlock, index: number) {
     const key = keyOf(block)
     if (block.type === 'markdown') {
       const written = blockText(block)
       if (block.data.editor_mode === 'source' || source.keys.has(key)) return <TextField ink={ink} accessibilityLabel={field.label} placeholder={canvas.placeholder} value={written} editable={!disabled} multiline rows={3} frame="plain"
-        onChangeText={next => setData(key, { markdown: next })} style={{ paddingHorizontal: 0, borderBottomWidth: 0, fontSize: 16, lineHeight: 28 }} />
+        onChangeText={next => setData(key, markdownData(next, 'source'))} style={{ paddingHorizontal: 0, borderBottomWidth: 0, fontSize: 16, lineHeight: 28 }} />
       return <EditorBoundary failed={failed}><Suspense fallback={<ActivityIndicator color={ink.text} style={{ minHeight: 28 }} />}>
         <RichText label={field.label} canvas menus={web} invalid={false} required={false} value={written} placeholder={canvas.placeholder} editable={!disabled} labels={canvas.rich_text}
           ink={{ text: ink.text, secondary: ink.secondary, border: ink.border, accent: canvas.colors?.action ?? ink.accent, muted: ink.muted, card: ink.card }}
           inserts={canvas.inserts.flatMap(({ value: type, label }) => type === 'image' || type === 'faq' || type === 'how_to' || type === 'subscribe' ? [{ value: type, label }] : [])}
-          onChange={async next => setData(key, { markdown: next })} onSplit={async (type, before, after) => split(key, type, before, after)}
+          onChange={async next => write(key, next)} onSplit={async (type, before, after) => split(key, type, before, after)}
           onBlockKey={async pressed => { if (pressed === 'up' || pressed === 'down') move(key, pressed === 'up' ? -1 : 1); else remove(key, pressed) }}
           onFocusChange={async active => { if (active) setFocused(key) }}
           onSource={async () => source.add(key)} onFailure={async cause => failed(errorFromTelemetry(cause))} dom={{ matchContents: true, scrollEnabled: false }} />
@@ -138,9 +148,7 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
           {picture!.kind === 'video' ? <VideoMark ink={ink} /> : null}
           <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} disabled={disabled} onPress={() => set([])} ink={ink} /></View>
         </View> : <View style={{ minHeight: 192, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Text style={muted}>{cover ? labels.choose_cover : labels.choose_image}</Text></View>}
-        <LibraryButton host={host} uploadPath={field.upload.path} accept="image" disabled={disabled} ink={page}
-          upload={{ ...field.upload, label: field.upload.choose_label, unavailable: field.upload.unavailable_label!, failed: field.upload.unverified_label!, notReady: labels.photo_not_ready }}
-          pick={choice => set([{ asset_id: choice.asset_id, slot: 'media', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }])} />
+        {library(choice => set([{ asset_id: choice.asset_id, slot: 'media', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }]))}
         {text(key, 'caption', block, labels.caption)}
       </View>
     }
@@ -194,13 +202,22 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
     </View>
     if (block.type === 'divider') return <View style={{ height: 1, marginVertical: 8, backgroundColor: ink.border }} />
     if (block.type === 'callout') return <View style={{ gap: 8, borderWidth: 1, borderColor: ink.border, borderRadius: 12, padding: 20, backgroundColor: ink.muted }}>
-      {block.data.title ? <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600' }}>{String(block.data.title)}</Text> : null}
-      {block.data.body ? <Text style={{ color: ink.text, fontSize: 16, lineHeight: 28 }}>{String(block.data.body)}</Text> : null}
+      {text(key, 'title', block, labels.callout_title)}
+      {text(key, 'body', block, labels.callout_body, { rows: 3 })}
     </View>
-    if (block.type === 'gallery') return <View style={{ gap: 16 }}>
-      {(block.media ?? []).filter(item => item.slot === 'gallery').map((item, index) => { const url = item.public_url ?? item.thumbnail_url
-        return url ? <Image key={index} source={{ uri: url }} accessibilityLabel={canvas.block_labels.gallery} resizeMode="cover" style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 8 }} /> : null })}
-    </View>
+    if (block.type === 'gallery') {
+      const photos = (block.media ?? []).filter(item => item.slot === 'gallery')
+      const set = (next: typeof photos) => update(key, current => ({ ...current, media: [...(current.media ?? []).filter(item => item.slot !== 'gallery'), ...next] }))
+      return <View style={{ gap: 16 }}>
+        {photos.map((item, index) => { const url = item.public_url ?? item.thumbnail_url
+          return <View key={item.asset_id}>
+            {url ? <Image source={{ uri: url }} accessibilityLabel={canvas.block_labels.gallery} resizeMode="cover" style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 8 }} /> : <View style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 8, backgroundColor: ink.muted }} />}
+            <View style={{ position: 'absolute', top: 8, right: 8 }}><IconButton icon={X} soft label={labels.remove_image} disabled={disabled} onPress={() => set(photos.filter((_, position) => position !== index))} ink={ink} /></View>
+          </View> })}
+        {library(choice => { if (!photos.some(item => item.asset_id === choice.asset_id)) set([...photos, { asset_id: choice.asset_id, slot: 'gallery', public_url: choice.public_url, thumbnail_url: choice.url, kind: 'image' }]) })}
+        {text(key, 'caption', block, labels.caption)}
+      </View>
+    }
     return <View style={box}><Text style={muted}>{canvas.block_labels[block.type] ?? block.type}</Text></View>
   }
 
@@ -218,9 +235,9 @@ export default function ArticleCanvas({ field, value, title, change, host, disab
         setFocused(current => current === key ? undefined : current)
         setInserting(current => current === key ? undefined : current)
       },
-      ...caret ? {} : { tabIndex: 0 as const, onKeyDown: (event: { target: unknown; currentTarget: unknown; preventDefault(): void; nativeEvent: KeyboardEvent }) => {
+      ...caret ? {} : { tabIndex: disabled ? -1 as const : 0 as const, onKeyDown: (event: { target: unknown; currentTarget: unknown; preventDefault(): void; nativeEvent: KeyboardEvent }) => {
         // A field inside a block is not the block: an empty caption's backspace leaves the image.
-        if (event.target !== event.currentTarget) return
+        if (disabled || event.target !== event.currentTarget) return
         const { key: pressed, metaKey, ctrlKey, shiftKey, altKey } = event.nativeEvent
         if ((metaKey || ctrlKey) && shiftKey && (pressed === 'ArrowUp' || pressed === 'ArrowDown')) { event.preventDefault(); move(key, pressed === 'ArrowUp' ? -1 : 1) }
         else if (!metaKey && !ctrlKey && !altKey && (pressed === 'Backspace' || pressed === 'Delete')) { event.preventDefault(); remove(key, pressed === 'Backspace' ? 'back' : 'forward') }

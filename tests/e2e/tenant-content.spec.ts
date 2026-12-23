@@ -535,7 +535,7 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect(keywords).toHaveValue('')
 
       // The article is written in place: "/" puts a block at the cursor, an empty line offers the blocks by their pictures, and the keyboard moves the block it is on.
-      type Written = Post & { title: string; excerpt: string | null; content_blocks: Array<{ id: string; type: string; data: Record<string, unknown> }> }
+      type Written = Post & { title: string; excerpt: string | null; updated_at: string; content_blocks: Array<{ id: string; type: string; data: Record<string, unknown>; media?: Array<{ asset_id: string }> }> }
       const article = async () => await call('get_blog_post', { post_id: id! }) as Written
       const body = page.getByRole('textbox', { name: 'Article body', exact: true })
       const save = page.getByRole('button', { name: 'Save', exact: true })
@@ -605,24 +605,60 @@ for (const collection of ['blog', 'docs'] as const) {
         await call('add_organization_language', { locale: 'es' })
         expect((await page.goto(`${root}/${id}?editMode=translations&locale=es`))?.status()).toBe(200)
         await page.getByTestId('localize-field-title').fill('Palabras clave')
-        await page.getByTestId('localize-field-content:0:markdown').fill('Pruebas de edición.')
+        await page.getByTestId(`localize-field-content:${composed.content_blocks[0]!.id}:markdown`).fill('Pruebas de edición.')
         await page.getByTestId('localize-save').click()
         await expect(page.getByRole('alert')).toHaveText('Translate Name in article section 3 before saving.')
-        await page.getByTestId('localize-field-content:2:steps.0.name').fill('Traiga las cartas')
+        await page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`).fill('Traiga las cartas')
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-translate-375.png')
         await page.getByTestId('localize-save').click()
         await expect(page.getByTestId('translation-sheet')).toHaveCount(0)
         const translated = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_resource_localization', args: { organization_id: tenant.organizationId, resource_type: 'content_document', resource_id: id, locale: 'es' } })
         expect(translated.status(), await translated.text()).toBe(200)
-        expect(mcpData<{ localization: { title: string; content_blocks: Array<{ type: string; data: unknown }> } }>(await translated.json()).localization).toMatchObject({ title: 'Palabras clave', content_blocks: [
-          { type: 'markdown', data: { markdown: 'Pruebas de edición.' } }, { type: 'divider' }, { type: 'how_to', data: { steps: [{ name: 'Traiga las cartas' }] } }, { type: 'markdown' },
+        expect(mcpData<{ localization: { title: string; content_blocks: Array<{ source_block_id: string; type: string; data: unknown }> } }>(await translated.json()).localization).toMatchObject({ title: 'Palabras clave', content_blocks: [
+          { source_block_id: composed.content_blocks[0]!.id, type: 'markdown', data: { markdown: 'Pruebas de edición.' } }, { source_block_id: composed.content_blocks[1]!.id, type: 'divider' },
+          { source_block_id: composed.content_blocks[2]!.id, type: 'how_to', data: { steps: [{ name: 'Traiga las cartas' }] } }, { source_block_id: composed.content_blocks[3]!.id, type: 'markdown' },
         ] })
+        // Moving a section takes its translation with it.
+        await page.getByTestId('article-block-0').getByRole('textbox', { name: 'Article body', exact: true }).click()
+        for (const place of [1, 2, 3]) {
+          await page.keyboard.press('ControlOrMeta+Shift+ArrowDown')
+          await expect(page.getByTestId(`article-block-${place}`).getByText('Article keyword editing evidence.', { exact: true })).toBeVisible()
+        }
+        await save.click()
+        await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+        expect((await article()).content_blocks.map(block => block.id)).toEqual([1, 2, 3, 0].map(index => composed.content_blocks[index]!.id))
+        expect((await page.goto(`${root}/${id}?editMode=translations&locale=es`))?.status()).toBe(200)
+        await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[0]!.id}:markdown`)).toHaveValue('Pruebas de edición.')
+        await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`)).toHaveValue('Traiga las cartas')
+        expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
         await page.getByRole('textbox', { name: 'Article body', exact: true }).last().click()
         await page.getByRole('button', { name: /^Insert an image, video/ }).click()
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-insert-menu-375.png')
         expect((await page.goto(`${root}/${id}/category`))?.status()).toBe(200)
         await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeVisible()
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-category-375.png')
+        // A callout and a gallery written elsewhere are edited here like the rest.
+        const { office, attorney } = tenant.media
+        const callout = 'Bring every letter the school sent you.'
+        await call('update_blog_post', { post_id: id, updated_at: (await article()).updated_at, content_blocks: [
+          { type: 'callout', data: { title: 'Before you come', body: 'Bring your letters.' } },
+          { type: 'gallery', data: {}, media: [{ asset_id: office!.id, slot: 'gallery' }, { asset_id: attorney!.id, slot: 'gallery' }] },
+        ] })
+        expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill(callout)
+        const gallery = page.getByTestId('article-block-1')
+        await gallery.getByRole('button', { name: 'Remove photo', exact: true }).first().click()
+        await gallery.getByRole('button', { name: 'Browse your media library', exact: true }).click()
+        await page.getByRole('button', { name: 'The waiting room', exact: true }).click()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-callout-gallery-375.png')
+        await save.click()
+        await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+        const illustrated = await article()
+        expect(illustrated.content_blocks[0]).toMatchObject({ type: 'callout', data: { title: 'Before you come', body: callout } })
+        expect(illustrated.content_blocks[1]!.media!.map(item => item.asset_id)).toEqual([attorney!.id, tenant.media['family-gallery-2']!.id])
+        expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+        await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(callout)
+        await expect(gallery.getByRole('button', { name: 'Remove photo', exact: true })).toHaveCount(2)
         expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       }
       await settings.click()

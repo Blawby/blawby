@@ -3,7 +3,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { prepareBlogList, prepareBlogPost, siteAuthorsQuery } from '~/server/utils/content/publishing'
 import { richTextLabels } from '~/server/utils/block-fields'
-import { articleBlockKey, articleTextFields } from '~/server/utils/dashboard-localization'
+import { translationBlockKey } from '~/server/utils/dashboard-localization'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
@@ -15,7 +15,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { platformText } from '~/shared/platform-locales'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
-import { tenantPageBlockRegistry, transcriptDefaultLabel } from '~/utils/tenant-page-blocks'
+import { tenantPageBlockRegistry, tenantPageLocalizedTextFields, transcriptDefaultLabel, type TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { ARTICLE_INSERTS, generatedExcerpt, hasArticleBody, type ArticleBlock } from '~/shared/article-blocks'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
@@ -150,7 +150,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
           upload_date_notice: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), duration: t('duration'), incomplete_video: t('finish_the_video_block_it_needs_a_youtube_link_and_a_title'),
           faq_title: t('authoring_questions_come_from_q_amp_a'), faq_detail: t('authoring_this_block_lists_the_published_q_amp_a_records_for_this_article_add_or_edit_questions_in_the_site_s_q_amp_a_manager'),
           step_name: t('step_name'), step_text: t('authoring_instructions_optional'), step_text_label: t('authoring_step_instructions'), remove_step: t('authoring_remove_step'), add_step: t('authoring_add_step'),
-          cta_title: t('authoring_what_do_you_want_the_reader_to_do'), cta_detail: t('authoring_supporting_line_optional'), button_text: t('button_text'), button_link: t('button_url'),
+          callout_title: t('title'), callout_body: t('message'), cta_title: t('authoring_what_do_you_want_the_reader_to_do'), cta_detail: t('authoring_supporting_line_optional'), button_text: t('button_text'), button_link: t('button_url'),
           transcript_name: t('authoring_transcript_label'), transcript_text: t('authoring_paste_the_video_s_transcript') },
       } },
   ]
@@ -185,7 +185,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'),
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
         fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('excerpt'), source: post.excerpt ?? null, multiline: true, rows: 4 },
-          ...blocks.flatMap((block, index) => articleTextFields(block, locale).filter(field => field.value.trim()).map(field => ({ key: articleBlockKey(index, field.path), label: t('article_value_1_value_2', { value_1: index + 1, value_2: field.label }), source: field.value, multiline: true })))] } } : {} }
+          ...blocks.flatMap((block, index) => tenantPageLocalizedTextFields(block as unknown as TenantPageBlock, locale).filter(field => field.value.trim()).map(field => ({ key: translationBlockKey(block.id!, field.path), label: t('article_value_1_value_2', { value_1: index + 1, value_2: field.label }), source: field.value, multiline: true })))] } } : {} }
 }
 
 /** One of an article's settings: its collection and category, its excerpt, its search keywords, or where it is and who can find it. */

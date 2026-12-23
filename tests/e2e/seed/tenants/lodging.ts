@@ -86,7 +86,8 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
     const check_in_date = addLocalDays(today, arrival)
     await tool('create_product_booking', {
       product_id: product.id, check_in_date, check_out_date: addLocalDays(check_in_date, nights),
-      guest_name: guest, adults: 2, children: 0, infants: 0, total_minor: coveCabinNightlyPrice(cabin) * nights,
+      guest_name: guest, ...(cabin === '42' ? { guest_email: 'arun-patel@playwright.example' } : {}),
+      adults: 2, children: 0, infants: 0, total_minor: coveCabinNightlyPrice(cabin) * nights,
       idempotency_key: `seed-cabin-${cabin}-${check_in_date}`,
     })
   }

@@ -6,7 +6,7 @@ import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-dat
 import {
   homeCalendarToday, homeCalendarWindowSchema,
   type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow,
-  type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow, type NightSheetWords,
+  type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow,
 } from '../../../../shared/home-calendar-viewport'
 
 export { addLocalDays as addCalendarDays, calendarDayOffset } from '../../../../shared/calendar-date'
@@ -17,8 +17,8 @@ export type {
 } from '../../../../shared/home-calendar-viewport'
 
 /** The night sheet while its nights are read: only what is already certain, never a control the read could take away. */
-export function nightSheetPreview(words: NightSheetWords | undefined, lead: string): CatalogScreenDocument | undefined {
-  return words && { title: words.title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [], rows: [] }
+export function nightSheetPreview(title: string): CatalogScreenDocument {
+  return { title, presentation: dashboardPresentation, compact_sheet: true, fields: [], rows: [] }
 }
 
 type DisplayNight = CalendarNight & { priceLabel: CalendarPriceLabel | null }
@@ -85,7 +85,7 @@ function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindo
   const homes = new Set<string>()
   const withinDashboard = (to: string) => to.startsWith(root) && !to.includes('\\')
   for (const { home, to, night_editor: editor, nights } of payload.homes) {
-    if (homes.has(home.product_id) || (product !== null && home.product_id !== product) || !withinDashboard(to) ||
+    if (homes.has(home.product_id) || (product !== null && home.product_id !== product) || (to && !withinDashboard(to)) ||
       nights.length !== dates.length || nights.some((night, index) => night.date !== dates[index])) {
       throw new Error('Unexpected calendar home or nights.')
     }
@@ -256,6 +256,7 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
   const [wanted, setWanted] = useState<{ key: string; count: number }>()
   const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController; message: string }>()
   const pending = useRef<AbortController | null>(null)
+  const rereading = useRef(false)
   const error = failure?.key === key ? failure : undefined
   const [refresh, setRefresh] = useState<{ key: string; window: CalendarWindow; index: number }>()
   const nextCursor = pages.at(-1)?.next_cursor
@@ -278,7 +279,13 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
   useEffect(() => () => {
     pending.current?.abort()
     pending.current = null
-  }, [key, from, to])
+  }, [key])
+  // A read for dates no longer in view is dropped; one that reads saved dates again is of those dates wherever the view moves.
+  useEffect(() => () => {
+    if (rereading.current) return
+    pending.current?.abort()
+    pending.current = null
+  }, [from, to])
 
   useEffect(() => {
     // Keep the request in flight until its page or failure is committed.
@@ -300,12 +307,15 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
     if (cursor) query.set('cursor', cursor)
     const controller = new AbortController()
     pending.current = controller
+    rereading.current = refreshNow !== undefined
+    // Dates read again keep the others already read: a panel beside the grid narrows the view, and closing it shows them.
+    const held = [visible, window, ...refreshNow ? pages[index]!.windows : []]
+    const limit = { from: held.map(dates => dates.from).sort()[0]!, to: held.map(dates => dates.to).sort().at(-1)! }
     async function load() {
       try {
         const result = await read(endpoint.split('?')[0] + '?' + query, controller.signal)
         if (controller.signal.aborted) return
         const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(result), window!, root, product, todayByTimezone)
-        const limit = { from: visible.from < window!.from ? visible.from : window!.from, to: visible.to > window!.to ? visible.to : window!.to }
         setSaved(current => {
           const loaded = current?.key === key ? [...current.pages] : [...seeded]
           const prior = loaded[index]

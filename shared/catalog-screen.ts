@@ -1,6 +1,6 @@
 import { z } from 'zod/mini'
 import './zod'
-import { calendarDate, homeCalendarScopeSchema, nightSheetWordsSchema } from './home-calendar-viewport'
+import { calendarDate, homeCalendarScopeSchema } from './home-calendar-viewport'
 import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema, dashboardReadAheadSchema } from './dashboard-presentation-contract'
 import type { DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
@@ -198,9 +198,8 @@ const catalogRowSchema = z.object({
   eyebrow: z.optional(z.string()), icon: z.optional(z.string()), symbol: z.optional(z.string()),
   optional_detail: z.optional(z.boolean()), image: z.optional(z.nullable(z.string())), image_fit: z.optional(z.enum(['contain', 'cover'])),
   external_url: z.optional(z.nullable(z.string())), copy_value: z.optional(z.string()), to: z.optional(z.string()),
-  /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
   /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
-  card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile'])), image_size: z.optional(z.number().check(z.positive())),
+  card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer'])), image_size: z.optional(z.number().check(z.positive())),
   details: z.optional(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })) })),
   switch_link: z.optional(z.object({ label: z.string(), value: z.boolean(), to: z.string() })),
   leading_icon: z.optional(z.literal(true)),
@@ -240,6 +239,10 @@ const catalogRowSchema = z.object({
     action: z.optional(catalogScreenActionSchema), disabled: z.optional(z.literal(true)) }))),
   /** What the row's own ••• menu is called, for a tile whose menu floats over its picture. */
   menu_label: z.optional(z.string()),
+  /** On a tile: the choice between off (✕) and on (✓), neither selected where the records the tile stands for differ. */
+  segments: z.optional(z.array(z.object({ id: z.enum(['off', 'on']), label: z.string(), selected: z.optional(z.literal(true)), action: catalogScreenActionSchema }))),
+  /** The value before what lowered it, struck through beside it. */
+  struck_value: z.optional(z.string()),
   outlined: z.optional(z.literal(true)), inline_action: z.optional(catalogScreenActionSchema),
   screen: z.optional(z.literal(true)), document: z.optional(dashboardDocumentReferenceSchema), action: z.optional(catalogScreenActionSchema),
   remove_action: z.optional(deleteCatalogSectionSchema),
@@ -313,7 +316,9 @@ const catalogFieldSchema = z.object({
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.optional(z.record(z.string(), z.string())) }))),
   /** Each rule another field must meet for this one to show: one of `values` chosen there, anything written there or in this field itself (`filled`), so what someone wrote stays when they clear the other, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
-  visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) }), z.object({ field: z.string(), filled: z.literal(true) })]))),
+  visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)),
+    /** Another field whose value holds the rule too. */
+    or: z.optional(z.object({ field: z.string(), values: z.array(z.string()) })) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) }), z.object({ field: z.string(), filled: z.literal(true) })]))),
   /** The body key the value is sent under, where it is not the field's own key. */
   submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'integer_list']), copy: z.optional(z.record(z.string(), z.string())) })),
   values: z.optional(z.array(z.string())), min_items: z.optional(z.int().check(z.positive())), max_items: z.optional(z.int().check(z.positive())),
@@ -509,26 +514,15 @@ const catalogFieldSchema = z.object({
 export type CatalogField = z.infer<typeof catalogFieldSchema>
 
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
-const calendarStayBarSchema = z.object({
-  id: z.string(), label: z.string(), accessibility_label: z.string(), check_in_date: z.string(), check_out_date: z.string(),
-  image: z.optional(z.nullable(z.string())), to: z.optional(z.string()),
-  /** One home's part of a stay moved partway through: it began at, or goes on to, another home. */
-  continues_from: z.optional(z.boolean()), continues_to: z.optional(z.boolean()),
-})
 const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
-  /** The date the grid marks as today: a home's own, or the reader's when the server knows their zone. Absent, the screen marks the reader's device date and the first frame marks none. */
-  today: z.optional(calendarDate),
-  stays: z.optional(z.array(calendarStayBarSchema)),
+  /** The date the grid marks as today: the business's, or the reader's own on their account's calendar. */
+  today: calendarDate,
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
-    weeks: z.optional(z.array(z.object({
-      from: z.string(), bars: z.array(z.object({ id: z.string(), begins: z.boolean(), ends: z.boolean(), left: z.number(), right: z.number(), lane: z.int() })),
-      overflow: z.optional(z.object({ ...calendarLink, label: z.string(), accessibility_label: z.string() })),
-    }))),
     days: z.array(z.object({ to: z.optional(z.string()), date: z.string(), label: z.string(), accessibility_label: z.string(),
       in_month: z.boolean(), entries: z.array(z.string()), cancelled_entry_indexes: z.optional(z.array(z.int().check(z.nonnegative()))),
-      unavailable: z.optional(z.boolean()), selectable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()),
-      detail: z.optional(z.string()), booking_count: z.optional(z.object({ value: z.string(), noun: z.string() })), note: z.optional(z.string()) })),
+      unavailable: z.optional(z.boolean()),
+      booking_count: z.optional(z.object({ value: z.string(), noun: z.string() })) })),
   })),
 })
 /**
@@ -538,8 +532,8 @@ const dateGridSchema = z.object({
 const monthDay = z.int().check(z.gte(1)).check(z.lte(31))
 const yearGridSchema = z.object({
   title: z.string(), locale: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
-  /** As the date grid's: absent, the screen marks the reader's device date and the first frame marks none. */
-  today: z.optional(calendarDate),
+  /** As the date grid's. */
+  today: calendarDate,
   /** Each day's address, with YYYY-MM-DD for the day and YYYY-MM for its month. */
   day_to: z.string(), labels: z.object({ booked: z.string(), scheduled: z.string(), blocked: z.string() }),
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
@@ -555,15 +549,13 @@ const businessCalendarSchema = z.object({
   organization_id: z.string(), header: z.optional(z.object({
     period: z.string(), short_period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
     previous_year: z.string(), next_year: z.string(),
-  })), home_picker: z.optional(z.object({ ...calendarLink, label: z.string() })),
-  night_selection: z.optional(z.object({ label: z.string(), edit_label: z.string(), cancel_label: z.string(), to: z.string(), sheet: z.optional(nightSheetWordsSchema) })),
+  })),
   location_hint: z.optional(z.string()), location_filter: z.optional(calendarFilterSchema), kind_filter: z.optional(calendarFilterSchema),
   assignee_filter: z.optional(calendarFilterSchema), clear_filters: z.optional(z.object({ ...calendarLink, label: z.string() })),
   date_picker: z.optional(z.object({ ...calendarLink, label: z.string(), value: z.string(), input_key: z.literal('month'), path_parameter: z.literal('path') })),
   search: z.optional(z.object({ ...calendarLink, label: z.string(), empty_label: z.string(), value: z.string(), input_key: z.literal('q'), path_parameter: z.literal('path') })),
   operation: z.optional(z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('inventory'), mode: z.enum(['homes', 'places']), endpoint: z.string(), location_id: z.optional(z.string()),
-      product_id: z.optional(z.string()),
       /** The homes grid's scope and first dates, read with this document so the grid draws without a read of its own. */
       scope: z.optional(homeCalendarScopeSchema),
       labels: z.optional(z.object({ blocked: z.string(), available: z.string() })),
@@ -625,7 +617,7 @@ export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1
 const catalogScreenSchema = z.object({
   compact_sheet: z.optional(z.literal(true)),
   /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
-  fit_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
+  fit_sheet: z.optional(z.literal(true)), /** Where a compact sheet's title leads: a selection's dates open the form that changes them. */ title_to: z.optional(z.string()),
   date_grid: z.optional(dateGridSchema), year_grid: z.optional(yearGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
   title: z.string(), availability_context: z.optional(z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
@@ -652,7 +644,7 @@ const catalogScreenSchema = z.object({
     labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) })),
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
-  intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
+  intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), rows: z.array(catalogRowSchema) })),
   /** A picture centred above the rows, as Airbnb's house over Listing status. */
   artwork: z.optional(z.string()),
   /** Photos shown across the top, one to a page. */
@@ -695,6 +687,8 @@ const catalogScreenSchema = z.object({
       save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), confirm: z.optional(confirmationSchema) })) })),
   groups: z.optional(z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.optional(z.boolean()), phone_footer: z.optional(z.literal(true)),
+    /** Its rows stand over the form: what a save there added is on screen beside the word that it was. */
+    before_fields: z.optional(z.literal(true)),
     /** The picture over a group’s empty label when it has no rows. */
     empty_illustration: z.optional(z.string()),
     /** Where the heading leads, as a calendar list's day opens that day. */
@@ -713,7 +707,8 @@ const catalogScreenSchema = z.object({
   add_detail_label: z.optional(z.string()),
   filter_label: z.optional(z.string()), active_filter: z.optional(z.string()), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
   /** `values`: a record's settings, each its name in grey and its value in bold at the row's end, opening its editor. */
-  row_style: z.optional(z.enum(['cards', 'grid', 'values'])), filter_style: z.optional(z.literal('segmented')),
+  /** `tiles`: the first row a card beside the others stacked, and over them below the tablet width, as Airbnb's selected nights. */
+  row_style: z.optional(z.enum(['cards', 'grid', 'tiles', 'values'])), filter_style: z.optional(z.literal('segmented')),
   revision: z.optional(z.string()), save_in_header: z.optional(z.literal(true)),
   /** A single-value editor that closes with its X, as Airbnb's: no Cancel, and its Save spans the footer. */
   save_full_width: z.optional(z.literal(true)), save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), close_on_save: z.optional(z.boolean()),

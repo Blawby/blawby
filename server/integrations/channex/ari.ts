@@ -9,7 +9,6 @@ import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings, listingCalenda
 import { HTTPError } from 'nitro'
 import { stayWeekendPrice, AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, STAY_REQUEST_EXCEPTION_FIELDS, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
-import { stayRequestExceptionOffered } from '~/shared/lodging-booking'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays, localDateTimeToInstant } from '~/utils/timezone'
 
@@ -720,7 +719,7 @@ export async function readAirbnbListingStatuses(db: DbClient, env: ChannexEnv, o
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
 }
 
-type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency' | 'confirmation_mode'>
+type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
 
 /**
  * Send a connected home's listing settings to its Airbnb listing (Channex `pricing_settings` and
@@ -770,11 +769,9 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     if (!Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
-  if (Object.keys(settings).length || price.confirmation_mode === 'instant') {
+  // A request switch never set here is one we do not know: it is left out, so Airbnb keeps its own.
+  if (Object.keys(settings).length) {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
-    for (const field of STAY_REQUEST_EXCEPTION_FIELDS) {
-      if (!stayRequestExceptionOffered(price, field) && (settings[field] !== undefined || availability[field] === true)) settings[field] = false
-    }
     const maximum = settings.default_max_nights ?? availability.default_max_nights
     if (typeof maximum === 'number' && maximum < LONG_TERM_STAY_NIGHTS && (Object.hasOwn(settings, 'allow_rtb_above_max_nights') || Object.hasOwn(availability, 'allow_rtb_above_max_nights'))) settings.allow_rtb_above_max_nights = false
     const window = settings.max_days_notice ?? availability.max_days_notice

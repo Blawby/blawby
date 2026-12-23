@@ -16,14 +16,11 @@ const calendarOperation = z.object({
   endpoint: path, anchor: calendarDate, max_days: positive,
 })
 
-export const nightSheetWordsSchema = z.object({ title: z.string() })
-export type NightSheetWords = z.infer<typeof nightSheetWordsSchema>
-
 export const homeCalendarViewportSchema = z.object({
   organization_id: z.string().check(z.minLength(1)),
   timezone: z.string().check(z.minLength(1)),
   locale: z.string().check(z.minLength(1)),
-  /** The date the header marks as today: one home's own, the reader's when the server knows their zone, else the business's. */
+  /** The date the header marks as today: the business's. */
   today: calendarDate,
   today_by_timezone: z.record(z.string(), calendarDate),
   search: z.optional(z.string()),
@@ -36,10 +33,7 @@ export const homeCalendarViewportSchema = z.object({
   presentation: calendarPresentationSchema,
   settings_to: z.optional(path),
   add_stay_to: z.optional(path),
-  /** One home's calendar goes back to every home. */
-  back_to: z.optional(path),
   labels: z.object({
-    night_sheet: z.optional(nightSheetWordsSchema),
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(), unavailable: z.optional(z.string()),
     blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()),
     /** What a bar's colour says of its payment; `paid_through` names a lease's last billed night in "{value_1}". */
@@ -47,20 +41,24 @@ export const homeCalendarViewportSchema = z.object({
     edit_selection: z.string(), select_nights_by_dates: z.optional(z.string()), cancel: z.string(), loading: z.string(),
     load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
     search_homes: z.string(), add_stay: z.string(), close: z.string(), minimum_nights: z.string(),
-    month: z.string(), previous_year: z.string(), next_year: z.string(), view: z.string(), places: z.string(),
+    month: z.string(), previous_year: z.string(), next_year: z.string(),
+    /** The released iOS 1.9.6 (74) dashboard's document requires both; its menu names its views with them. */
+    view: z.string(), places: z.string(),
     /** The empty grid's picture. */
     empty_image: z.optional(z.string()),
     /** A selection's words: "{value_1} selected" homes, its length in days, and why a member who cannot edit nights sees Edit disabled. */
     selected: z.optional(z.string()), one_night: z.optional(z.string()), nights: z.optional(z.string()), cannot_edit: z.optional(z.string()),
-    /** One home's Back, and what a search of the homes says when none match. */
-    back: z.optional(z.string()), no_match: z.optional(z.string()), change_minimum_nights: z.optional(z.string()),
+    /** What a search of the homes says when none match. */
+    no_match: z.optional(z.string()), change_minimum_nights: z.optional(z.string()),
   }),
 })
 
 export const homeCalendarBookingSearchSchema = z.object({
   bookings: z.array(z.object({
     booking_id: z.string().check(z.minLength(1)), product_id: z.string().check(z.minLength(1)), unit: z.enum(['nights', 'slot']), guest_name: z.nullable(z.string()),
-    product_name: z.string(), status: z.string(), status_label: z.nullable(z.string()), day: calendarDate, to: path,
+    product_name: z.string(), status: z.string(), status_label: z.nullable(z.string()), day: calendarDate,
+    /** Absent where the viewer may open neither the reservation nor its conversation. */
+    to: z.optional(path),
     /** A stay's checkout day: its card names the nights from `day` to this one. */
     end_day: z.optional(calendarDate),
     /** What was booked's own picture, the home of a stay; null where it has none. */
@@ -71,7 +69,9 @@ export const homeCalendarBookingSearchSchema = z.object({
 
 const calendarHome = z.object({
   product_id: z.string().check(z.minLength(1)), name: z.string(), internal_name: z.string(), timezone: z.string().check(z.minLength(1)),
-  currency: z.string().check(z.regex(/^[A-Z]{3}$/)), base_price_minor: z.nullable(amount), min_nights: positive,
+  currency: z.string().check(z.regex(/^[A-Z]{3}$/)), base_price_minor: z.nullable(amount),
+  /** Absent for a cleaner, who reads no booking rules. */
+  min_nights: z.optional(positive),
   address: z.nullable(z.object({ address: z.string(), city: z.nullable(z.string()) })),
   photos: z.array(z.object({ url: z.string(), alt_text: z.nullable(z.string()) })),
 })
@@ -79,7 +79,7 @@ const calendarHome = z.object({
 const calendarNight = z.object({
   sibling_closure: z.optional(z.nullable(z.object({ product_id: z.nullable(z.string()), internal_name: z.nullable(z.string()), booking_id: z.nullable(z.string()), code: z.enum(['booked', 'blocked']), reason: z.optional(z.string()) }))),
   date: calendarDate, available: z.boolean(), booking_id: z.nullable(z.string()), closed: z.boolean(),
-  price_minor: z.nullable(amount), min_stay_arrival: positive, max_stay: z.nullable(positive),
+  price_minor: z.nullable(amount), min_stay_arrival: z.optional(positive), max_stay: z.nullable(positive),
   closed_to_arrival: z.boolean(), closed_to_departure: z.boolean(), source: z.nullable(z.enum(['host', 'import'])),
   channel: z.nullable(z.object({ state: z.enum(['pending', 'pushed', 'needs_review']), detail: z.nullable(z.string()) })),
   minimum_gap: z.optional(z.object({ from: calendarDate, to: calendarDate, detail: z.string() })),
@@ -108,7 +108,7 @@ const calendarStay = z.object({
 const calendarStaySegment = z.extend(calendarStay, { segment_key: z.string().check(z.minLength(1)), continues_from: z.boolean(), continues_to: z.boolean() })
 
 const calendarHomeRow = z.object({
-  home: calendarHome, status_label: z.optional(z.string()), currency_fraction_digits: z.int().check(z.gte(0)).check(z.lte(3)), nights: z.array(calendarNight), to: path, night_editor: z.optional(nightEditor),
+  home: calendarHome, status_label: z.optional(z.string()), currency_fraction_digits: z.int().check(z.gte(0)).check(z.lte(3)), nights: z.array(calendarNight), /** What the home's name opens; absent where the viewer can open nothing for it. */ to: z.optional(path), night_editor: z.optional(nightEditor),
 })
 
 const calendarPriceLabel = z.object({ visible: z.string().check(z.minLength(1)), spoken: z.string().check(z.minLength(1)) })
@@ -196,3 +196,6 @@ export function allHomesFirstReadRange(now: Date, days: number) {
   const today = localDateAt(now, 'UTC')
   return { from: addLocalDays(today, -2), to: addLocalDays(today, days) }
 }
+
+/** Where a link to a month opens the grid: another month at its first day, the business's current one at today, named by no date. */
+export const allHomesMonthStart = (month: string | undefined, today: string) => month && month !== today.slice(0, 7) ? month + '-01' : undefined

@@ -418,12 +418,17 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
     const found = (await call('GET', `/api/dashboard/bookings/search?org=${ORG}&q=Dylan`, undefined, 200, from)).bookings[0]
     const all = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=all_homes&unit=nights&from=2026-12-01&to=2026-12-31`, undefined, 200, from)
     const scope = await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=scope`, undefined, 200, from)
-    return { search: new URL(found.to, 'https://proof.example').pathname.replace(found.booking_id, 'id'), month: new URL(all.homes[0].to, 'https://proof.example').searchParams.get('view'),
+    return { search: new URL(found.to, 'https://proof.example').pathname.replace(found.booking_id, 'id'), home: new URL(all.homes[0].to, 'https://proof.example').pathname,
       nights: new URL(all.homes[0].night_editor.to, 'https://proof.example').pathname, add: scope.all_homes.add_stay_to, endpoint: scope.all_homes.booking_search.endpoint }
   }
   const endpoint = `/api/dashboard/bookings/search?org=${ORG}`
-  assert.deepEqual(await opens('app'), { search: `/dashboard/${ORG}/bookings/id`, month: null, nights: `/dashboard/${ORG}/calendar`, add: `/dashboard/${ORG}/bookings/stay/new`, endpoint })
-  assert.deepEqual(await opens('dashboard'), { search: `/dashboard/${ORG}/calendar/reservation/id`, month: 'month', nights: `/dashboard/${ORG}/calendar/nights`, add: `/dashboard/${ORG}/calendar/stays/new`, endpoint })
+  assert.deepEqual(await opens('app'), { search: `/dashboard/${ORG}/bookings/id`, home: `/dashboard/${ORG}/calendar`, nights: `/dashboard/${ORG}/calendar`, add: `/dashboard/${ORG}/bookings/stay/new`, endpoint })
+  // The Android app opens All Homes at one location, and reads its later dates only at the address the scope gives for that location.
+  const located = (await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=scope&location_id=cabin&from=2026-12-01`))
+  assert.equal(new URL(located.all_homes.viewport.endpoint, 'https://proof.example').searchParams.get('location_id'), 'cabin')
+  assert.deepEqual(located.all_homes_window.homes.map((row: { home: { product_id: string } }) => row.home.product_id), [cabin.id])
+  await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=scope&location_id=elsewhere`, undefined, 404)
+  assert.deepEqual(await opens('dashboard'), { search: `/dashboard/${ORG}/calendar/reservation/id`, home: `/dashboard/${ORG}/calendar/settings/stay`, nights: `/dashboard/${ORG}/calendar/nights`, add: `/dashboard/${ORG}/calendar/stays/new`, endpoint })
 })
 
 test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready account and earnings without a Stripe request, connection states and an invitation’s delivery', { timeout: 120_000 }, async (t) => {

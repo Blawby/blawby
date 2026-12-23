@@ -1,6 +1,6 @@
 import { homeCalendarToday } from '~/shared/home-calendar-viewport'
 import { icons } from '@iconify-json/lucide'
-import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barStretches, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, stayLanes, staysInView, type BarStretch } from '~/shared/all-homes-layout'
+import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barStretches, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, stayLanes, staysInView, type BarStretch } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import type { CalendarStay } from '~/shared/home-calendar-viewport'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -53,7 +53,8 @@ export function calendarFrame(value: unknown, url: URL) {
   const operation = calendarHomesOperation(value)
   if (!operation?.scope) return undefined
   const { all_homes: document, all_homes_window: inventory } = operation.scope
-  if (!inventory.homes.length || document.search || document.back_to) return undefined
+  // A calendar opened at one home starts at that home's row, which the live grid finds.
+  if (!inventory.homes.length || document.search || url.searchParams.has('product_id')) return undefined
   const { presentation: p, labels, locale, today, viewport, today_by_timezone: localToday } = document
   const days = calendarDayOffset(viewport.anchor, inventory.to)
   if (days < 1 || viewport.anchor < inventory.from) throw new Error('Opening calendar inventory does not include its anchor')
@@ -65,9 +66,8 @@ export function calendarFrame(value: unknown, url: URL) {
   const stays = [...inventory.bookings.filter(stay => !moved.has(stay.booking_id)), ...segments]
   const bars = staysInView(stays, stayLanes(stays), columns, cellWidth, rowHeight)
   const title = Date.parse(viewport.anchor + 'T00:00:00Z')
-  const destination = (to: string, day?: string) => {
+  const destination = (to: string) => {
     const link = new URL(to, url)
-    if (day) link.searchParams.set('date', day)
     if (calendarOpensReservation(link, url)) link.search = url.search
     return esc(link.pathname + link.search)
   }
@@ -76,15 +76,15 @@ export function calendarFrame(value: unknown, url: URL) {
     return link ? `<a href="${destination(link.to)}" aria-label="${esc(link.label)}" ${classes}>${content}</a>` : `<span ${classes}>${content}</span>`
   }
   const arrowControls = `<div class="cf-date-controls">${controls(icon('chevron-left', 19))}${controls(esc(labels.today))}${controls(icon('chevron-right', 19))}</div>`
-  const showViews = ((value as CatalogScreenDocument).filters?.filter(choice => choice.to).length ?? 0) > 1
+  const { filters, toolbar } = value as CatalogScreenDocument
   const header = `<div class="cf-header"><div class="cf-header-line"><div class="cf-period">
     <span class="cf-month"><span class="cf-compact">${esc(format.compactMonth.format(title))}</span><span class="cf-wide">${esc(format.month.format(title))}</span>${icon('chevron-down', 16)}</span>
     <div class="cf-wide">${arrowControls}</div></div><div class="cf-actions">
-    ${showViews ? controls(icon('list', dashboardHeaderButton.icon), true) : ''}
+    ${filters?.length ? controls(icon('list', dashboardHeaderButton.icon), true) : ''}
     ${document.add_stay_to ? controls(icon('plus', dashboardHeaderButton.icon), true, { to: document.add_stay_to, label: labels.add_stay }) : ''}
+    ${(toolbar ?? []).map(item => item.icon && item.to ? controls(icon(item.icon.replace('i-lucide-', ''), dashboardHeaderButton.icon), true, { to: item.to, label: item.label }) : '').join('')}
     ${document.settings_to ? controls(icon('settings', dashboardHeaderButton.icon), true, { to: document.settings_to, label: p.settings_label }) : ''}
-    ${controls(icon('search', dashboardHeaderButton.icon), true)}
-    ${((value as CatalogScreenDocument).business_calendar?.location_filter?.choices.length ?? 0) > 1 ? controls(icon('sliders-horizontal', dashboardHeaderButton.icon), true) : ''}</div></div><div class="cf-compact">${arrowControls}</div></div>`
+    ${controls(icon('search', dashboardHeaderButton.icon), true)}</div></div><div class="cf-compact">${arrowControls}</div></div>`
   const dates = columns.map(day => `<div data-calendar-day="${day.date}" class="cf-date${day.today ? ' cf-today' : ''}">${text(day.weekday, 'cf-weekday')}${text(day.day, 'cf-number')}</div>`).join('')
   const rows = inventory.homes.map(row => {
     const { home } = row
@@ -102,8 +102,8 @@ export function calendarFrame(value: unknown, url: URL) {
       const inset = leaving ? leaving.right - index * cellWidth : 0
       const channel = night.channel?.state
       const selectable = calendarNightSelects(night, Boolean(row.night_editor))
-      const tag = covered ? 'div' : selectable ? 'button' : 'a'
-      const action = covered ? '' : selectable ? ' type="button" data-calendar-select aria-pressed="false"' : ` href="${destination(row.to, day.date)}"`
+      const tag = !covered && selectable ? 'button' : 'div'
+      const action = tag === 'button' ? ' type="button" data-calendar-select aria-pressed="false"' : ''
       return `<${tag}${action} data-calendar-night="${day.date}" class="cf-night${!covered && blocked ? ` cf-blocked${day.date === homeToday ? ' cf-today-ring' : ''}` : day.date === homeToday ? ' cf-today' : ''}"${inset > 0 ? ` style="padding-left:${px(inset)};padding-right:1px"` : ''}>${
         covered ? '' : (minimum && !blocked ? text(minimum, 'cf-minimum') : '') + (blocked ? price ? text(price, 'cf-struck') : '' : text(value, 'cf-amount'))
           + (channel === 'pending' || channel === 'needs_review' ? `<span class="cf-channel cf-${channel}">${icon(channel === 'pending' ? 'arrow-up' : 'triangle-alert', 12)}</span>` : '')
@@ -114,16 +114,17 @@ export function calendarFrame(value: unknown, url: URL) {
       const stretches = barStretches(bar)
       return bar.parts.map((part, index) => {
         const { start, end } = reservationCorners(bar, part)
-        return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label, stay.overbooked && labels.overbooked].filter(Boolean).join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(part.right - part.left)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px">${
-          stretches[index]!.map(stretch => barStretch(stretch, part.left, stay)).join('')}</a>`
+        const tag = stay.to ? 'a' : 'div'
+        return `<${tag} class="cf-bar"${stay.to ? ` href="${destination(stay.to)}"` : ' role="img"'} aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label, stay.overbooked && labels.overbooked].filter(Boolean).join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(part.right - part.left)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px">${
+          stretches[index]!.map(stretch => barStretch(stretch, part.left, stay)).join('')}</${tag}>`
       }).join('')
     }).join('')
-    const counters = crowds.map(crowd => `<a href="${destination(row.to, columns[Math.min(columns.length - 1, Math.floor(crowd.at / cellWidth))]!.date)}" class="cf-bar cf-crowd" style="left:${px(crowd.left)};top:${px(crowd.top)};width:${px(crowd.right - crowd.left)};height:${px(crowd.height)}">+${crowd.count}</a>`).join('')
+    const counters = crowds.map(crowd => `<div class="cf-bar cf-crowd" style="left:${px(crowd.left)};top:${px(crowd.top)};width:${px(crowd.right - crowd.left)};height:${px(crowd.height)}">+${crowd.count}</div>`).join('')
     const photo = home.photos[0]
-    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><a href="${destination(row.to)}" class="cf-home${row.status_label ? ' cf-status' : ''}">
+    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><${row.to ? `a href="${destination(calendarHomeTo(row.to, document.settings_to))}"` : 'div'} class="cf-home${row.status_label ? ' cf-status' : ''}">
       <span class="cf-cover">${photo ? `<img alt="" src="${esc(photo.url)}">` : esc(home.internal_name.slice(0, 1).toUpperCase())}</span>
       <span class="cf-home-text">${text(home.internal_name, 'cf-name')}${row.status_label ? text(row.status_label, 'cf-status-label') : ''}
-      ${text(labels.minimum_nights.replace('{value_1}', String(home.min_nights)), 'cf-minimum-label')}</span></a>
+      ${labels.minimum_nights ? text(labels.minimum_nights.replace('{value_1}', String(home.min_nights)), 'cf-minimum-label') : ''}</span></${row.to ? 'a' : 'div'}>
       <div class="cf-track">${cells}${reservations}${counters}</div></div>`
   }).join('')
   const compact = p.compact_home_column_width ?? p.home_column_width
@@ -218,7 +219,7 @@ ${root} .cf-crowd{display:flex;align-items:center;justify-content:center;border-
 
 /**
  * A year's first frame, drawn from the document the page carries: its header and twelve mini-months, three to a row on a phone and four on a
- * desktop window, with the live screen's sizes (yearVisual). It marks the document's today and none when the request named no zone.
+ * desktop window, with the live screen's sizes (yearVisual). It marks the document's today.
  */
 /** The header's round button, one rule for every calendar frame, as the live header's one RoundButton. */
 const roundButtonRule = `${root} .cf-control.cf-round{display:flex;align-items:center;justify-content:center;background:var(--ink-border);border-radius:50%;padding:0;width:${dashboardHeaderButton.size}px;height:${dashboardHeaderButton.size}px;min-width:0;min-height:0}`
@@ -234,7 +235,7 @@ export function calendarYearFrame(value: unknown) {
     doc.filters?.length ? button('layout-grid') : '',
     ...(doc.toolbar ?? []).filter(item => !item.replace && !item.append && item.icon && item.to).map(item => button(item.icon!)),
     control.search ? button('search') : '',
-    filters.length || control.home_picker ? button('sliders-horizontal') : '',
+    filters.length ? button('sliders-horizontal') : '',
   ].join('')
   const header = `<div class="cy-header"><span class="cy-title"><span class="cy-phone">${esc(control.header.short_period)}</span><span class="cy-wide">${esc(control.header.period)}</span>${icon('chevron-down', 18)}</span>
     <div class="cy-actions">${actions}</div></div>`

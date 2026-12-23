@@ -3424,7 +3424,7 @@ test.describe('dashboard pane hierarchy', () => {
     }
   })
 
-  test('website booking controls follow consultation choices rather than the service vertical', async ({ page }) => {
+  test('a law firm’s website booking screen offers its consultation choices, and Blawby’s own, a contact form, has none', async ({ page }) => {
     const organizations = await page.request.get('/api/auth/organization/list')
     expect(organizations.status(), await organizations.text()).toBe(200)
     const platform = ((await organizations.json()) as Array<{ id: string; slug: string }>).find(row => row.id === seed().platformOrganizationId)
@@ -3435,7 +3435,7 @@ test.describe('dashboard pane hierarchy', () => {
       const response = await page.request.get(`/api/dashboard/settings?org=${slug}&view=website`)
       expect(response.status(), await response.text()).toBe(200)
       const { settings } = await response.json()
-      expect(settings.display.booking_title).toBe(legal ? 'Consultation settings' : 'Booking settings')
+      expect(settings.display.booking_title).toBe(legal ? 'Consultation settings' : 'Contact form')
       if (legal) expect(settings.consultation_choices.length).toBeGreaterThan(0)
       else expect(settings.consultation_choices).toBeNull()
       await open(page, `/dashboard/${slug}/website/booking`)
@@ -3874,6 +3874,10 @@ test.describe('dashboard pane hierarchy', () => {
     // Past conversations is a page under Messages: its Back returns to the inbox.
     await open(page, messages)
     await expect(page.locator('[data-testid^="inbox-open:"]').first()).toBeVisible()
+    // A job of a home with no photo draws its art, which the page asks for before the app runs.
+    await expect(page.locator('head link[rel="preload"][as="image"][href="/images/empty-states/homes.webp"]')).toHaveCount(1)
+    await expect(page.getByLabel('Messaging settings', { exact: true }).locator('svg')).toBeVisible()
+    await expect.poll(() => page.locator('[data-testid^="inbox-avatar:"] img').evaluateAll(images => images.length > 0 && images.every(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0))).toBe(true)
     await page.screenshot({ path: testInfo.outputPath('messages-inbox-375.png') })
     await page.getByText('Past conversations', { exact: true }).click()
     await expect(page).toHaveURL(`${messages}/past`)

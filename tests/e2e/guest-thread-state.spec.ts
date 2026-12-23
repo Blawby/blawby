@@ -212,7 +212,7 @@ test('a case sent from the help page is under Support, and its sender reads the 
       return (await response.json() as { threads: InboxRow[] }).threads.filter(thread => [helped, asked].includes(thread.id)).map(thread => [thread.id, thread.title, thread.kind])
     }
     const inbox = (kind: string) => listed(owner, { organization_id: seed().platformOrganizationId, kind, q: nonce })
-    // This is the installed apps' list and conversation, which title every support case Airbnb Support: there it is its sender's, a client as in every service workspace, which Blawby's own is. The web's own conversation says Support.
+    // This is the installed apps' list and conversation, which title every support case Airbnb Support: there it is its sender's, named as Blawby's own workspace names a person. The web's own conversation says Support.
     expect(await inbox('support')).toEqual([[helped, `Hana ${nonce}`, 'guest']])
     const heading = async (query: string) => {
       const read = await owner.get(`/api/messages/${helped}${query}`)
@@ -220,7 +220,7 @@ test('a case sent from the help page is under Support, and its sender reads the 
       const { conversation } = await read.json() as ConversationPage
       return [conversation.kind, conversation.title, conversation.composer.channel, conversation.participants.filter(person => person.role === 'guest').map(person => [person.name, person.title])]
     }
-    expect(await heading('')).toEqual(['guest', `Hana ${nonce}`, 'email', [[`Hana ${nonce}`, 'Client']]])
+    expect(await heading('')).toEqual(['guest', `Hana ${nonce}`, 'email', [[`Hana ${nonce}`, 'Person']]])
     expect(await heading('?view=thread')).toEqual(['support', `Hana ${nonce}`, 'email', [[`Hana ${nonce}`, 'Support']]])
     expect(await inbox('guests')).toEqual([[asked, `Gus ${nonce}`, 'guest']])
     // A person sent it, who can be blocked as any contact can.

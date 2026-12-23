@@ -467,13 +467,13 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
   const synced = useRef({ doc, focused })
   // Someone else changed what is being written here: it is saved over theirs only when the writer says so. A change to anything else on the record is no conflict.
   const [conflict, setConflict] = useState(false)
-  const settled = useRef(new Map<string, CatalogField['value']>())
+  const startedFrom = useRef(new Map<string, CatalogField['value']>())
   useLayoutEffect(() => {
     const previous = synced.current
     synced.current = { doc, focused }
     // A field is held against the value its writer started from; one not being written keeps up with the record.
-    for (const field of doc.fields) if (!touched.current.has(field.key) && (field.article_blocks || field.key !== focused || !settled.current.has(field.key))) settled.current.set(field.key, field.value)
-    if (previous.doc !== doc) setConflict(Boolean(doc.save_status) && doc.fields.some(field => touched.current.has(field.key) && field.value !== settled.current.get(field.key)))
+    for (const field of doc.fields) if (!touched.current.has(field.key) && (field.article_blocks || field.key !== focused || !startedFrom.current.has(field.key))) startedFrom.current.set(field.key, field.value)
+    if (previous.doc !== doc) setConflict(Boolean(doc.save_status) && doc.fields.some(field => touched.current.has(field.key) && field.value !== startedFrom.current.get(field.key)))
     if (!doc.fields.length || previous.doc === doc && (!previous.focused || previous.focused === focused)) return
     setDraft(current => ({ ...keepDraft(initial(doc), current, focused),
       ...Object.fromEntries(doc.fields.filter(field => field.article_blocks && !touched.current.has(field.key) && current[field.key] !== undefined)
@@ -693,7 +693,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
       const status = doc.save_status!
       const mine = await confirm({ title: status.conflict, description: status.conflict_detail, confirmLabel: status.keep, cancelLabel: status.load })
       if (mine === undefined) return false
-      for (const field of synced.current.doc.fields) settled.current.set(field.key, field.value)
+      for (const field of synced.current.doc.fields) startedFrom.current.set(field.key, field.value)
       setConflict(false)
       if (!mine) { reset(); return false }
       await settledForm()
@@ -1086,7 +1086,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
         </View>
       </View> : null}
-      {field.section_heading && !field.joined ? <SectionHeading label={field.section_heading} accessibilityLabel={field.section_accessible_label} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
+      {field.section_heading && !field.joined ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.article_blocks || field.kind === 'number' || field.pair || field.canvas || field.joined || field.boxed || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} link={field.manage_link && { ...field.manage_link,
         open: () => go(field.manage_link!.to) }} />}

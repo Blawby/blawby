@@ -14,8 +14,7 @@ import { setListingAccess } from '../../server/domain/conversation-participants.
 import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
 import { sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
-import { memberAccessPrincipal, resolveOrganizationMembership } from '../../server/utils/member-access.ts'
-import { acceptTask, taskViewer } from '../../server/domain/tasks.ts'
+import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
@@ -613,13 +612,10 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     await sendDueOutbox(db, env, 'inn', due)
     assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'sent' }])
 
-    // The clean Mia accepted says so to her, and to the owner names her.
+    // Mia is the cottage's host, so its clean is hers with nothing to accept, and the owner reads that she has it.
     const clean = await task('turnover', stay.id)
-    const mia = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: 'mia' })
-    await acceptTask(db, await taskViewer(memberAccessPrincipal(mia!, { env })), clean,
-      { version: await db.prepare('SELECT version FROM tasks WHERE id = ?').bind(clean).first('version') })
-    assert.deepEqual(await card('inn', clean, miaToken, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage · Confirmed by you', 'Open the job', undefined])
-    assert.deepEqual(await card('inn', clean, token!, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Mia accepted', undefined])
+    assert.deepEqual(await card('inn', clean, miaToken, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Open the job', undefined])
+    assert.deepEqual(await card('inn', clean, token!, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Mia has it', undefined])
 
     // MCP answers the same clean with the fields its schema declares, and none of how a card draws it.
     const membership = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })

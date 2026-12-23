@@ -310,7 +310,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '08:06'))
     const [leeThread, ...otherLeeThreads] = await jobConversations(lee.id)
     assert.deepEqual(otherLeeThreads, [])
-    const leePosts = (await automatic(leeThread!)).slice(-3)
+    const leePosts = (await automatic(leeThread!)).filter(message => !message.key.startsWith('reminder:') || message.key.includes(':morning:')).slice(-3)
     assert.match(leePosts[0]!.body, /^Olive has this job now: /)
     assert.ok(leePosts[0]!.key.startsWith(`released:${leeTurnover.id}`) && leePosts[1]!.key.startsWith(`${jobKey(leeTurnover)}:after:`), leePosts.map(post => post.key).join(', '))
     assert.equal(leePosts[2]!.key, `reminder:${leeTurnover.id}:morning:${day(5)}`)

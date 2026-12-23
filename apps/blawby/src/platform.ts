@@ -27,7 +27,7 @@ import '@formatjs/intl-displaynames/locale-data/th.js'
 import '@formatjs/intl-displaynames/locale-data/vi.js'
 import '@formatjs/intl-displaynames/locale-data/zh-Hans.js'
 import '@formatjs/intl-displaynames/locale-data/zh-Hant.js'
-import { useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
 import * as Network from 'expo-network'
 import { ApplicationReleaseType, getIosApplicationReleaseTypeAsync, getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
@@ -46,6 +46,7 @@ import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { api } from './api'
 import { apiBaseUrl, authClient, requestInit } from './auth'
 import { createLive, createRealtime } from './realtime'
+import { createUnread } from './unread'
 import type { Platform } from './host'
 
 const dismissedKey = 'blawby.notifications.dismissed'
@@ -144,6 +145,7 @@ const realtime = createRealtime(() => organizationId, {
   },
 })
 const live = createLive(realtime)
+const unread = createUnread(realtime, path => api(path), null)
 
 function pickedFile(file: { uri: string; name?: string | null; type?: string | null }) {
   const part = new File(file.uri)
@@ -314,10 +316,11 @@ export const platform: Platform = {
   },
   changed: live.saved,
   useShell(state) {
-    if (!state.covered) organizationId = state.organizationId
+    const { covered, pathname, userId, organizationId: business } = state
+    if (!covered) organizationId = business
     live.useConnection(state)
+    useEffect(() => { if (!covered) unread.scope(userId, business, pathname) }, [covered, userId, business, pathname])
     const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'
-    const [unread, setUnread] = useState(false)
-    return { colorScheme: scheme, unread, loaded: (document) => { if (typeof document.has_unread === 'boolean') setUnread(document.has_unread) } }
+    return { colorScheme: scheme, unread: useSyncExternalStore(unread.subscribe, unread.value), loaded: document => unread.loaded(document.has_unread) }
   },
 }

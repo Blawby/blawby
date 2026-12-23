@@ -33,7 +33,7 @@ export function DocumentSheet({ visible, sheet: offered, colors: offeredColors, 
   const { sheet, colors: { background, foreground, scrim } } = drawn
   const compact = width < sheet.compact_below
   const radius = sheet.corner_radius
-  return <Modal visible={visible && Boolean(offered && offeredColors)} transparent animationType={compact ? 'slide' : 'fade'} presentationStyle="overFullScreen" foot={compact ? 20 : 0}
+  return <Modal visible={visible && Boolean(offered && offeredColors)} transparent animationType={compact ? 'slide' : 'fade'} presentationStyle="overFullScreen"
     accessibilityLabel={sheet.accessibility_label} onRequestClose={dismiss}
     onShow={() => { if (Platform.OS === 'web') closeButton.current?.focus() }}>
     {() => <View style={{ flex: 1, alignItems: 'center', justifyContent: compact ? 'flex-end' : 'center' }}>

@@ -1,6 +1,6 @@
-import { dashboardInitialUnread, type DashboardPage } from '../../../../shared/dashboard-first-paint'
-import { dashboardOrganizationSlug } from '../../../../utils/dashboard-path'
-import type { Realtime } from '../realtime'
+import { dashboardInitialUnread, type DashboardPage } from '../../../shared/dashboard-first-paint'
+import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
+import type { Realtime } from './realtime'
 
 export interface Unread {
   /** The shell's reader, its business (the route's, otherwise Better Auth's active organization) and the dashboard path on screen. */
@@ -26,7 +26,7 @@ function pageContext(context: unknown): { organization_id: string; user_id: stri
 
 /**
  * The Messages dot: whether the reader's Current mailbox holds an unread conversation, per workspace and independent of list filters, read with the
- * inbox's own list. The page's HTML answers first; the connection's message events, a change of access and a reconnect read it again.
+ * inbox's own list. On the web the page's HTML answers first; the connection's message events, a change of access and a reconnect read it again.
  */
 export function createUnread(realtime: Realtime, request: (path: string) => Promise<unknown>, page: DashboardPage | null): Unread {
   let initialContext = pageContext(page?.context)
@@ -85,7 +85,7 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
         try {
           const [raw, { unreadMailboxesSchema }] = await Promise.all([
             request('/api/messages?view=unread'),
-            import('../../../../shared/unread-mailboxes'),
+            import('../../../shared/unread-mailboxes'),
           ])
           const response = unreadMailboxesSchema.parse(raw)
           if (started === revision && workspace === orgId && !inboxRoute()) {

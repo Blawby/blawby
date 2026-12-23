@@ -17,7 +17,7 @@ import type { Picked, PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
 import { businessChanged, createLive, createRealtime } from './realtime'
 import * as device from './web/device'
-import { createUnread } from './web/unread'
+import { createUnread } from './unread'
 import * as services from './web/services'
 
 const page = readDashboardPage()

@@ -47,11 +47,8 @@ export const ModalScope = createContext<object | undefined>(undefined)
 /** A modal of this screen has been handed to iOS and is not yet reported dismissed. */
 export const useScopeModalShown = (scope: object) => useSyncExternalStore(watch, () => line[0]?.scope === scope && line[0].handed)
 
-/**
- * Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. `foot` is the empty space the
- * content keeps at the screen's foot, which the keyboard covers.
- */
-export function Modal({ visible: requested = true, onDismiss, onShow, foot, children, ...props }: Omit<ModalProps, 'children'> & { foot?: number; children?: ReactNode | (() => ReactNode) }) {
+/** Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. */
+export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: Omit<ModalProps, 'children'> & { children?: ReactNode | (() => ReactNode) }) {
   const hidden = useContext(DialogsHidden)
   const scope = useContext(ModalScope)
   const nested = useContext(InModal)
@@ -155,6 +152,6 @@ export function Modal({ visible: requested = true, onDismiss, onShow, foot, chil
       restore()
       onDismiss?.()
     }}>
-    <InModal.Provider value><KeyboardSpace pageSheet={props.presentationStyle === 'pageSheet'} foot={foot}>{kept.current}</KeyboardSpace></InModal.Provider>
+    <InModal.Provider value><KeyboardSpace pageSheet={props.presentationStyle === 'pageSheet'}>{kept.current}</KeyboardSpace></InModal.Provider>
   </NativeModal>
 }

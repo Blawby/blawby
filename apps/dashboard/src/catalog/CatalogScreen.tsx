@@ -479,7 +479,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   const render = (doc: CatalogScreenDocument, ink: CatalogInk) => (form?: React.ReactNode, footer?: React.ReactNode) => <>
     {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
-      : <FieldScroll ref={scroller} refreshControl={sheeted || doc.fields.length ? undefined : pull} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
+      : <FieldScroll ref={scroller} refreshControl={sheeted || doc.fields.length ? undefined : pull.control} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
         testID={cardPage ? 'catalog-card-scroll' : undefined}
         onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
         onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}

@@ -303,7 +303,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   </>
   return <DeviceView.Provider value={deviceView}><View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}
-    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', paddingLeft: 16, alignItems: 'center', flexDirection: 'row' }}>
         {paneDismiss}
         <View style={{ flex: 1, minWidth: 0 }}>{renderNode(head)}</View>

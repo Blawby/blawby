@@ -20,18 +20,19 @@ export function KeyboardSpace({ pageSheet = false, foot = 0, idle = false, child
   const window = useWindowDimensions()
   // Where the surface starts on the screen the keyboard is measured on.
   const [top, setTop] = useState(0)
+  const content = useRef<React.ComponentRef<typeof View>>(null)
   if (Platform.OS === 'web') return children
   return <KeyboardAvoidingView behavior="padding" enabled={!idle} keyboardVerticalOffset={top - foot} style={{ flex: 1, minHeight: 0 }}
-    onLayout={({ currentTarget, nativeEvent: { layout } }) => {
+    onLayout={({ nativeEvent: { layout } }) => {
       if (pageSheet && Platform.OS === 'ios') setTop(window.height - layout.height)
-      else if (typeof currentTarget !== 'number') currentTarget.measureInWindow((_x, y) => setTop(y - layout.y))
+      else content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setTop(pageY - layout.y))
     }}>
-    <View style={{ flex: 1, minHeight: 0 }}>{children}</View>
+    <View ref={content} style={{ flex: 1, minHeight: 0 }}>{children}</View>
   </KeyboardAvoidingView>
 }
 
-/** The space a sheet that reaches the screen's foot keeps clear for the home indicator. */
-export const footInset = initialWindowMetrics?.insets.bottom ?? 0
+/** The space a sheet that reaches the screen's foot still keeps for the home indicator once the keyboard has lifted it: Android's SafeAreaView drops it. */
+export const footInset = Platform.OS === 'ios' ? initialWindowMetrics?.insets.bottom ?? 0 : 0
 
 /** The scroll of a screen with fields. When the keyboard shortens it, the field being typed in stays in view; the browser does that itself. */
 export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.ComponentProps<typeof ScrollView>) {

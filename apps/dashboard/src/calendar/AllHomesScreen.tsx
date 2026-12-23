@@ -279,7 +279,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const systemScheme = useColorScheme()
   const theme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
   const colors = inkOf(p.theme, theme)
-  const pull = usePull(async () => reload?.(), colors.secondary)
+  const pull = usePull(async () => reload?.())
   const routeSearch = webRoute === undefined ? undefined : new URL(webRoute, host.apiBaseUrl).searchParams.get('q') ?? ''
   const documentDay = webRoute === undefined ? undefined : new URL(documentPath, host.apiBaseUrl).searchParams.get('from')
   const [restored] = useState(() => returnTo?.scope === scope
@@ -955,7 +955,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
               width: homeWidth, backgroundColor: colors.background,
             }]} />
           </View>
-          {rows.length > 0 && <FlatList ref={setList} data={rows} testID="all-homes-grid" nestedScrollEnabled refreshControl={reload && pull}
+          {rows.length > 0 && <FlatList ref={setList} data={rows} testID="all-homes-grid" nestedScrollEnabled refreshControl={reload && pull.control}
             getItemLayout={rowLayout}
             initialNumToRender={Math.max(1, Math.ceil(layout.height / rowHeight))}
             windowSize={3} keyExtractor={homeKey} onScroll={onRowScroll} scrollEventThrottle={16}
@@ -968,6 +968,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
           />}
         </View>
       </Animated.ScrollView>}
+      {pull.reading && <ActivityIndicator accessibilityLabel={labels.loading} color={colors.secondary} style={[styles.pulled, { top: dayHeaderHeight }]} />}
       {!bookingOnly && !rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
         {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} />
           : <EmptyPanel title={search && labels.no_match ? labels.no_match.replace('{value_1}', search) : labels.empty} illustration={labels.empty_image} ink={colors} />}
@@ -1002,6 +1003,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
 
 const styles = StyleSheet.create({
   screen: { flex: 1, minHeight: 0, minWidth: 0 },
+  pulled: { position: 'absolute', left: 0, right: 0, paddingVertical: 16 },
   collapsedCalendar: { height: 0, overflow: 'hidden' },
   selectionFooter: { paddingHorizontal: 16, paddingVertical: 8, gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
   selectionActions: { gap: 8 },

@@ -50,6 +50,22 @@ export function insightsWording(booked: readonly InsightsKind[], kind: InsightsK
   }
 }
 
+/**
+ * What the overview's headline numbers are called at a business that books stays and something else, each naming the kinds it covers.
+ * Consultation and Reservation already name theirs.
+ */
+export function mixedHeadlineLabels(booked: readonly InsightsKind[], locale = 'en') {
+  const others = booked.filter(kind => kind !== 'stay')
+  const labels = insightsKindLabels(locale)
+  const value_1 = new Intl.ListFormat(locale).format(others.map(kind => labels[kind]))
+  const named = only(others, 'service') || only(others, 'table')
+  return {
+    stay_value: platformText(locale, 'cms.insights_kind_booking_value', { value_1: labels.stay }),
+    bookings: named ? pageTitle('rates/bookings', others, 'all', locale) : platformText(locale, 'cms.insights_kind_bookings', { value_1 }),
+    income: named ? insightsWording(others, 'all', locale).income : platformText(locale, 'cms.insights_kind_booking_income', { value_1 }),
+  }
+}
+
 /** What one row of a page's offering list is. */
 export function offeringsWord(booked: readonly InsightsKind[], kind: InsightsKindFilter, locale = 'en'): string {
   const kinds = wordingKinds(booked, kind)

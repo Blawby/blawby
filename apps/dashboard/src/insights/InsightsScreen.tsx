@@ -15,7 +15,7 @@ import { EmptyPanel } from '../catalog/Chrome'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPage, supportsInsightsListingFilters, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 import { inkOf } from '../ink'
-import Svg, { Circle, Line, Polyline } from 'react-native-svg'
+import Svg, { Line, Rect } from 'react-native-svg'
 
 type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown; unreadable?: DashboardProps['unreadable'] }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
@@ -83,11 +83,11 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   const title = shown && ('overview' in shown ? shown.overview.labels.performance : shown.page.title)
   useEffect(() => { if (title) host.titled?.({ title }) }, [host, title])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
-  const open = (to: string) => host.openRoute({ to, presentation: 'page' })
+  const open = (to: string, replace?: boolean) => host.openRoute({ to, presentation: 'page', replace })
   const days = Number(url.searchParams.get('days') ?? 7)
   const overviewDays = overview ? url.searchParams.get('days') : route ? new URL(route, url).searchParams.get('days') : null
   const overviewTo = overviewDays ? `${base}?${new URLSearchParams({ days: overviewDays })}` : base
-  const pageLink = (id: string) => {
+  const pageLink = (id: string, metric?: string) => {
     const query = new URLSearchParams()
     const range = shown && 'overview' in shown ? shown.overview.range : undefined
     for (const name of ['start_date', 'end_date'] as const) {
@@ -110,6 +110,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
       }
     }
     if (overviewDays) query.set('days', overviewDays)
+    if (metric) query.set('metric', metric)
     return `${base}/${id}${query.size ? `?${query}` : ''}`
   }
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -135,7 +136,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
 }
 
 type Colors = (typeof dashboardPresentation)['light']
-type Navigation = { open(to: string): Promise<void>; pageLink(id: string): string }
+type Navigation = { open(to: string, replace?: boolean): Promise<void>; pageLink(id: string, metric?: string): string }
 
 function Link({ label, onPress, colors, selected, testID, pill }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string; pill?: boolean }) {
   if (pill) return <Chip label={label} selected={Boolean(selected)} ink={colors} onPress={onPress}
@@ -205,7 +206,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     </View> : null}
   </Pressable>
   const metricLink = (metric: InsightsOverview['summary'][number], size: number) => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link"
-    onPress={() => void open(pageLink(metric.page))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
+    onPress={() => void open(pageLink(metric.page, metric.key))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
     <Figure style={{ color: ink.text, fontSize: size, ...strongText }}>{metric.display}</Figure>
     <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
   </Pressable>
@@ -297,7 +298,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
     reveal(focusedRow.current)
   }, [focused, data, reveal])
   const pagePath = url.pathname.replace('/api/dashboard/insights', base)
-  /** The chosen number is in the address, so Back returns to the one that was shown. */
+  /** The chosen number is in the address, in place of the one shown before: Back leaves the page. */
   const metricLink = (key: string) => {
     const next = new URLSearchParams(query)
     next.set('metric', key)
@@ -413,7 +414,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       </View> : numbers?.failure ? <ReadFailure color={colors.text} message={numbers.failure} retry={numbers.retry} /> : <>
         <View style={styles.row} testID="insights-metrics">
           {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'link' : 'text'} disabled={!candidate.chartable}
-            accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => { if (candidate.key !== selected?.key) void open(metricLink(candidate.key)) }} testID={`insights-metric-${candidate.key}`}>
+            accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => { if (candidate.key !== selected?.key) void open(metricLink(candidate.key), true) }} testID={`insights-metric-${candidate.key}`}>
             {numbers?.loading ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
             <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none', ...candidate.key === selected?.key && strongText }}>{candidate.label}</Text>
           </Pressable>)}
@@ -479,7 +480,6 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
   const bottom = chart.axis[0]!.value
   const top = chart.axis.at(-1)!.value
   const y = (value: number) => height - 4 - (value - bottom) / (top - bottom) * (height - 8)
-  const x = (index: number) => (index + 0.5) / chart.points.length * width
   const at = selected === undefined ? undefined : {
     date: page.series.dates[selected]!.label,
     current: chart.points[selected]!.display,
@@ -488,29 +488,19 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
   }
   const periods = chart.previous_points && page.series.period_labels ? page.series.period_labels
     : page.series.current_period_label ? [page.series.current_period_label] : []
-  const draw = (points: typeof chart.points, dotted: boolean) => {
-    const segments: Array<Array<{ x: number; y: number }>> = []
-    points.forEach(({ value }, index) => {
-      if (value === null) return
-      if (index === 0 || points[index - 1]?.value === null) segments.push([])
-      segments.at(-1)!.push({ x: x(index), y: y(value) })
-    })
-    const color = dotted ? colors.secondary : colors.text
-    return segments.map(positions => positions.length === 1
-      ? <Circle key={positions[0]!.x} cx={positions[0]!.x} cy={positions[0]!.y} r={3} fill={color} />
-      : <Polyline key={positions[0]!.x} points={positions.map(point => `${point.x},${point.y}`).join(' ')} fill="none" stroke={color}
-          strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dotted ? [1, 5] : undefined} />)
-  }
+  // A bar for each day that has a value, from zero, the earlier period's beside the current one's; a day with nothing, or nothing to measure, has none.
+  const slot = width / chart.points.length
+  const space = Math.min(1, slot / 8)
+  const bar = Math.min(24, (slot - space * 2) / (chart.previous_points ? 2 : 1))
+  const bars = (points: typeof chart.points, left: number, fill: string) => points.map(({ value }, index) => value
+    ? <Rect key={index} x={(index + 0.5) * slot + left} y={value > 0 ? Math.min(y(value), y(0) - 2) : y(0)} width={bar} height={Math.max(Math.abs(y(value) - y(0)), 2)} fill={fill} /> : null)
   return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.muted, borderWidth: 0 }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
     {comparison}
     {chart.change_sentence ? <Text testID="insights-change" style={{ color: colors.secondary }}>{chart.change_sentence}</Text> : null}
     {periods.length ? <View style={[styles.row, { justifyContent: 'flex-end' }]} testID="insights-period-legend">
       {periods.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-        <Svg width={18} height={8} accessible={false}>
-          <Line x1={1} y1={4} x2={17} y2={4} stroke={index ? colors.secondary : colors.text} strokeWidth={2}
-            strokeLinecap="round" strokeDasharray={index ? [1, 4] : undefined} />
-        </Svg>
+        <View style={{ width: 10, height: 10, backgroundColor: index ? colors.field_border : colors.text }} />
         <Text style={{ color: colors.secondary, fontSize: 11 }}>{period}</Text>
       </View>)}
     </View> : null}
@@ -524,22 +514,21 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
       <View style={[styles.axis, { height }]}>{[...chart.axis].reverse().map(tick => <Text key={tick.value} style={{ color: colors.secondary, fontSize: 11 }}>{tick.label}</Text>)}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
         <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height }}>
-          {width > 0 ? <Svg width={width} height={height} accessible={false} style={StyleSheet.absoluteFill}>
-            {chart.axis.map(tick => <Line key={tick.value} x1={0} y1={y(tick.value)} x2={width} y2={y(tick.value)} stroke={colors.border} strokeWidth={1} />)}
-            {selected !== undefined ? <Line x1={x(selected)} y1={4} x2={x(selected)} y2={height - 4} stroke={colors.secondary} strokeWidth={1} /> : null}
-            {chart.previous_points ? draw(chart.previous_points, true) : null}
-            {draw(chart.points, false)}
-          </Svg> : null}
-          <View style={{ flex: 1, flexDirection: 'row' }}>
+          <View testID="insights-chart-days" style={{ flex: 1, flexDirection: 'row' }}>
             {page.series.dates.map((date, index) => {
               const point = chart.points[index]!
               const prior = chart.previous_points?.[index]
               return point.value === null && prior?.value == null ? <View key={date.date} style={{ flex: 1 }} /> :
                 <Pressable key={date.date} accessibilityRole="button" onPress={() => setSelected(index)} onFocus={() => setSelected(index)}
-                  onHoverIn={() => setSelected(index)} onHoverOut={() => setSelected(undefined)} style={{ flex: 1 }}
+                  onHoverIn={() => setSelected(index)} onHoverOut={() => setSelected(undefined)} style={{ flex: 1, backgroundColor: selected === index ? colors.closed_fill : undefined }}
                   accessibilityLabel={[date.label, point.display, prior && page.series.previous_date_labels?.[index], prior?.display].filter(Boolean).join(' · ')} />
             })}
           </View>
+          {width > 0 ? <Svg width={width} height={height} accessible={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
+            {chart.axis.map(tick => <Line key={tick.value} x1={0} y1={y(tick.value)} x2={width} y2={y(tick.value)} stroke={colors.border} strokeWidth={1} />)}
+            {chart.previous_points ? bars(chart.previous_points, -bar, colors.field_border) : null}
+            {bars(chart.points, chart.previous_points ? 0 : -bar / 2, colors.text)}
+          </Svg> : null}
         </View>
         <View style={[styles.row, { justifyContent: page.series.dates.length === 1 ? 'center' : 'space-between' }]}>
           <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates[0]?.label}</Text>

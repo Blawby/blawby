@@ -410,10 +410,11 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     await db.prepare("INSERT INTO product_nights (organization_id, product_id, date, closed, closed_for_reservation, source, updated_at, updated_by) VALUES ('org-stays', ?, ?, 1, 1, 'import', ?, 'stays-owner')")
       .bind(sibling.id, addLocalDays(today, 18), new Date().toISOString()).run()
     assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '21.6%', nights_booked: '8 nights', nights_blocked: '3 nights', nights_unbooked: '29 nights' })
-    // The headline numbers of a business that books homes and experiences leave neither out.
+    // The headline numbers of a business that books homes and experiences leave neither out, and each names its kind.
     const tour = await createProduct(db, { env, organizationId: 'org-stays', actor: { actorId: 'stays-owner' }, product: { kind: 'experience', name: 'Bay tour' } })
     await db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by) VALUES (?, 'org-stays', 'slot', 60, 4, 'business', 'stays-owner', 'stays-owner')").bind(tour.id).run()
-    assert.deepEqual((await insightsOverview(db, reader, '30', true)).summary.map(metric => [metric.page, metric.key]), [['rates/occupancy-rate', 'nights_booked'], ['rates/bookings', 'confirmed'],
-      ['rates/nightly-rate', 'income'], ['rates/average-value', 'income'], ['quality/overall-rating', 'five_star']])
+    assert.deepEqual((await insightsOverview(db, reader, '30', true)).summary.map(metric => [metric.page, metric.key, metric.label]), [
+      ['rates/occupancy-rate', 'nights_booked', 'Nights booked'], ['rates/bookings', 'confirmed', 'Experiences bookings'],
+      ['rates/nightly-rate', 'income', 'Stays booking value'], ['rates/average-value', 'income', 'Experiences booking income'], ['quality/overall-rating', 'five_star', '5-star ratings']])
   } finally { await runtime.dispose() }
 })

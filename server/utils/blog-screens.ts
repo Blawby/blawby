@@ -34,9 +34,9 @@ const NEW_BLOCKS: Record<string, EditorBlock> = {
 }
 
 /** An article's settings, each opened from the article's settings menu as its own screen, in the menu's order. */
-const ARTICLE_SETTINGS = ['category', 'seo_keywords', 'visibility'] as const
+const ARTICLE_SETTINGS = ['cover', 'category', 'seo_keywords', 'visibility'] as const
 type ArticleSetting = typeof ARTICLE_SETTINGS[number]
-const SETTING_PATHS: Record<ArticleSetting, string> = { category: 'category', seo_keywords: 'seo-keywords', visibility: 'visibility' }
+const SETTING_PATHS: Record<ArticleSetting, string> = { cover: 'cover', category: 'category', seo_keywords: 'seo-keywords', visibility: 'visibility' }
 
 type Post = Awaited<ReturnType<ReturnType<typeof prepareBlogPost>['read']>> & Record<string, unknown>
 type ListedPost = { id: string; title: string; status: 'draft' | 'published'; visibility: 'listed' | 'unlisted'; collection?: string | null; published_at: string | null; updated_at: string
@@ -141,7 +141,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type, platform).has(slot))
   const upload = photoUpload(locale, organization.id)
   const saved_blocks = (post?.content_document?.blocks ?? [NEW_BLOCKS.markdown!]) as EditorBlock[]
-  // Blocks being added go after the saved block at `at` (-1 before the first, as a cover), where a block was put at the cursor, or at the end.
+  // Blocks being added go after the saved block at `at` (-1 before the first), where a block was put at the cursor, or at the end.
   const adding = added.map(type => structuredClone(NEW_BLOCKS[type]!))
   const blocks = at === null ? [...saved_blocks, ...adding] : [...saved_blocks.slice(0, at + 1), ...adding, ...saved_blocks.slice(at + 1)]
   const registry = tenantPageBlockRegistry(locale)
@@ -252,13 +252,12 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       : publishable ? { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at' } } : {},
     // A saved article with nothing changed says Saved in the header and waits; blocks being added are a change to save.
     ...post ? added.length || at !== null ? { allow_unchanged: true } : { saved_label: t('saved') } : {},
-    // The header previews the article and, while it has none, adds a cover: the image the article opens with.
+    // The header previews the article and, while it has none, adds a cover: the article's own picture, above its text and on its cards and shares.
     header_actions: [
       ...view ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] : [],
       // Where the article is filed and who can find it, each its own screen, as the Vue editor's settings menu.
       ...post ? [{ id: 'settings', label: t('settings'), icon: 'i-lucide-ellipsis', menu: ARTICLE_SETTINGS.map(setting => ({ id: `setting-${setting}`, label: t(setting), ...settingRoute(setting) })) }] : [],
-      ...saved_blocks[0]?.type === 'image' || added.length ? [] : [{ id: 'cover', label: t('authoring_choose_a_cover_photo'), icon: 'i-lucide-image-plus',
-        ...link(tail({ add: 'image', at: '-1' }), { add: 'image', at: '-1' }) }]],
+      ...!post || post.cover ? [] : [{ id: 'cover', label: t('authoring_choose_a_cover_photo'), icon: 'i-lucide-image-plus', ...settingRoute('cover') }]],
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', ...added.length || at !== null ? { return_to: tail({}) } : {}, base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
       : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: createdPath, base: { collection, content_blocks: blocks.map(own) } },
@@ -298,6 +297,8 @@ function settingFields(locale: string, organization: DashboardOrganizationRow, p
       choices_by_field: { field: 'collection', values: Object.fromEntries(Object.entries(trees).map(([value, categories]) => [value, categories.map(category => category.id)])) },
       choices: [...post ? [] : [{ value: '', label: t('no_category') }], ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
   ]
+  if (setting === 'cover') return [{ key: 'cover_asset_id', label: t('cover_photo'), kind: 'upload', value: post?.cover?.asset_id ?? '', display_url: post?.cover?.public_url ?? null,
+    optional: true, empty_as_null: true, ...post ? {} : { omit_empty: true }, upload: { ...photoUpload(locale, organization.id), replace_label: t('change_photo') } }]
   if (setting === 'seo_keywords') return [{ key: 'seo_keywords', label: t('seo_keywords'), kind: 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500 }]
   return [
     ...post ? [

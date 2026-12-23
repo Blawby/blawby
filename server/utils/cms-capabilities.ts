@@ -39,9 +39,14 @@ export async function loadOrganizationFeatures(db: DbClient, organizationId: str
   return organizationFeaturesFromRow(await queryFirst<OrganizationFeatureRow>(db, query, params))
 }
 
+/** The refusal for a business without `stays`, and where hosting stays is explained. */
+export function staysRequired(): HTTPError {
+  return new HTTPError({ statusCode: 422, message: 'This business takes no stays, so it has no homes, stay calendar or Airbnb listings. How a business hosts stays: https://blawby.com/docs/set-up-a-lodging-website', data: { code: 'STAYS_REQUIRED' } })
+}
+
 /** Places to stay, Airbnb and guest automation exist only for an organization with `stays`. */
 export async function requireStays(db: DbClient, organizationId: string): Promise<void> {
   if (!(await loadOrganizationFeatures(db, organizationId)).includes('stays')) {
-    throw new HTTPError({ statusCode: 422, message: 'This business has no places to stay', data: { code: 'STAYS_REQUIRED' } })
+    throw staysRequired()
   }
 }

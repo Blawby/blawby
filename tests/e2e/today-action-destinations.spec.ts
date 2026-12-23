@@ -42,7 +42,8 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await expect(save).toBeDisabled()
     expect(creates).toEqual([])
     await page.getByRole('link', { name: /^Add Image/ }).click()
-    await expect(page.getByRole('button', { name: 'Add photos', exact: true })).toBeVisible()
+    // The image block's own picker, not the new article's Cover photo field.
+    await expect(page.getByLabel('Add photos', { exact: true })).toBeVisible()
     await expect(save).toBeDisabled()
     expect(creates).toEqual([])
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)

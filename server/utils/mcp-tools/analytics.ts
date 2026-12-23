@@ -7,7 +7,7 @@ import { NOT_HANDLED, optionalString } from './execution'
 import { readInsightsPage } from '~/server/domain/insights'
 import { queryFirst } from '~/server/db'
 import { HTTPError } from 'nitro'
-import { readIntegration } from '~/server/utils/organization-integrations'
+import { integrationNotConnected, readIntegration } from '~/server/utils/organization-integrations'
 import { linkedAccountAccessToken } from '~/server/utils/auth'
 import { getGa4PropertyConfig, runGa4Report, type Ga4ReportInput } from '~/server/utils/google-analytics'
 import { querySearchAnalytics, type SearchAnalyticsInput } from '~/server/utils/google-search-console'
@@ -51,9 +51,9 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
     inputSchema: {
       date_ranges: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', additionalProperties: false, required: ['start_date', 'end_date'], properties: {
         start_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, end_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
-        name: { type: 'string', maxLength: 40, description: 'Shown in dateRange.' },
+        name: { type: 'string', maxLength: 40, description: 'Each row names its range in dateRange.' },
       } }, description: 'Property time zone; two ranges compare.' },
-      dimensions: { type: 'array', maxItems: 9, items: { type: 'string', pattern: '^[A-Za-z0-9_:]+$' }, description: 'GA4 API dimension names.' },
+      dimensions: { type: 'array', maxItems: 9, items: { type: 'string', pattern: '^[A-Za-z0-9_:]+$' }, description: 'GA4 API dimension names; never dateRange.' },
       metrics: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: '^[A-Za-z0-9_:]+$' }, description: 'GA4 API metric names.' },
       filters: { type: 'array', maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['dimension', 'match', 'value'], properties: {
         dimension: { type: 'string', pattern: '^[A-Za-z0-9_:]+$' },
@@ -204,9 +204,8 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
 /** The organization's connected Google property and a token Better Auth keeps for it. */
 async function googleReportAccess(ctx: McpExecutorContext, provider: 'google_analytics' | 'google_search_console') {
   const integration = await readIntegration(ctx.organization.db, ctx.organization.organizationId, provider)
-  const label = provider === 'google_analytics' ? 'Google Analytics' : 'Search Console'
   if (!integration?.account_id || !integration.target_id) {
-    throw new HTTPError({ statusCode: 409, statusMessage: `${label} is not connected for this organization. Connect it in Settings -> Connections first.`, data: { code: 'INTEGRATION_NOT_CONNECTED' } })
+    throw integrationNotConnected(provider)
   }
   const { accessToken } = await linkedAccountAccessToken(ctx.organization.env, integration.account_id)
   return { accessToken, target: integration.target_id }
@@ -223,8 +222,9 @@ export async function handleAnalyticsTools(ctx: McpExecutorContext): Promise<unk
     return await getTranscript(accessToken, channel_id, args.video_id!, source.locale)
   }
   if (ctx.toolName === 'query_google_analytics') {
-    const { accessToken, target } = await googleReportAccess(ctx, 'google_analytics')
     const args = ctx.args as { date_ranges: Array<{ start_date: string; end_date: string; name?: string }>; dimensions?: string[]; metrics: string[]; filters?: Ga4ReportInput['filters']; order_by?: { field: string; kind: 'metric' | 'dimension'; desc?: boolean }; limit?: number; offset?: number }
+    if (args.dimensions?.includes('dateRange')) throw new HTTPError({ statusCode: 400, message: 'dateRange is not a dimension to ask for: with more than one date range, every row already names its range in dateRange. Remove it from dimensions.', data: { code: 'GA4_DATE_RANGE_DIMENSION' } })
+    const { accessToken, target } = await googleReportAccess(ctx, 'google_analytics')
     const report = await runGa4Report(accessToken, target, {
       dateRanges: args.date_ranges.map(range => ({ startDate: range.start_date, endDate: range.end_date, ...(range.name ? { name: range.name } : {}) })),
       dimensions: args.dimensions ?? [],

@@ -543,7 +543,12 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
       await expect(save).toBeDisabled()
       await body.click()
+      // Selected text offers its formatting; the toolbar closing again shows the editor has read the cursor at the end, before Enter acts on it.
+      const bold = page.getByRole('button', { name: 'Bold', exact: true })
+      await body.press('ControlOrMeta+a')
+      await expect(bold).toBeVisible()
       await body.press('End')
+      await expect(bold).toHaveCount(0)
       await body.press('Enter')
       await body.pressSequentially('/how')
       await page.getByRole('option').first().click()

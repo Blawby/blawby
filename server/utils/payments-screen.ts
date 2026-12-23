@@ -130,7 +130,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
       : { ...(!account ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/payments?${new URLSearchParams({ from })}` } : {}), save_full_width: true }
     return { title: t('cms.how_you_get_paid'), presentation: dashboardPresentation,
       lead: enrollmentUnavailable ? t('cms.payment_terms_not_yet_published')
-        : ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
+        : ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : reviewing ? undefined : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
       fields: choices ? [{ key: 'country', label: t('cms.business_country'), hint: t('cms.where_your_business_is_legally_established_only_countries_supported_for_stripe_online'), kind: 'select', value: choices.suggested_country ?? '',
         choices: choices.countries.map(code => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label, locale)) },
         ...(!account ? [

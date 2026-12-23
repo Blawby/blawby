@@ -467,7 +467,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
 
 /** Where a sheet over the screen it was opened from stands: the whole of a phone, and the middle of the page from the pane width. */
 const overPlace = (at: ReturnType<typeof useAt>): ViewStyle => ({ top: 0, margin: at<ViewStyle['margin']>('lg', 0, 'auto'), width: '100%', maxWidth: at<ViewStyle['maxWidth']>('lg', '100%', 576),
-  height: at<ViewStyle['height']>('lg', '100%', '88%'), maxHeight: at<ViewStyle['maxHeight']>('lg', '100%', 800), borderRadius: at('lg', 0, 16) })
+  height: at<ViewStyle['height']>('lg', '100%', '88%'), maxHeight: at<ViewStyle['maxHeight']>('lg', '100%', 920), borderRadius: at('lg', 0, 16) })
 
 /**
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a

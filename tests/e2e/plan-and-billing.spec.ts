@@ -367,6 +367,7 @@ test.describe('Plan and billing', () => {
       await open(page, `${ember}/menu`)
       const strategy = page.getByTestId('dashboard-menu-strategy')
       await expect(strategy).toContainText('Julia leads your SEO strategy and meets with you weekly.')
+      await expect(strategy.locator('img')).not.toHaveJSProperty('naturalWidth', 0)
       await picture(page, info, 'menu-strategy-375')
       await strategy.click()
       await expect(sheet.getByText('$2,000 per month', { exact: true })).toBeVisible()
@@ -384,7 +385,8 @@ test.describe('Plan and billing', () => {
       await picture(page, info, 'intro-strategy-1280')
       for (const [path, name] of [['menu', 'menu-1280'], ['billing/managed-ads?from=menu', 'intro-managed-ads-1280'], ['billing/payments?from=menu', 'intro-payments-1280']] as const) {
         await open(page, `${ember}/${path}`)
-        if (path !== 'menu') await expect(sheet.getByTestId('catalog-artwork').locator('img')).toHaveJSProperty('naturalWidth', 1024)
+        if (path === 'menu') await expect(strategy.locator('img')).not.toHaveJSProperty('naturalWidth', 0)
+        else await expect(sheet.getByTestId('catalog-artwork').locator('img')).toHaveJSProperty('naturalWidth', 1024)
         await picture(page, info, name)
       }
     } finally {

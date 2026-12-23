@@ -1,5 +1,6 @@
 // POST /api/dashboard/google-places/details
-// The place the owner picked in the business picker. Carries the picker's
+// The place the owner picked in the business picker, or, given a `latitude` and
+// `longitude`, the address at the owner's own position. Carries the picker's
 // autocomplete session token, which ends that Google session. Reviews are not
 // returned: the draft save and the Google Maps sync fetch and
 // import them themselves.
@@ -7,7 +8,7 @@ import { defineHandler } from 'nitro'
 import { readBody } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
-import { getPlaceDetails, isPlacesSessionToken } from '~/server/utils/google-places'
+import { findPlaceAt, getPlaceDetails, isPlacesSessionToken } from '~/server/utils/google-places'
 import { HOUR_MS, incrementHourlyRateLimit } from '~/server/utils/hourly-rate-limit'
 
 export default defineHandler(async (event) => {
@@ -18,9 +19,11 @@ export default defineHandler(async (event) => {
   const session = await getAuthSession(event, env)
   if (!session?.user?.id) return jsonResponse({ error: 'Authentication required', code: 'UNAUTHENTICATED' }, { status: 401 })
 
-  const body = await readBody(event) as { google_place_id?: unknown; session_token?: unknown; purpose?: unknown } | undefined
+  const body = await readBody(event) as { google_place_id?: unknown; latitude?: unknown; longitude?: unknown; session_token?: unknown; purpose?: unknown } | undefined
   const placeId = typeof body?.google_place_id === 'string' ? body.google_place_id.trim() : ''
-  if (!placeId || placeId.length > 300) return jsonResponse({ error: 'google_place_id is required and at most 300 characters', code: 'INVALID_BODY_FIELD' }, { status: 400 })
+  const point = typeof body?.latitude === 'number' && Math.abs(body.latitude) <= 90 && typeof body.longitude === 'number' && Math.abs(body.longitude) <= 180
+    ? { latitude: body.latitude, longitude: body.longitude } : null
+  if (!point && (!placeId || placeId.length > 300)) return jsonResponse({ error: 'google_place_id (at most 300 characters) or a latitude and longitude is required', code: 'INVALID_BODY_FIELD' }, { status: 400 })
   if (!isPlacesSessionToken(body?.session_token)) return jsonResponse({ error: 'session_token must be a UUID', code: 'INVALID_BODY_FIELD' }, { status: 400 })
   if (body.purpose !== undefined && body.purpose !== 'address') return jsonResponse({ error: 'Invalid search purpose', code: 'INVALID_BODY_FIELD' }, { status: 400 })
 
@@ -34,7 +37,7 @@ export default defineHandler(async (event) => {
 
   let place
   try {
-    place = await getPlaceDetails(apiKey, placeId, { sessionToken: body.session_token, purpose: body.purpose })
+    place = await getPlaceDetails(apiKey, point ? await findPlaceAt(apiKey, point) : placeId, { sessionToken: body.session_token, purpose: body.purpose })
   } catch (error) {
     return jsonResponse({ error: error instanceof Error ? error.message : 'Could not fetch place details. Try again.', code: 'GOOGLE_PLACES_FAILED' }, { status: 502 })
   }

@@ -73,7 +73,10 @@ export type AirbnbSyncMessage =
   | { type: 'airbnb.sync_step'; organization_id: string; job_id: string }
   | { type: 'airbnb.disconnect'; organization_id: string; user_id: string; channel_id: string }
 
-export interface AirbnbSyncEnv { AIRBNB_SYNC?: { send(_message: AirbnbSyncMessage, _options?: { delaySeconds: number }): Promise<void> } }
+export interface AirbnbSyncEnv { AIRBNB_SYNC?: {
+  send(_message: AirbnbSyncMessage, _options?: { delaySeconds: number }): Promise<void>
+  sendBatch(_messages: Array<{ body: AirbnbSyncMessage }>): Promise<void>
+} }
 
 export function isAirbnbSyncMessage(value: unknown): value is AirbnbSyncMessage {
   return typeof value === 'object' && value !== null && 'type' in value && (value.type === 'airbnb.sync_step' || value.type === 'airbnb.disconnect')
@@ -82,6 +85,17 @@ export function isAirbnbSyncMessage(value: unknown): value is AirbnbSyncMessage 
 export async function publishAirbnbSync(env: AirbnbSyncEnv, message: AirbnbSyncMessage, options?: { delaySeconds: number }): Promise<void> {
   if (!env.AIRBNB_SYNC) throw new Error('The AIRBNB_SYNC queue is not bound: an Airbnb sync step could not be queued')
   await env.AIRBNB_SYNC.send(message, options)
+}
+
+/** The most messages one Queues `sendBatch` call takes (developers.cloudflare.com/queues/platform/limits); a hundred of these small messages stay far under its 256 KB. */
+const MAX_QUEUE_BATCH = 100
+
+/** Queue many steps, a call for each hundred; a refused call is thrown. */
+export async function publishAirbnbSyncs(env: AirbnbSyncEnv, messages: AirbnbSyncMessage[]): Promise<void> {
+  if (!env.AIRBNB_SYNC) throw new Error('The AIRBNB_SYNC queue is not bound: an Airbnb sync step could not be queued')
+  for (let start = 0; start < messages.length; start += MAX_QUEUE_BATCH) {
+    await env.AIRBNB_SYNC.sendBatch(messages.slice(start, start + MAX_QUEUE_BATCH).map(body => ({ body })))
+  }
 }
 
 /**

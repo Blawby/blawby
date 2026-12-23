@@ -53,6 +53,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const destination = (to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview', pendingDocument?: CatalogScreenDocument) =>
     ({ to, presentation: to.startsWith('https://') ? 'external' as const : 'page' as const, replace, pendingDocument })
 
+/** Whether an address asks for the search box, and the address without it. */
+const searchOf = (route = '') => {
+  const [path, query] = route.split('?')
+  const rest = new URLSearchParams(query)
+  const asked = rest.has('search')
+  rest.delete('search')
+  return { asked, address: `${path}?${rest}` }
+}
+
 type CatalogViewProps = Pick<CatalogDocumentProps, 'host' | 'endpoint' | 'unreadable'> & {
   route?: string; colorScheme?: 'light' | 'dark'; headless?: boolean
 }
@@ -84,7 +93,19 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     setBusy(false)
     return () => { activeAction.current = undefined; queued.current = undefined }
   }, [endpoint])
-  const [query, setQuery] = useState('')
+  const [typed, setQuery] = useState('')
+  // The header's Search opens the box at `?search`. It stays open, with what was typed, while a result is open over the list, on the way back and under
+  // another filter, none of which name it; it shuts, and forgets what was typed, when the address drops it and
+  // nothing else, as the browser's Back does. A shut box narrows nothing.
+  const [box, setBox] = useState({ route, open: searchOf(route).asked })
+  if (box.route !== route) {
+    const before = searchOf(box.route), now = searchOf(route)
+    const open = now.asked || box.open && !(before.asked && before.address === now.address)
+    setBox({ route, open })
+    if (box.open && !open) setQuery('')
+  }
+  const searching = !raw?.search?.close_label || box.open
+  const query = searching ? typed : ''
   const cardPage = raw?.card_page
   const term = query.trim()
   const [cardReads, setCardReads] = useState<{ raw: CatalogScreenDocument; term: string; cards: CatalogRow[]; next: string | null }>()
@@ -177,10 +198,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useEffect(() => { setRetitled(undefined); setFailure(''); setFailedRead(undefined) }, [endpoint])
   useEffect(() => { setActivation(undefined) }, [revision])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
-  useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
+  useEffect(() => { if (!box.open) setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
   useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, title_in_body: doc.title_in_body, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+    in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act<T>(run: () => Promise<T>): Promise<boolean> {
@@ -249,7 +271,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const account = () => host.account!
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   // Picking is a mode of the screen in its URL: leaving it takes that screen's place in history.
-  const unpick = () => { search.delete('select'); const rest = search.toString(); return host.openRoute({ to: `${(route ?? '').split('?')[0]}${rest ? `?${rest}` : ''}`, presentation: 'page', replace: true }) }
+  const leaveMode = (key: 'select' | 'search') => { search.delete(key); const rest = search.toString(); return host.openRoute({ to: `${(route ?? '').split('?')[0]}${rest ? `?${rest}` : ''}`, presentation: 'page', replace: true }) }
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
@@ -403,11 +425,14 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       </View> : null}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
-      {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} headless={headless} />}
+      {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} press={row => void press(row)} headless={headless} />}
+      {/* The review opens under the button that asks for it, above the listings. */}
+      {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
+        done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
       <Gallery doc={doc} ink={ink} />
       <Artwork doc={doc} />
       {!((doc.date_grid || doc.year_grid) && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />}
-      <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
+      {searching ? <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} close={() => { setQuery(''); setBox(current => ({ ...current, open: false })); void leaveMode('search').catch(cause => setFailure(say(cause))) }} /> : null}
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
         title: cardPage.failed_label, message: failedCards.message, retry_label: cardPage.retry_label, image: doc.empty_illustration,
@@ -443,8 +468,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} header={!headless} />
       <LogoEditor key={doc.logo_edit ? doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos) : ''} doc={doc} host={host} ink={ink} saved={saved} />
       <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
-      {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
-        done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
       {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => void act(async () => {
           const done = await host.request(setup.complete_path, 'POST', { product_id: setup.product_id })
@@ -459,7 +482,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {confirmation && <Confirmation key={confirmation.kind} action={confirmation} host={host} ink={ink} cancel={() => setConfirmation(undefined)} />}
       <TargetPicker action={targets} host={host} ink={ink} cancel={() => setTargets(undefined)} saved={saved} />
       {asking.dialog}
-      {doc.bulk_edit && search.get('select') === '1' ? <BulkEdit doc={doc} bulk={doc.bulk_edit} host={host} ink={ink} saved={saved} close={unpick} announce={announce} /> : null}
+      {doc.bulk_edit && search.get('select') === '1' ? <BulkEdit doc={doc} bulk={doc.bulk_edit} host={host} ink={ink} saved={saved} close={() => leaveMode('select')} announce={announce} /> : null}
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
@@ -495,7 +518,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
-      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
+      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} retitle={setRetitled} toTop={() => scroller.current?.scrollTo({ y: 0, animated: false })} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />

@@ -1,6 +1,6 @@
 import { organizationLocationIndex } from '~/server/utils/workspace-description'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import type { LocationRecord } from '~/server/utils/location-management'
+import { unusedLocationSql, type LocationRecord } from '~/server/utils/location-management'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { timeRequestPhase } from '~/server/utils/request-metrics'
 import { HTTPError } from 'nitro'
@@ -10,7 +10,7 @@ import type { H3Event } from 'nitro'
 
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
-import { executeBatch, mergeStatements, selectedColumnNames, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, selectedColumnNames, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { assertOrganizationWideAccess, assertRoleAllows, roleAllows, assignedOfferingCondition, BATCH_VIEWER, withViewer, locationAccessSql, type ViewerTerms, joinedMembership, memberAccessPrincipal, membershipByIdQuery, membershipBySlugQuery, resolveUserOrganization, type OfferingReadScope, type ResolvedMembership } from '~/server/utils/member-access'
 
 import { parsePostalAddress } from '~/utils/postal-address'
@@ -347,7 +347,9 @@ export function prepareDashboardLocations(
   const assignment = assignedUserId ? assignedOfferingCondition(assignedUserId) : null
   const params = [...(typeof organizationId === 'string' ? [organizationId] : []), ...assignment?.params ?? []]
   const visible = `FROM business_locations l
-    WHERE l.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} ${includeInactive ? '' : "AND l.status = 'active'"}
+    WHERE l.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} ${includeInactive
+      // A location turned off with the last home at it stays only for that home's history.
+      ? `AND (l.status = 'active' OR NOT ${unusedLocationSql('l')} OR NOT EXISTS (SELECT 1 FROM product_locations pl WHERE pl.location_id = l.id))` : "AND l.status = 'active'"}
       ${assignment ? `AND (${assignment.unrestricted} OR EXISTS (SELECT 1 FROM products p WHERE p.organization_id = l.organization_id AND (${assignment.sql})
         AND (EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = l.id)
           OR EXISTS (SELECT 1 FROM product_sessions ps WHERE ps.organization_id = p.organization_id AND ps.product_id = p.id AND ps.location_id = l.id))))` : ''}`
@@ -355,8 +357,9 @@ export function prepareDashboardLocations(
   const queries = [
     { query: `SELECT l.id, l.slug, l.title, l.status, l.timezone, l.address, l.stay_map_sharing, l.latitude, l.longitude,
       ${publicLocationProtectedSql('l')} AS is_stay_location ${visible} ORDER BY l.title ASC`, params },
-    mediaPlacementsQuery({ organizationId, ownerType: 'business_location',
-      owners: { sql: `SELECT l.id ${visible}`, params }, includeOrganizationFallback: true }),
+    // The set is a CTE: written inside this statement's own conditions, its depth adds to theirs and passes the 100 D1 allows.
+    withCte('visible_locations', { query: `SELECT l.id ${visible}`, params }, mediaPlacementsQuery({ organizationId, ownerType: 'business_location',
+      owners: { sql: 'SELECT id FROM visible_locations' }, includeOrganizationFallback: true }), true),
     ...(includeLogo ? [mediaPlacementsQuery({ organizationId, ownerType: 'organization',
       owners: typeof organizationId === 'string' ? [organizationId] : { sql: `SELECT ${organizationId.sql}` }, slot: 'logo' })] : []),
   ]

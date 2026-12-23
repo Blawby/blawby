@@ -18,11 +18,12 @@ const isStep = (item: CatalogRow) => Boolean(item.replace)
 export const toolbarActions = (doc: CatalogScreenDocument, headless = false): CatalogRow[] => [...doc.toolbar?.filter(item => !isStep(item) && !item.append) ?? [],
   ...headless ? (doc.header_actions ?? []).flatMap(item => item.menu ? item.menu.map(choice => ({ ...choice, icon: item.icon })) : [item]) : []]
 
-/** A secondary action: an outlined button with its picture and label; compact, its picture alone, named for assistive technology. */
-export function ActionButton({ item, ink, go, compact = false }: { item: CatalogRow; ink: CatalogInk; go: Go; compact?: boolean }) {
+/** A secondary action: an outlined button with its picture and label; compact, its picture alone, named for assistive technology. One with an action of its own runs it where the screen gives `press`. */
+export function ActionButton({ item, ink, go, press, compact = false }: { item: CatalogRow; ink: CatalogInk; go: Go; press?(item: CatalogRow): void; compact?: boolean }) {
   const link = useLink()
   const bare = compact && item.icon
-  return <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
+  const run = item.action && press ? () => press(item) : undefined
+  return <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to && !run} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const, onPress: run })}
     style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 40, ...bare ? { width: 40 } : { paddingHorizontal: 14 },
       borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
     {item.icon ? <Picture name={item.icon} size={bare ? 20 : 18} color={ink.text} /> : null}
@@ -69,7 +70,7 @@ export function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk
 }
 
 /** The views (List, Month, Year) at the start of one row and the period steps at its end; a calendar's actions stand with its controls instead. */
-export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; headless: boolean }) {
+export function ViewBar({ doc, ink, go, press, headless }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; press(item: CatalogRow): void; headless: boolean }) {
   const steps = doc.toolbar?.filter(isStep) ?? []
   const actions = doc.business_calendar ? [] : toolbarActions(doc, headless)
   const filters = <Filters key={doc.filter_search?.value} doc={doc} ink={ink} go={go} />
@@ -80,8 +81,8 @@ export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument
     {/* The first action, the screen's own (Add), and the period steps stay in view; the other actions between them are one row that scrolls
         sideways on a narrow screen, as the filter pills do, so none is cut off. */}
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>
-      {actions[0] ? <ActionButton item={actions[0]} ink={ink} go={go} /> : null}
-      {actions.length > 1 ? <ChipRow>{actions.slice(1).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}</ChipRow> : null}
+      {actions[0] ? <ActionButton item={actions[0]} ink={ink} go={go} press={press} /> : null}
+      {actions.length > 1 ? <ChipRow>{actions.slice(1).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} press={press} />)}</ChipRow> : null}
       {steps.length ? <Steps items={steps} ink={ink} go={go} /> : null}
     </View>
   </View>

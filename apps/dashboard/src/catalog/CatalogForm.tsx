@@ -423,6 +423,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   }
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  // The searches whose address fields the reader has opened.
+  const [opened, setOpened] = useState<string[]>([])
   const [addingChoice, setAddingChoice] = useState<string>()
   const [choiceName, setChoiceName] = useState('')
   const [addedChoices, setAddedChoices] = useState<Record<string, { value: string; label: string }[]>>({})
@@ -467,11 +469,18 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const shown = (field: CatalogField, values = draft, choices = lists) => Boolean(field.joined && values[field.key]?.trim()) || (field.visible_when?.every(rule => 'min_count' in rule ? (choices[rule.field] ?? []).length >= rule.min_count
     : 'filled' in rule ? Boolean(values[rule.field]?.trim())
       : (choices[rule.field] ?? [values[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true)
+  // An address's fields wait for its search: they open on a result, on entering it manually, or where one already holds something. They are
+  // still the form's fields while they wait, so a required one keeps the form from being sent.
+  const addressOpen = (search: CatalogField) => opened.includes(search.key) || formFields.some(field => field.joined && search.place!.fields!.includes(field.key) && Boolean(draft[field.key]?.trim()))
+  const waits = (field: CatalogField) => formFields.some(search => search.place?.fields?.includes(field.key) && !addressOpen(search))
   // A form in steps shows only the fields of the step the reader is on.
   // A joined line stays while it is being typed in, even emptied: it goes once the reader leaves it.
   const here = (field: CatalogField) => (shown(field) || field.joined && focused === field.key) && (!step || step.fields.includes(field.key))
   const toggles = step?.controls ? [] : formFields.filter(field => field.kind === 'toggle' && !field.inline_toggle && here(field))
+  // A field that follows another field's choice: its label, note and today for the value chosen there.
+  const following = (field: CatalogField) => field.per_choice?.values[draft[field.per_choice.field] ?? '']
   const fields = formFields.filter(field => (field.kind !== 'toggle' || step?.controls || field.inline_toggle) && here(field))
+    .map(field => { const label = following(field)?.label; return label ? { ...field, label } : field })
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
   const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
   // What another field's value asks of this one: a size its unit, a floor no higher than its building.
@@ -847,8 +856,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   // A start moved onto or past its end empties the end, as Airbnb's dates do, so the form never holds a checkout before its check-in.
   const outrun = (field: CatalogField, values: Record<string, string>) => Object.fromEntries(fields.filter(other => other.not_before?.field === field.key && values[other.key])
     .flatMap(other => { const min = earliest(other, values); return min && values[other.key]! < min ? [[other.key, '']] : [] }))
-  // A field that follows another field's choice: its note and today for the value chosen there.
-  const following = (field: CatalogField) => field.per_choice?.values[draft[field.per_choice.field] ?? '']
   const change = (field: CatalogField, next: string) => {
     touched.current.add(field.key)
     if (field.accepted_value === undefined && (draft[field.key] ?? '') !== next) check(field.key)
@@ -965,7 +972,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
         </View>
       </View> : null}
-      {field.section_heading ? <SectionHeading label={field.section_heading} accessibilityLabel={field.section_accessible_label} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
+      {field.section_heading && !field.joined ? <SectionHeading label={field.section_heading} accessibilityLabel={field.section_accessible_label} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.kind === 'number' || field.pair || field.canvas || field.joined || field.boxed || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - length}/{limit} {field.remaining_label}</Text> : null}
@@ -1030,7 +1037,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           const values: Record<string, string> = { ...Object.fromEntries(replaced), ...pin && center && next[center] && { [pin.key]: '' }, ...next }
           for (const key of Object.keys(values)) touched.current.add(key)
           setDraft(current => ({ ...current, ...values }))
-        }} manual={step && field.place.manual_label ? () => void save() : undefined} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        }} opened={!field.place.fields || addressOpen(field)} open={() => setOpened(current => [...current, field.key])} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
@@ -1117,7 +1124,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     </View> : null}
     {!introduction && toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
-    <GroupedFields fields={(introduction ? [] : fields).filter(field => !fieldSheet?.fields.includes(field.key))} ink={ink} render={renderField} />
+    <GroupedFields fields={(introduction ? [] : fields).filter(field => !fieldSheet?.fields.includes(field.key) && !waits(field))} ink={ink} render={renderField} />
     {fieldSheet ? (() => {
       const summary = doc.fields.find(field => field.key === fieldSheet.summary_field)
       const value = summary?.choices?.find(choice => choice.value === draft[summary.key])?.label

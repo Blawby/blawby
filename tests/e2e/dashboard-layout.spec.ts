@@ -379,7 +379,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await expect(page.getByRole('heading', { name: 'Your listings', exact: true })).toBeVisible()
 
   await open(page, `${listing}/location/pin`)
-  await expect(page.getByRole('textbox', { name: 'Search for an address' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Enter your address' })).toBeVisible()
   await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-pin-placed', 'false')
   await expect(page.getByTestId('catalog-save')).toBeDisabled()
   await picture('pin')
@@ -513,7 +513,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await open(page, `${listing}/location`)
     await page.getByTestId('catalog-address').click()
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location/address/${place.slug}`)
-    const pinNote = page.getByText('Saving this change removes the exact map pin. Guests then see a map of the town or area in this address instead. Search for the address below to place the pin again.', { exact: true })
+    const pinNote = page.getByText('Saving this change removes the exact map pin. Guests then see a map of the town or area in this address instead. Search for the address to place the pin again.', { exact: true })
     const unit = page.getByRole('textbox', { name: 'Apt, suite, unit', exact: true })
     const unitLine = 'Unit 2'
     await unit.fill(unitLine)
@@ -523,7 +523,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     expect(streetAddress).toBeTruthy()
     await street.fill(`${streetAddress} East`)
     await expect(pinNote).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Search for an address' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Enter your address' })).toBeVisible()
     await picture('manual-address')
     // The saved street typed back is no change to it: the note goes, and saving the unit keeps the pin.
     await street.fill(streetAddress)
@@ -555,13 +555,18 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     // A neighbourhood written for Thailand leaves with it: another country hides the line, and it comes back empty.
     const neighbourhood = page.getByRole('textbox', { name: 'Neighbourhood', exact: true })
     const country = async (label: string) => {
-      await page.getByRole('combobox', { name: 'Country', exact: true }).click()
+      await page.getByRole('combobox', { name: 'Country / region', exact: true }).click()
       await page.getByRole('option', { name: label, exact: true }).click()
     }
     await neighbourhood.fill('Ao Nang')
+    const postal = (label: string) => page.getByRole('textbox', { name: label, exact: true })
+    await expect(postal('Postal code')).toBeVisible()
     await country('United States')
     await expect(neighbourhood).toHaveCount(0)
+    for (const label of ['Apt, suite, unit (if applicable)', 'City / town', 'State / territory', 'ZIP code']) await expect(postal(label)).toBeVisible()
+    await expect(postal('Postal code')).toHaveCount(0)
     await country('Thailand')
+    await expect(postal('Postal code')).toBeVisible()
     await expect(neighbourhood).toHaveValue('')
     const addressSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
     await page.getByTestId('catalog-save').click()
@@ -585,7 +590,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     const replacement = { regionCode: 'TH', languageCode: 'th', addressLines: ['88 ถนนมหาราช'], sublocality: 'ปากน้ำ', locality: 'เมืองกระบี่', administrativeArea: 'กระบี่', postalCode: '81000' }
     await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'maharat-88', name: '88 ถนนมหาราช', address_label: 'กระบี่' }] } }))
     await open(page, `${listing}/location/address/${place.slug}`)
-    const addressSearch = page.getByRole('textbox', { name: 'Search for an address' })
+    const addressSearch = page.getByRole('textbox', { name: 'Enter your address' })
     const found = page.getByRole('button', { name: '88 ถนนมหาราช กระบี่', exact: true })
     // A search left without choosing a result changes nothing: the saved address is still on the form, and is what a save keeps.
     await addressSearch.fill('ถนนมหาราช')
@@ -608,6 +613,14 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
       await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'chosen', name: line, address_label: chosen.locality }] } }))
       await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: chosen } }))
       await open(page, `${listing}/location/address/${place.slug}`)
+      // Search leads the sheet, above the fields it fills, and Clear address ends it.
+      const sheet = page.getByRole('dialog', { name: 'Address', exact: true })
+      await expect(addressSearch).toBeVisible()
+      expect(await sheet.locator('input, [role="combobox"], [data-testid="catalog-clear"]').evaluateAll(controls => controls.map(control =>
+        control.getAttribute('data-testid') === 'catalog-clear' ? 'Clear address' : control.getAttribute('aria-label')))).toEqual(chosen === borough
+        ? ['Enter your address', 'Country / region', 'Street address', 'Apt, suite, unit', 'Address line 3', 'Address line 4', 'Neighbourhood', 'City or town', 'Province or region', 'Postal code', 'Clear address']
+        : ['Enter your address', 'Country / region', 'Street address', 'Apt, suite, unit (if applicable)', 'Neighbourhood', 'City / town', 'State / territory', 'ZIP code', 'Clear address'])
+      if (chosen === replacement) await picture('address-us')
       await addressSearch.fill(line!)
       await page.getByRole('button', { name: `${line} ${chosen.locality}`, exact: true }).click()
       await expect(street).toHaveValue(line!)
@@ -4383,6 +4396,13 @@ test.describe('dashboard pane hierarchy', () => {
       const next = kind.getByRole('button', { name: 'Next', exact: true })
       await expect(next).toBeDisabled()
       await expect(createPracticeArea).toHaveCount(0)
+      // The step holds the count and the name, with no sentence and no box around it.
+      const nameField = kind.getByRole('textbox', { name: 'Name', exact: true })
+      await expect(kind.getByText('240/240 available', { exact: true })).toBeVisible()
+      await expect(kind.getByText(/clients will recognize/)).toHaveCount(0)
+      await expect(nameField).toHaveAttribute('placeholder', 'Name')
+      await expect(nameField).toHaveCSS('border-top-width', '0px')
+      await expect(nameField).toHaveCSS('border-left-width', '0px')
       await expect(kind.getByRole('textbox', { name: 'Short description', exact: true })).toHaveCount(0)
       await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
       await page.setViewportSize({ width: 375, height: 844 })
@@ -4396,6 +4416,8 @@ test.describe('dashboard pane hierarchy', () => {
       await next.dblclick()
       const introduction = kind.getByRole('textbox', { name: 'Short description', exact: true })
       await expect(introduction).toBeVisible()
+      // The photo, the description and the price can each be left out, and each says so.
+      await expect(kind.getByText('Optional', { exact: true })).toHaveCount(3)
       await kind.getByRole('button', { name: 'Back', exact: true }).dblclick()
       await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(name)
       await next.dblclick()

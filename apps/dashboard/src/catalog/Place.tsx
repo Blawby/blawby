@@ -15,9 +15,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * A search of Google Maps places through the server's Autocomplete and Place Details operations. One session token covers a search and the
  * details of the chosen prediction; choosing a place fills the address fields the document names.
  */
-export function PlaceControl({ field, value, host, setValues, manual, disabled, ink }: { field: CatalogField; value: string; host: DashboardHost; setValues(next: Record<string, string>): void
-  /** Opens the address fields the search fills, for a place Google has no street address for. */
-  manual?(): void; disabled: boolean; ink: CatalogInk }) {
+export function PlaceControl({ field, value, host, setValues, opened, open, disabled, ink }: { field: CatalogField; value: string; host: DashboardHost; setValues(next: Record<string, string>): void
+  /** Whether the address fields the search fills are on the form, and what puts them there. */
+  opened: boolean; open(): void; disabled: boolean; ink: CatalogInk }) {
   const say = useMessage(undefined, host)
   const place = field.place!
   const [text, setText] = useState(value)
@@ -65,7 +65,7 @@ export function PlaceControl({ field, value, host, setValues, manual, disabled, 
       const lines = Array.isArray(address.addressLines) ? address.addressLines.map(String) : []
       // A place with no street address (a road, an area) still fills its country, town and pin, and the reader enters the street.
       const complete = typeof address.regionCode === 'string' && Array.isArray(address.addressLines)
-      if (!complete && !(manual && place.manual_label)) throw new Said(place.no_address_label)
+      if (!complete && !place.fields) throw new Said(place.no_address_label)
       const t = place.targets
       const fill: Record<string, string> = { [field.key]: suggestion.name }
       if (t.country) fill[t.country] = typeof address.regionCode === 'string' ? address.regionCode : ''
@@ -93,7 +93,7 @@ export function PlaceControl({ field, value, host, setValues, manual, disabled, 
           }
         }
       }
-      if (request === latest.current) { setValues(fill); setStreetless(!complete) }
+      if (request === latest.current) { setValues(fill); setStreetless(!complete); open() }
     } catch (cause) { chosen.current = null; if (request === latest.current) setFailure({ message: say(cause, 'read', place.details_failed_label), retry: () => void choose(suggestion) }) } finally { if (request === latest.current) setBusy(false) }
   }
   async function currentLocation() {
@@ -105,24 +105,23 @@ export function PlaceControl({ field, value, host, setValues, manual, disabled, 
       if (!point) { setLocationMessage(control.denied); return }
       setValues({ [control.pin_field]: writePin(point.latitude, point.longitude) })
       setLocationMessage(control.selected)
+      open()
     } catch { setLocationMessage(control.failed) } finally { setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
-    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id && !field.display_only}
-      style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} placeholderTextColor={ink.secondary} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id && !field.display_only}
+      style={{ color: ink.text, borderColor: ink.field_border, borderWidth: 1, borderRadius: 12, padding: 12 }} />
     {busy ? <ActivityIndicator /> : null}
     {place.current_location ? <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void currentLocation()} style={{ minHeight: 48, justifyContent: 'center' }}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{place.current_location.label}</Text></Pressable> : null}
     {locationMessage ? <Text accessibilityLiveRegion="polite" style={{ color: ink.secondary }}>{locationMessage}</Text> : null}
     {suggestions?.map(suggestion => <Pressable key={suggestion.google_place_id} accessibilityRole="button" accessibilityLabel={`${suggestion.name} ${suggestion.address_label}`} disabled={disabled} onPress={() => void choose(suggestion)}
       style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '500' }}>{suggestion.name}</Text><Text style={{ color: ink.secondary }}>{suggestion.address_label}</Text></Pressable>)}
+    {!opened && place.manual_label && text.trim() ? <Pressable testID="place-manual" accessibilityRole="button" disabled={disabled} onPress={() => { type(''); open() }} style={{ minHeight: 48, justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, fontWeight: '500' }}>{place.manual_label}</Text></Pressable> : null}
     {!busy && suggestions !== undefined && !suggestions.length && !failure && text.trim().length >= place.min_length && text !== chosen.current ? <Text style={{ color: ink.secondary }}>{place.empty_label}</Text> : null}
     {suggestions?.length ? <Text style={{ color: ink.secondary, textAlign: 'right', fontSize: 12 }}>{place.attribution}</Text> : null}
     {!!failure && <ReadFailure {...failure} color={ink.accent} />}
-    {streetless && manual && place.manual_label ? <View accessibilityRole="alert" style={{ gap: 8 }}>
-      <Text style={{ color: ink.accent }}>{place.no_address_label}</Text>
-      <Pressable testID="place-manual" accessibilityRole="button" disabled={disabled} onPress={manual} style={{ minHeight: 48, justifyContent: 'center' }}>
-        <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{place.manual_label}</Text></Pressable>
-    </View> : null}
+    {streetless ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{place.no_address_label}</Text> : null}
   </View>
 }

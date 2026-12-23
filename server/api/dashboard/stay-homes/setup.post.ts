@@ -184,7 +184,7 @@ export default defineHandler(async (event) => {
   if (!completedHome && typeof answers.location_id === 'string' && answers.location_id) {
     const { main, address: original } = await defaults(answers.location_id)
     if (!main) throw new HTTPError({ statusCode: 409, message: 'The starting location changed. Open home setup again.' })
-    if (Object.entries(address).every(([key, value]) => (value ?? '') === original[key as keyof typeof original])) locationId = main.id
+    if (Object.entries(address).every(([key, value]) => (value ?? '') === (original[key as keyof typeof original] ?? ''))) locationId = main.id
   }
   const existing = completedHome ? await readStayHome(db, access, completedHome.entityId) : null
   const demoMode = existing?.confirmation_mode ?? defaultMode

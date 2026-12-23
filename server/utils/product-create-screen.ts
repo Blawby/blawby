@@ -74,7 +74,7 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
   const home = places.length === 1 ? places[0]! : places.find(place => place.id === placeId)
   const text = (key: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: '', trim: true, ...extra })
   const price = (key: string, label: string, location: string): CatalogField => ({
-    key, label, kind: 'money', value: '', optional: true, omit_empty: true, min: 0, suffix: currency, minor_digits: minorDigits, invalid_label: t('enter_a_valid_amount'),
+    key, label, kind: 'money', value: '', optional: true, omit_empty: true, hint: t('optional'), min: 0, suffix: currency, minor_digits: minorDigits, invalid_label: t('enter_a_valid_amount'),
     submit: { key: 'variants.0.prices.0.unit_amount', format: 'text', copy: { 'variants.0.name': 'name', 'variants.0.prices.0.location_id': location } },
   })
   const fields: CatalogField[] = [
@@ -88,8 +88,8 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
         })) } } satisfies CatalogField,
       text('stay.internal_name', t('internal_name'), { hint: t('a_short_name_for_your_team'), max_length: PRODUCT_LIMITS.name }),
     ] : []),
-    { key: 'placement.image_asset_id', label: t('add_a_photo'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload },
-    text('name', fixed === 'stay' ? t('listing_title') : t('name'), { max_length: PRODUCT_LIMITS.name, ...(fixed === 'service' ? { text_editor: {} } : {}) }),
+    { key: 'placement.image_asset_id', label: t('add_a_photo'), kind: 'upload', value: '', optional: true, empty_as_null: true, hint: t('optional'), upload },
+    text('name', fixed === 'stay' ? t('listing_title') : t('name'), { max_length: PRODUCT_LIMITS.name, ...(fixed === 'service' ? { placeholder: t('name'), text_editor: { counted: true } } : {}) }),
     { key: 'description', label: descriptionLabel(fixed), kind: 'textarea', value: '', optional: true, trim: true, max_length: PRODUCT_LIMITS.description, hint: t('optional') },
     ...(fixed === 'stay' ? [] : [price('unit_amount', t(fixed === 'service' ? 'consultation_price' : 'price'), 'placement.location_id')]),
     ...(fixed === 'stay' ? [
@@ -104,7 +104,7 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
   ]
   // A practice area is named on a step of its own, as Airbnb's title; its photo, description and price follow, and Create saves them together.
   const steps: CatalogScreenDocument['steps'] = fixed === 'service' ? [
-    { id: 'name', title, progress: '', detail: t('practice_area_name_detail'), next_label: t('next'), fields: ['name'] },
+    { id: 'name', title, progress: '', next_label: t('next'), fields: ['name'] },
     { id: 'details', title: t('details'), progress: '', fields: fields.flatMap(field => field.key === 'name' ? [] : [field.key]) },
   ] : undefined
   return { title, presentation: dashboardPresentation, rows: [], fields, ...(steps ? { steps, back_step_label: t('back') } : {}), save_label, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,

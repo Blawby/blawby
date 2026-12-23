@@ -311,7 +311,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
         .bind(slug, ORG, slug, slug, cabin.timezone)))
     const guided = (body: Record<string, unknown>) => call(owner, 'POST', body, 'setup')
     const { address, city, state, country, zip_code, timezone, max_guests, min_nights } = cabin
-    const answers = { address, city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug', confirmation_mode: 'review',
+    const answers = { address, address_line_2: 'Unit 4', sublocality: 'Rim Village', city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug', confirmation_mode: 'review',
       property_type: 'house', listing_type: 'entire_place', stay_map_sharing: 'general', bedrooms: 1, beds: 1, bathrooms: 1, base_price: '120' }
     const key = 'guided-slug-retry'
     // Airbnb publishes no listing with fewer than five photos, so the final submit carries five from the library.
@@ -341,6 +341,8 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const newHome = await getProduct(db, ORG, (saved.body.home as { product_id: string }).product_id)
     assert.equal(newHome.name, 'New cabin')
     assert.equal(newHome.stay?.confirmation_mode, 'review')
+    assert.deepEqual(JSON.parse((await db.prepare('SELECT l.address FROM business_locations l JOIN product_stay_configs c ON c.location_id = l.id WHERE c.product_id = ?').bind(newHome.id).first<{ address: string }>())!.address),
+      { regionCode: 'US', addressLines: ['1 Cliff Rd', 'Unit 4'], sublocality: 'Rim Village', locality: 'Moab', administrativeArea: 'UT', postalCode: '84532' })
     // Read back through the placements the home's pages draw (the cover, then the gallery), not the setup's own response.
     assert.deepEqual((await db.prepare("SELECT asset_id FROM media_placements WHERE owner_type = 'product' AND owner_id = ? AND slot IN ('image', 'gallery') AND status = 'active' ORDER BY slot = 'image' DESC, sort_order").bind(newHome.id).all<{ asset_id: string }>()).results.map(row => row.asset_id), photo_ids)
     assert.equal((await guided({})).body.draft, null)

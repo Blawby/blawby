@@ -13,9 +13,8 @@ import { photoUpload, uploadLimit, MAX_IMAGE_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { photoCategories } from '~/utils/product-presentation'
 import { parseSpecialHours } from '~/shared/reservation-hours'
-import { SUBLOCALITY_REGIONS } from '~/utils/postal-address'
+import { ADDRESS_LABELS, addressFields } from '~/server/utils/address-fields'
 import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
-import { listPhoneCountries } from '~/utils/phone'
 import { isLegalPractice } from '~/utils/site-routing'
 import { TIMEZONE_OPTIONS, localDateAt, timezoneLabel } from '~/utils/timezone'
 
@@ -131,9 +130,9 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
             { key: 'short_description', label: t('short_description'), source: loc.short_description ?? null },
             { key: 'description', label: t('description'), source: loc.description ?? null, multiline: true, rows: 6 },
             { key: 'address.addressLines', label: t('street_address'), source: loc.address?.addressLines ?? null, kind: 'string-list', rows: 3 },
-            { key: 'address.sublocality', label: t('neighbourhood'), source: loc.address?.sublocality ?? null },
-            { key: 'address.locality', label: t('city_or_town'), source: loc.address?.locality ?? null },
-            { key: 'address.administrativeArea', label: t('state_or_territory'), source: loc.address?.administrativeArea ?? null },
+            { key: 'address.sublocality', label: t(ADDRESS_LABELS.sublocality), source: loc.address?.sublocality ?? null },
+            { key: 'address.locality', label: t(ADDRESS_LABELS.city), source: loc.address?.locality ?? null },
+            { key: 'address.administrativeArea', label: t(ADDRESS_LABELS.region), source: loc.address?.administrativeArea ?? null },
           ] } })
     }
     case 'status':
@@ -153,28 +152,16 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         { ...text('google_review_url', t('google_review_link'), loc.google_review_url, optional), kind: 'url' }])
     case 'address': {
       const a = loc.address
-      const lines = a?.addressLines ?? []
-      const search = addressSearch(t, { country: 'address.regionCode', address: 'address.addressLines.0', address_line_2: 'address.addressLines.1',
-        city: 'address.locality', state: 'address.administrativeArea', zip_code: 'address.postalCode', sublocality: 'address.sublocality', language_code: 'address.languageCode', latitude: 'latitude', longitude: 'longitude' })
-      // As Airbnb's: a new address starts from search; a saved one is confirmed in its fields, with search after them to replace it.
-      const fields = ([
-        { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) },
-        // Every stored line, then one empty line to add another once the line before it is written: an address has as many lines as it needs.
-        ...Array.from({ length: Math.max(2, lines.length) + 1 }, (_, at) => text(`address.addressLines.${at}`,
-          at === 0 ? t('street_address') : at === 1 ? t('apt_suite_unit') : t('address_line_value_1', { value_1: at + 1 }), lines[at] ?? '',
-          { ...at ? { optional: true } : {}, ...at > 1 && !lines[at] ? { visible_when: [{ field: `address.addressLines.${at - 1}`, filled: true as const }] } : {} })),
-        // Only where addresses are written with one, or one is saved.
-        text('address.sublocality', t('neighbourhood'), a?.sublocality ?? '', { optional: true, ...a?.sublocality ? {} : { visible_when: [{ field: 'address.regionCode', values: SUBLOCALITY_REGIONS }] } }),
-        text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
-        text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
-        text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
-      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const,
+      const fields = addressFields(locale, {
+        keys: { country: 'address.regionCode', line: at => `address.addressLines.${at}`, sublocality: 'address.sublocality', city: 'address.locality', region: 'address.administrativeArea', postal_code: 'address.postalCode' },
+        value: { country: a?.regionCode, lines: a?.addressLines ?? [], sublocality: a?.sublocality, city: a?.locality, region: a?.administrativeArea, postal_code: a?.postalCode },
+        required: ['street_address'], more_lines: true, confirm: !a, targets: { language_code: 'address.languageCode', latitude: 'latitude', longitude: 'longitude' },
         // A changed address no longer places the pin, except the unit line, which does not move it. Where there is a pin, the host is told at the
-        // change that saving removes it from every home's map, and the search below places it again. A neighbourhood belongs to its country, so
-        // choosing another empties it.
-        ...field.key === 'address.addressLines.1' ? {} : { clears: ['latitude', 'longitude', ...field.key === 'address.regionCode' ? ['address.sublocality'] : []], ...loc.latitude !== null ? { clears_note: t('address_change_removes_map_pin') } : {} } }))
+        // change that saving removes it from every home's map, and the search places it again.
+        clears: part => part === 'address_line_2' ? [] : ['latitude', 'longitude'], ...(loc.latitude !== null ? { clears_note: t('address_change_removes_map_pin') } : {}),
+      })
       const shared = sharedLocationLine(overview.counts.homes, loc.title, locale)
-      return form(t('address'), a ? [...fields, search] : [search, ...fields],
+      return form(t('address'), fields,
       // The language the address is written in is no field of the form, so it is sent back as it was, unless the search replaces the address.
       { updated_at: loc.updated_at, ...a?.languageCode ? { address: { languageCode: a.languageCode } } : {} }, { ...shared ? { lead: shared } : {}, ...a ? { rows: [{ id: 'clear', label: t('clear_address'),
         action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, latitude: null, longitude: null, updated_at: loc.updated_at } }] } }] } : {} })
@@ -254,13 +241,4 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
 /** A line saying the location's address and sharing are every one of its homes', when it holds more than one. */
 export function sharedLocationLine(homes: number, place: string, locale: string) {
   return homes > 1 ? platformText(locale, 'cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2', { value_1: homes, value_2: place }) : undefined
-}
-
-/** The address picker shared by location editing and pin placement. */
-export function addressSearch(t: (key: string) => string, targets: NonNullable<CatalogField['place']>['targets']): CatalogField {
-  return { key: 'address_search', label: t('stay_setup_address_placeholder'), kind: 'place', value: '', optional: true, display_only: true,
-    place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details',
-      purpose: 'address', min_length: 3, attribution: 'Google Maps', targets,
-      empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
-      search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again') } }
 }

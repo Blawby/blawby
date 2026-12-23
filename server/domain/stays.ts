@@ -356,8 +356,8 @@ function stayAddress(value: unknown): StayAddress | null {
 }
 
 /** The postal address a location stores for a home's address. */
-function postalAddress(address: Omit<StayAddress, 'city'> & { city: string }): PostalAddress {
-  return { regionCode: address.country, addressLines: [address.address], locality: address.city, ...(address.state ? { administrativeArea: address.state } : {}), ...(address.zip_code ? { postalCode: address.zip_code } : {}) }
+function postalAddress(address: Omit<StayAddress, 'city'> & { city: string; address_line_2?: string | null; sublocality?: string | null }): PostalAddress {
+  return { regionCode: address.country, addressLines: [address.address, ...(address.address_line_2 ? [address.address_line_2] : [])], ...(address.sublocality ? { sublocality: address.sublocality } : {}), locality: address.city, ...(address.state ? { administrativeArea: address.state } : {}), ...(address.zip_code ? { postalCode: address.zip_code } : {}) }
 }
 
 /** One thing guests are asked to do before they leave, with the host's details for it. */
@@ -1099,6 +1099,9 @@ export interface NewStayHome {
   name: string
   timezone: string
   address: string
+  /** The unit and the neighbourhood, which only the home setup asks for on their own. */
+  address_line_2?: string | null
+  sublocality?: string | null
   city: string
   state: string | null
   /** ISO 3166-1 alpha-2, upper case. */
@@ -1184,7 +1187,7 @@ export function stayHomeInput(body: Record<string, unknown>): NewStayHome {
   const home: NewStayHome = {
     ...(body.confirmation_mode === undefined ? {} : { confirmation_mode: body.confirmation_mode }),
     name: name(true)!, ...(Object.hasOwn(body, 'internal_name') ? { internal_name: text('internal_name', PRODUCT_LIMITS.name, true)! } : {}), timezone: timezone(true)!,
-    ...homeAddress(body),
+    ...homeAddress(body), ...addressExtras(body),
     phone: text('phone', 32, false), email: text('email', 254, false),
     check_in_time: time('check_in_time', false), check_in_end_time: time('check_in_end_time', false), check_out_time: time('check_out_time', false),
     max_guests: maxGuests(true)!, min_nights: minNights(true)!,
@@ -1209,8 +1212,15 @@ function homeCalendarRules(value: unknown, retainedWeekend?: number, locale = 'e
   }
 }
 
+/** The unit and the neighbourhood of a new home's address, where they were given. */
+function addressExtras(body: Record<string, unknown>): Pick<NewStayHome, 'address_line_2' | 'sublocality'> {
+  const { text } = homeDetails(body)
+  const address_line_2 = text('address_line_2', 200, false), sublocality = text('sublocality', 100, false)
+  return { ...(address_line_2 ? { address_line_2 } : {}), ...(sublocality ? { sublocality } : {}) }
+}
+
 export function stayHomeSetupAddress(body: Record<string, unknown>) {
-  return { ...homeAddress(body), timezone: homeDetails(body).timezone(true)! }
+  return { ...homeAddress(body), ...addressExtras(body), timezone: homeDetails(body).timezone(true)! }
 }
 
 /** A home's address read from a request; each problem names its field under the prefix. */

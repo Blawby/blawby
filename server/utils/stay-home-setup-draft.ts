@@ -5,6 +5,7 @@ import { creationDedupeKey, creationRequestHash } from '~/server/utils/organizat
 import type { ViewerTerms } from '~/server/utils/member-access'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { parsePostalAddress } from '~/utils/postal-address'
+import { ADDRESS_LABELS } from '~/server/utils/address-fields'
 import { isCurrencyCode } from '~/shared/currencies'
 import { stayHomeDraftInput, STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_MIN_PHOTOS, STAY_SETUP_TITLE_LIMIT, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, type StayHomeDraftInput, type StayHomeSetupResponse } from '~/shared/stay-home-setup'
 import { stayAmenities, stayAmenityGroups, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
@@ -48,13 +49,13 @@ export function stayHomeSetupSteps(locale = 'en') {
   ]
   const weekendCount = { key: 'weekend_adjustment', label: t('stay_setup_weekend_adjustment'), min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, step: 1 }
   return [
-    { id: 'address-search', title: t('stay_setup_address_search'), action: t('next'), search_placeholder: t('stay_setup_address_placeholder'), manual_label: t('stay_setup_address_manual') },
+    { id: 'address-search', title: t('stay_setup_address_search'), action: t('next'), search_placeholder: t('stay_setup_address_search'), manual_label: t('stay_setup_address_manual') },
     { id: 'address', title: t('stay_setup_address'), action: t('next'), fields: [
-      { key: 'country', label: t('country'), required: true },
-      { key: 'address', label: t('street_address'), required: true },
-      { key: 'city', label: t('city_or_town'), required: true },
-      { key: 'state', label: t('province_or_region'), required: false },
-      { key: 'zip_code', label: t('postal_code'), required: false },
+      { key: 'country', label: t(ADDRESS_LABELS.country), required: true },
+      { key: 'address', label: t(ADDRESS_LABELS.street_address), required: true },
+      { key: 'city', label: t(ADDRESS_LABELS.city), required: true },
+      { key: 'state', label: t(ADDRESS_LABELS.region), required: false },
+      { key: 'zip_code', label: t(ADDRESS_LABELS.postal_code), required: false },
       { key: 'timezone', label: t('time_zone'), required: true },
     ] },
     { id: 'property', title: t('stay_setup_property'), action: t('next'),

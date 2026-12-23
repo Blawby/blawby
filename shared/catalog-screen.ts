@@ -377,8 +377,8 @@ const catalogFieldSchema = z.object({
   not_before: z.optional(z.object({ field: z.string(), days: z.int().check(z.nonnegative()) })),
   /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
   today: z.optional(z.string()),
-  /** What follows another field's choice, by the value chosen there: its note, today, time zone and related record. */
-  per_choice: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.object({ note: z.optional(z.string()), today: z.optional(z.string()),
+  /** What follows another field's choice, by the value chosen there: its label, note, today, time zone and related record. */
+  per_choice: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.object({ label: z.optional(z.string()), note: z.optional(z.string()), today: z.optional(z.string()),
     timezone: z.optional(z.string()), link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
   })) })),
   display_value: z.optional(z.string()), empty_label: z.optional(z.string()), badge: z.optional(catalogBadgeSchema),
@@ -484,8 +484,10 @@ const catalogFieldSchema = z.object({
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
     current_location: z.optional(z.object({ label: z.string(), denied: z.string(), selected: z.string(), failed: z.string(), pin_field: z.string() })),
     purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'sublocality', 'language_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
-    /** A place with no street address offers the address fields under this label instead of failing. */
+    /** The last suggestion: it opens the fields the search fills, to type the address in. */
     manual_label: z.optional(z.string()),
+    /** The fields kept back until a result is chosen, the address is entered manually or one of them holds a value. */
+    fields: z.optional(z.array(z.string())),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.int().check(z.positive()) })),
   edit: z.optional(catalogFieldEditSchema), media_kind: z.optional(z.enum(['image', 'video', 'any', 'document'])),
 }).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime' && !field.records?.columns.some(column => column.kind === 'date')) || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))

@@ -128,13 +128,12 @@ let organizationId: string | null = null
 let online = true
 Network.addNetworkStateListener(state => { online = reachable(state) })
 const realtime = createRealtime(() => organizationId, {
-  // The app sends the session and the origin a browser's handshake carries by itself.
+  // The app sends the session a browser's handshake carries by itself.
   async open(path) {
-    const { origin } = new URL(apiBaseUrl)
     const { headers } = await requestInit()
     // React Native's own constructor takes headers; the types here are the browser's.
     const NativeSocket = WebSocket as unknown as new (url: string, protocols: undefined, options: { headers: Record<string, string> }) => WebSocket
-    return new NativeSocket(origin.replace(/^http/, 'ws') + path, undefined, { headers: { ...headers, origin } })
+    return new NativeSocket(new URL(apiBaseUrl).origin.replace(/^http/, 'ws') + path, undefined, { headers })
   },
   online: () => online,
   hidden: () => AppState.currentState === 'background',

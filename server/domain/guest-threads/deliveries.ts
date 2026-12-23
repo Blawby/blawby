@@ -314,20 +314,20 @@ async function scheduledDeliveryRecovery(deliveryId: string, status: GuestThread
 /** compareDeliveryStatus over the stored status, so the write itself decides: two webhooks racing on one delivery cannot regress it. */
 const STORED_STATUS_RANK = `CASE status ${Object.entries(DELIVERY_STATUS_RANK).map(([status, rank]) => `WHEN '${status}' THEN ${rank}`).join(' ')} ELSE 0 END`
 
-/** Applies a provider-reported status to one delivery, forward only. Returns whether the stored status changed. */
+/** Applies a provider-reported status to one delivery, forward only. Returns whether the stored status changed, and whether its arrival closed a task. */
 export async function advanceDeliveryStatus(
   db: DbClient,
   delivery: { id: string; status: string },
   incoming: GuestThreadDeliveryStatus,
   error: string | null,
-): Promise<boolean> {
-  if (!compareDeliveryStatus(delivery.status, incoming)) return false
-  const [result] = await executeBatch(db, [{
+): Promise<{ changed: boolean; closedTask: boolean }> {
+  if (!compareDeliveryStatus(delivery.status, incoming)) return { changed: false, closedTask: false }
+  const [result, recovery] = await executeBatch(db, [{
     query: `UPDATE guest_thread_deliveries SET status = ?, error = ?, updated_at = ? WHERE id = ? AND (status IS NULL OR (status <> 'failed'
       AND CASE WHEN ? = 'failed' THEN status NOT IN ('delivered', 'read') ELSE ? > ${STORED_STATUS_RANK} END))`,
     params: [incoming, error, new Date().toISOString(), delivery.id, incoming, DELIVERY_STATUS_RANK[incoming] ?? 0],
   }, ...await scheduledDeliveryRecovery(delivery.id, incoming)], { operation: 'Advance delivery status' })
-  return (result?.meta.changes ?? 0) > 0
+  return { changed: result!.meta.changes > 0, closedTask: recovery !== undefined && recovery.meta.changes > 0 }
 }
 
 /**
@@ -378,12 +378,12 @@ export async function applyResendEmailEvent(
     error = CASE WHEN status IN ('accepted','sent','delivered','read') THEN NULL ELSE error END
     WHERE id = ? AND (email_message_id IS NULL OR email_message_id = ?)`, [event.data.message_id, delivery.id, event.data.message_id])
   if (!identity.meta.changes) throw new Error('Email delivery RFC identity changed during webhook processing')
-  const changed = await advanceDeliveryStatus(db, delivery, status, status === 'failed' ? resendFailureReason(event) : null)
+  const { changed, closedTask } = await advanceDeliveryStatus(db, delivery, status, status === 'failed' ? resendFailureReason(event) : null)
   if (!changed) return 'unchanged'
   if (delivery.message_id) {
     const message = await queryFirst<{ conversation_id: string; sequence: number }>(db, 'SELECT conversation_id, sequence FROM messages WHERE id = ?', [delivery.message_id])
     if (!message) throw new Error(`Message ${delivery.message_id} for delivery ${delivery.id} not found`)
-    await publishConversationEvent(env, db, { conversationId: message.conversation_id, type: 'MESSAGE_UPDATE', chat: true, message: { id: delivery.message_id, sequence: message.sequence } })
+    await publishConversationEvent(env, db, { conversationId: message.conversation_id, type: 'MESSAGE_UPDATE', chat: !closedTask || undefined, message: { id: delivery.message_id, sequence: message.sequence } })
   }
   return 'advanced'
 }

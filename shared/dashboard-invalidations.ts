@@ -33,7 +33,7 @@ export interface ConversationEvent extends DashboardInvalidationBase {
   tail?: ConversationEntriesPage
   /** Only the scheduled outbox changed. There is no new or updated chat entry. */
   scheduled?: true
-  /** Only conversation text or its delivery changed: no booking, order or task did. */
+  /** The write that made it touched no booking, order, task or suggestion: only the conversation reads again. */
   chat?: true
 }
 

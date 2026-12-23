@@ -87,9 +87,8 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
         <View style={{ flex: 2 }}><Button ink={ink} primary testID="agreement-submit" label={t('finish_signing')} busy={saving} disabled={!adopted} onPress={() => void finish()} /></View>
       </View>
     </View>
-    <PageSheet visible={dialog} background={ink.background} close={() => setDialog(false)}>
+    <PageSheet visible={dialog} title={t('sign_agreement', { agreement: agreement.label })} ink={ink} close={() => setDialog(false)}>
       <FieldScroll testID="signature-adoption-dialog" style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
-        <Text style={{ color: ink.text, fontSize: 20, fontWeight: '700', textAlign: 'center' }}>{t('sign_agreement', { agreement: agreement.label })}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={{ color: ink.text, fontSize: 13, fontWeight: '700' }}>{agreement.file_name}</Text>
@@ -115,7 +114,6 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
         </Pressable>
         {error ? <Failure ink={ink} message={error} /> : null}
         <Button ink={ink} primary label={t('adopt_sign')} disabled={!ready} onPress={() => { setAdopted(true); setDialog(false) }} />
-        <Button ink={ink} label={t('close')} onPress={() => setDialog(false)} />
       </FieldScroll>
     </PageSheet>
   </View>

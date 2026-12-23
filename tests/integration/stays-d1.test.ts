@@ -2814,6 +2814,10 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.deepEqual(parts((await calendarPage(db, { ...window, productId: null, page: { size: 1 } })).drawn), [expected[0]])
     const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
     assert.deepEqual(parts(grid.drawn), expected)
+    // A window that begins on the move's morning draws the departure from the cabin, also on a page the lake is not on.
+    const fromMove = { from: '2027-03-02', to: '2027-03-05' }
+    assert.deepEqual(parts((await calendarPage(db, { ...fromMove, productId: null, page: { size: 1 } })).drawn), [expected[0]])
+    assert.deepEqual(parts((await readHomeCalendar(db, manager, { productId: cabin.id, ...fromMove })).segments), [expected[0]])
     // The window's bookings keep one row per stay, at the home it is at, for the released apps.
     assert.deepEqual(parts(grid.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.

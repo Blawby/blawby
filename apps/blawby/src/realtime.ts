@@ -6,25 +6,26 @@ import { isDashboardInvalidation, type DashboardInvalidation } from '../../../sh
 import { CONVERSATION_LEVEL_ID } from '../../../shared/dashboard-route'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
 import { afterWrites, announced } from './api'
+import { reportExpoError } from './error-report'
 import type { ShellState } from './host'
 
 export type RealtimeStatus = 'closed' | 'connecting' | 'open' | 'failed'
 
 /**
- * What the dashboard's connection tells its subscribers: an invalidation, a reconnect after the first open of the current scope (reads made before
- * it re-read once), access to an account scope that ended, and a change of its status.
+ * What the dashboard's connection tells its subscribers: an invalidation, a reconnect at every open after the first (a screen kept mounted while
+ * the connection was down or elsewhere re-reads once), access to an account scope that ended, and a change of its status.
  */
 export type RealtimeSignal =
   | { kind: 'event'; event: DashboardInvalidation }
   | { kind: 'reconnect'; epoch: number }
   | { kind: 'access_ended' }
-  | { kind: 'status'; status: RealtimeStatus }
+  | { kind: 'status'; status: RealtimeStatus; cause?: unknown }
 
 export interface Realtime {
   /** The socket path (`socketPath`) and the signed-in reader. A new path, or another known reader, starts the connection again. */
   scope(path: string | null, reader: string | undefined): void
   status(): RealtimeStatus
-  /** The last reconnect in the current scope; 0 until one. */
+  /** The last reconnect; 0 until one. */
   reconnectEpoch(): number
   subscribe(listener: (signal: RealtimeSignal) => void): () => void
   close(): void
@@ -63,7 +64,6 @@ export function createRealtime(organizationId: () => string | null, device: Real
   let status: RealtimeStatus = 'closed'
   let opens = 0
   let reconnectEpoch = 0
-  let opened = false
   let receivedAccessChange = false
   const seenEventIds = new Set<string>()
   let socket: WebSocket | null = null
@@ -74,10 +74,10 @@ export function createRealtime(organizationId: () => string | null, device: Real
   let reconnectAttempt = 0
   let stopped = false
 
-  function setStatus(next: RealtimeStatus) {
+  function setStatus(next: RealtimeStatus, cause?: unknown) {
     if (next === status) return
     status = next
-    emit({ kind: 'status', status })
+    emit({ kind: 'status', status, cause })
   }
 
   function clearReconnectTimer() {
@@ -130,10 +130,11 @@ export function createRealtime(organizationId: () => string | null, device: Real
       if (opening !== handshake) return nextSocket.close()
       opening = null
       listen(nextSocket)
-    }, () => {
+    }, (cause: unknown) => {
+      void reportExpoError(cause, 'Dashboard connection')
       if (opening !== handshake) return
       opening = null
-      setStatus('failed')
+      setStatus('failed', cause)
       scheduleReconnect()
     })
   }
@@ -149,9 +150,8 @@ export function createRealtime(organizationId: () => string | null, device: Real
       if (socket !== nextSocket) return
       reconnectAttempt = 0
       opens += 1
-      const reconnected = opened
+      const reconnected = opens > 1
       if (reconnected) reconnectEpoch = opens
-      opened = true
       setStatus('open')
       scheduleHeartbeat(nextSocket)
       if (reconnected) emit({ kind: 'reconnect', epoch: reconnectEpoch })
@@ -213,8 +213,6 @@ export function createRealtime(organizationId: () => string | null, device: Real
     socket = null
     activeSocket?.close(1000, 'Dashboard scope changed')
     reconnectAttempt = 0
-    opened = false
-    reconnectEpoch = 0
     seenEventIds.clear()
     setStatus(path ? 'connecting' : 'closed')
     if (path) connect()
@@ -295,7 +293,7 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
       let listening = true
       const stop = realtime.subscribe((signal) => {
         // What happened while the connection was down was never announced.
-        if (signal.kind === 'reconnect' && signal.epoch > 0) return fn()
+        if (signal.kind === 'reconnect') return fn()
         if (signal.kind !== 'event') return
         const event = signal.event
         if (!businessChanged(event) && !(messages && ('conversation_id' in event || event.type === 'access.changed'))) return
@@ -307,7 +305,7 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
     // Messages of any conversation reach the socket; this one's, a change of access and a reconnect read the thread again.
     subscribeConversation(conversationId: string, fn: () => void) {
       return realtime.subscribe((signal) => {
-        if (signal.kind === 'reconnect' && signal.epoch > 0) fn()
+        if (signal.kind === 'reconnect') fn()
         if (signal.kind !== 'event') return
         const event = signal.event
         if (event.type === 'access.changed') fn()

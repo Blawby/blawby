@@ -5,7 +5,6 @@ import { dialogSurface, Modal } from '../Dialog'
 import { PageSheet } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { X } from '../Glyphs'
 import { Picture } from '../Picture'
 import { useMessage, type CatalogInk } from './ink'
 import { TileGrid } from './OverviewCards'
@@ -15,8 +14,8 @@ type Bulk = NonNullable<CatalogScreenDocument['bulk_edit']>
 type BulkAction = Bulk['actions'][number]
 
 /**
- * Picking photos takes over the window, as Vue's grid editor did: one bar that is a way out while nothing is picked and what can be done to the picks once
- * something is. An action with choices asks which first; each sends every pick in one request.
+ * Picking photos takes over the window, as Vue's grid editor did: one bar with the way out and, once
+ * something is picked, what can be done to the picks. An action with choices asks which first; each sends every pick in one request.
  */
 export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc: CatalogScreenDocument; bulk: Bulk; host: DashboardHost; ink: CatalogInk; close(): Promise<void>; saved(): Promise<void>
   announce(response: unknown, next: () => void): boolean }) {
@@ -56,34 +55,14 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
       announce(response, () => {})
     } finally { locked.current = false; setBusy(false) }
   }
-  const title = { color: ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center' as const, fontWeight: '600' as const }
-  // Vue's header buttons: Move a 36 px button with a 20 px icon, Remove and Close its small 28 px button with a 16 px icon.
-  const square = (small: boolean) => ({ width: small ? 28 : 36, height: small ? 28 : 36, borderRadius: 6, alignItems: 'center' as const, justifyContent: 'center' as const })
-  return <PageSheet background={ink.background} close={() => { if (!busy) void leave() }}>
+  return <PageSheet title={selected.length ? count(bulk.count_label) : bulk.title} ink={ink} busy={busy} close={() => void leave()} actions={selected.length ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={() => setSelected([])} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 }}>
+      <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, fontWeight: '500' as const }}>{bulk.deselect_label}</Text></Pressable>
+    {bulk.actions.map(action => <Pressable key={action.id} testID={`catalog-bulk-${action.id}`} accessibilityRole="button" accessibilityLabel={action.label} disabled={busy}
+      onPress={() => { if (action.choices) { setChoice(''); setAsking(action) } else void run(action) }} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+      <Picture name={action.icon} size={20} color={action.tone === 'error' ? ink.accent : ink.text} /></Pressable>)}
+  </View> : undefined}>
     <View testID="catalog-bulk-edit" style={{ flex: 1, backgroundColor: ink.background }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: gutter, borderBottomWidth: 1, borderColor: ink.border }}>
-        {selected.length ? <>
-          <View style={{ flex: 1, alignItems: 'flex-start' }}>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => setSelected([])} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 }}>
-              <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, fontWeight: '500' as const }}>{bulk.deselect_label}</Text></Pressable>
-          </View>
-          <Text accessibilityRole="header" numberOfLines={1} style={title}>{count(bulk.count_label)}</Text>
-          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
-            {bulk.actions.map(action => {
-              return <Pressable key={action.id} testID={`catalog-bulk-${action.id}`} accessibilityRole="button" accessibilityLabel={action.label} disabled={busy}
-                onPress={() => { if (action.choices) { setChoice(''); setAsking(action) } else void run(action) }} style={square(action.tone === 'error')}>
-                <Picture name={action.icon} size={action.tone === 'error' ? 16 : 20} color={action.tone === 'error' ? ink.accent : ink.text} /></Pressable>
-            })}
-          </View>
-        </> : <>
-          {/* The close sits in Vue's 29 px line, so the header is its 54 px before a photo is picked. */}
-          <View style={{ flex: 1, alignItems: 'flex-start', minHeight: 29 }}>
-            <Pressable testID="catalog-bulk-close" accessibilityRole="button" accessibilityLabel={bulk.close_label} disabled={busy} onPress={() => void leave()} style={square(true)}><X size={16} color={ink.text} /></Pressable>
-          </View>
-          <Text accessibilityRole="header" numberOfLines={1} style={title}>{bulk.title}</Text>
-          <View style={{ flex: 1 }} />
-        </>}
-      </View>
       <ScrollView contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: gutter }}>
         {failure && !asking ? <Text accessibilityRole="alert" style={{ color: ink.accent, marginBottom: 16 }}>{failure}</Text> : null}
         <TileGrid rows={tiles} ink={ink} press={() => undefined} picking={{ selected, label: bulk.select_label,

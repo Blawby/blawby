@@ -878,7 +878,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
           AND b.starts_at >= ? AND b.starts_at <= ? AND b.ends_at >= ?
         WHERE ${live}
         UNION
-        -- A guest moved off a page home partway through a stay left their slept nights on it.
+        -- A guest moved off a page home partway through a stay left their slept nights on it, the last of them the night before the first morning shown.
         SELECT b.rowid FROM (SELECT DISTINCT moved_night.organization_id, moved_night.product_id, moved_night.booking_id FROM (${homes.query}) page_home
           JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?) moved_night
         JOIN bookings b ON b.organization_id = moved_night.organization_id AND b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
@@ -921,7 +921,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
       FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
-      params: [...homes.params ?? [], earliest, last, first, ...homes.params ?? [], range.from, range.to],
+      params: [...homes.params ?? [], earliest, last, first, ...homes.params ?? [], addLocalDays(range.from, -1), range.to],
     }
   }
   const paid = management ? `CASE WHEN ${management} THEN
@@ -947,14 +947,14 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
          WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
            AND ${range.search ? 'b.rowid = found.id' : when.sql}
            ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND (b.product_id IN (${homes.query})
-             -- A guest moved off one of these homes partway through a stay left their slept nights on it.
+             -- A guest moved off one of these homes partway through a stay left their slept nights on it, the last of them the night before the first morning shown.
              OR b.id IN (SELECT moved_night.booking_id FROM stay_nights moved_night WHERE moved_night.product_id IN (${homes.query}) AND moved_night.date >= ? AND moved_night.date <= ?))))` : ''}
            ${range.organizationId ? 'AND b.organization_id = ?' : ''}
            ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
            ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
          LIMIT -1) k
       CROSS JOIN bookings b ON b.rowid = k.booking_rowid`
-  const recordParams = [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ?? '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
+  const recordParams = [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ? addLocalDays(range.from, -1) : '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
   const days = range.days
   if (days) {
     if (!range.from || !range.to || range.guest) throw new Error('Booked days are read for a host over a date range')

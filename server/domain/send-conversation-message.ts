@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { MessageDedupeConflictError, MessageStateConflictError, appendChatMessage, conversationAccessDenied, type ConversationRow, type MessageRow, type ParticipantRole } from './conversations'
+import { MessageDedupeConflictError, MessageStateConflictError, appendChatMessage, conversationAccessDenied, messageChangesToday, type ConversationRow, type MessageRow, type ParticipantRole } from './conversations'
 import { deliverGuestReply, type OperationFailure } from './guest-threads/operations'
 import { MAX_MESSAGE_PHOTOS, MessagePhotoRejection, messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './guest-threads/attachments'
 import type { InboundGuestEmail } from './guest-threads/inbound-email'
@@ -65,7 +65,7 @@ type LocalMessage = GuestMessage | { channel: null; conversation: ConversationRo
 
 async function publishChatMessage(env: CloudflareEnv, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'location_id' | 'kind'>, type: 'MESSAGE_CREATE' | 'MESSAGE_UPDATE', message?: MessageRow) {
   try {
-    await publishConversationEvent(env, env.DB, { conversationId: conversation.id, conversation, type, chat: true, message: message && { id: message.id, sequence: message.sequence } })
+    await publishConversationEvent(env, env.DB, { conversationId: conversation.id, conversation, type, chat: !messageChangesToday(conversation, message?.author_kind) || undefined, message: message && { id: message.id, sequence: message.sequence } })
   } catch (cause) {
     throw new HTTPError({
       statusCode: 503, message: 'The message was saved, but live updates failed. Retry with the same message key.',

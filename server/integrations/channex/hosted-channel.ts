@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { executeBatch, presentProductSql, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { ChannexConnection } from './channel-connection'
-import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
+import { organizationFeaturesFromRow, organizationFeaturesQuery, staysRequired } from '~/server/utils/cms-capabilities'
 import { channexAccount, channexRequest, mapsActiveRate, propertyChannels, VRBO_CHANNEL, type ChannexEnv } from './client'
 import { object, string } from './data'
 
@@ -35,7 +35,7 @@ export function prepareVrboHomes(organization: { sql: string; params?: unknown[]
     WHERE h.organization_id = ${organization.sql} AND ${presentProductSql('p')} ORDER BY p.name, p.id`, params }],
     read([features, homes]: D1Result[]): HomeMapping[] {
       if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) {
-        throw new HTTPError({ statusCode: 422, message: 'This business has no places to stay', data: { code: 'STAYS_REQUIRED' } })
+        throw staysRequired()
       }
       return homes!.results as unknown as HomeMapping[]
     },

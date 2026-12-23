@@ -562,7 +562,8 @@ for (const collection of ['blog', 'docs'] as const) {
       // Translate is under More with the rest, so the title keeps its width.
       await expect(page.getByRole('menuitem', { name: 'Translations', exact: true })).toBeVisible()
       await page.getByRole('menuitem', { name: 'Choose a cover photo', exact: true }).click()
-      await expect(page).toHaveURL(`${root}/${id}?add=image&at=-1`)
+      // The cover is the article's own setting, not an image block at the top.
+      await expect(page).toHaveURL(`${root}/${id}/cover`)
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       await more.click()
       await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()

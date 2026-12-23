@@ -60,7 +60,7 @@ const CONVERSATION_STATES = ['read', 'unread', 'archived', 'restored', 'muted', 
 export const CONVERSATION_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'list_conversations', domain: 'conversations', minimumRole: 'member', description: 'List your conversations, newest first: guests, support, team and jobs. Read one with get_conversation.',
     inputSchema: {
-      kind: { type: 'string', enum: [...INBOX_FILTERS], description: 'jobs: team conversations a clean or repair was posted in; team: the rest.' }, mailbox: { type: 'string', enum: ['current', 'past', 'blocked'] },
+      kind: { type: 'string', enum: [...INBOX_FILTERS], description: 'jobs: a clean or repair was posted in it; team: the rest.' }, mailbox: { type: 'string', enum: ['current', 'past', 'blocked'] },
       unread: { type: 'boolean' },
       type: { type: 'string', enum: ['contact', 'booking', 'stay'], description: 'Guest conversations of this kind only.' },
       q: { type: 'string', minLength: 1, maxLength: 200, description: 'Every word must match the guest, home or messages.' },
@@ -76,7 +76,7 @@ export const CONVERSATION_TOOLS: McpToolDefinition[] = [
     inputSchema: { conversation_id: conversationId, message: { ...text, minLength: 1, maxLength: 5000, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' }, file: { ...fileInput, description: 'A photo.' }, idempotency_key: { ...text, minLength: 8, maxLength: 128, pattern: '^[a-zA-Z0-9_-]{8,128}$' }, anyOf: [{ required: ['message'] }, { required: ['file'] }] }, required: ['conversation_id', 'idempotency_key'], fileParams: ['file'],
     outputSchema: { type: 'object', properties: { conversation_id: text, message: { type: 'object', properties: { id: text, sequence: { type: 'integer', minimum: 1 } }, required: ['id', 'sequence'] } }, required: ['conversation_id', 'message'] },
   }),
-  organizationTool({ name: 'set_conversation_state', domain: 'conversations', minimumRole: 'member', description: 'Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent, no booking changes and everyone else’s Messages stay the same. Archived moves it to Past until someone else writes. Muted stops your email, WhatsApp and push alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).',
+  organizationTool({ name: 'set_conversation_state', domain: 'conversations', minimumRole: 'member', description: 'Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent and no booking changes. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).',
     inputSchema: { conversation_id: conversationId, state: { type: 'string', enum: CONVERSATION_STATES },
       message_id: { ...text, minLength: 1, description: 'With read: the newest message you saw.' },
       allOf: [{ if: { required: ['message_id'] }, then: { properties: { state: { const: 'read' } } } }] },

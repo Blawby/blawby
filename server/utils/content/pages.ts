@@ -25,12 +25,13 @@ import {
 } from '~/utils/tenant-page-blocks'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { refreshSocialCard } from '~/server/utils/social-card'
+import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
 import { assertExactCanonicalLocale, getPersistedSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { buildSingleMediaPlacementQueries, groupMediaPlacements, insertInitialMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { isSingleMediaPlacement, mediaStillUrl, resolveOwnerPicture } from '~/shared/media-placement-contract'
+import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries, type CoverMedia } from '~/server/utils/content/cover'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { assertLocationGridSupported, loadOrganizationSite } from '~/server/utils/content/publishing'
 import { siteAllowsPageDocumentAt, sitePageDocumentPaths } from '~/shared/tenant-page-paths'
@@ -56,6 +57,7 @@ export interface TenantPageEditorInput {
   recipe?: string | null
   sort_order?: number | null
   blocks: unknown
+  cover_asset_id?: string | null
   updated_at?: string | null
 }
 
@@ -76,6 +78,8 @@ export interface TenantPageDto {
   page_type: TenantPageType
   recipe: string | null
   sort_order: number
+  /** The page's cover (content/cover.ts): its share picture. A translation shows its source's. */
+  cover: CoverMedia | null
   blocks: TenantPageBlock[]
   document: TenantPageDocument
   updated_at: string
@@ -204,8 +208,8 @@ async function tenantPagePlacementQueries(
         const current = currentBySlot.get(slot) ?? []
         const requested = (bySlot.get(slot) ?? []).map(item => item.asset_id)
         if (current.length === requested.length && current.every((assetId, index) => assetId === requested[index])) continue
-        if (!isSingleMediaPlacement({ owner_type: 'content_block', slot })) {
-          badRequest(`blocks.${block.id}.media cannot replace an existing gallery; use attach/remove/reorder media operations`)
+        if (current.length && !isSingleMediaPlacement({ owner_type: 'content_block', slot })) {
+          badRequest(`Block ${block.id} already has ${current.length} picture${current.length === 1 ? '' : 's'} in its ${slot}; send them back as read, or change them with attach_media, remove_media and reorder_media on owner_type content_block, owner_id ${block.id}, slot ${slot}`)
         }
         const media = await hydrateMediaAssetRefs(db, {
           organizationId,
@@ -213,7 +217,8 @@ async function tenantPagePlacementQueries(
           allowedKinds: ['image', 'video'],
           fieldName: `blocks.${block.id}.media`,
         })
-        queries.push(...buildSingleMediaPlacementQueries({
+        // An empty gallery takes its first pictures as a new one does.
+        queries.push(...(isSingleMediaPlacement({ owner_type: 'content_block', slot }) ? buildSingleMediaPlacementQueries : insertInitialMediaPlacements)({
           organizationId,
           placement: { owner_type: 'content_block', owner_id: block.id, slot },
           media,
@@ -276,9 +281,10 @@ function pageRepresentationQuery(
   return {
     query: `SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, p.path, p.path AS source_path,
       v.title, v.summary, p.product_id, v.kind, v.row_role, v.root_id, v.created_at,
-      json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at${publication}
+      json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at, ${COVER_SELECT}${publication}
       FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id)
         AND p.row_role = 'root' AND p.kind = 'page' AND p.organization_id = v.organization_id
+      ${coverJoinSql('v')}
       WHERE v.row_role IN ('root','representation') AND v.kind = 'page' AND ${where} ${scope ? `AND v.organization_id = ${scope}` : ''} LIMIT 1`,
     params: [...(typeof target === 'string' ? [target] : ['product_id' in target ? target.product_id : target.path, ...(typeof target.locale === 'string' ? [target.locale] : target.locale.params ?? [])]),
       ...(typeof organization === 'string' ? [organization] : [])],
@@ -372,6 +378,7 @@ function pageDto(row: PageRepresentationRow, document: TenantPageDocument, block
     page_type: row.page_type,
     recipe: row.recipe,
     sort_order: row.sort_order,
+    cover: attachCoverMedia(row as unknown as Parameters<typeof attachCoverMedia>[0]).cover,
     blocks,
     document,
     updated_at: row.updated_at,
@@ -395,11 +402,9 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
     '       v.title, v.summary, p.product_id,',
     `       json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at,`,
     '       (SELECT COUNT(*) FROM content_blocks cb WHERE cb.document_id = v.id) AS section_count,',
-    // A customer site draws a page's cover in the page's own hero when the hero has no picture of its own, and on the cards of a pages grid that links to it.
-    "       (EXISTS (SELECT 1 FROM content_blocks hb WHERE hb.document_id = v.id AND hb.type = 'hero'",
-    "          AND NOT EXISTS (SELECT 1 FROM media_placements hm WHERE hm.owner_type = 'content_block' AND hm.owner_id = hb.id AND hm.slot = 'media'))",
-    "        OR EXISTS (SELECT 1 FROM content_documents gd JOIN content_blocks gb ON gb.document_id = gd.id AND gb.type = 'page_grid'",
-    "          CROSS JOIN json_each(gb.data_json, '$.page_ids') pick WHERE gd.organization_id = p.organization_id AND pick.value = p.id)) AS draws_cover",
+    // A customer site draws a page's cover on the cards of a pages grid that links to it; its hero draws the hero's own pictures.
+    "       EXISTS (SELECT 1 FROM content_documents gd JOIN content_blocks gb ON gb.document_id = gd.id AND gb.type = 'page_grid'",
+    "          CROSS JOIN json_each(gb.data_json, '$.page_ids') pick WHERE gd.organization_id = p.organization_id AND pick.value = p.id) AS draws_cover",
     `  FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id) AND p.row_role = 'root' AND p.kind = 'page'`,
     ` WHERE v.id IN (SELECT id FROM content_documents WHERE ${representations}) ORDER BY p.sort_order ASC, v.title ASC`,
   ].join('\n')
@@ -868,6 +873,8 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
   const variantId = existingPage ? effectiveData.id ?? crypto.randomUUID() : pageId
   const now = new Date().toISOString()
   const placementQueries = await tenantPagePlacementQueries(db, input.organizationId, blocks, now)
+  if (existingPage && effectiveData.cover_asset_id) badRequest(`A translation shows its source page's cover; set cover_asset_id on ${pageId}`)
+  const coverQueries = existingPage ? [] : await documentCoverQueries(db, { organizationId: input.organizationId, documentId: pageId, assetId: effectiveData.cover_asset_id, now })
   const representation: ContentDocumentInput = {
     id: variantId, organizationId: input.organizationId, kind: 'page',
     // sort_order lives on the root document, so only the root branch states it.
@@ -879,7 +886,7 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
     }),
     title: metadata.title, summary: metadata.summary, createdBy: input.userId, updatedBy: input.userId,
   }
-  const prepared = prepareContentDocumentWithBlocks(representation, blocksAsInputs(blocks), { additionalQueriesAfter: placementQueries })
+  const prepared = prepareContentDocumentWithBlocks(representation, blocksAsInputs(blocks), { additionalQueriesAfter: [...placementQueries, ...coverQueries] })
   return { variantId, path, queries: [...prepared.queries,
     organizationEventQuery({ organizationId: input.organizationId, actorId: input.userId, eventType: 'content.updated', entityType: 'page', entityId: variantId,
       afterState: { updated_at: prepared.document.updated_at },
@@ -1076,6 +1083,12 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   }
   const now = new Date().toISOString()
   const placementQueries = await tenantPagePlacementQueries(db, input.scope.organizationId, blocks, now, currentBlocks)
+  const { cover_asset_id: storedCover } = row as unknown as { cover_asset_id?: unknown }
+  const currentCover = typeof storedCover === 'string' ? storedCover : null
+  if (input.data.cover_asset_id !== undefined && input.data.cover_asset_id !== currentCover && variantId !== row.page_id) {
+    badRequest(`A translation shows its source page's cover; set cover_asset_id on ${row.page_id}`)
+  }
+  const coverQueries = await documentCoverQueries(db, { organizationId: input.scope.organizationId, documentId: row.page_id, assetId: input.data.cover_asset_id, now, current: currentCover })
   const blockValues = (items: TenantPageBlock[]) => blocksAsInputs(items).map(block => ({
     id: block.id, source_block_id: block.source_block_id ?? null, parent_block_id: block.parent_block_id ?? null,
     level: block.level ?? null, type: block.type, data: block.data,
@@ -1102,6 +1115,7 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
     ...(sortOrder !== row.sort_order ? ['sort_order'] : []),
     ...(bindingQueries.length ? ['product_id'] : []),
     ...(blocksChanged ? ['content_blocks'] : []),
+    ...(coverQueries.length ? ['cover_asset_id'] : []),
   ]
   if (!changedFields.length) {
     if (path !== '/') await refreshSocialCard({ db, env: input.env, owner: { owner_type: 'content_document', owner_id: variantId }, actorId: input.userId })
@@ -1121,13 +1135,18 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   const updateResult = await updateContentDocument(db, row, {
     blocks: blocksChanged ? blocksAsInputs(blocks) : undefined, updated_at: input.data.updated_at,
     actorId: input.userId, changedFields,
-    additionalQueriesAfter: [...placementQueries, updateVariant, updatePage, ...bindingQueries, ...pathRenameQueries],
+    additionalQueriesAfter: [...placementQueries, ...coverQueries, updateVariant, updatePage, ...bindingQueries, ...pathRenameQueries],
   })
   // The home page has no card of its own, and the organization's card draws
   // the share image rather than anything on the page.
   if (path !== '/') {
     await refreshSocialCard({ db, env: input.env, owner: { owner_type: 'content_document', owner_id: variantId }, actorId: input.userId })
+    // Its translations draw the source's cover.
+    if (coverQueries.length) for (const owner of await socialCardRefreshOwnersForPlacement(db, { owner_type: 'content_document', owner_id: row.page_id, slot: 'cover' })) {
+      if (owner.owner_id !== variantId) await refreshSocialCard({ db, env: input.env, owner, actorId: input.userId })
+    }
   }
+  if (coverQueries.length) return { page: await getTenantPageById(db, variantId, input.scope) }
   const isRoot = variantId === row.page_id
   const updatedRow: PageRepresentationRow = {
     ...row,

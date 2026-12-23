@@ -9,6 +9,9 @@ import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION, planMeters, type Payment
 import { attachPaymentMeterPrices } from '~/server/utils/better-auth-stripe'
 import { paymentUsagePricing } from '~/server/domain/payments/usage'
 import { isDemoOrganization } from '~/shared/demo'
+import { paymentsSetup } from '~/shared/offers'
+import { platformText } from '~/shared/platform-locales'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 
 export type StripeConnectStatus =
   | 'creating'
@@ -278,6 +281,15 @@ export async function readStripeCheckoutSetup(db: DbClient, organizationId: stri
   else if (connected.status !== 'ready' || connected.card_payments_status !== 'active' || !connected.stripe_refreshed_at) missing.push('payments.account_ready')
   if (connected && livemode !== null && connected.livemode !== livemode) missing.push('payments.account_mode')
   return { connected, slug, missing, livemode, subscription, plan, stripeCustomerId }
+}
+
+/** Why a business cannot set up payments on Stripe now, or null when it can: its kind is not offered them, or its plan has none and `upgrade` leads there. */
+export function connectSetupRefusal(organization: { slug: string; vertical: string | null }, setup: Pick<Awaited<ReturnType<typeof readStripeCheckoutSetup>>, 'connected' | 'missing'>, locale: string) {
+  const state = paymentsSetup({ vertical: normalizeVertical(organization.vertical) as OrganizationVertical, connected: Boolean(setup.connected), entitled: !setup.missing.includes('payments.entitlement') })
+  if (state === 'open') return null
+  if (state === 'none') return { upgrade: null, error: new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.payments_not_offered'), data: { code: 'PAYMENTS_NOT_OFFERED' } }) }
+  const upgrade = `/dashboard/${encodeURIComponent(organization.slug)}/billing/payments`
+  return { upgrade, error: new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.upgrade_to_business'), data: { code: 'financial_action_required', dashboard_url: upgrade, missing: setup.missing } }) }
 }
 
 export async function getStripeConnectedAccountByStripeId(

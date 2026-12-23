@@ -611,7 +611,10 @@ same introduction with its own `from`, an address under the dashboard with its
 query, which closing returns to. An introduction for payments is at
 `/dashboard/:organization/billing/payments?from=…`. Stripe setup needs a plan
 that includes payments: How you get paid leads to the introduction, and that to
-the upgrade, until the plan has them. A business that lists homes reads the
+the upgrade, until the plan has them. `paymentsSetup` and `hasPayments` in
+`shared/offers.ts` decide that everywhere: an agency is not offered payments, so
+it has no Payments row, screens or setup unless it already has a Stripe account.
+A business that lists homes reads the
 per-home charge beside the Business price.
 
 ### Pairing and auto-selection

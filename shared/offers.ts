@@ -129,9 +129,20 @@ export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
   ]
 }
 
+const isPayments = (item: Offer) => item.id === 'payments'
+
+/** Whether a business has the payments screens: its kind is offered payments, or it already has a Stripe account. */
+export const hasPayments = (vertical: OrganizationVertical, connected: boolean) => connected || offers(vertical).some(isPayments)
+
+/** What setting up payments asks of a business now: Stripe's own setup (`open`), a plan that has payments first (`upgrade`), or nothing, for a kind of business that is not offered them. */
+export function paymentsSetup(state: { vertical: OrganizationVertical; connected: boolean; entitled: boolean }): 'open' | 'upgrade' | 'none' {
+  if (!state.entitled) return hasPayments(state.vertical, false) ? 'upgrade' : 'none'
+  return hasPayments(state.vertical, state.connected) ? 'open' : 'none'
+}
+
 /** Blawby Payments, while a kind of business that takes payment has not had its charges enabled by Stripe; Stripe's review is not the end of it. */
 export function paymentsOffer(vertical: OrganizationVertical, status: string | null, locale = 'en'): Offer | null {
-  return status === 'ready' ? null : offers(vertical, locale).find(item => item.id === 'payments') ?? null
+  return status === 'ready' ? null : offers(vertical, locale).find(isPayments) ?? null
 }
 
 /** An offer's introduction, which returns to `from`, the screen under the dashboard it was opened on. */

@@ -6,6 +6,7 @@
   "cms.processing_fees_billed_separately": "Separat abgerechnete Verarbeitungsgebühren",
   "cms.net_before_payment_fees": "Nach Rückerstattungen, vor Gebühren",
   "cms.open_stripe_dashboard": "Stripe-Dashboard öffnen",
+  "cms.payments_not_offered": "Blawby Payments ist für Unternehmen, die Buchungen annehmen oder auf ihrer Website verkaufen.",
   "cms.payment_terms_not_yet_published": "Die Zahlungseinrichtung ist verfügbar, sobald die aktualisierten Bedingungen veröffentlicht wurden.",
   "cms.payment_fee_method": "Zahlungsgebührenmodell",
   "cms.payment_fees_standard": "Standard",

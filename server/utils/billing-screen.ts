@@ -95,6 +95,8 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     const returnTo = service === 'payments' ? step(`${dashboard}/payments/payout-method`) : intro
     const notice = [...canUpdate ? [] : [{ id: 'owners', group: 'notice', label: t('cms.owners_change_the_plan') }],
       ...query.canceled === 'true' ? [{ id: 'returned', group: 'notice', status: 'error' as const, label: t('cms.payment_was_canceled_your_plan_was_not_changed') }] : []]
+    // Stripe confirmed the upgrade while its owner was still on the way here: the next step is the offer's.
+    if (returnTo && billing.plan === BUSINESS_PLAN_ID) return { title: '', presentation: dashboardPresentation, rows: [], fields: [], redirect_to: returnTo }
     if (!actions.changes.some(change => change.timing === 'immediate')) throw new HTTPError({ statusCode: 404, message: t('cms.there_is_no_upgrade_for_this_plan') })
     if (onStarter && (!service || service === 'strategy')) {
       return { title: t('cms.choose_a_plan'), lead: stripeNote, presentation: dashboardPresentation, ...(intro ? { back_to: intro, save_full_width: true as const } : {}),

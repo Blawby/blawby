@@ -6,6 +6,7 @@
   "cms.processing_fees_billed_separately": "Comisiones de procesamiento facturadas por separado",
   "cms.net_before_payment_fees": "Neto tras reembolsos, antes de comisiones",
   "cms.open_stripe_dashboard": "Abrir el panel de Stripe",
+  "cms.payments_not_offered": "Blawby Payments es para negocios que aceptan reservas o venden en su sitio web.",
   "cms.payment_terms_not_yet_published": "La configuración de pagos estará disponible cuando se publiquen las condiciones actualizadas.",
   "cms.payment_fee_method": "Modalidad de comisiones",
   "cms.payment_fees_standard": "Estándar",

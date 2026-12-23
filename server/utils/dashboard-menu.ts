@@ -19,7 +19,7 @@ import { arrivedEarnings } from '~/shared/earnings-display'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { paymentMoney } from '~/shared/payment-display'
-import { nextOffer, offerCard, planUpgradeDestination } from '~/shared/offers'
+import { hasPayments, nextOffer, offerCard, planUpgradeDestination } from '~/shared/offers'
 import { BUSINESS_PLAN_ID } from '~/shared/billing-model'
 import { prepareServices } from '~/server/utils/organization-services'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
@@ -117,9 +117,10 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const connectsPayments = await roleAllows({ ...principal, permissions: { payments: ['integration'] } })
   const paymentsEntitled = getPlanEntitlements(billing.read(rows.at(-1)!, organization.id)).payments === true
   const agreed = (rows.at(-2)!.results as Array<{ service: string }>).map(row => row.service)
+  const vertical = normalizeVertical(organization.vertical) as OrganizationVertical
+  const account = stripeConnectedAccountFromRow(rows.at(-3)!.results[0])
   const offered = nextOffer({
-    vertical: normalizeVertical(organization.vertical) as OrganizationVertical, payments_entitled: paymentsEntitled,
-    payments_status: stripeConnectedAccountFromRow(rows.at(-3)!.results[0])?.status ?? null,
+    vertical, payments_entitled: paymentsEntitled, payments_status: account?.status ?? null,
     services: { managed_ads: agreed.includes('managed_ads'), strategy: agreed.includes('strategy') },
     can: { update_billing: await roleAllows({ ...principal, permissions: { billing: ['update'] } }), connect_payments: connectsPayments },
   }, locale)
@@ -142,7 +143,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const workspaces: CatalogRow = { id: 'workspaces', label: text('switch_workspace'), summary: organization.name, icon: 'i-lucide-repeat-2',
     symbol: 'arrow.left.arrow.right', native: 'workspaces', to: `${base}/menu/organizations`, document: accountScreenReference(ACCOUNT_WORKSPACE_PICKER.to) }
   const help: CatalogRow = { id: 'help', label: text('help'), icon: 'i-lucide-circle-help', symbol: 'questionmark.circle', native: 'help', external_url: options.help_url }
-  const payments = connectsPayments
+  const payments = connectsPayments && hasPayments(vertical, Boolean(account))
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null
   // On Blawby's own workspace the Platform accounts row is already there.
   const platformSlug = (rows[earned + 4 + insights.queries.length]!.results[0] as { slug: string } | undefined)?.slug

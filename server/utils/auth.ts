@@ -1031,9 +1031,10 @@ function buildAuth(env: CloudflareEnv) {
             await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
           }
           const { returnExtrasToDraftsForPlanEnd } = await loadBillingPlanEnd()
-          await returnExtrasToDraftsForPlanEnd(env, d1, event)
+          const ended = await returnExtrasToDraftsForPlanEnd(env, d1, event)
           // The plan screens an owner came back to from Stripe read the subscription again, and what its end returned to drafts.
-          if (organizationId) await publishBusinessInvalidation(env, organizationId)
+          const changed = organizationId ?? ended
+          if (changed) await publishBusinessInvalidation(env, changed)
           await (await loadPaymentCosts()).ingestStripeFeeReportEvent(db, stripeClient, env, event)
           const { notifySubscriptionPlanForEvent } = await loadPaymentNotifications()
           await notifySubscriptionPlanForEvent(env, db, event, loadStripePlans)

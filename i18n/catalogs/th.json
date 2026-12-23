@@ -6,6 +6,7 @@
   "cms.processing_fees_billed_separately": "ค่าประมวลผลที่เรียกเก็บแยก",
   "cms.net_before_payment_fees": "ยอดสุทธิหลังคืนเงินก่อนหักค่าธรรมเนียม",
   "cms.open_stripe_dashboard": "เปิดแดชบอร์ด Stripe",
+  "cms.payments_not_offered": "Blawby Payments สำหรับธุรกิจที่รับจองหรือขายบนเว็บไซต์ของตน",
   "cms.payment_terms_not_yet_published": "คุณจะตั้งค่าการชำระเงินได้เมื่อมีการเผยแพร่ข้อกำหนดฉบับปรับปรุงแล้ว",
   "cms.payment_fee_method": "วิธีเรียกเก็บค่าธรรมเนียม",
   "cms.payment_fees_standard": "มาตรฐาน",

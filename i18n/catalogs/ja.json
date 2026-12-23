@@ -6,6 +6,7 @@
   "cms.processing_fees_billed_separately": "別請求の決済処理手数料",
   "cms.net_before_payment_fees": "返金後・手数料控除前の金額",
   "cms.open_stripe_dashboard": "Stripeダッシュボードを開く",
+  "cms.payments_not_offered": "Blawby Paymentsは、ウェブサイトで予約を受け付ける、または販売を行うビジネス向けです。",
   "cms.payment_terms_not_yet_published": "改定された利用規約が公開されると、決済を設定できるようになります。",
   "cms.payment_fee_method": "手数料の支払い方法",
   "cms.payment_fees_standard": "標準",

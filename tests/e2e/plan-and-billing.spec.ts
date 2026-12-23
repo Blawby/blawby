@@ -339,6 +339,7 @@ test.describe('Plan and billing', () => {
     const ads = page.getByTestId('dashboard-menu-managed-ads')
     await expect(ads).toContainText('Chris hand-manages your campaigns and meets with you weekly.')
     await expect(payments).toHaveCount(0)
+    await expect(page.locator('#dashboard-panel-organization-settings').getByRole('link', { name: 'Payments', exact: true })).toHaveCount(0)
     await expect(ads.locator('img')).not.toHaveJSProperty('naturalWidth', 0)
     await picture(page, info, 'menu-managed-ads-375')
     await ads.click()

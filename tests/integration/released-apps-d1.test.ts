@@ -14,6 +14,7 @@ import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import bookingSearchRoute from '../../server/api/dashboard/bookings/search.get.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import connectRoute from '../../server/api/dashboard/connect/index.get.ts'
+import connectRefreshRoute from '../../server/api/dashboard/connect/refresh.get.ts'
 import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
 import membersRoute from '../../server/api/dashboard/members.get.ts'
 import membershipRoute from '../../server/api/dashboard/memberships/[subscription_id]/index.get.ts'
@@ -25,6 +26,7 @@ import templateOfferingsRoute from '../../server/api/dashboard/message-templates
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
 import onboardingFlowRoute from '../../server/api/dashboard/onboarding/flow.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
+import menuRoute from '../../server/api/dashboard/menu.get.ts'
 import settingsRoute from '../../server/api/dashboard/settings.get.ts'
 import homePatchRoute from '../../server/api/dashboard/stay-homes/[product_id].patch.ts'
 import homesRoute from '../../server/api/dashboard/stay-homes/index.get.ts'
@@ -120,8 +122,10 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/dashboard/connect', connectRoute)
   app.post('/api/dashboard/connect', connectStartRoute)
+  app.get('/api/dashboard/connect/refresh', connectRefreshRoute)
   app.get('/api/dashboard/members', membersRoute)
   app.get('/api/dashboard/memberships/:subscription_id', membershipRoute)
+  app.get('/api/dashboard/menu', menuRoute)
   app.get('/api/dashboard/message-templates', templatesRoute)
   app.post('/api/dashboard/message-templates', templateCreateRoute)
   app.get('/api/dashboard/message-templates/offerings', templateOfferingsRoute)
@@ -457,7 +461,7 @@ test('Swift Payouts: an owner whose plan has no payments upgrades on the way, an
   const opened = await send('GET', begun.onboarding_url, {})
   assert.equal(opened.status, 303)
   const cookie = opened.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
-  interface Screen { pinned_action?: { to?: string; action?: { return_to: string } }; fields: Array<{ key: string; value: string }>; commit?: { path: string; base: Record<string, unknown> } }
+  interface Screen { redirect_to?: string; pinned_action?: { to?: string; action?: { return_to: string } }; fields: Array<{ key: string; value: string }>; commit?: { path: string; base: Record<string, unknown> } }
   const screen = async (path: string) => {
     const read = await send('GET', resolveDashboardRoute(path)!.documentPath!, { cookie })
     assert.equal(read.status, 200, await read.clone().text())
@@ -469,6 +473,8 @@ test('Swift Payouts: an owner whose plan has no payments upgrades on the way, an
   const introduction = await screen(setup.pinned_action!.to!)
   const upgrade = await screen(introduction.pinned_action!.to!)
   await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
+  // Reached again once the plan is on, the upgrade leads to the step it was bought for.
+  assert.equal((await screen(introduction.pinned_action!.to!)).redirect_to, upgrade.pinned_action!.action!.return_to)
   const form = await screen(checkoutPaid(upgrade.pinned_action!.action!.return_to, 'business'))
   assert.equal(form.fields.find(field => field.key === 'country')!.value, 'CA')
   assert.deepEqual(requests, [], 'Stripe is asked nothing before the form is sent')
@@ -478,6 +484,37 @@ test('Swift Payouts: an owner whose plan has no payments upgrades on the way, an
   // Setting up again keeps the account's own fee method and status.
   const again = await call('POST', `/api/dashboard/connect?org=${ORG}`, { return_to: 'app' })
   assert.partialDeepStrictEqual(again.account, { stripe_account_id: 'acct_app', fee_mode: 'standard', status: 'pending_review' })
+  // The plan ends with setup unfinished: the app is handed to the upgrade again, and Stripe's expired link leads there too.
+  await run("UPDATE subscription SET status = 'canceled' WHERE id = 'sub'")
+  const asked = requests.length
+  const lapsed = await call('POST', `/api/dashboard/connect?org=${ORG}`, { return_to: 'app' })
+  const reopened = await send('GET', lapsed.onboarding_url, {})
+  assert.equal(reopened.headers.get('location'), `/dashboard/${ORG}/payments/payout-method?return_to=app`)
+  const expired = await send('GET', `/api/dashboard/connect/refresh?org=${ORG}&from=menu`, { cookie })
+  assert.deepEqual([expired.status, expired.headers.get('location')], [303, `/dashboard/${ORG}/billing/payments?from=menu`])
+  assert.equal(requests.length, asked, 'Stripe is asked for no link the plan does not include')
+})
+
+test('An agency is offered no payments, and one that already has a Stripe account keeps its screens', { timeout: 120_000 }, async (t) => {
+  const { call, run } = await boot(t)
+  await run("UPDATE organization SET vertical = 'agency' WHERE id = ?", ORG)
+  await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
+  const screen = (path: string, status = 200) => call('GET', resolveDashboardRoute(path)!.documentPath!, undefined, status, 'dashboard')
+  const listed = async () => (await screen(`/dashboard/${ORG}/menu`)).rows.some((row: { id: string }) => row.id === 'payments')
+  const payoutsRow = async () => (await screen(`/dashboard/${ORG}/earnings`)).rows.some((row: { id: string }) => row.id === 'payments')
+  assert.deepEqual([await listed(), await payoutsRow()], [false, false])
+  for (const path of ['payments', 'payments/payout-method', 'billing/payments']) await screen(`/dashboard/${ORG}/${path}`, 404)
+  const refused = await call('POST', `/api/dashboard/connect?org=${ORG}`, { return_to: 'app' }, 403)
+  assert.equal(refused.data.code, 'PAYMENTS_NOT_OFFERED')
+  await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'action_required', ?, ?)", ORG, NOW, NOW)
+  assert.deepEqual([await listed(), await payoutsRow()], [true, true])
+  const payouts = await screen(`/dashboard/${ORG}/payments/payout-method`)
+  assert.equal(payouts.save_label, 'Continue Stripe setup')
+  // Its plan ended: what it has is still shown, with no payments offer to lead to.
+  await run("UPDATE subscription SET status = 'canceled' WHERE id = 'sub'")
+  const ended = await screen(`/dashboard/${ORG}/payments/payout-method`)
+  assert.deepEqual([ended.save_label, ended.pinned_action], [undefined, undefined])
+  assert.ok(ended.rows.some((row: { id: string }) => row.id === 'status'))
 })
 
 test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready account and earnings without a Stripe request, connection states and an invitation’s delivery', { timeout: 120_000 }, async (t) => {

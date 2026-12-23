@@ -6,6 +6,7 @@
   "cms.processing_fees_billed_separately": "獨立結算的處理費",
   "cms.net_before_payment_fees": "扣除退款後的手續費前淨額",
   "cms.open_stripe_dashboard": "開啟 Stripe 控制台",
+  "cms.payments_not_offered": "Blawby Payments 適用於在網站上接受預訂或銷售的商家。",
   "cms.payment_terms_not_yet_published": "更新後的條款發布後，即可設定收款。",
   "cms.payment_fee_method": "手續費結算方式",
   "cms.payment_fees_standard": "標準",

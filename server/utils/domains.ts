@@ -125,8 +125,9 @@ const blawbyInfrastructureSubdomains = new Set([
 /** The first segments under `/dashboard/` that are Blawby's own screens; every other one is a workspace's slug. */
 export const DASHBOARD_SEGMENTS = ['account', 'app', 'onboarding', 'select-organization']
 
-/** Whether Blawby uses a name itself: a reserved one, a dashboard segment, its infrastructure or a staging alias. */
-function isReservedSubdomain(host: string, subdomain: string) {
+/** Whether Blawby uses a name itself, so an address made from a business name never takes it: a reserved one, a dashboard segment, its infrastructure or a staging alias. */
+export function isReservedSubdomain(env: DomainEnv, subdomain: string) {
+  const host = platformHostname(env)
   return reservedDomains.includes(subdomain) || DASHBOARD_SEGMENTS.includes(subdomain)
     || host === BLAWBY_FREE_SITE_HOST && blawbyInfrastructureSubdomains.has(subdomain) || isEnvironmentTenantAliasHost(`${subdomain}.${host}`)
 }
@@ -208,7 +209,8 @@ export async function isSystemSubdomainSpent(
 ): Promise<boolean> {
   const root = platformHostname(env)
   const domain = `${subdomain}.${root}`
-  if (isReservedSubdomain(root, subdomain)) return true
+  const isBlawbySite = root === BLAWBY_FREE_SITE_HOST
+  if (isBlawbySite && blawbyInfrastructureSubdomains.has(subdomain)) return true
   const spent = await queryFirst<{ domain: string }>(
     db,
     "SELECT domain FROM organization_domains WHERE status = 'retired' AND domain = ? LIMIT 1",
@@ -229,7 +231,7 @@ export async function freeSystemSubdomain(env: DomainEnv, db: D1Database, wanted
   `, [wanted, `${root}-[0-9]*`, `.${host}`, draftId, `$.${ONBOARDING_ORGANIZATION_MARKER}`])
   const held = new Set(rows.map(row => row.name))
   let free = wanted
-  for (let number = 2; held.has(free) || isReservedSubdomain(host, free); number++) free = `${root}-${number}`
+  for (let number = 2; held.has(free) || isReservedSubdomain(env, free); number++) free = `${root}-${number}`
   return free
 }
 

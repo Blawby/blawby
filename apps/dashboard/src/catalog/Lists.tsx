@@ -9,6 +9,7 @@ import { ChevronRight } from '../Glyphs'
 import { ArrowDown, ArrowUp } from '../ScreenGlyphs'
 import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
+import type { Confirm } from './Actions'
 import { SectionHeading } from '../FormControls'
 
 type Group = NonNullable<CatalogScreenDocument['groups']>[number]
@@ -28,7 +29,7 @@ export async function writeListEdit(host: DashboardHost, action: CatalogListEdit
 
 /** A list whose rows can be reordered, removed, moved or added to, with its dialogs. */
 export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
-  doc: CatalogScreenDocument; group: Group; host: DashboardHost; ink: CatalogInk; go(to: string): void; saved(): Promise<void>; confirm(action: DeleteCatalogSection): Promise<boolean>
+  doc: CatalogScreenDocument; group: Group; host: DashboardHost; ink: CatalogInk; go(to: string): void; saved(): Promise<void>; confirm(action: DeleteCatalogSection): ReturnType<Confirm>
 }) {
   const say = useMessage()
   const anchor = useLink()

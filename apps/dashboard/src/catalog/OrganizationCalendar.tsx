@@ -4,12 +4,13 @@ import { Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
+import type { Confirm } from './Actions'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The business's Google Calendar sync: connect through Better Auth, finish on return, disconnect, retry. */
 export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
-  confirm(question: { title: string; description: string; confirmLabel: string; cancelLabel: string }): Promise<boolean> }) {
+  confirm: Confirm }) {
   const say = useMessage()
   const data = doc.organization_calendar
   const [busy, setBusy] = useState(false)

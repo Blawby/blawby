@@ -9,8 +9,8 @@ import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
 import { menuWidth } from './MenuPopover'
 import { chipStyle } from './Chips'
-import { Round, SheetTitle } from './SheetHeader'
-import { CloseLabel } from './catalog/link'
+import { SheetHeader } from './SheetHeader'
+import { CloseLabel, useLink } from './catalog/link'
 
 type Ink = DashboardPresentation['light']
 
@@ -91,7 +91,7 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
   // compound padding). Android's padding holds the border as well (Fabric sets it from the layout's content insets); iOS's text view sits inside it.
   const [contentHeight, setContentHeight] = useState(0)
   const nativeHeight = grow && !web && contentHeight ? { height: Math.max(Number(StyleSheet.flatten(style)?.minHeight ?? minimum), contentHeight + (Platform.OS === 'ios' ? borderHeight : 0)) } : null
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled}
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} {...grow && web && rows === 1 && { rows }} scrollEnabled={grow ? false : props.scrollEnabled}
     ref={node => { area.current = node as unknown as HTMLTextAreaElement | null }}
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
     onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
@@ -112,8 +112,8 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
 
 /** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */
 /** A section's heading over its rows, Vue's `h2` `text-lg font-semibold text-highlighted`: Poppins 600 at 18/28 in the text colour. */
-export function SectionHeading({ label, accessibilityLabel, ink, style }: { label: string; accessibilityLabel?: string; ink: Ink; style?: React.ComponentProps<typeof Text>['style'] }) {
-  return <Text accessibilityRole="header" aria-level={2} accessibilityLabel={accessibilityLabel} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, fontWeight: '600' as const }, style]}>{label}</Text>
+export function SectionHeading({ label, ink, style }: { label: string; ink: Ink; style?: React.ComponentProps<typeof Text>['style'] }) {
+  return <Text accessibilityRole="header" aria-level={2} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, fontWeight: '600' as const }, style]}>{label}</Text>
 }
 
 export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
@@ -365,10 +365,15 @@ export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testI
 }
 
 /** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
-export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
+export function FieldLabel({ label, required, hint, link, ink }: { label: string; required: boolean; hint?: string; ink: Ink
+  /** Opposite the label, the screen its choices are managed on. */
+  link?: { label: string; to: string; open(): void } }) {
+  const anchor = useLink()
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
     <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
     {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+    {link ? <Pressable {...anchor(link.to, link.open)} hitSlop={8}>
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline' }}>{link.label}</Text></Pressable> : null}
   </View>
 }
 
@@ -389,11 +394,7 @@ export function PageSheet({ visible = true, title, ink, busy, close, actions, ch
   const closeLabel = useContext(CloseLabel)
   return <Modal visible={visible} accessibilityLabel={title} animationType="slide" presentationStyle={Platform.OS === 'ios' && Platform.isPad ? 'fullScreen' : 'pageSheet'} onRequestClose={() => { if (!busy) close() }}>
     {() => <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: ink.background }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 }}>
-        <SheetTitle ink={ink} title={title ?? ''} heading={{ accessibilityRole: 'header' }}
-          leave={<Round ink={ink} label={closeLabel!} testID="page-sheet-close" disabled={busy} onPress={close}><X size={20} color={busy ? ink.disabled : ink.text} /></Round>} />
-        {actions ?? <View style={{ width: 40 }} />}
-      </View>
+      <SheetHeader ink={ink} title={title ?? ''} closeLabel={closeLabel!} onClose={close} disabled={busy} actions={actions} />
       {typeof children === 'function' ? children() : children}
     </SafeAreaView>}
   </Modal>

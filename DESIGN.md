@@ -419,7 +419,8 @@ The shared dashboard presentation and shell carry sizes, radii and widths.
 **Headers.** The shell renders Back, the title and the document’s actions (Edit,
 Add, Manage). A tab root opens on a large title with actions on the same row.
 A pushed level centres a 16px semibold title between the round Back button and
-its actions. A leaf sheet has ✕ and a small centred title. Secondary text under
+its actions. Every sheet has ✕ at its top left and a small centred title: a leaf
+through the shell, a `DocumentSheet` through `SheetHeader`. Secondary text under
 a title is one line.
 
 **The control follows the decision.** A setting is a switch (`SettingRow`); a
@@ -506,7 +507,8 @@ separate from Publish, Disable and Delete. Translations are a mode on the
 owning record. Saving a translation does not publish the language, and the
 writer preserves fields the editor does not show.
 
-**Public addresses are assigned.** No row edits a slug. Renaming a Product,
+**Public addresses are assigned.** Only an Article has a row that edits its
+slug, in its settings and its publish check. Renaming a Product,
 Page, Article, Post or Location keeps its address. New translations get their
 source's address in the new language.
 
@@ -536,10 +538,23 @@ as an index level that takes the frame (`frame`), and re-roots like
 any level. It has no Cancel/Save footer; its title is in the canvas, and Save,
 Preview and metadata stay in its header.
 
-Category, tags, excerpt, publishing time, visibility and search appearance
-describe the article, so they are rows opening their own leaves. A new article
-shows required publishing facts, such as category, beside the writing. The test:
-editing the artifact is canvas; describing it is a field.
+An article's page is only its writing: its title and its blocks, drawn as they
+read. The document's `editor_bar` replaces the header with one bar: Back, +,
+Save draft, the settings and Publish, with undo, redo, the title and the preview
+from `lg`. + opens Add a block, every kind by name under Text and Media, and "/"
+on an empty line offers the same at the caret. The chosen block is outlined; its
+tools are a bar under the header below `lg` and a row of their own over the block
+from `lg`, so they never cover the writing.
+
+What describes the article (cover, status, visibility, address, author,
+collection, category, excerpt, search keywords, languages, deletion) is one
+`values` row each on its settings leaf: a sheet on a phone, the second pane from
+`lg`. Publish opens "Ready to publish?", the rows a reader finds the article by,
+and `save_blocked` says what is missing. A new article asks for nothing before
+the writing. The canvas is `apps/dashboard/src/catalog/ArticleCanvas.tsx`, the
+bar and the tools `apps/dashboard/src/EditorBar.tsx`, and the block operations
+`shared/article-blocks.ts`. The test: editing the artifact is canvas; describing
+it is a field.
 
 A short Post is composed in one place: media first, then caption and
 destinations, with the preview beside it on desktop. Headline, link button and

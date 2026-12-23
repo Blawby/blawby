@@ -568,7 +568,7 @@ test('Transactions displays complete filter labels at phone width', async ({ pag
   await wholePicture(page, info, 'transactions')
 })
 
-test('new authoring screens show one destination label and the article’s Publish and Author controls', async ({ page, baseURL }, info) => {
+test('new authoring screens show one destination label, and an article’s Publish and Author controls', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const website = `/dashboard/${tenant.slug}/website`
@@ -579,9 +579,37 @@ test('new authoring screens show one destination label and the article’s Publi
   await picture(page, info, 'new-post')
   await page.goto(`${website}/blog/new`)
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible()
-  await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeInViewport()
+  await expect(page.getByRole('textbox', { name: 'Post title', exact: true })).toBeInViewport()
   await expect(page.getByRole('textbox', { name: 'Article body', exact: true })).toBeEditable()
   await picture(page, info, 'new-article')
+  // The author is one of the article's settings, opened from its bar once the writing is saved.
+  await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(`Byline ${crypto.randomUUID()}`)
+  await page.getByTestId('editor-settings').click()
+  await expect(page).toHaveURL(new RegExp(`${website}/blog/[^/]+/settings$`))
+  const id = new URL(page.url()).pathname.split('/').at(-2)!
+  try {
+    const row = page.getByTestId('catalog-setting-author')
+    await expect(row).toContainText('No author')
+    await row.click()
+    const author = page.getByRole('combobox', { name: 'Author', exact: true })
+    const name = `Byline author ${crypto.randomUUID()}`
+    await page.getByRole('button', { name: 'Add author', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Author name', exact: true }).fill(name)
+    await page.getByRole('button', { name: 'Add author', exact: true }).click()
+    await expect(author).toContainText(name)
+    // Choosing from the list: none, then the new author again.
+    for (const choice of ['No author', name]) {
+      await author.click()
+      await page.getByRole('option', { name: choice, exact: true }).click()
+      await expect(author).toContainText(choice)
+    }
+    await page.locator('#dashboard-panel-blog-article-author').getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(`${website}/blog/${id}/settings`)
+    await page.goto(`${website}/blog/${id}/author`)
+    await expect(author).toContainText(name)
+  } finally {
+    expect((await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)).status()).toBe(200)
+  }
 })
 
 test('card surcharge enables its action only in the operation’s accepted range', async ({ page, baseURL }, info) => {

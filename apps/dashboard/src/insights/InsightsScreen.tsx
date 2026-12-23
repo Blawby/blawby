@@ -277,9 +277,8 @@ function Overview({ data, days, setDays, open, pageLink, colors, issuesTo }: { d
     </View>
     {/* Show all and All insights open in the shared sheet: its title, its Close, and what it lists. */}
     <DocumentSheet visible={Boolean(dialog)} sheet={drawn ? { id: `insights-${drawn}`, accessibility_label: titles[drawn], close_label: data.close_label, compact_below: 768, max_width: 480, corner_radius: 20 } : undefined}
-      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={closeDialog}>
-      {() => drawn ? <View style={{ width: '100%', padding: 24, gap: 12 }}>
-        <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, ...strongText }}>{titles[drawn]}</Text>
+      ink={ink} busy={false} dismiss={closeDialog}>
+      {() => drawn ? <View style={{ width: '100%', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 24, gap: 12 }}>
         {drawn === 'opportunities' ? data.opportunities.map(item => opportunity(item, true))
           : <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />}
       </View> : null}

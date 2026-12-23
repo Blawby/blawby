@@ -307,6 +307,9 @@ test('a conversation keeps the list it was opened from, and opened by its addres
   assert.equal(list(messages + '/one').documentPath, read)
   assert.equal(list(messages + '/one/reservation/stay').documentPath, read)
   assert.equal(list(messages + '/two').documentPath, read + '&conversation_id=two')
+  // Messaging settings opened over that list stands over it too.
+  openingFrom(list(messages + '/two'), messages + '/settings')
+  assert.equal(list(messages + '/settings').documentPath, read + '&conversation_id=two')
   const unread = list(messages + '?unread=1')
   openingFrom(unread, messages + '/one?unread=1')
   assert.equal(list(messages + '/one/reservation/stay').documentPath, unread.documentPath)

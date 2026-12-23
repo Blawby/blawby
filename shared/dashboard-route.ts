@@ -32,7 +32,7 @@ export interface RouteContext {
    * batch is planned from the URL alone, before the business is read. */
   /** The path of the whole URL this screen is a level of. */
   open?: string
-  /** The list each open conversation was opened from, by the conversation's path. */
+  /** The list each open conversation or panel was opened from, by its path. */
   lists?: ReadonlyMap<string, string>
 }
 
@@ -193,13 +193,14 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'website/inquiry-form/:question_id': { id: 'form-question', index: false },
 }
 
-/** A mailbox's list: beside a conversation, the one it was opened from, or, when it was opened by its address, the one that holds it. */
+/** A mailbox's list: beside what a list opened, that list; beside a conversation opened by its address, the one that holds it. */
 function conversationList(context: RouteContext, slug: string, mailbox?: 'past'): DashboardRoute {
   const filters = inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>), mailbox)
   const segment = context.open?.startsWith(context.path + '/') ? context.open.slice(context.path.length + 1).split('/')[0]! : ''
-  const conversation = segment && match(organization, `/messages/${mailbox ? mailbox + '/' : ''}${segment}`)
-  if (!conversation || !conversation.entry.special || !('id' in conversation.entry.flags) || conversation.entry.flags.id !== CONVERSATION_LEVEL_ID) return layout(inboxScreenLink(slug, filters).document.endpoint, slug)
-  return layout(context.lists?.get(`${context.path}/${segment}`) ?? conversationListEndpoint(slug, conversation.params.conversation_id!, filters), slug)
+  const opened = segment ? match(organization, `/messages/${mailbox ? mailbox + '/' : ''}${segment}`) : undefined
+  const conversation = opened?.entry.special && 'id' in opened.entry.flags && opened.entry.flags.id === CONVERSATION_LEVEL_ID ? opened.params.conversation_id : undefined
+  return layout(context.lists?.get(`${context.path}/${segment}`)
+    ?? (conversation ? conversationListEndpoint(slug, conversation, filters) : inboxScreenLink(slug, filters).document.endpoint), slug)
 }
 
 /** The business routes whose documents come from a shared link builder rather than the screen table. */

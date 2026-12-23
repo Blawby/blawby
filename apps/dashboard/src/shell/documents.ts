@@ -1,7 +1,7 @@
 import { createContext } from 'react'
 import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
-import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean; read: number }
@@ -11,16 +11,17 @@ export function changeDocuments(scope: DocumentChange) { for (const listener of 
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
 
 const lists = new Map<string, string>()
-/** The panes of an address. The list a conversation was opened from stays beside it, and beside what it opens, until the reader leaves for another screen. */
+const conversationLists = new Set(['organization-messages', 'messages-past'])
+/** The panes of an address. The list a conversation or a panel was opened from stays beside it, and beside what it opens, until the reader leaves for another screen. */
 export function shownDashboardLevels(url: string): DashboardLevel[] {
   const levels = resolveDashboardLevels(url, lists)
-  if (!levels.some(level => level.id === CONVERSATION_LEVEL_ID)) lists.clear()
+  if (!levels.slice(0, -1).some(level => conversationLists.has(level.id))) lists.clear()
   return levels
 }
-/** A pane opens `to`: a conversation keeps the list it is opened from. */
+/** A pane opens `to`: what a conversation list opens keeps that list. */
 export function openingFrom(pane: DashboardLevel, to: string) {
-  const row = resolveDashboardRoute(to)
-  if (row?.id === CONVERSATION_LEVEL_ID && row.path.slice(0, row.path.lastIndexOf('/')) === pane.path) lists.set(row.path, pane.documentPath)
+  const under = pane.path + '/'
+  if (conversationLists.has(pane.id) && to.startsWith(under)) lists.set(under + to.slice(under.length).split(/[/?]/)[0]!, pane.documentPath)
 }
 
 const documentLimit = 64

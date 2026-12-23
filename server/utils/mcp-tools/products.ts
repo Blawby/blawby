@@ -464,7 +464,7 @@ async function authorizeLocation(ctx: McpExecutorContext, locationId: string) {
 
 function mcpProduct(product: Product) {
   const value = Object.fromEntries(Object.keys(productMutationObject.properties).filter(field => Object.hasOwn(product, field)).map(field => [field, product[field as keyof Product]]))
-  return { ...value, variants: product.variants.map(variant => ({
+  return { ...value, kind: product.kind, variants: product.variants.map(variant => ({
     ...variant,
     prices: variant.prices.map(price => Object.fromEntries(Object.keys(priceObject.properties).map(field => [field, price[field as keyof typeof price]]))),
   })) }

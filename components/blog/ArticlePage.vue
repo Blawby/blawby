@@ -17,6 +17,7 @@
 
       <div ref="articleBodyRef" data-parity-section="article-content">
         <BlogArticleRenderer
+          :cover="post.cover ?? null"
           :title="post.title"
           :excerpt="post.excerpt"
           :published-at="post.published_at"

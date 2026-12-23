@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:72e9b5e0ac57c84f73c50c53d9cab67c2a1c1caca673090f4e45faec3b6f54b8",
-  "documentationFingerprint": "sha256:7ec38ffdd6258c7e6cadd34f5f78d1f45022fbceeb6898a23ee8ea888ae1b00f",
+  "fingerprint": "sha256:b76de9905e1773274376744a09be4134c780c1da6badf980a85d12ed07ac99bb",
+  "documentationFingerprint": "sha256:7ef2121369b8cadf2f01963823573fec76cc0cdbd5e302e0dda9cbb55765dd3e",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -315,7 +315,7 @@
     {
       "name": "append_content_block",
       "title": "Append content block",
-      "description": "Add a block to an article or site page. An image in an article’s first block becomes its cover.",
+      "description": "Add a block to an article or site page.",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -17088,7 +17088,7 @@
             "type": "string"
           },
           "content_blocks": {
-            "description": "In order. A first image block is the cover.",
+            "description": "In order.",
             "items": {
               "additionalProperties": false,
               "anyOf": [
@@ -17901,6 +17901,13 @@
             },
             "minItems": 1,
             "type": "array"
+          },
+          "cover_asset_id": {
+            "description": "Cover from list_media_assets, above the text and on cards and shares. Without one, shares use the first picture.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "excerpt": {
             "type": "string"
@@ -38326,6 +38333,13 @@
             },
             "type": "array"
           },
+          "cover_asset_id": {
+            "description": "Share picture from list_media_assets. Without one, shares use the first picture. Set on the source page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "locale": {
             "description": "null: the site’s source language.",
             "type": [
@@ -42507,6 +42521,63 @@
                 },
                 "type": "array"
               },
+              "cover": {
+                "additionalProperties": false,
+                "properties": {
+                  "alt_text": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "height": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "public_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "thumbnail_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "width": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "asset_id",
+                  "public_url",
+                  "thumbnail_url",
+                  "kind",
+                  "alt_text",
+                  "width",
+                  "height"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "document": {
                 "properties": {
                   "id": {
@@ -42600,6 +42671,7 @@
               "page_type",
               "recipe",
               "sort_order",
+              "cover",
               "updated_at",
               "blocks",
               "document",
@@ -77314,6 +77386,63 @@
                 },
                 "type": "array"
               },
+              "cover": {
+                "additionalProperties": false,
+                "properties": {
+                  "alt_text": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "height": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "public_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "thumbnail_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "width": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "asset_id",
+                  "public_url",
+                  "thumbnail_url",
+                  "kind",
+                  "alt_text",
+                  "width",
+                  "height"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "document": {
                 "properties": {
                   "id": {
@@ -77407,6 +77536,7 @@
               "page_type",
               "recipe",
               "sort_order",
+              "cover",
               "updated_at",
               "blocks",
               "document",
@@ -115337,7 +115467,7 @@
     {
       "name": "set_media",
       "title": "Set media",
-      "description": "Set or clear (null) one cover, hero, logo or section photo; an article’s cover is its first image block. For galleries use attach_media. Not sent to Airbnb.",
+      "description": "Set or clear (null) one cover, hero, logo or section photo; an article’s or page’s cover is also cover_asset_id on its update tool. For galleries use attach_media. Not sent to Airbnb.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -120812,6 +120942,11 @@
             "required": [
               "content_blocks"
             ]
+          },
+          {
+            "required": [
+              "cover_asset_id"
+            ]
           }
         ],
         "properties": {
@@ -120828,7 +120963,7 @@
             "type": "string"
           },
           "content_blocks": {
-            "description": "Replaces every block; keep each id. A first image block is the cover.",
+            "description": "Replaces every block; keep each id.",
             "items": {
               "additionalProperties": false,
               "anyOf": [
@@ -121641,6 +121776,13 @@
             },
             "minItems": 1,
             "type": "array"
+          },
+          "cover_asset_id": {
+            "description": "Cover from list_media_assets, above the text and on cards and shares; null removes, omit keeps.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "excerpt": {
             "type": "string"
@@ -143307,6 +143449,13 @@
             },
             "type": "array"
           },
+          "cover_asset_id": {
+            "description": "Share picture from list_media_assets; null removes, omit keeps. Set on the source page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "organization_id": {
             "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
             "minLength": 1,
@@ -147492,6 +147641,63 @@
                 },
                 "type": "array"
               },
+              "cover": {
+                "additionalProperties": false,
+                "properties": {
+                  "alt_text": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "height": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "public_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "thumbnail_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "width": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "asset_id",
+                  "public_url",
+                  "thumbnail_url",
+                  "kind",
+                  "alt_text",
+                  "width",
+                  "height"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "document": {
                 "properties": {
                   "id": {
@@ -147585,6 +147791,7 @@
               "page_type",
               "recipe",
               "sort_order",
+              "cover",
               "updated_at",
               "blocks",
               "document",
@@ -148817,14 +149024,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
-        "get_site_page": "sha256:5973d2f3e911742664b2f46518f8dc2a042eff8439a52c7fd0685efcf915815f",
+        "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:848bb4fa642eb4896a4c3eec65360008f082b0dda2a67cae790af32608ad4ba8",
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
         "remove_media": "sha256:3907de0d03968e339308f26060ffbdb5bca114bfad894e188b0d26a5a56f0a67",
         "reorder_media": "sha256:79e2dc0f5493247eacf443412cc189ac985f59b860492f66141e10965ce1dc1e",
-        "set_media": "sha256:a796ac65ddd940ffda71c14da36a8edc2398eb10842caef6d05b85755a228edc",
-        "update_site_page": "sha256:0e5a9c008bd954d458497aad5134c159abc8af43373ed51a7f7f13bd107971b7"
+        "set_media": "sha256:7e350f76842a1dc9222e568ff46acc0fa52c345e7c61a9731facbf03fd28d0ed",
+        "update_site_page": "sha256:d68196ff3b0b81de3c5bc5fc7a6601275cc9df2e690798c6ab50982e72e021d6"
       }
     },
     {
@@ -148840,10 +149047,10 @@
         "get_location": "sha256:22912fe17b1fd5cdd55f582609bfa94bab5bb22f478b4474e394d1556287f16d",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
         "get_product": "sha256:e38f15371df68850efd2803080ca41a8795d51430b16089119f9c0c7ad75accc",
-        "get_site_page": "sha256:5973d2f3e911742664b2f46518f8dc2a042eff8439a52c7fd0685efcf915815f",
+        "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:51359bae26325740133c4248390d3a2716ef98f3f8f2cce69508d11234b8e8a7",
-        "set_media": "sha256:a796ac65ddd940ffda71c14da36a8edc2398eb10842caef6d05b85755a228edc"
+        "set_media": "sha256:7e350f76842a1dc9222e568ff46acc0fa52c345e7c61a9731facbf03fd28d0ed"
       }
     },
     {
@@ -148857,7 +149064,7 @@
       "toolContracts": {
         "create_product": "sha256:ae087b439f951d90e22396fec51640bb670a079c855f9e0bcb48165f06283c81",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
-        "get_site_page": "sha256:5973d2f3e911742664b2f46518f8dc2a042eff8439a52c7fd0685efcf915815f",
+        "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
@@ -148868,7 +149075,7 @@
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
         "update_organization_settings": "sha256:c72695d5d6ec2bfc578e3ffe2475726b4b9ecb7e563aa6f23c8259dd0937d29d",
-        "update_site_page": "sha256:0e5a9c008bd954d458497aad5134c159abc8af43373ed51a7f7f13bd107971b7"
+        "update_site_page": "sha256:d68196ff3b0b81de3c5bc5fc7a6601275cc9df2e690798c6ab50982e72e021d6"
       }
     },
     {
@@ -148901,14 +149108,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
-        "get_site_page": "sha256:5973d2f3e911742664b2f46518f8dc2a042eff8439a52c7fd0685efcf915815f",
+        "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:848bb4fa642eb4896a4c3eec65360008f082b0dda2a67cae790af32608ad4ba8",
         "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
         "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
-        "set_media": "sha256:a796ac65ddd940ffda71c14da36a8edc2398eb10842caef6d05b85755a228edc",
+        "set_media": "sha256:7e350f76842a1dc9222e568ff46acc0fa52c345e7c61a9731facbf03fd28d0ed",
         "update_product": "sha256:f1b5bb0f9ea3dc87a350c617d42a7de415030484ebcb59c36df82c592442c28c",
-        "update_site_page": "sha256:0e5a9c008bd954d458497aad5134c159abc8af43373ed51a7f7f13bd107971b7"
+        "update_site_page": "sha256:d68196ff3b0b81de3c5bc5fc7a6601275cc9df2e690798c6ab50982e72e021d6"
       }
     },
     {

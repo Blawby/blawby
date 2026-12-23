@@ -107,6 +107,11 @@ test('a second move of a stay, or a move back to one home, retires the parts rea
     [stay('moved', '2026-11-02', '2026-11-21', { product_id: 'two', version: 3 })], [part(2, 'two', '2026-11-20', '2026-11-21', { version: 3 })]), limit)
   assert.deepEqual([drawn(elsewhere).map(([key]) => key), elsewhere.windows], [['moved:2'], [{ from: '2026-11-01', to: '2026-11-02' }, { from: '2026-11-16', to: '2026-11-26' }]])
 
+  // Cancelled, and read only on nights at the second home: the part at the first goes too, and the nights of both are read again.
+  const cancelled = extendCache('key', first, read('2026-11-08', '2026-11-12', ['one', 'two', 'three'], [], []), limit)
+  assert.deepEqual([drawn(cancelled), cancelled.bookings.size, cancelled.windows],
+    [[], 0, [{ from: '2026-11-01', to: '2026-11-02' }, { from: '2026-11-08', to: '2026-11-12' }, { from: '2026-11-16', to: '2026-11-20' }]])
+
   // Moved back before a night was slept at the second home: its dates are the same, no part covers them, and the stay itself is drawn whole.
   const back = extendCache('key', first, read('2026-11-08', '2026-11-12', ['one'],
     [stay('moved', '2026-11-02', '2026-11-16', { product_id: 'one', payment_status: 'unpaid' })], []), limit)

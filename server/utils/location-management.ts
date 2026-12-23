@@ -739,10 +739,12 @@ export function unusedLocationSql(l: string, leaving = 'NULL') {
     AND NOT EXISTS (SELECT 1 FROM shipping_zones used WHERE used.organization_id = ${l}.organization_id AND used.location_id = ${l}.id))`
 }
 
+/** What happened at the location itself: guests' conversations and orders, and its own jobs, which would all go with it. */
 const locationHistorySql = (l: string) => `(EXISTS (SELECT 1 FROM conversations past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id)
+  OR EXISTS (SELECT 1 FROM tasks past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id AND past.product_id IS NULL)
   OR EXISTS (SELECT 1 FROM orders past WHERE past.organization_id = ${l}.organization_id AND past.location_id = ${l}.id))`
 
-/** Counts the location that goes with this home and that guests wrote or ordered at: the home is then kept with it. */
+/** Counts the location that goes with this home and has a history of its own: the home is then kept with it. */
 export const homeLocationHistoryQuery = (organizationId: string, productId: string): BatchQuery => ({
   query: `SELECT count(*) AS n FROM product_stay_configs c JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
     WHERE c.organization_id = ? AND c.product_id = ? AND ${unusedLocationSql('l', 'c.product_id')} AND ${locationHistorySql('l')}`,

@@ -8,6 +8,7 @@ import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
+import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import { listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
 import { bookingReviewDueAt, historicalNoShowAtSql } from '~/server/utils/review-requests'
@@ -739,6 +740,16 @@ function stayHomeCardState(row: Record<string, unknown>) {
 
 export function stayHomeStatus(home: Pick<ReturnType<typeof stayHomeCardState>, 'live' | 'published'>) {
   return home.live || home.published ? 'listed' : 'draft'
+}
+
+/** What a draft still needs before it can be published, in the order it is asked for: the nightly price, the photos, then a host whose profile guests can see. */
+export function stayHomeNeeds(home: Pick<StayHome, 'base_price_minor' | 'host_profile_published'> & ({ photo_count: number } | Pick<StayHome, 'photos'>), locale: string) {
+  const photos = 'photo_count' in home ? home.photo_count : home.photos.filter(photo => photo.kind === 'image').length
+  return [
+    ...home.base_price_minor === null ? [{ id: 'price' as const, label: platformText(locale, 'cms.add_a_nightly_price') }] : [],
+    ...photos < STAY_SETUP_MIN_PHOTOS ? [{ id: 'photos' as const, label: platformText(locale, 'cms.add_count_photos', { count: STAY_SETUP_MIN_PHOTOS }) }] : [],
+    ...home.host_profile_published ? [] : [{ id: 'host' as const, label: platformText(locale, 'cms.publish_your_host_profile') }],
+  ]
 }
 
 export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {

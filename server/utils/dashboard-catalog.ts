@@ -1,4 +1,3 @@
-import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
 import { matchesSearch } from '~/shared/search'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
@@ -31,7 +30,7 @@ import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
 import { removeUnfinishedListing } from '~/server/utils/stay-home-setup-draft'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { prepareStayHomeDraftTargets, stayHomeStatus } from '~/server/domain/stays'
+import { prepareStayHomeDraftTargets, stayHomeNeeds, stayHomeStatus } from '~/server/domain/stays'
 import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -491,16 +490,17 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       ...(settings ? [{ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' }] : []),
     ]
   }
-  // A draft that cannot be published yet names its first missing step, as Airbnb's listings say Action required: the nightly price, the photos, then a host profile guests can see.
+  // A draft that cannot be published yet names its first missing step, as Airbnb's listings say Action required.
   const requirement = (home: NonNullable<typeof listing_context>['homes'][number]) => {
     // A home still arriving from Airbnb has its price and host on the way; nothing is asked of the host until the import ends.
     if (stayHomeStatus(home) !== 'draft' || home.channel?.status === 'importing') return null
     const listing = `${base}/${encodeURIComponent(home.product_id)}`
-    if (home.base_price_minor === null) return { label: t('add_a_nightly_price'), icon: 'i-lucide-tag', to: `${listing}/price/nightly` }
-    if (('photo_count' in home ? home.photo_count : home.photos.length) < STAY_SETUP_MIN_PHOTOS) return { label: t('add_count_photos', { count: STAY_SETUP_MIN_PHOTOS }), icon: 'i-lucide-image', to: `${listing}/photo` }
-    if (!home.host_profile_published) return { label: t('publish_your_host_profile'), icon: 'i-lucide-user-round',
-      to: home.assigned_member_id ? `${dashboard}/team/${encodeURIComponent(home.assigned_member_id)}/profile` : `${listing}/team` }
-    return null
+    const [need] = stayHomeNeeds(home, locale)
+    return need ? { label: need.label, ...{
+      price: { icon: 'i-lucide-tag', to: `${listing}/price/nightly` },
+      photos: { icon: 'i-lucide-image', to: `${listing}/photo` },
+      host: { icon: 'i-lucide-user-round', to: home.assigned_member_id ? `${dashboard}/team/${encodeURIComponent(home.assigned_member_id)}/profile` : `${listing}/team` },
+    }[need.id] } : null
   }
   const required = location || page?.search ? [] : (listing_context?.homes ?? []).flatMap(home => {
     const step = requirement(home)

@@ -20,7 +20,7 @@ import { createProduct, deleteProduct, getProduct, listOrganizationProducts, rem
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { addConnectedCalendar, exportStayCalendar, listConnectedCalendars, refreshConnectedCalendars, removeConnectedCalendar, replaceStayCalendarExportAddress, stayCalendarExportAddress } from '../../server/domain/stay-connected-calendars.ts'
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
-import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
+import { closeTask, createTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
 import { endOngoingRent, maintainOngoingRent } from '../../server/domain/rent-reminders.ts'
 import { rentState } from '../../server/domain/rent-settings.ts'
@@ -2792,6 +2792,13 @@ test('a home with past stays is removed and kept for them, one with a stay to co
     assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: alone.id, actorId: OWNER }), { deleted: true })
     assert.equal(await db.prepare("SELECT count(*) AS n FROM business_locations WHERE id = 'alone-site'").first<number>('n'), 0)
     assert((await places()).includes('lake-site'))
+    // A location with a job of its own is turned off with its last home, and the job stays.
+    await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone) SELECT 'job-site', organization_id, 'job-site', 'Job site', timezone FROM business_locations WHERE id = 'lake-site'").run()
+    const tended = await home(db, env, { name: 'Tended loft', location: 'job-site' })
+    const owner = await taskViewer(memberAccessPrincipal({ userId: OWNER, role: 'owner', memberId: `m-${OWNER}`, organizationId: ORG } as never, { env }))
+    const { task: job } = await createTask(db, owner, { kind: 'maintenance', title: 'Repair the gate', location_id: 'job-site', assigned_member_id: `m-${OWNER}`, idempotency_key: 'gate' })
+    assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: tended.id, actorId: OWNER }), { deleted: false })
+    assert.deepEqual(await db.prepare("SELECT t.title, l.status FROM tasks t JOIN business_locations l ON l.id = t.location_id WHERE t.id = ?").bind(job.id).first(), { title: 'Repair the gate', status: 'inactive' })
   } finally {
     await runtime.dispose()
   }

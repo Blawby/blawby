@@ -149,6 +149,12 @@ export function extendCache(key: string, previous: CalendarCache | undefined, pa
   const incomingParts = payload.segments ?? []
   const segments = new Map<string, CalendarStaySegment>()
   for (const before of trusted?.segments.values() ?? []) {
+    const departure = departures.get(before.booking_id)
+    // A stay gone from its dates, as one cancelled, leaves the nights of every home it was at.
+    if (departure && !departure.after) {
+      readAgain(before)
+      continue
+    }
     if (productIds.has(before.product_id) && reportedInWindow(before)) continue
     const parts = incomingParts.filter(part => part.booking_id === before.booking_id)
     const stay = incoming.get(before.booking_id) ?? parts[0]

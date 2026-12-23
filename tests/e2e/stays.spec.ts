@@ -1054,7 +1054,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   let flow = await read()
   expect(flow.draft).toBeNull()
   await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'studio-address', name: 'Ocean Avenue', address_label: 'Santa Monica' }] } }))
-  await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'US', addressLines: ['100 Ocean Avenue'], locality: 'Santa Monica', administrativeArea: 'CA', postalCode: '90401' }, timezone: 'America/Los_Angeles', latitude: 34.01, longitude: -118.49 } }))
+  await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'US', addressLines: ['100 Ocean Avenue'], locality: 'Santa Monica', administrativeArea: 'California', postalCode: '90401' }, timezone: 'America/Los_Angeles', latitude: 34.01, longitude: -118.49 } }))
   await page.goto(setup)
   const addressSearch = page.getByRole('searchbox', { name: 'Enter your address', exact: true })
   await expect(addressSearch).toBeVisible()
@@ -1154,8 +1154,8 @@ test('guided home setup exits to its business Catalog on direct loads and resume
       if (step.id === 'pin') {
         await expect(page.getByTestId('stay-setup-map')).toHaveAttribute('data-map-drawn', 'true', { timeout: 30_000 })
         await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
-        await expect(page.getByText('Drag the map to reposition the pin.', { exact: true })).toBeVisible()
-        await expect(page.getByText(/^100 Ocean Avenue, /)).toBeVisible()
+        await expect(page.getByText('Drag the map to reposition the pin', { exact: true })).toBeVisible()
+        await expect(page.getByText('100 Ocean Avenue, Santa Monica, California, 90401, US', { exact: true })).toBeVisible()
         await captureWholePage(page, testInfo.outputPath(`account-setup-pin-${entrance}-375.png`))
       }
       if (step.id === 'visibility') {

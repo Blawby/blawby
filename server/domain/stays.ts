@@ -5574,11 +5574,17 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
 
 }
 
-/** Freeze a new direct request or checkout against the config that decided it. */
-export function stayBookingConfigGuard(organizationId: string, home: Pick<ReturnType<typeof publicStayHomeFrom>, 'product_id' | 'confirmation_mode'>): BatchQuery {
+/**
+ * Freeze a new direct request or checkout against the config that decided it: how the home confirms, its advance notice and whether it takes requests
+ * inside it. `directStayLimits` is the one rule for those; the write only holds that what it read still stands. With no notice the switch decides nothing.
+ */
+export function stayBookingConfigGuard(organizationId: string, home: Pick<ReturnType<typeof publicStayHomeFrom>, 'product_id' | 'confirmation_mode' | 'calendar_rules'>): BatchQuery {
+  const exception = home.calendar_rules?.allow_rtb_below_booking_lead_time
   return {
-    query: `EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ? AND unit = 'nights' AND confirmation_mode = ?)`,
-    params: [organizationId, home.product_id, home.confirmation_mode],
+    query: `EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ? AND unit = 'nights' AND confirmation_mode = ?
+      AND json_extract(calendar_rules, '$.booking_lead_time') IS ?
+      AND (COALESCE(json_extract(calendar_rules, '$.booking_lead_time'), 0) = 0 OR json_extract(calendar_rules, '$.allow_rtb_below_booking_lead_time') IS ?))`,
+    params: [organizationId, home.product_id, home.confirmation_mode, home.calendar_rules?.booking_lead_time ?? null, exception === undefined ? null : Number(exception)],
   }
 }
 
@@ -5675,13 +5681,6 @@ export async function createStayRequest(db: DbClient, env: StayMutationEnv, inpu
   const stayRequest = { respond_by: respondBy, quote }
   const publicNights = publicStayHoldPredicate({ organizationId, productId: home.product_id, checkIn: quote.check_in_date, checkOut: quote.check_out_date })
   const config = stayBookingConfigGuard(organizationId, home)
-  // An arrival inside the home's advance notice is claimed only while the home takes requests there: the host may have changed either since the quote.
-  const hoursToArrival = (localDateTimeToInstant(quote.check_in_date, home.check_in_time ?? '00:00', home.timezone, 'earlier').getTime() - Date.parse(now)) / 3_600_000
-  const notice: BatchQuery = {
-    query: `EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ? AND unit = 'nights'
-              AND (COALESCE(json_extract(calendar_rules, '$.booking_lead_time'), 0) <= ? OR json_extract(calendar_rules, '$.allow_rtb_below_booking_lead_time') = 1))`,
-    params: [organizationId, home.product_id, hoursToArrival],
-  }
   const contact = threadPayloadForGuest({ ...guest, locale: input.locale, ipHash: input.ipHash })
   contact.provenance = { source: 'website', external_reference: null, actor_user_id: null, idempotency_key: key, fingerprint,
     guest_acknowledgement: true, creation_kind: 'ordinary', creation_status: 'pending', followups_completed: false }
@@ -5689,11 +5688,11 @@ export async function createStayRequest(db: DbClient, env: StayMutationEnv, inpu
     await executeBatch(db, [{
       query: `INSERT INTO bookings (id, organization_id, user_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone,
                   party_size, adults, children, infants, status, answers, policy_json, total_minor, currency, idempotency_key, website_source, received_at, created_at, updated_at, deposit_minor)
-              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT deposit_minor FROM product_booking_configs WHERE organization_id = ? AND product_id = ?) WHERE ${publicNights.query} AND ${config.query} AND ${notice.query}
+              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT deposit_minor FROM product_booking_configs WHERE organization_id = ? AND product_id = ?) WHERE ${publicNights.query} AND ${config.query}
               ON CONFLICT(organization_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
       params: [bookingId, organizationId, buyerUserId, home.product_id, home.variant_id, home.location_id, window.starts_at, window.ends_at, quote.timezone,
         quote.adults + quote.children, quote.adults, quote.children, quote.infants, JSON.stringify(guest.answers ?? []), JSON.stringify({ ...policy, stay_request: stayRequest }),
-        quote.total_minor, quote.currency, key, input.websiteSource, now, now, now, organizationId, home.product_id, ...publicNights.params!, ...config.params!, ...notice.params!],
+        quote.total_minor, quote.currency, key, input.websiteSource, now, now, now, organizationId, home.product_id, ...publicNights.params!, ...config.params!],
     }, assertBookingBatchWrite({ query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id=? AND id=?)', params: [organizationId, bookingId] }),
     ...reconcileNightsQueries(organizationId, bookingId, { ...window, updated_at: now, version: 1, product_id: home.product_id,
       check_in_date: quote.check_in_date, check_out_date: quote.check_out_date }),

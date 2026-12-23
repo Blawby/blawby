@@ -224,7 +224,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     // The listing's availability and cancellation editors, opened here from the home's own row and returning here.
     if (LISTING_LEAVES.test(field)) {
       await assertProductEditorRole(organization)
-      return finishCatalogDocument(event, stayRulesLeaf({ slug, productId: product, organizationId: organization.id, updatedAt: home.updated_at, stay: home, mapped, locale,
+      return finishCatalogDocument(event, stayRulesLeaf({ slug, productId: product, organizationId: organization.id, updatedAt: home.updated_at, stay: home, mapped, syncs: home.airbnb_listings.some(listing => listing.enabled), locale,
         screen: field.startsWith('cancellation-') ? field.replace('-', '/') : `availability/${field}`, calendar: inCalendar }))
     }
     const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale, 'omit_whole_fraction')

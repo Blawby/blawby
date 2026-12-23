@@ -1151,21 +1151,31 @@ test('Airbnb takes requests inside the advance notice only where the direct site
     }
     // Inside a same-day cutoff the switch takes requests under either booking method, and off refuses the arrival.
     assert.deepEqual(await save({ confirmation_mode: 'review', calendar_rules: { booking_lead_time: 3, [field]: true } }), { sent: [[3, true]], stored: 1, read: true })
-    assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [[3, true]], stored: 1, read: true })
+    // Airbnb already has both, so leaving Approve all reservations sends nothing.
+    assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [], stored: 1, read: true })
+    assert.deepEqual([channex.listingSettings.get(path)!.booking_lead_time, channex.listingSettings.get(path)![field]], [3, true])
     assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 3, [field]: false } }), { sent: [[3, false]], stored: 0, read: false })
     // With the notice removed the rules still carry the switch, and it is saved off.
     assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 24, [field]: true } }), { sent: [[24, true]], stored: 1, read: true })
     assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 0, [field]: true } }), { sent: [[0, false]], stored: 0, read: false })
-    // With the switch never set, Airbnb's own is turned off: the home refuses those arrivals, and its switch reads off.
-    channex.listingSettings.set(path, { ...channex.listingSettings.get(path)!, [field]: true })
-    assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 48 } }), { sent: [[48, false]], stored: null, read: undefined })
-    // Leaving Approve all reservations with it never set does the same.
+    // A switch never set here is not known here: Airbnb keeps its own, whatever else is sent, and one it does not hold is not sent.
+    const airbnbHolds = (value: boolean | undefined, notice?: number) => {
+      const { [field]: _switch, ...settings } = channex.listingSettings.get(path)!
+      channex.listingSettings.set(path, { ...settings, ...notice === undefined ? {} : { booking_lead_time: notice }, ...value === undefined ? {} : { [field]: value } })
+    }
+    airbnbHolds(true)
+    assert.deepEqual(await save({ calendar_rules: { booking_lead_time: 48 } }), { sent: [[48, true]], stored: null, read: undefined })
+    airbnbHolds(undefined)
+    await save({ calendar_rules: { booking_lead_time: 72 } })
+    assert.deepEqual(channex.listingWrites.filter(write => write.path === path).map(write => Object.hasOwn(write.body.availability_settings as object, field)), [false])
+    // Leaving Approve all reservations does not answer for it either.
     await save({ confirmation_mode: 'review' })
-    channex.listingSettings.set(path, { ...channex.listingSettings.get(path)!, [field]: true })
-    assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [[48, false]], stored: 0, read: false })
-    // With no notice stored, Airbnb keeps its own notice, and its own switch only where the host turned the home's on: a switch never set reads off here and is sent off. The maximum still goes.
-    for (const [value, airbnb, kept, max] of [[true, true, true, 60], [true, false, false, 61], [undefined, true, false, 62], [false, true, false, 63]] as const) {
-      channex.listingSettings.set(path, { ...channex.listingSettings.get(path)!, booking_lead_time: 72, [field]: airbnb })
+    airbnbHolds(true)
+    assert.deepEqual(await save({ confirmation_mode: 'instant' }), { sent: [], stored: null, read: undefined })
+    assert.equal(channex.listingSettings.get(path)![field], true)
+    // With no notice stored, Airbnb keeps its own notice and takes the switch the home holds; the maximum still goes.
+    for (const [value, airbnb, kept, max] of [[true, true, true, 60], [true, false, true, 61], [undefined, true, true, 62], [false, true, false, 63]] as const) {
+      airbnbHolds(airbnb, 72)
       assert.deepEqual(await save({ calendar_rules: { default_max_nights: max, ...value === undefined ? {} : { [field]: value } } }), { sent: [[72, kept]], stored: value === undefined ? null : Number(value), read: value })
     }
   } finally {

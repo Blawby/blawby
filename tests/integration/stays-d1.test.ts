@@ -1976,9 +1976,13 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const sendQuoted = () => createStayRequest(db, env, { organizationId: ORG, buyerUserId: buyer, key: 'short-notice-late', fingerprint: 'short-notice-late', home: quotedHome, quote: quoted,
       policy: stayCheckoutPolicy(quotedHome.guestTerms, quoted), guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
     const written = async () => (await db.batch<{ n: number }>(['bookings', 'stay_nights', 'conversations', 'tasks'].map(table => db.prepare(`SELECT count(*) AS n FROM ${table}`)))).map(result => result.results[0]!.n)
-    await saveRules(instant.id, { ...rules, allow_rtb_below_booking_lead_time: false })
     const before = await written()
-    await assert.rejects(sendQuoted(), code('STAY_NIGHTS_UNAVAILABLE'))
+    // A switch no longer known is refused at the claim as at the quote.
+    for (const held of [{}, { allow_rtb_below_booking_lead_time: false }]) {
+      await saveRules(instant.id, { ...rules, ...held })
+      await refusal(await quote(instant.slug, 3, 5), 'STAY_ADVANCE_NOTICE_REQUIRED')
+      await assert.rejects(sendQuoted(), code('STAY_NIGHTS_UNAVAILABLE'))
+    }
     assert.deepEqual(await written(), before)
     const resent = await submit(instant.slug, 'review', 5, 7, 'instant-short-notice')
     assert.equal(resent.status, 200, await resent.clone().text())

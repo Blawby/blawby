@@ -1104,10 +1104,6 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     invalidStayField(error.field, error.readerMessage(locale))
   }
   calendarRules = stayRequestRules(confirmationMode, calendarRules)
-  // Airbnb may hold these on for a home that approved each request, so leaving that method says they are off unless the host turned them on.
-  if (stored?.confirmation_mode === 'review' && confirmationMode === 'instant') {
-    calendarRules = { allow_rtb_below_booking_lead_time: false, allow_rtb_beyond_max_days_notice: false, ...calendarRules }
-  }
   const location = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, locationId])
   if (!location) notFound('That location is not in this organization')
   // An edit names the responsibility it changes; the stored target it keeps is carried, not re-checked.

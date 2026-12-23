@@ -719,7 +719,7 @@ export async function readAirbnbListingStatuses(db: DbClient, env: ChannexEnv, o
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
 }
 
-type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency' | 'confirmation_mode'>
+type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
 
 /**
  * Send a connected home's listing settings to its Airbnb listing (Channex `pricing_settings` and
@@ -769,15 +769,9 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     if (!Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
-  // A home with no advance notice of its own leaves Airbnb's notice, and keeps Airbnb's requests inside it only where the host turned them on.
-  const keepsNoticeRequests = settings.booking_lead_time === undefined && settings.allow_rtb_below_booking_lead_time === true
-  if (keepsNoticeRequests) delete settings.allow_rtb_below_booking_lead_time
-  if (Object.keys(settings).length || price.confirmation_mode === 'instant') {
+  // A request switch never set here is one we do not know: it is left out, so Airbnb keeps its own.
+  if (Object.keys(settings).length) {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
-    // An Instant Book home that has not turned these requests on refuses the stays, so Airbnb is not left taking them.
-    if (price.confirmation_mode === 'instant') {
-      for (const field of [...keepsNoticeRequests ? [] : ['allow_rtb_below_booking_lead_time'], 'allow_rtb_beyond_max_days_notice']) if (settings[field] === undefined && availability[field] === true) settings[field] = false
-    }
     const maximum = settings.default_max_nights ?? availability.default_max_nights
     if (typeof maximum === 'number' && maximum < LONG_TERM_STAY_NIGHTS && (Object.hasOwn(settings, 'allow_rtb_above_max_nights') || Object.hasOwn(availability, 'allow_rtb_above_max_nights'))) settings.allow_rtb_above_max_nights = false
     const window = settings.max_days_notice ?? availability.max_days_notice

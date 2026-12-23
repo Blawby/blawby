@@ -139,8 +139,10 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
  * A home's availability and cancellation editors: the listing's, and, with `calendar`, the same editors opened from the calendar's settings, which
  * read only the home's own row. Each saves through the one product operation.
  */
-export function stayRulesLeaf({ slug, productId, organizationId, updatedAt, stay, mapped, locale, screen, calendar }: {
+export function stayRulesLeaf({ slug, productId, organizationId, updatedAt, stay, mapped, syncs, locale, screen, calendar }: {
   slug: string; productId: string; organizationId: string; updatedAt: string; mapped: boolean; locale: string; screen: string; calendar?: CalendarSettingsContext
+  /** Whether an Airbnb listing of the home syncs now. */
+  syncs: boolean
   stay: Pick<NonNullable<DashboardProductRead['product']['stay']>, 'min_nights' | 'calendar_rules' | 'confirmation_mode' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'>
 }): CatalogScreenDocument {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -185,7 +187,8 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     // The window and shorter minimum become one rule. A host adding it must name both.
     const companion = entry === window ? lastMinimum.field : window.field
     const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }]
-      : [field, ...entry.more ?? [], ...stayRequestExceptionField(stay, entry.exception ?? field, locale)
+      // Until a sync has read Airbnb's own switch for requests inside the notice, a syncing home has no answer to show for it.
+      : [field, ...entry.more ?? [], ...(id === 'advance-notice' && syncs && rules?.allow_rtb_below_booking_lead_time === undefined ? [] : stayRequestExceptionField(stay, entry.exception ?? field, locale))
         .map(exception => ({ ...exception, ...entry.exception_when && { visible_when: entry.exception_when } }))]
     const rows: CatalogRow[] = lastMinute && fields.length === 1 ? [{
       id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: settings, requests: [{
@@ -229,15 +232,15 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   // The non-refundable option also changes on Airbnb while the listing is connected there.
   const mappings = screen === 'cancellation/additional' ? airbnbCalendarMappingsQuery('', [productId]) : null
   return { statements: screen === 'location' ? [homesAtLocationQuery(productId)] : mappings ? [{ query: mappings.query.replace('l.organization_id = ?', `l.organization_id = ${BATCH_VIEWER.organization}`), params: mappings.params!.slice(1) }]
-    : availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }] : [],
+    : availability ? [{ query: `SELECT enabled FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? ORDER BY enabled DESC LIMIT 1`, params: [productId] }] : [],
     read: ({ product, locations, custom_link_url }, { organization, rows }) => {
       const mapped = mappings ? (rows.at(-1)!.results as AirbnbCalendarMapping[]).some(mapping => mapping.active === 1) : availability && rows.at(-1)!.results.length > 0
       const atLocation = screen === 'location' ? rows.at(-1)!.results[0] as { homes: number; opens: number } : { homes: 0, opens: 0 }
-      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url, { homes: Number(atLocation.homes), opens: atLocation.opens === 1 })
+      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, availability && (rows.at(-1)!.results as Array<{ enabled: number }>)[0]?.enabled === 1, custom_link_url, { homes: Number(atLocation.homes), opens: atLocation.opens === 1 })
     } }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null, atLocation: { homes: number; opens: boolean }): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, syncs: boolean, publicUrl: string | null, atLocation: { homes: number; opens: boolean }): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -464,7 +467,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240, text_editor: {} }], {}, { allow_unchanged: false, lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
     case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
     case 'availability': case 'cancellation/standard': case 'cancellation/long-term': case 'cancellation/additional':
-      return stayRulesLeaf({ slug, productId, organizationId: product.organization_id, updatedAt: product.updated_at, stay, mapped, locale, screen })
+      return stayRulesLeaf({ slug, productId, organizationId: product.organization_id, updatedAt: product.updated_at, stay, mapped, syncs, locale, screen })
     case 'rooms': {
       const bedrooms = stay.photo_rooms.filter(room => room.type === 'bedroom')
       const bedTypes = stayBedTypes(locale)

@@ -422,6 +422,12 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(connectedWindow.value, '730')
     assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '730'), { value: '730', label: '24 months in advance', body: { max_days_notice: 730 } })
     assert.equal(connectedWindow.choices?.some(choice => choice.value === '0'), false)
+    // A home whose listing syncs has no switch for requests inside the notice until Airbnb's own is read; one that does not sync sets its own.
+    const noticeFields = async () => (await readSettings('/advance-notice')).fields.map(field => field.key.split('.').at(-1))
+    assert((await noticeFields()).includes('allow_rtb_below_booking_lead_time'))
+    await db.prepare("UPDATE product_airbnb_listings SET enabled = 1, import_stage = 'complete' WHERE listing_id = 'title-fixture'").run()
+    assert(!(await noticeFields()).includes('allow_rtb_below_booking_lead_time'))
+    await db.prepare("UPDATE product_airbnb_listings SET enabled = 0, import_stage = 'draft' WHERE listing_id = 'title-fixture'").run()
     const listingWindow = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'availability/availability-window'), { headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(listingWindow.status, 200, await listingWindow.clone().text())
     const listingField = catalogScreenDocumentSchema.parse(await listingWindow.json()).fields[0]!

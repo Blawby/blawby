@@ -4056,7 +4056,7 @@ test.describe('dashboard pane hierarchy', () => {
     await page.setViewportSize(PHONE)
     const replies = `/dashboard/${restaurant.slug}/messages/settings/quick-replies`
     await open(page, replies)
-    await page.getByRole('button', { name: 'New quick reply', exact: true }).click()
+    await page.getByRole('link', { name: 'New quick reply', exact: true }).click()
     const form = page.getByRole('dialog', { name: 'New quick reply', exact: true })
     // The shown choice is the one whose stored value the form document holds, read through the document's own endpoint.
     const formDocument = await page.request.get('/api/dashboard/message-templates/new', { params: { org: restaurant.slug, view: 'form' } })
@@ -4143,14 +4143,20 @@ test.describe('dashboard pane hierarchy', () => {
       await custom.getByRole('combobox', { name: 'When to send', exact: true }).click()
       await page.getByRole('option', { name: '10 days after', exact: true }).click()
       await custom.getByRole('button', { name: 'Apply', exact: true }).click()
-      await form.getByRole('textbox', { name: 'Search homes', exact: true }).fill(home.name)
-      await form.getByRole('checkbox', { name: home.name, exact: true }).click()
+      // A home is listed by the name its hosts gave it, which the form document holds.
+      const formDocument = await page.request.get(`${templates}/new`, { params: { org: tenant.slug, view: 'form' } })
+      expect(formDocument.status()).toBe(200)
+      const offered = (await formDocument.json() as { fields: Array<{ key: string; choices?: Array<{ value: string; label: string }> }> }).fields
+        .find(field => field.key === 'schedule.product_ids')!.choices!.find(choice => choice.value === home.id)!.label
+      await form.getByRole('textbox', { name: 'Search homes', exact: true }).fill(offered)
+      await form.getByRole('checkbox', { name: offered, exact: true }).click()
       await form.getByRole('checkbox', { name: 'Direct', exact: true }).click()
       await form.getByTestId('catalog-save').click()
       await expect(form).toBeHidden()
       await page.setViewportSize(EVIDENCE_PHONE)
-      await expect(page.getByText('First name', { exact: true })).toBeVisible()
-      await expect(page.getByText('First name', { exact: true })).toHaveCSS('font-weight', '500')
+      const token = page.locator('[data-testid^="quick-reply:"]').filter({ hasText: title }).getByText('First name', { exact: true })
+      await expect(token).toBeVisible()
+      await expect(token).toHaveCSS('font-weight', '500')
       await page.screenshot({ path: testInfo.outputPath('quick-reply-tokens-375.png') })
       const list = await page.request.get(templates, { params: { org: tenant.slug, limit: '100', offset: '0' } })
       expect(list.status()).toBe(200)
@@ -4657,7 +4663,8 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   const nadia = bookings.find(booking => booking.product_id === tenant.products['cabin-60']!.id)!
   const unread = page.getByRole('link', { name: 'Clean up after Nadia’s group of 2: unread', exact: true })
   const expectCleanRow = async () => {
-    await expect(unread.locator('[data-testid^="inbox-when:"]')).toHaveText(`Cabin 60 · ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
+    await expect(unread.locator('[data-testid^="inbox-home:"]')).toHaveText('Cabin 60')
+    await expect(unread.locator('[data-testid^="inbox-when:"]')).toHaveText(`· ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
     await expect(unread.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia’s group of 2')
     await expect(unread.locator('[data-testid^="inbox-preview:"]')).toHaveText(`Checkout: ${formatCalendarDate(nadia.check_out_date, 'en', { month: 'short', day: 'numeric' })}, 11:00 AM`)
   }

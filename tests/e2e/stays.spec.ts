@@ -698,6 +698,8 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
 test('All Homes draws a guest moved partway through a stay ending on the home they left and going on at the new one', async ({ page, baseURL }, info) => {
   test.setTimeout(180_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
+  const announced: Array<{ type: string; product_id?: string; booking_id?: string | null }> = []
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => { if (payload !== 'pong') announced.push(JSON.parse(String(payload)) as typeof announced[number]) }))
   const { request, headers, slug, organizationId, location, call, productId, ownerMemberId } = await createStayHome(page, baseURL!)
   const lake = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
     kind: 'stay', name: 'Lake House', active: true, idempotency_key: `${slug}-lake`, stay: { internal_name: 'Lake House', location_id: location.id, assigned_member_id: ownerMemberId,
@@ -722,6 +724,12 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   const moved = await call<{ product_id: string; check_in_date: string; check_out_date: string }>('move_stay', { booking_id: booked.data!.booking_id, version: booked.data!.version, product_id: lakeId })
   expect(moved.error).toBeNull()
   expect(moved.data).toMatchObject({ product_id: lakeId, check_in_date: localDay(-2), check_out_date: localDay(2) })
+  // An open dashboard reads its screen again on each change it is told of. The move's own, which the queue delivers up to a second later and ends
+  // with its conversation's update, arrive here, before the calendar opens and its reads are counted.
+  await expect.poll(() => {
+    const at = announced.findIndex(event => event.type === 'stay.changed' && event.product_id === lakeId && event.booking_id === booked.data!.booking_id)
+    return at === -1 ? [] : announced.slice(at).map(event => event.type)
+  }, { timeout: 15_000 }).toContain('MESSAGE_UPDATE')
   // Read back through the calendar: the slept nights stay on the cabin, the nights to come are the lake's.
   const cabinCalendar = await call<{ stays: Array<{ booking_id: string }>; segments: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string; continues_to: boolean }> }>('get_stay_calendar', { product_id: productId, from: localDay(-3), to: localDay(3) })
   expect(cabinCalendar.data!.segments).toEqual([expect.objectContaining({ booking_id: booked.data!.booking_id, product_id: productId, check_in_date: localDay(-2), check_out_date: localDay(0), continues_from: false, continues_to: true })])

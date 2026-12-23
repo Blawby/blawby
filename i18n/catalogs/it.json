@@ -6171,6 +6171,7 @@
   "cms.additional_policy_options": "Opzioni aggiuntive per i termini",
   "cms.non_refundable": "Non rimborsabile",
   "cms.don_t_offer_an_additional_policy_option": "Non offrire un’opzione aggiuntiva per i termini.",
+  "cms.let_guests_choose_a_non_refundable_rate": "Consenti agli ospiti di scegliere una tariffa non rimborsabile.",
   "cms.non_refundable_rate_discount": "Offri uno sconto del 10% sulla tariffa per notte.",
   "cms.non_refundable_rate_terms": "Rimborso completo entro 24 ore dalla conferma se la prenotazione è stata confermata almeno 7 giorni prima del check-in. Negli altri casi, le cancellazioni dell’ospite non sono rimborsabili.",
   "cms.non_refundable_rate_terms_for_you": "Ricevi un rimborso completo se cancelli entro 24 ore dalla conferma e la tua prenotazione è stata confermata almeno 7 giorni prima del check-in. Negli altri casi, la tua prenotazione non è rimborsabile.",

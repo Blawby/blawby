@@ -296,7 +296,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const optionSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expectStatus(await optionSaved, 200)
-  await expect(page.getByRole('link', { name: /^Additional policy options.*Non-refundable/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Additional policy options.*Let guests choose a non-refundable rate\.$/ })).toBeVisible()
   expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe(true)
   await page.setViewportSize({ width: 1440, height: 900 })
   const publicationPath = `/dashboard/${slug}/products/${productId}/publication`

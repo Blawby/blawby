@@ -28,20 +28,21 @@ import { businessCalendarLink } from '~/shared/business-calendar'
 const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'custom-link', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
 
 /** The home's cancellation policies, each opening its editor under the listing, or under the calendar's settings when `calendar` places them there. */
-export function stayCancellationRows(slug: string, productId: string, locale: string, stay: Pick<NonNullable<DashboardProductRead['product']['stay']>, 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'>, calendar?: CalendarSettingsContext): CatalogRow[] {
+export function stayCancellationRows(slug: string, productId: string, locale: string, stay: Pick<NonNullable<DashboardProductRead['product']['stay']>, 'cancellation_policy' | 'long_term_cancellation_policy'>, calendar?: CalendarSettingsContext): CatalogRow[] {
   const t = (key: string) => platformText(locale, `cms.${key}`)
   // Airbnb's policy cards: the stays each covers under its name, then the policy in force in large type.
-  const row = (id: string, label: string, summary: string, value: string | undefined): CatalogRow => ({
-    id, label, summary, outlined: true, ...value === undefined ? { badge: { tone: 'neutral' as const, label: t('add') } } : { value },
+  const row = (id: string, label: string, summary: string): CatalogRow => ({
+    id, label, summary, outlined: true,
     ...calendar?.link(`cancellation-${id}`) ?? {
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/cancellation/${id}`,
       document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `cancellation/${id}`) },
     },
   })
+  const policy = (value: string | undefined) => value === undefined ? { badge: { tone: 'neutral' as const, label: t('add') } } : { value }
   return [
-    row('standard', t('short_term_stays'), t('for_less_than_28_nights'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : undefined),
-    row('long-term', t('long_term_stays'), t('for_28_nights_or_more'), stay.long_term_cancellation_policy ? stayLongTermCancellationPolicies(locale)[stay.long_term_cancellation_policy].label : undefined),
-    row('additional', t('additional_policy_options'), t('for_less_than_28_nights'), stayAdditionalCancellationOptions(locale)[stay.non_refundable_option ? 'non_refundable' : 'none'].label),
+    { ...row('standard', t('short_term_stays'), t('for_less_than_28_nights')), ...policy(stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : undefined) },
+    { ...row('long-term', t('long_term_stays'), t('for_28_nights_or_more')), ...policy(stay.long_term_cancellation_policy ? stayLongTermCancellationPolicies(locale)[stay.long_term_cancellation_policy].label : undefined) },
+    row('additional', t('additional_policy_options'), t('let_guests_choose_a_non_refundable_rate')),
   ]
 }
 

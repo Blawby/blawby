@@ -6171,6 +6171,7 @@
   "cms.additional_policy_options": "追加のポリシーオプション",
   "cms.non_refundable": "返金不可",
   "cms.don_t_offer_an_additional_policy_option": "追加のポリシーオプションを提供しない。",
+  "cms.let_guests_choose_a_non_refundable_rate": "ゲストが返金不可の料金を選べるようにします。",
   "cms.non_refundable_rate_discount": "1泊あたりの料金を10%割引にします。",
   "cms.non_refundable_rate_terms": "チェックインの7日前までに予約が確定していれば、確定から24時間以内のキャンセルは全額返金されます。それ以外の場合、ゲストがキャンセルしても返金されません。",
   "cms.non_refundable_rate_terms_for_you": "チェックインの7日前までに予約が確定していれば、確定から24時間以内のキャンセルは全額返金されます。それ以外の場合、この予約は返金されません。",

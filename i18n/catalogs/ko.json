@@ -6171,6 +6171,7 @@
   "cms.additional_policy_options": "추가 정책 옵션",
   "cms.non_refundable": "환불 불가",
   "cms.don_t_offer_an_additional_policy_option": "추가 정책 옵션을 제공하지 않습니다.",
+  "cms.let_guests_choose_a_non_refundable_rate": "게스트가 환불 불가 요금을 선택할 수 있게 하세요.",
   "cms.non_refundable_rate_discount": "1박 요금에 10% 할인을 제공하세요.",
   "cms.non_refundable_rate_terms": "체크인 최소 7일 전에 예약이 확정된 경우, 확정 후 24시간 이내에 취소하면 전액 환불됩니다. 그 외에는 게스트가 취소해도 환불되지 않습니다.",
   "cms.non_refundable_rate_terms_for_you": "체크인 최소 7일 전에 예약이 확정된 경우, 확정 후 24시간 이내에 취소하면 전액 환불받을 수 있습니다. 그 외에는 이 예약이 환불되지 않습니다.",

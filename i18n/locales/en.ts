@@ -3306,6 +3306,7 @@ export default {
     "additional_policy_options": "Additional policy options",
     "non_refundable": "Non-refundable",
     "don_t_offer_an_additional_policy_option": "Don’t offer an additional policy option.",
+    "let_guests_choose_a_non_refundable_rate": "Let guests choose a non-refundable rate.",
     "non_refundable_rate_discount": "Offer 10% off the nightly price.",
     "non_refundable_rate_terms": "Full refund within 24 hours of confirmation if the booking was confirmed at least 7 days before check-in. Otherwise, guest cancellations are non-refundable.",
     "non_refundable_rate_terms_for_you": "Get a full refund if you cancel within 24 hours of confirmation and your booking was confirmed at least 7 days before check-in. Otherwise, your reservation is non-refundable.",

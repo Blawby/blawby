@@ -6171,6 +6171,7 @@
   "cms.additional_policy_options": "Tùy chọn chính sách bổ sung",
   "cms.non_refundable": "Không hoàn tiền",
   "cms.don_t_offer_an_additional_policy_option": "Không cung cấp tùy chọn chính sách bổ sung.",
+  "cms.let_guests_choose_a_non_refundable_rate": "Cho phép khách chọn mức giá không hoàn tiền.",
   "cms.non_refundable_rate_discount": "Giảm 10% giá mỗi đêm.",
   "cms.non_refundable_rate_terms": "Hoàn tiền toàn bộ nếu hủy trong vòng 24 giờ kể từ khi xác nhận và đặt chỗ đã được xác nhận ít nhất 7 ngày trước khi nhận phòng. Trong các trường hợp khác, khách hủy đặt chỗ sẽ không được hoàn tiền.",
   "cms.non_refundable_rate_terms_for_you": "Bạn được hoàn toàn bộ nếu hủy trong vòng 24 giờ kể từ khi xác nhận và đặt chỗ của bạn đã được xác nhận ít nhất 7 ngày trước khi nhận phòng. Trong các trường hợp khác, đặt chỗ của bạn không được hoàn tiền.",

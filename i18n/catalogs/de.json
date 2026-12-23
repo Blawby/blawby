@@ -6171,6 +6171,7 @@
   "cms.additional_policy_options": "Zusätzliche Richtlinienoptionen",
   "cms.non_refundable": "Nicht erstattungsfähig",
   "cms.don_t_offer_an_additional_policy_option": "Keine zusätzliche Richtlinienoption anbieten.",
+  "cms.let_guests_choose_a_non_refundable_rate": "Lass Gäste einen nicht erstattungsfähigen Preis wählen.",
   "cms.non_refundable_rate_discount": "Biete 10 % Rabatt auf den Übernachtungspreis an.",
   "cms.non_refundable_rate_terms": "Volle Rückerstattung innerhalb von 24 Stunden nach Bestätigung, wenn die Buchung mindestens 7 Tage vor dem Check-in bestätigt wurde. Andernfalls erhalten Gäste bei einer Stornierung keine Rückerstattung.",
   "cms.non_refundable_rate_terms_for_you": "Du erhältst eine vollständige Rückerstattung, wenn du innerhalb von 24 Stunden nach der Bestätigung stornierst und deine Buchung mindestens 7 Tage vor dem Check-in bestätigt wurde. Andernfalls ist deine Buchung nicht erstattungsfähig.",

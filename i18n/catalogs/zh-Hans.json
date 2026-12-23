@@ -6171,6 +6171,7 @@
   "cms.additional_policy_options": "其他政策选项",
   "cms.non_refundable": "不可退款",
   "cms.don_t_offer_an_additional_policy_option": "不提供其他政策选项。",
+  "cms.let_guests_choose_a_non_refundable_rate": "让房客选择不可退款的价格。",
   "cms.non_refundable_rate_discount": "提供每晚房价 10% 的折扣。",
   "cms.non_refundable_rate_terms": "如果预订在入住前至少 7 天确认，确认后 24 小时内取消可获全额退款。其他情况下，房客取消预订将不予退款。",
   "cms.non_refundable_rate_terms_for_you": "如果您的预订在入住前至少 7 天确认，确认后 24 小时内取消可获全额退款。其他情况下，您的预订不可退款。",

@@ -6171,6 +6171,7 @@
   "cms.additional_policy_options": "Opciones de política adicionales",
   "cms.non_refundable": "No reembolsable",
   "cms.don_t_offer_an_additional_policy_option": "No ofrecer una opción de política adicional.",
+  "cms.let_guests_choose_a_non_refundable_rate": "Permite que los huéspedes elijan una tarifa no reembolsable.",
   "cms.non_refundable_rate_discount": "Ofrece un 10 % de descuento sobre el precio por noche.",
   "cms.non_refundable_rate_terms": "Reembolso completo dentro de las 24 horas siguientes a la confirmación si la reserva se confirmó al menos 7 días antes de la llegada. En los demás casos, las cancelaciones del huésped no se reembolsan.",
   "cms.non_refundable_rate_terms_for_you": "Recibe un reembolso completo si cancelas dentro de las 24 horas siguientes a la confirmación y tu reserva se confirmó al menos 7 días antes de la llegada. En los demás casos, tu reserva no es reembolsable.",

@@ -6171,6 +6171,7 @@
   "cms.additional_policy_options": "Options de conditions supplémentaires",
   "cms.non_refundable": "Non remboursable",
   "cms.don_t_offer_an_additional_policy_option": "Ne pas proposer d’option de conditions supplémentaire.",
+  "cms.let_guests_choose_a_non_refundable_rate": "Permettez aux voyageurs de choisir un tarif non remboursable.",
   "cms.non_refundable_rate_discount": "Proposez une réduction de 10 % sur le prix par nuit.",
   "cms.non_refundable_rate_terms": "Remboursement intégral dans les 24 heures suivant la confirmation si la réservation a été confirmée au moins 7 jours avant l’arrivée. Sinon, le voyageur ne sera pas remboursé s’il annule.",
   "cms.non_refundable_rate_terms_for_you": "Vous êtes intégralement remboursé si vous annulez dans les 24 heures suivant la confirmation et que votre réservation a été confirmée au moins 7 jours avant l’arrivée. Sinon, votre réservation n’est pas remboursable.",

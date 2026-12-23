@@ -50,10 +50,8 @@ import type { Product, ProductStayConfig, UpdateProductInput } from '~/server/ty
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price, type PriceTaxBehavior } from '~/shared/prices'
-import { mapsActiveRate, propertyChannels, VRBO_CHANNEL, type ChannexEnv } from '~/server/integrations/channex/client'
-import { ChannexDataError, integer, object } from '~/server/integrations/channex/data'
-import { vrboEnabled } from '~/server/integrations/channex/hosted-channel'
-import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, readAirbnbInventory, readChannexInventory, readAirbnbListingStatuses, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
+import type { ChannexEnv } from '~/server/integrations/channex/client'
+import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, readAirbnbInventory, readAirbnbListingStatuses, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, bookingConfirmedAtSql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
@@ -813,9 +811,6 @@ function stayHomeQueries(
   const published = 'COALESCE(pp.published, 0)'
   const eligible = "p.kind = 'stay' AND p.active = 1 AND l.status = 'active'"
   const calendarStatus = `, ${published} AS published, (${eligible}) AS eligible,
-    (SELECT json_object('property_id', mapping.property_id, 'room_type_id', mapping.room_type_id, 'rate_plan_id', mapping.rate_plan_id)
-       FROM product_channel_mappings mapping WHERE mapping.organization_id = c.organization_id AND mapping.product_id = c.product_id
-         AND mapping.provider = 'channex' AND mapping.enabled = 1) AS calendar_channex_mapping,
     (SELECT json_group_array(json_object('channel_id', a.channel_id, 'listing_id', a.listing_id))
        FROM product_airbnb_listings a JOIN channex_connections connection
          ON connection.organization_id = a.organization_id AND connection.channel_id = a.channel_id AND connection.status = 'connected'
@@ -2008,7 +2003,7 @@ const stayNightPriceSql = (variant: string) => `(SELECT pr.unit_amount FROM pric
  * `stays` is one entry per stay, at the home it is at now; `segments` is each
  * moved stay's part at each home it was at.
  */
-export async function readStayCalendar(db: DbClient, access: StayAccess, input: { productId?: string; from: unknown; to: unknown }, env?: CalendarChannelEnv): Promise<{
+export async function readStayCalendar(db: DbClient, access: StayAccess, input: { productId?: string; from: unknown; to: unknown }, env?: ChannexEnv): Promise<{
   from: string; to: string; homes: Array<{ home: StayCalendarHome; nights: StayNight[] }>; stays: StayCalendarStay[]; segments: StayCalendarSegment[]
 }> {
   const { from, to } = range(input)
@@ -2018,14 +2013,14 @@ export async function readStayCalendar(db: DbClient, access: StayAccess, input: 
     : membershipByIdQuery(access.organizationId, access.userId)
   const plan = prepareStayCalendar({ from, to, productId: input.productId ?? null })
   const rows = await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read homes calendar' })
-  const { homes, stays, segments, channelMappings } = plan.read(rows, access.manage)
-  if (env) await applyChannelCalendarAvailability(env, homes, channelMappings, from, to)
+  const { homes, stays, segments, airbnbListings } = plan.read(rows, access.manage)
+  if (env) await applyAirbnbCalendarAvailability(env, homes, airbnbListings, from, to)
   if (input.productId && !homes.length) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   return { from, to, homes: homes.map(({ home, nights }) => ({ home, nights })), stays, segments }
 }
 
 /** One home's calendar from the homes calendar read: what get_stay_calendar and a nights write answer with. */
-export async function readHomeCalendar(db: DbClient, access: StayAccess, input: { productId: string; from: unknown; to: unknown }, env?: CalendarChannelEnv): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; segments: StayCalendarSegment[] }> {
+export async function readHomeCalendar(db: DbClient, access: StayAccess, input: { productId: string; from: unknown; to: unknown }, env?: ChannexEnv): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; segments: StayCalendarSegment[] }> {
   const { homes: [entry], stays, segments } = await readStayCalendar(db, access, input, env)
   return { home: entry!.home, nights: entry!.nights, stays, segments }
 }
@@ -2034,47 +2029,23 @@ export async function readHomeCalendar(db: DbClient, access: StayAccess, input: 
 export const STAY_CALENDAR_HOME_FIELDS = ['product_id', 'unit_id', 'name', 'internal_name', 'timezone', 'currency', 'base_price_minor', 'min_nights', 'calendar_rules', 'address', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option', 'photos'] as const
 export type StayCalendarHome = Pick<StayHome, typeof STAY_CALENDAR_HOME_FIELDS[number]>
 
-type CalendarChannelEnv = ChannexEnv & { CHANNEX_VRBO_ENABLED?: string }
-type CalendarChannelMappings = {
-  airbnb: Array<Pick<AirbnbCalendarMapping, 'channel_id' | 'listing_id'>>
-  channex: ChannexMapping | null
-}
-
-/** Keep the host calendar's availability boolean aligned with the connected listings. */
-export async function applyChannelCalendarAvailability(
-  env: CalendarChannelEnv, homes: ReadonlyArray<{ home: Pick<StayCalendarHome, 'product_id' | 'timezone'>; nights: StayNight[] }>,
-  channels: ReadonlyMap<string, CalendarChannelMappings>, from: string, to: string,
+/** Airbnb supplies the effective date availability of its connected listings. */
+export async function applyAirbnbCalendarAvailability(
+  env: ChannexEnv, homes: ReadonlyArray<{ home: Pick<StayCalendarHome, 'product_id' | 'timezone'>; nights: StayNight[] }>,
+  listings: ReadonlyMap<string, ReadonlyArray<{ channel_id: string; listing_id: string }>>, from: string, to: string,
 ): Promise<void> {
   await Promise.all(homes.map(async ({ home, nights }) => {
-    const mappings = channels.get(home.product_id)
-    if (!mappings || !nights.some(night => night.available && night.date >= from && night.date < to)) return
-    const { airbnb, channex } = mappings
-    const vrbo = channex !== null && vrboEnabled(env)
-      && (await propertyChannels(env, channex.property_id, VRBO_CHANNEL)).some(channel => mapsActiveRate(channel, channex.rate_plan_id))
-    if (!airbnb.length && !vrbo) return
-
+    const connected = listings.get(home.product_id)
+    if (!connected?.length || !nights.some(night => night.available && night.date >= from && night.date < to)) return
     const today = homeToday(home.timezone)
     const end = addLocalDays(today, STAY_CALENDAR_DAYS)
     const first = from < today ? today : from
     const last = to < end ? to : end
-    const through = addLocalDays(last, -1)
-    const [calendars, vrboInventory] = first < last ? await Promise.all([
-      Promise.all(airbnb.map(mapping => listingCalendar(env, mapping.channel_id, mapping.listing_id, home.timezone, first, through))),
-      vrbo ? Promise.all([
-        readChannexInventory(env, channex, 'availability', first, through),
-        readChannexInventory(env, channex, 'restrictions', first, through),
-      ]) : null,
-    ]) : [[], null] as const
+    const calendars = first < last ? await Promise.all(connected.map(mapping =>
+      listingCalendar(env, mapping.channel_id, mapping.listing_id, home.timezone, first, addLocalDays(last, -1)))) : []
     const unavailable = new Set(calendars.flatMap(calendar => calendar.filter(day => day.availability === 0).map(day => day.date)))
     for (const night of nights) {
-      if (!night.available || night.date < from || night.date >= to) continue
-      if (night.date < first || night.date >= last || unavailable.has(night.date)) night.available = false
-      else if (vrboInventory) {
-        const [rooms, restrictions] = vrboInventory
-        const { stop_sell } = object(restrictions[night.date], `Vrbo restrictions on ${night.date}`)
-        if (typeof stop_sell !== 'boolean') throw new ChannexDataError(`Vrbo stop sell is missing on ${night.date}`)
-        night.available = !stop_sell && integer(rooms[night.date], 'Vrbo room availability') > 0
-      }
+      if (night.date >= from && night.date < to && (night.date < today || night.date >= end || unavailable.has(night.date))) night.available = false
     }
   }))
 }
@@ -2178,11 +2149,8 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
         }))
         return { ...home, status, website_published: Number(row.published) === 1, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }
       }
-      const channelMappings = new Map<string, CalendarChannelMappings>((rows[0]!.results as Array<{
-        product_id: string; calendar_airbnb_listings: string; calendar_channex_mapping: string | null
-      }>).map(row => [row.product_id, {
-        airbnb: JSON.parse(row.calendar_airbnb_listings), channex: row.calendar_channex_mapping === null ? null : JSON.parse(row.calendar_channex_mapping),
-      }]))
+      const airbnbListings = new Map((rows[0]!.results as Array<{ product_id: string; calendar_airbnb_listings: string }>).map(row =>
+        [row.product_id, JSON.parse(row.calendar_airbnb_listings) as Array<{ channel_id: string; listing_id: string }>]))
       const listed: Array<ReturnType<typeof calendarHome> & Partial<Pick<StayHome, 'photos'>>> = input.stays === false
         ? stayHomesFrom(rows[0]!, rows[1]!, calendarHome) : homesWithPhotosFrom(rows, calendarHome)
       const fields = STAY_CALENDAR_HOME_FIELDS.filter(field => input.stays !== false || field !== 'photos')
@@ -2199,7 +2167,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       const homeCount = input.page ? Number((rows.at(-1)!.results[0] as { home_count: number }).home_count) : listed.length
       return {
         homes: listed.map((home, index) => ({ home: Object.fromEntries(fields.map(field => [field, home[field]])) as Stays extends false ? Omit<StayCalendarHome, 'photos'> : StayCalendarHome, status: home.status, website_published: home.website_published, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
-        channelMappings,
+        airbnbListings,
         weekdayRules: new Map<string, StayRestrictedWeekdays>(listed.map(home => [home.product_id, home])),
         stays, segments, drawn, records: records as BookedRecordInRange[],
         homeCount, hasNextHome: input.page ? homeCount > input.page.size : false,
@@ -2617,9 +2585,9 @@ export async function pushNights(db: DbClient, env: ChannexEnv & GuestInboxPubli
  * enabled or not: an import's inventory, or a home syncing again. Fails the
  * way a save's push fails; the caller decides what its import does with it.
  */
-export async function syncStayCalendar(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, mapping: ChannexMapping, republish = false): Promise<ChannelPush> {
+export async function syncStayCalendar(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, mapping: ChannexMapping): Promise<ChannelPush> {
   const home = await readStayHome(db, access, productId)
-  return pushStayCalendar(db, env, access.organizationId, home, mapping, (from, to) => homeNights(db, access.organizationId, home, from, to), republish)
+  return pushStayCalendar(db, env, access.organizationId, home, mapping, (from, to) => homeNights(db, access.organizationId, home, from, to))
 }
 
 type StayCalendarVerification = {

@@ -25,7 +25,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { applyChannelCalendarAvailability, calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { applyAirbnbCalendarAvailability, calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -477,7 +477,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
   return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>, shown: { from: string; to: string; anchor?: string } = window) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     const calendar = plan.read(rows.slice(0, plan.queries.length), access.manage)
-    await applyChannelCalendarAvailability(env, calendar.homes, calendar.channelMappings, shown.from, shown.to)
+    await applyAirbnbCalendarAvailability(env, calendar.homes, calendar.airbnbListings, shown.from, shown.to)
     if (location && !calendar.homes.length && !rows.at(-2)!.results.length) {
       throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
     }

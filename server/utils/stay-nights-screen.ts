@@ -6,7 +6,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { dashboardCalendarNight } from '~/server/utils/dashboard-bookings'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { readRequiredBody, jsonResponse } from '~/server/utils/api-response'
-import { applyChannelCalendarAvailability, prepareStayCalendar, setStayNightsAtHomes, stayAccessFor, stayNightPriceTotal, type StayNight } from '~/server/domain/stays'
+import { applyAirbnbCalendarAvailability, prepareStayCalendar, setStayNightsAtHomes, stayAccessFor, stayNightPriceTotal, type StayNight } from '~/server/domain/stays'
 import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookedPolicyFor, bookedPolicyTerms, STAY_NIGHT_CANCELLATION_POLICIES } from '~/shared/stay-cancellation'
@@ -107,7 +107,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   if (calendar.homes.length !== ids.length || calendar.homes.some(row => !row.can_edit_nights)) {
     throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
   }
-  if (concern === 'summary') await applyChannelCalendarAvailability(env, calendar.homes, calendar.channelMappings, from, to)
+  if (concern === 'summary') await applyAirbnbCalendarAvailability(env, calendar.homes, calendar.airbnbListings, from, to)
   const picked = inSelection(chosenNights)
   const chosen = calendar.homes.flatMap(row => row.nights.filter(night => picked(night.date)).map(night => dashboardCalendarNight(night, locale)).map(night => ({ home: row.home, night })))
   // A night another home of the unit blocked is this home's to open too; one its reservation holds is not.

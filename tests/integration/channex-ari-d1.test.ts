@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { readAirbnbListingStatuses } from '../../server/integrations/channex/ari.ts'
+import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
@@ -66,6 +67,7 @@ function byNight(values: readonly Value[]): Map<string, Record<string, unknown>>
 
 class FakeChannex {
   airbnbUnavailable = new Set<string>()
+  fullSyncs: string[] = []
   airbnbCalendar = new Map<string, { daily_price?: number; min_nights?: number; max_nights?: number; availability_type?: string; availability_sub_type?: string }>()
   calendarReads: string[] = []
   calendarFailure = false
@@ -149,11 +151,20 @@ class FakeChannex {
       }
       return Response.json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? current } })
     }
+    if (init.method === 'POST' && String(path) === '/meta/airbnb/chan-1/full_sync_listing') {
+      const { listing_id } = JSON.parse(init.body as string) as { listing_id: string }
+      this.fullSyncs.push(listing_id)
+      for (const [date, restrictions] of Object.entries(this.inventory.get('rate-1') ?? {})) {
+        if (!(restrictions as { stop_sell_manual: boolean }).stop_sell_manual) this.airbnbUnavailable.delete(date)
+      }
+      return Response.json({ meta: { message: 'Success' } })
+    }
     if ((init.method ?? 'GET') === 'GET' && (path === '/availability' || path === '/restrictions')) {
       const property = url.searchParams.get('filter[property_id]')!
       const inventoryId = property.replace('prop-', path === '/availability' ? 'room-' : 'rate-')
       return Response.json({ data: { [inventoryId]: this.inventory.get(inventoryId) ?? {} } })
     }
+    if ((init.method ?? 'GET') === 'GET' && String(path) === '/reviews') return Response.json({ data: [], meta: { total: 0 } })
     assert.equal(init.method, 'POST')
     assert.ok(path === '/restrictions' || path === '/availability', `unexpected ${path}`)
     const { values } = JSON.parse(init.body as string) as { values: Value[] }
@@ -188,7 +199,7 @@ class FakeChannex {
   }
 }
 
-async function boot(airbnbConnected = true) {
+async function boot(airbnbConnected = true, plan: 'growth' | 'business' = 'growth') {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'channex-ari-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: `
@@ -221,7 +232,7 @@ async function boot(airbnbConnected = true) {
     await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'o@example.test', 1, 0, 0)").bind(OWNER).run()
     await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-owner', ?, ?, 'owner', 0)").bind(ORG, OWNER).run()
     // A connected host is on a paid plan: three homes are past what Basic includes. No Stripe customer is attached, so nothing is reported.
-    await db.prepare("INSERT INTO subscription (id, plan, referenceId, status, seats, periodEnd) VALUES ('sub-org', 'growth', ?, 'active', 1, ?)").bind(ORG, Math.floor(Date.now() / 1000) + 86_400).run()
+    await db.prepare("INSERT INTO subscription (id, plan, referenceId, status, seats, periodEnd) VALUES ('sub-org', ?, ?, 'active', 1, ?)").bind(plan, ORG, Math.floor(Date.now() / 1000) + 86_400).run()
     await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, created_at, updated_at)
       VALUES ('site', ?, 'site', 'Site', 'active', ?, '2026-10-15T00:00:00.000Z', '2026-10-15T00:00:00.000Z')`).bind(ORG, TZ).run()
     const home = async (name: string, price: number | null) => (await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
@@ -366,8 +377,8 @@ test('explicit reopening repairs a remote stop-sell and later nights wait for ro
   }
 })
 
-test('an Airbnb block reads unavailable and an explicit full sync resends nights with unchanged receipts', async () => {
-  const { runtime, db, env, connected } = await boot()
+test('an Airbnb block reads unavailable and the provider full sync republishes unchanged nights', async () => {
+  const { runtime, db, env, connected } = await boot(true, 'business')
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
@@ -378,15 +389,17 @@ test('an Airbnb block reads unavailable and an explicit full sync resends nights
     assert.deepEqual(home.nights.map(night => night.available), [false, true])
 
     const mapping = { property_id: 'prop-1', room_type_id: 'room-1', rate_plan_id: 'rate-1' }
-    const night = (calls: ReturnType<FakeChannex['take']>, kind: '/restrictions' | '/availability') =>
-      byNight(calls.filter(call => call.path === kind).flatMap(call => call.values)).get(from)
     assert.equal((await syncStayCalendar(db, env, manager, connected, mapping)).state, 'pushed')
-    assert.equal(night(channex.take(), '/restrictions')?.stop_sell, false)
-    assert.equal((await syncStayCalendar(db, env, manager, connected, mapping, true)).state, 'pushed')
-    const resent = channex.take()
-    assert.equal(night(resent, '/restrictions')?.stop_sell, false)
-    assert.equal(night(resent, '/availability')?.availability, 1)
-    assert.equal(byNight(resent.filter(call => call.path === '/availability').flatMap(call => call.values)).size, 500)
+    channex.take()
+    assert.equal((await syncStayCalendar(db, env, manager, connected, mapping)).state, 'pushed')
+    assert.deepEqual(channex.take(), [])
+
+    const result = await new ChannexConnection(db, env, ORG, OWNER).syncFullCalendar(connected)
+    assert.equal(result.channel_push.state, 'pushed')
+    assert.deepEqual(channex.fullSyncs, ['listing-1'])
+    assert.deepEqual(channex.take(), [])
+    const updated = await readHomeCalendar(db, manager, { productId: connected, from, to }, env)
+    assert.deepEqual(updated.nights.map(night => night.available), [true, true])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

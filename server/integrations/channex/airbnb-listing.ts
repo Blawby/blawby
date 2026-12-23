@@ -477,7 +477,7 @@ export async function listingCalendar(env: ChannexEnv, channelId: string, listin
   return provided(() => {
     const calendar = object(object(raw.data, 'Calendar response').calendar, 'Listing calendar')
     if (calendar.listing_id !== listingId || calendar.start_date !== from || calendar.end_date !== to || !Array.isArray(calendar.days) || calendar.days.length !== count) {
-      throw new ChannexDataError('Airbnb did not return the complete calendar. Import stopped before changing availability.')
+      throw new ChannexDataError('Airbnb did not return the requested calendar dates.')
     }
     const days = new Map(calendar.days.map(value => {
       const day = object(value, 'Calendar day')

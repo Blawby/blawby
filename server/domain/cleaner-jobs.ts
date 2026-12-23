@@ -77,7 +77,8 @@ function reminders(task: ReminderTask): Array<{ key: string; at: Date; until: Da
   const at = (date: string, time: string) => localDateTimeToInstant(date, time, task.timezone, 'compatible')
   const windowEnd = task.due_at !== null ? new Date(task.due_at) : new Date(Date.parse(anchor) + 12 * 3_600_000)
   const out: ReturnType<typeof reminders> = [
-    { kind: 'evening', key: `reminder:${task.id}:evening:${day}`, at: at(addLocalDays(day, -1), EVENING_BEFORE), until: new Date(anchor) },
+    // It says "Tomorrow", which stops being true when the job's day begins.
+    { kind: 'evening', key: `reminder:${task.id}:evening:${day}`, at: at(addLocalDays(day, -1), EVENING_BEFORE), until: at(day, '00:00') },
     { kind: 'morning', key: `reminder:${task.id}:morning:${day}`, at: at(day, MORNING_OF), until: windowEnd },
   ]
   // Only a stay has guests arriving at a home that must be ready.

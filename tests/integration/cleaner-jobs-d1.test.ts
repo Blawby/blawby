@@ -128,7 +128,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const cleaner = principal('cleaner', 'member', 'm-cleaner')
     const cook = principal('cook', 'member', 'm-cook')
     const taskRow = (key: string) => db.prepare('SELECT * FROM tasks WHERE dedupe_key = ?').bind(key).first<TaskRow>()
-    const automatic = (threadId: string) => db.prepare("SELECT json_extract(payload_json, '$.key') AS key, body FROM messages WHERE conversation_id = ? AND author_kind = ? ORDER BY sequence").bind(threadId, PLATFORM_MESSAGE_AUTHOR_KIND).all<{ key: string; body: string }>().then(result => result.results)
+    const automatic = (threadId: string) => db.prepare("SELECT id, json_extract(payload_json, '$.key') AS key, body FROM messages WHERE conversation_id = ? AND author_kind = ? ORDER BY sequence").bind(threadId, PLATFORM_MESSAGE_AUTHOR_KIND).all<{ id: string; key: string; body: string }>().then(result => result.results)
     // The caller's team conversations, each as its conversation screen reads it.
     const teamThreads = async (access: MemberAccessPrincipal) => Promise.all((await db.prepare(`SELECT c.id FROM conversations c JOIN conversation_participants seat ON seat.conversation_id = c.id
       WHERE c.organization_id = ? AND c.kind = 'team' AND seat.user_id = ? ORDER BY c.last_message_at DESC, c.id DESC`).bind(ORG, access.userId).all<{ id: string }>()).results.map(row => readTeamThread(db, access, row.id)))
@@ -310,10 +310,12 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '08:06'))
     const [leeThread, ...otherLeeThreads] = await jobConversations(lee.id)
     assert.deepEqual(otherLeeThreads, [])
-    const leePosts = (await automatic(leeThread!)).filter(message => !message.key.startsWith('reminder:') || message.key.includes(':morning:')).slice(-3)
-    assert.match(leePosts[0]!.body, /^Olive has this job now: /)
-    assert.ok(leePosts[0]!.key.startsWith(`released:${leeTurnover.id}`) && leePosts[1]!.key.startsWith(`${jobKey(leeTurnover)}:after:`), leePosts.map(post => post.key).join(', '))
-    assert.equal(leePosts[2]!.key, `reminder:${leeTurnover.id}:morning:${day(5)}`)
+    const leePosts = await automatic(leeThread!)
+    assert.deepEqual(leePosts.map(message => message.key), [jobKey(leeTurnover),
+      `released:${leeTurnover.id}`, jobKey(leeTurnover, leePosts[1]!.id),
+      `released:${leeTurnover.id}:${leePosts[2]!.id}`, jobKey(leeTurnover, leePosts[3]!.id),
+      `reminder:${leeTurnover.id}:morning:${day(5)}`])
+    assert.match(leePosts[3]!.body, /^Olive has this job now: /)
 
     // A person's own message in a job conversation counts as unread for the others, from where they read.
     await markConversationRead(db, { organizationId: ORG, conversationId: thread.id, userId: 'cleaner' })

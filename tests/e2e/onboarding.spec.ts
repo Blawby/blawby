@@ -104,6 +104,10 @@ test('a new owner builds a draft and creates a site through the routed flow', as
     await page.screenshot({ path: info.outputPath(`account-setup-website-${name}-375.png`), animations: 'disabled' })
     await page.setViewportSize(viewport)
   }
+  // Setup keeps the bar every other screen has: Blawby's mark and the reader's account.
+  const bar = page.getByTestId('dashboard-nav')
+  await expect(bar.getByRole('link', { name: 'Blawby dashboard', exact: true }).locator('img')).toBeVisible()
+  await expect(bar.getByTestId('dashboard-account-link')).toBeVisible()
   await capture('type')
   await choice('Restaurant, café or bar').click()
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')

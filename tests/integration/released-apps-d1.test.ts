@@ -27,6 +27,9 @@ import templatesRoute from '../../server/api/dashboard/message-templates/index.g
 import templateCreateRoute from '../../server/api/dashboard/message-templates/index.post.ts'
 import templateOfferingsRoute from '../../server/api/dashboard/message-templates/offerings.get.ts'
 import messagesRoute from '../../server/api/messages/index.get.ts'
+import conversationRoute from '../../server/api/messages/[conversation_id].get.ts'
+import conversationScreenRoute from '../../server/api/messages/[conversation_id]/screen.get.ts'
+import helpContactRoute from '../../server/api/public/help/contact.post.ts'
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
 import onboardingFlowRoute from '../../server/api/dashboard/onboarding/flow.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
@@ -148,6 +151,9 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/web-authorization', webAuthorizationRoute)
   app.get('/api/editor/organizations/:organization_id/products/:product_id', productRoute)
   app.get('/api/messages', messagesRoute)
+  app.get('/api/messages/:conversation_id', conversationRoute)
+  app.get('/api/messages/:conversation_id/screen', conversationScreenRoute)
+  app.post('/api/public/help/contact', helpContactRoute)
   app.get('/api/organizations/:organization_id/integrations/discord/channels', discordRoute)
   app.get('/api/organizations/:organization_id/integrations/facebook/pages', facebookRoute)
   app.get('/api/organizations/:organization_id/integrations/google-ads/accounts', googleAdsRoute)
@@ -548,4 +554,27 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
   assert.deepEqual([await found('clean cabin 7 after omar checks out'), await found('omar’s'), await found('mar’s group'), await found('clean up'), await found('7’s group'), await found('omar’s group of 2')], [[title], [title], [title], [title], [], []])
   // A keyboard's straight apostrophe is the title's. A title's word counts in full, or from three letters while it is the one being typed.
   assert.deepEqual([await found("omar's group"), await found('up group'), await found('up gro'), await found('gr'), await found('roup'), await found('gro up')], [[title], [title], [title], [], [], []])
+})
+
+test('Swift InboxRowView and ConversationHeader: a help-page case is its sender’s, in the words of Blawby’s own workspace', { timeout: 120_000 }, async (t) => {
+  const { db, env, run, call, send } = await boot(t)
+  bindDatabaseEvents(db, env)
+  // Blawby's own workspace as production stored it, then as the migration leaves it.
+  await run(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
+    VALUES ('blawby', 'Blawby', 'platform', 'blawby', '{}', 'blawby-theme-v1', 'USD', 'active', 'active', 'flat', 'service', ?, 'America/Los_Angeles')`, NOW)
+  await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('blawby-en', 'blawby', 'en', 1, 'published')")
+  await run("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-blawby', 'blawby', ?, 'owner', 0)", OWNER)
+  await run(readFileSync(new URL('../../migrations/0029_platform_workspace_vertical.sql', import.meta.url), 'utf8'))
+  const sent = await send('POST', '/api/public/help/contact', {}, { name: 'Hana Host', email: 'hana@proof.example', topic: 'Calendar', message: 'My calendar is not connecting.' })
+  assert.equal(sent.status, 201, await sent.clone().text())
+  const { conversation_id: id } = await sent.json() as { conversation_id: string }
+  const heading = ({ conversation }: { conversation: { kind: string; title: string; participants: { role: string; name: string; title: string }[] } }) =>
+    [conversation.kind, conversation.title, conversation.participants.filter(person => person.role === 'guest').map(person => [person.name, person.title])]
+  const listed = async (from: 'app' | 'dashboard') => (await call('GET', '/api/messages?organization_id=blawby&kind=support', undefined, 200, from)).threads.map((thread: { id: string; kind: string; title: string }) => [thread.id, thread.kind, thread.title])
+  for (const from of ['app', 'dashboard'] as const) assert.deepEqual(await listed(from), [[id, 'guest', 'Hana Host']])
+  assert.deepEqual(heading(await call('GET', `/api/messages/${id}`)), ['guest', 'Hana Host', [['Hana Host', 'Person']]])
+  assert.deepEqual(heading(await call('GET', `/api/messages/${id}?view=thread`, undefined, 200, 'dashboard')), ['support', 'Hana Host', [['Hana Host', 'Support']]])
+  const { title, thread } = await call('GET', `/api/messages/${id}/screen`, undefined, 200, 'dashboard')
+  assert.deepEqual([title, heading(thread.page), thread.party, thread.party_label, thread.labels['cms.block_this_guest']], ['Hana Host', ['support', 'Hana Host', [['Hana Host', 'Support']]], 'guests', 'people', 'Block person'])
+  assert.deepEqual((await readWorkspaceInbox(db, 'blawby', { locale: 'en', userId: OWNER, kind: 'support', limit: 10, offset: 0 })).threads.map(row => [row.id, row.kind, row.title]), [[id, 'support', 'Hana Host']])
 })

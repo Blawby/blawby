@@ -246,7 +246,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
   if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: t('search_messages'), text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
   if (scope && !blocked) {
-    const kinds = [{ label: t('all'), value: undefined }, { label: scope.vertical === 'agency' ? copy!.guestsLabelPlural : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
+    const kinds = [{ label: t('all'), value: undefined }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
       ...(scope.has_support ? [{ label: t('support'), value: 'support' }] : []), { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
     // All is chosen only while no filter is, and choosing it clears them all; a kind keeps Unread beside it.
     const unfiltered = !values.kind && values.unread !== '1'
@@ -315,7 +315,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   if (!threads.length) {
     const filtered = Boolean(values.q || values.kind || values.unread === '1')
     // A chosen filter names itself when it holds nothing, as Airbnb's Messages: Unread, then the kind.
-    const kindLabel = scope && values.kind ? (scope.vertical === 'agency' && values.kind === 'guests' ? copy!.guestsLabelPlural
+    const kindLabel = scope && values.kind ? (scope.vertical === 'agency' && values.kind === 'guests' ? copy!.guestsLabel
       : t(values.kind === 'guests' ? scope.vertical === 'service' ? 'clients' : 'guests' : values.kind === 'support' ? 'support' : values.kind === 'jobs' ? 'jobs' : 'team')) : null
     const empty = blocked ? t('no_blocked_value_1', { value_1: copy!.guestsLabelPlural }) : values.q ? t('no_results_for_value_1', { value_1: values.q })
       : values.unread === '1' ? t('no_unread_messages') : kindLabel ? t('nothing_in_value_1', { value_1: kindLabel }) : t('no_conversations_yet')

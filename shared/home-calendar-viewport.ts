@@ -98,7 +98,9 @@ const calendarStay = z.object({
   payment_status: z.optional(z.nullable(z.enum(['unpaid', 'partial', 'paid', 'overpaid']))),
   /** On a stay with a rent schedule, the nights its billed months cover; absent once a refund has cut into one of them. */
   billed_nights: z.optional(z.object({ from: calendarDate, to: calendarDate })),
-  guest_count_label: z.string(), total_label: z.optional(z.string()), status_label: z.optional(z.string()), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), moved: z.optional(z.literal(true)), owed_minor: z.optional(amount),
+  guest_count_label: z.string(), total_label: z.optional(z.string()), status_label: z.optional(z.string()), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount),
+  /** The booking's version, on a stay with nights at more than one home: its parts read at another version are out of date. */
+  version: z.optional(z.int()),
   dues: z.optional(z.array(z.object({ from: calendarDate, to: calendarDate, owed: z.boolean(), label: z.string() }))), to: z.optional(path),
 })
 

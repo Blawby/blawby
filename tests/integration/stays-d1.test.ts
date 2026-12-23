@@ -2775,6 +2775,7 @@ test('a home with past stays is removed and kept for them, one with a stay to co
       assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: id, actorId: OWNER }), { deleted: false })
       assert.equal(await db.prepare('SELECT status FROM business_locations WHERE id = ?').bind(site).first('status'), 'active', site)
       assert.equal((await updateLocation(db, ORG, site, { status: 'inactive' }, OWNER, env)).status, 200)
+      assert.equal(await db.prepare('SELECT status FROM business_locations WHERE id = ?').bind(site).first('status'), 'inactive', site)
       assert((await places()).includes(site), site)
     }
 
@@ -2847,6 +2848,8 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.deepEqual(parts((await calendarPage(db, { ...window, productId: null, page: { size: 1 } })).drawn), [expected[0]])
     const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
     assert.deepEqual(parts(grid.drawn), expected)
+    // The calendar tells parts read before a move from those after it by the booking's version.
+    assert.equal(grid.records.find(record => record.id === stay.id)?.version, moved.version)
     // The window's bookings keep one row per stay, at the home it is at, for the released apps.
     assert.deepEqual(parts(grid.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.

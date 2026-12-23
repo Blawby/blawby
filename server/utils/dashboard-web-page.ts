@@ -9,11 +9,10 @@ import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWi
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { dashboardNavCss } from '~/shared/dashboard-web-nav'
 import { dashboardNavSymbols, writeDashboardStaticFrame } from './dashboard-static-frame'
-import { MAP_STYLE, MAP_TILES } from '~/utils/location-map'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 
 /** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
-interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; route: string[]; screens: Record<string, string[]>; map: { scripts: string[]; stylesheet: string } }
+interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; route: string[]; screens: Record<string, string[]> }
 let page: Promise<ExpoWebPage & { bootstrap: string[]; entry: string; beforeEntry: string; fromEntry: string }> | undefined
 const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
@@ -52,7 +51,6 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     ...unavailable && { unavailable: { url: url.pathname + url.search, state: unavailable, ...'return_to' in answer && { return_to: answer.return_to }, ...'detail' in answer && { detail: answer.detail } } },
     ...failure && { read_failure: { title: failure.page_failure_label, image: failure.load_failure_image, retry_label: failure.retry_label } },
     vapid_public_key: vapidPublicKey }
-  const payloadJson = JSON.stringify(payload)
   const paneScripts = [...levels, ...opened].flatMap(level => {
     const scripts = expo.screens[level.screen] ?? expo.screens.today!
     return level.screen === 'business_calendar'
@@ -77,12 +75,6 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     // before the page's CSS, so the browser finds every one of them in the page's first bytes.
     ...(homes ? [] : screenScripts.map(src => `<link rel="preload" as="script" href="${src}">`)),
     ...expo.font_preloads.map(src => `<link rel="preload" as="font" type="font/woff2" href="${src}" crossorigin>`),
-    // A page that opens on a map downloads the map library, its style and the address of its tiles beside the app, after what the app itself needs.
-    ...(payloadJson.includes(`"style_url":"${MAP_STYLE}"`) ? [
-      ...expo.map.scripts.filter(src => !expo.bootstrap.includes(src) && !screenScripts.includes(src)).map(src => `<link rel="preload" as="script" fetchpriority="low" href="${src}">`),
-      `<link rel="preload" as="style" fetchpriority="low" href="${expo.map.stylesheet}">`,
-      ...[MAP_STYLE, MAP_TILES].map(src => `<link rel="preload" as="fetch" fetchpriority="low" crossorigin href="${src}">`),
-    ] : []),
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
     // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
     // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.
@@ -100,7 +92,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     // The mode the reader chose, on the root before anything is drawn: the head's last element, alone, so a browser that refuses storage stops
     // only this script.
     .replace('</head>', () => `<script>${dashboardThemeScript}</script></head>`)
-    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${payloadJson.replace(/</g, '\\u003c')}</script></body>`)
+    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`)
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
     const editorScripts = homes ? expo.screens.catalog!.filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src)) : []

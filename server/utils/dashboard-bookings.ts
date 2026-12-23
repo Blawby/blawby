@@ -530,14 +530,12 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
           ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale, 'compact') })
           : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'compact'), date: formatCalendarDate(due_on, locale, { month: 'short', day: 'numeric' }) }) }))
       }
-      return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
+      return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), ...(record.segments_json ? { version: record.version } : {}), accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: (native ? bookingEditorPath : calendarReservationPath)(slug, stay.booking_id) } : {}) }
     }
     // A stay that checks out on the first morning is in the window: without it the grid takes a stay it already had as cancelled.
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date >= shown.from
-    // `moved` says a stay has nights at more than one home, whether or not one of its parts is in these dates.
-    const moved = new Set(calendar.records.flatMap(record => record.segments_json ? [record.id] : []))
-    const stays = calendar.stays.filter(inWindow).map(stay => ({ ...labelled(stay), ...(moved.has(stay.booking_id) ? { moved: true as const } : {}) }))
+    const stays = calendar.stays.filter(inWindow).map(labelled)
     // A guest moved partway through a stay is drawn on each home they slept at; `bookings` keeps one row per stay for the released apps.
     const segments = calendar.segments.filter(inWindow).map(labelled)
     const inventory = { calendar: capabilities.read(rows.at(-1)!), from: shown.from, to: shown.to, homes, places: [],

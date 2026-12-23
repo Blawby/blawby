@@ -41,8 +41,6 @@ interface MapLocation {
 
 /** The map style every Blawby map draws with: the dashboard's pin and area maps and the public stay page's area map. */
 export const MAP_STYLE = 'https://tiles.openfreemap.org/styles/bright'
-/** Where that style reads the address of its tiles. */
-export const MAP_TILES = 'https://tiles.openfreemap.org/planet'
 
 export const calculateMapEmbedUrl = (loc: MapLocation, generalLocation = false) => {
   const coordinates = coordinatesFailure(loc)

@@ -16,23 +16,16 @@ const linkStylesheet = () => stylesheet ??= new Promise((resolve, reject) => {
   document.head.append(link)
 })
 
-async function readJson<T>(url: string): Promise<T> {
+/** Where the style's street tiles are: OpenFreeMap's standing address for its newest ones, with what its index says of them. */
+const streetTiles: VectorSourceSpecification = { type: 'vector', tiles: ['https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14,
+  attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>' }
+/** The map's style with its tiles named in it, so no request is made to find them. A map nobody moves draws names and roads without the icons, whose sheet is then not downloaded. */
+async function readStyle(url: string, icons: boolean): Promise<StyleSpecification> {
   const response = await fetch(url)
   if (!response.ok) throw new Error('The map\'s style did not load.')
-  return await response.json() as T
-}
-/**
- * The map's style with the address of its tiles, read beside the library so the first tile is asked for as soon as the library runs. A map nobody moves
- * draws names and roads without the icons, so their sheet is not downloaded before that tile.
- */
-async function readStyle(url: string, icons: boolean): Promise<StyleSpecification> {
-  const read = await readJson<StyleSpecification>(url)
-  const sources = Object.fromEntries(await Promise.all(Object.entries(read.sources).map(async ([name, source]) => {
-    if (source.type !== 'vector' || !source.url) return [name, source]
-    const { url: tiles, ...rest } = source
-    const { minzoom, maxzoom, attribution, bounds, tiles: templates } = await readJson<Partial<VectorSourceSpecification>>(tiles)
-    return [name, { ...rest, tiles: templates, ...(minzoom !== undefined && { minzoom }), ...(maxzoom !== undefined && { maxzoom }), ...(bounds && { bounds }), ...(attribution && { attribution }) }]
-  }))) as StyleSpecification['sources']
+  const read = await response.json() as StyleSpecification
+  if (!read.sources.openmaptiles) throw new Error('The map\'s style names no street tiles.')
+  const sources: StyleSpecification['sources'] = { ...read.sources, openmaptiles: streetTiles }
   if (icons) return { ...read, sources }
   const { sprite: _icons, ...plain } = read
   return { ...plain, sources, layers: read.layers.flatMap(layer => {

@@ -487,7 +487,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
     </View> : null}
     {footer}
-    {!doc.save_label && doc.footer_action ? <SheetFooter ink={ink} save={<Button testID={`catalog-${doc.footer_action.id}`} ink={ink} primary disabled={busy} label={doc.footer_action.label} onPress={() => press(doc.footer_action!)} />}>
+    {!doc.save_label && doc.footer_action ? <SheetFooter ink={ink} save={offered(doc.footer_action.action) ? <Button testID={`catalog-${doc.footer_action.id}`} ink={ink} primary disabled={busy || Boolean(doc.footer_action.disabled)} label={doc.footer_action.label} onPress={() => press(doc.footer_action!)} /> : null}>
       <View>{doc.footer_action.lines?.map(line => <Text key={line} style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{line}</Text>)}</View>
     </SheetFooter> : null}
     {doc.floating_action && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}

@@ -132,7 +132,7 @@ export function preparePaymentPerformance(
   imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL UNION SELECT b.product_id ${recorded}`, [...periodParams, ...recordedParams]),
   imagesFor('business_location', `SELECT p.location_id ${period} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`),
   {
-    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, SUM(op.amount_minor) AS paid, SUM(op.amount_minor > 0) AS count ${recorded} GROUP BY b.id, op.period_start`, params: recordedParams
+    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, op.amount_minor AS paid ${recorded} ORDER BY op.created_at, op.id`, params: recordedParams
   },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]
@@ -144,7 +144,7 @@ export function preparePaymentPerformance(
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
       & { tax_amount: number; booking_id: string | null; product_id: string | null } & Pick<PaidFor, 'booked_name'>>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
-    const recordedMonths = recordedResult!.results as Array<{ booking_id: string; product_id: string; title: string; booked_name: string | null; period_start: string | null; paid: number; count: number }>
+    const recordedMonths = recordedResult!.results as Array<{ booking_id: string; product_id: string; title: string; booked_name: string | null; period_start: string | null; paid: number }>
     const productIds = [...payments, ...recordedMonths].flatMap(({ product_id }) => product_id ? [product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
     const products = ownerPicturesFromRows(organizationId, 'product', productIds, productMedia!.results, false)
@@ -159,10 +159,12 @@ export function preparePaymentPerformance(
       if (order?.lines.length) {
         const net = payment.captured_amount - payment.refunded_amount
         const total = order.lines.reduce((sum, line) => sum + line.amount, 0)
-        let left = net
+        // Each line's share is what the running total rounds up to past the lines before it, so none is below zero and they sum to what was kept.
+        let through = 0, given = 0
         order.lines.forEach((line, index) => {
-          const share = index === order.lines.length - 1 ? left : total ? Math.round(net * line.amount / total) : 0
-          left -= share
+          through += line.amount
+          const share = (index === order.lines.length - 1 ? net : total ? Math.round(net * through / total) : 0) - given
+          given += share
           const entry = byTitle.get(line.title) ?? { title: line.title, image_url: null, paid: 0, count: 0 }
           entry.paid += share
           entry.count += 1
@@ -187,12 +189,18 @@ export function preparePaymentPerformance(
       const entry = byTitle.get(title) ?? { title, image_url: products.get(product_id)?.imageUrl ?? null, paid: 0, count: 0 }
       entry.paid += booking.reduce((sum, row) => sum + row.paid, 0)
       byTitle.set(title, entry)
-      // A recorded refund is its own row. One naming a month of rent gives back that month's receipts, which may be from before this month; one naming
-      // none is taken from what is left of the booking's, and cannot say which receipt it returns.
-      const left = booking.filter(row => row.paid > 0 || row.period_start === null)
-      const net = left.reduce((sum, row) => sum + row.paid, 0)
+      // A recorded refund is its own row and names no receipt. One naming a month of rent is taken from what this month received for it, one naming
+      // none from what is left of the booking's; more than that was received before this month, so this month's receipts stand.
+      const less = (received: number, rows: typeof booking) => rows.reduce((left, row) => row.paid < 0 && -row.paid <= left ? left + row.paid : left, received)
+      let receipts = 0, received = 0
+      for (const [period, rows] of Map.groupBy(booking, row => row.period_start)) {
+        const paid = rows.filter(row => row.paid > 0)
+        const left = less(paid.reduce((sum, row) => sum + row.paid, 0), period === null ? [] : rows)
+        if (left > 0) receipts += paid.length
+        received += left
+      }
+      const net = less(received, booking.filter(row => row.period_start === null))
       if (net <= 0) continue
-      const receipts = left.reduce((sum, row) => sum + (row.paid > 0 ? row.count : 0), 0)
       entry.count += receipts
       count += receipts
       counted += net

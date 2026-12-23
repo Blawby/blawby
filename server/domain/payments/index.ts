@@ -318,8 +318,8 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
  // A partial refund was approved at one amount; a full-remaining one takes whatever Stripe returned.
  if(matched&&matched.amount!==null&&matched.amount!==refund.amount)throw new Error('Native refund amount changed from authorized intent')
  const id=matched?.id??crypto.randomUUID(),now=new Date().toISOString()
- // A refund made in Stripe is of the day Stripe made it; one asked for here keeps the day it was asked.
- const made=matched?now:new Date(refund.created*1000).toISOString()
+ // A refund is of the day Stripe made it, wherever it was asked for.
+ const made=new Date(refund.created*1000).toISOString()
  // A stay's payment given back is owed again: its month, or the rest of the stay.
  const stay=payment.subject_type==='booking'&&payment.subject_id?await readStayMoney(db,payment.organization_id,payment.subject_id):null
  const owedAgain=stay?await (async()=>{
@@ -330,7 +330,7 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
   return [receiptsAre(payment.organization_id,stay.id,JSON.parse(stay.offline_payments_json)),...stayMoneyTaskQueries(payment.organization_id,{...stay,online_payments_json:JSON.stringify(online)},now)]
  })():[]
  const written=await executeBatch(db,[
-  {query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,stripe_refund_id,amount,reason,status,voluntary_refund,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stripe_refund_id=excluded.stripe_refund_id,amount=excluded.amount,status=excluded.status,voluntary_refund=MAX(payment_refunds.voluntary_refund,excluded.voluntary_refund),error=NULL,updated_at=excluded.updated_at`,params:[id,payment.id,`provider:${payment.stripe_account_id}:${payment.livemode}:${refund.id}`,refund.id,refund.amount,refund.reason??'provider',refund.status,Number(eligible),made,now]},
+  {query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,stripe_refund_id,amount,reason,status,voluntary_refund,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stripe_refund_id=excluded.stripe_refund_id,amount=excluded.amount,status=excluded.status,voluntary_refund=MAX(payment_refunds.voluntary_refund,excluded.voluntary_refund),error=NULL,created_at=excluded.created_at,updated_at=excluded.updated_at`,params:[id,payment.id,`provider:${payment.stripe_account_id}:${payment.livemode}:${refund.id}`,refund.id,refund.amount,refund.reason??'provider',refund.status,Number(eligible),made,now]},
   {query:"UPDATE payments SET refunded_amount=(SELECT COALESCE(SUM(amount),0) FROM payment_refunds WHERE payment_id=? AND status='succeeded'),updated_at=? WHERE id=?",params:[payment.id,now,payment.id]},
   // An order refunded in full is cancelled, as Shopify's is, and nothing is left to ship.
   // An order refunded in full before it ships is cancelled, as Shopify's is: its stock back, its task closed.

@@ -1370,7 +1370,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
       const form = new URLSearchParams(String(init?.body))
       const held = await db.prepare('SELECT captured_amount - refunded_amount AS held FROM payments WHERE stripe_payment_intent_id = ?').bind(form.get('payment_intent')).first<number>('held')
       assert(held !== null)
-      nativeRefund = { id: `re_site_stay_${refunds}`, object: 'refund', amount: Number(form.get('amount') ?? held), currency: 'usd', status: 'succeeded', payment_intent: form.get('payment_intent'), reason: form.get('reason'), metadata: { krabiclaw_refund_id: form.get('metadata[blawby_refund_id]') } }
+      nativeRefund = { id: `re_site_stay_${refunds}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: Number(form.get('amount') ?? held), currency: 'usd', status: 'succeeded', payment_intent: form.get('payment_intent'), reason: form.get('reason'), metadata: { krabiclaw_refund_id: form.get('metadata[blawby_refund_id]') } }
       return Response.json(nativeRefund)
     })
     const accountCancel = (cookie: string, version: number, headers = { cookie, origin: 'https://proof.example' } as Record<string, string>, bookingId = stay.id) => {
@@ -2459,9 +2459,16 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       assert.equal(record.rows.find(row => row.id === 'summary')?.avatars_more?.label, '+2')
       assert.equal(record.rows.find(row => row.id === 'party')?.label, '3 guests')
     }
+    // A stay's money is said once: with nothing paid, or all of it, the total and where it stands; once part is paid, what was paid and what is left as well.
+    const money = async () => (await screen(bookingScreenEndpoint(ORG, family.id, 'detail'))).rows.filter(row => ['total', 'paid', 'balance'].includes(row.id)).map(row => [row.id, row.value, ...row.lines ?? []])
+    assert.deepEqual(await money(), [['total', '$450.00', 'Unpaid']])
+    const part = await recordStayPayment(db, env, manager, family.id, { amount_minor: 20_000, method: 'cash', paid_on: NOW.slice(0, 10), idempotency_key: 'family-part' })
+    assert.deepEqual(await money(), [['total', '$450.00', 'Partly paid'], ['paid', '$200.00'], ['balance', '$250.00']])
+    await deleteStayPayment(db, env, manager, family.id, part.payment.id)
     // A payment names the home the guest was moved to, whatever it was made for.
     await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, capture_balance_json, price_snapshot_json, created_at, updated_at)
       VALUES ('family-paid', ?, 'acct_seller', 0, 'booking', ?, 'USD', 45000, 45000, '{"currency":"USD","amount":45000,"deducted_fee_amount":1335,"net":43665}', '{"title":"Cabin"}', ?, ?)`).bind(ORG, family.id, NOW, NOW).run()
+    assert.deepEqual(await money(), [['total', '$450.00', 'Paid']])
     const paidToday = { from: addLocalDays(NOW.slice(0, 10), -1), through: NOW.slice(0, 10) }
     await moveStay(db, env, manager, family.id, { version: family.version, product_id: lodge.id }, 'en')
     const detail = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'detail'))

@@ -1601,6 +1601,13 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await text.scrollIntoViewIfNeeded()
     await expect(text).toBeInViewport()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
+    // Performance opens its recent issues on their own address, which goes back to it.
+    await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
+    await page.getByRole('link', { name: 'View recent issues' }).click()
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/insights/recent-issues` && url.searchParams.get('days') === '365')
+    await page.reload()
+    await expect(page.getByTestId('insights-recent-issues')).toContainText('Sample Guest')
+    await page.screenshot({ path: testInfo.outputPath('menu-parity-recent-issues-375.png'), fullPage: true })
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
     await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
     const reviewList = `/dashboard/${tenant.slug}/website/reviews`

@@ -46,6 +46,13 @@ type DashboardBooking =
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 
+/** Where a booking's money stands, under its total. */
+export const PAYMENT_STATUS_KEYS = { unpaid: 'unpaid', partial: 'partly_paid', paid: 'paid', overpaid: 'paid' } as const
+
+/** What was paid and what is left follow the total only once a payment makes them say more than its status does. */
+export const paidInPart = (money: { total_minor: number; paid_minor: number; refunded_minor?: number }) =>
+  (money.paid_minor !== 0 || Boolean(money.refunded_minor)) && money.paid_minor !== money.total_minor
+
 /** Give a comparison's visible columns a single spoken label. */
 export function bookingColumns(row: Omit<CatalogRow, 'label'> & { columns: NonNullable<CatalogRow['columns']> }): CatalogRow {
   return { ...row, label: row.columns.map(column => `${column.label}: ${column.value.replaceAll('\n', ', ')}`).join(' · ') }
@@ -371,12 +378,14 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     // The amount leads to where it is changed, with the dates and guests it is priced on.
     const priceLink = !channelManaged && actions.includes('edit') ? link('dates') : {}
     if (withPayments.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(withPayments.monthly_rate_minor), ...priceLink })
-    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { lines: [withPayments.payment_status === 'unpaid' ? t('unpaid') : withPayments.payment_status === 'partial' ? t('partly_paid') : t('paid')] }) })
+    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { lines: [t(PAYMENT_STATUS_KEYS[withPayments.payment_status])] }) })
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(withPayments.channel_booking_url ? { external_url: withPayments.channel_booking_url } : {}) })
     else {
-      add({ id: 'paid', group: 'payments', label: t('paid'), value: money(withPayments.paid_minor) })
+      // Rent with no last month has no total to say it.
+      const split = ongoing || paidInPart(withPayments)
+      if (split) add({ id: 'paid', group: 'payments', label: t('paid'), value: money(withPayments.paid_minor) })
       if (withPayments.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(withPayments.refunded_minor) })
-      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(withPayments.balance_minor) })
+      if (split) add({ id: 'balance', group: 'payments', label: t('balance'), value: money(withPayments.balance_minor) })
       for (const period of withPayments.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
         lines: [`${t('due_value_1', { value_1: day(period.due_on) })} · ${t(period.status)}`], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor) })
       for (const payment of withPayments.payments) add({ id: payment.id, group: 'payments', label: `${money(payment.amount_minor)} · ${labels[payment.method as StayPaymentMethod]}`,
@@ -398,9 +407,11 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (timed?.balance && isCurrencyCode(timed.balance.currency)) {
     const balance = timed.balance
     const labels = stayPaymentMethodLabels(locale)
-    add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor) })
-    add({ id: 'paid', group: 'payments', label: t('paid'), value: money(balance.paid_minor) })
-    add({ id: 'balance', group: 'payments', label: t('balance'), value: money(balance.owed_minor) })
+    add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor), lines: [t(PAYMENT_STATUS_KEYS[balance.owed_minor <= 0 ? 'paid' : balance.paid_minor > 0 ? 'partial' : 'unpaid'])] })
+    if (paidInPart(balance)) {
+      add({ id: 'paid', group: 'payments', label: t('paid'), value: money(balance.paid_minor) })
+      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(balance.owed_minor) })
+    }
     for (const receipt of balance.payments) add({ id: receipt.id, group: 'payments', label: `${money(receipt.amount_minor)} · ${labels[receipt.method as StayPaymentMethod]}`,
       summary: `${formatCalendarDate(receipt.paid_on, locale)}${receipt.reference ? ` · ${receipt.reference}` : ''}`,
       action: { kind: 'request', label: t('delete_payment_of_value_1', { value_1: money(receipt.amount_minor) }), requests: [{ path: `${path}/payments/${encodeURIComponent(receipt.id)}?org=${org}`, method: 'DELETE' }],

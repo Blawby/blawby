@@ -67,7 +67,7 @@ test('transactions are the money of the business\'s own days, as its months coun
       assert.equal(response.status, 200, `${path}: ${await response.clone().text()}`)
       return response
     }
-    type Document = { rows: Array<{ id: string; label: string; group?: string; value?: string; value_detail?: string; summary?: string; lines?: string[]; to?: string }>; cards?: Array<{ id: string; details?: Array<{ link?: { label: string; to: string } }> }> }
+    type Document = { rows: Array<{ id: string; label: string; group?: string; value?: string; value_detail?: string; summary?: string; lines?: string[]; to?: string }>; cards?: Array<{ id: string; details?: Array<{ link?: { label: string; to: string } }> }>; footer_action?: { id: string; lines?: string[] } }
     const screen = async (query: string) => await (await get(`/api/dashboard/catalog?org=org-a&document=true&view=earnings&${query}`)).json() as Document
     const thb = (value: string | undefined) => value?.replace(/\s/g, ' ')
 
@@ -76,11 +76,14 @@ test('transactions are the money of the business\'s own days, as its months coun
     assert.deepEqual(march.cards?.find(card => card.id === 'selected-month')?.details?.[0]?.link, { label: 'View transactions', to: '/dashboard/org-a/earnings/transactions?from=2026-03-01&through=2026-03-31' })
     const performance = await (await get('/api/dashboard/payments?org=org-a&view=performance&year=2026&month=2026-03')).json() as { months: Array<{ month: string; total: number }> }
     assert.equal(performance.months.find(month => month.month === '2026-03')?.total, 151000)
-    const ledger = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-03-01&through=2026-03-31')).json() as { payments: Array<{ id: string; day: string }> }
+    const ledger = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-03-01&through=2026-03-31')).json() as { payments: Array<{ id: string; day: string; title: string; starts_at: string | null; ends_at: string | null }> }
     assert.equal(ledger.payments.find(row => row.id === 'pay-march')?.day, '2026-03-01')
+    // The recorded cash names the stay it paid for by the stay's own days.
+    const cash = ledger.payments.find(row => row.id === 'cash-march')
+    assert.deepEqual([cash?.title, cash?.starts_at, cash?.ends_at], ['Garden house', '2026-03-10', '2026-03-12'])
 
     // The link's screen lists the payment made at 00:30 on 1 March, not the one at 23:30 the night before, and the recorded cash; its total is
-    // the Performance month's and the sum of its lines. both stand at the list's foot.
+    // the Performance month's and the sum of its lines; both stand at the list's foot.
     const transactions = async (from: string, through: string) => {
       const page = await screen(`leaf=transactions&from=${from}&through=${through}`)
       return { rows: page.rows.filter(row => row.group === 'transactions').map(row => [row.id, `${row.label} ${row.summary}`, thb(row.value)]), total: page.footer_action?.lines?.map(thb), exported: page.footer_action?.id }
@@ -96,6 +99,8 @@ test('transactions are the money of the business\'s own days, as its months coun
     assert.deepEqual((await transactions('2026-06-01', '2026-06-30')).rows, [])
     const may = await (await get('/api/dashboard/payments?org=org-a&view=performance&year=2026&month=2026-05')).json() as { months: Array<{ month: string; total: number }> }
     assert.deepEqual([may.months.find(month => month.month === '2026-05')?.total, may.months.find(month => month.month === '2026-06')?.total], [8000, 0])
+    const mayLedger = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-05-31&through=2026-05-31')).json() as { payments: Array<{ id: string; day: string }> }
+    assert.deepEqual(mayLedger.payments.map(row => [row.id, row.day]), [['far', '2026-05-31']])
 
     const farCsv = await (await get('/api/dashboard/payments?org=org-a&view=transactions_export&from=2026-05-02&through=2026-05-31')).text()
     assert.deepEqual(farCsv.split('\n').slice(1).map(line => line.split(',').slice(0, 2).join(',')), ['"2026-05-31","Paid"'])

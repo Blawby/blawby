@@ -285,17 +285,20 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []
   const button = (row: CatalogRow, menu = false) => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} press={row_ => { setAdding(false); press(row_) }}
     active={Boolean(row.to && opened(row))} menu={menu} />
+  const top = (group: (typeof groups)[number]) => <>
+    {heading(group)}
+    {group.summary ? <Text style={{ color: ink.secondary, fontSize: 14, paddingBottom: 4 }}>{group.summary}</Text> : null}
+  </>
   return <>{groups.map(group => {
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     if (!rows.length && group.empty_label) return <View key={group.id}>
-      {heading(group)}
+      {top(group)}
       {group.empty_illustration ? <EmptyPanel title={group.empty_label} illustration={group.empty_illustration} ink={ink} />
         : <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text>}</View>
     const tiles = doc.row_style === 'grid' ? rows.filter(row => row.image) : []
     const list = rows.filter(row => !tiles.includes(row))
     return rows.length ? <View key={group.id ?? 'screen'} ref={group.id && anchor ? view => anchor(group.id!, view) : undefined}>
-      {heading(group)}
-      {group.summary ? <Text style={{ color: ink.secondary, fontSize: 14, paddingBottom: 4 }}>{group.summary}</Text> : null}
+      {top(group)}
       {tiles.length ? <TileGrid rows={tiles} ink={ink} press={row => { setAdding(false); press(row) }} /> : null}
       {list.map((row, index) => {
         if (editing || !row.pill_action) return button(row)

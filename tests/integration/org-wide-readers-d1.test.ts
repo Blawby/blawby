@@ -152,7 +152,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     await run("INSERT INTO member (id, organizationId, userId, role) VALUES ('member-cleaner', 'org-a', 'cleaner', 'cleaner')")
     const earnings = await read(catalog('view=earnings&leaf=index'), owner)
     assert.equal(earnings.status, 200)
-    const page = earnings.body as { groups: Array<{ id: string; label: string }>; rows: Array<{ id: string; group?: string; value?: string; to?: string }> }
+    const page = earnings.body as { groups: Array<{ id: string; label: string }>; rows: Array<{ id: string; group?: string; summary?: string; value?: string; to?: string }> }
     assert.deepEqual(page.groups.find(group => group.id === 'to-collect'), { id: 'to-collect', label: 'Payments to collect' })
     assert.deepEqual(page.rows.filter(row => row.group === 'to-collect').map(row => [row.id, row.summary, row.value, row.to]), [['to-collect-owed-stay', `Balance · since ${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(began))}`, '$450.00', '/dashboard/org-a/bookings/owed-stay']])
     assert.equal((await read(catalog('view=earnings&leaf=index'), await bearer('cleaner@proof.example'))).status, 403)

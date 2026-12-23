@@ -4671,8 +4671,8 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
     const outbox = async () => {
       const response = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
       expect(response.status(), await response.text()).toBe(200)
-      const { messages } = await response.json() as { messages: Array<{ booking_id: string; title: string; status: string }> }
-      return messages.filter(item => item.booking_id === bookingId).map(({ title, status }) => ({ title, status }))
+      const { messages } = await response.json() as { messages: Array<{ booking_id: string; template_title: string; status: string }> }
+      return messages.filter(item => item.booking_id === bookingId).map(({ template_title, status }) => ({ template_title, status }))
     }
     const card = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: 'Add Delivery’s email' })
     await expect(async () => {
@@ -4687,7 +4687,7 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
     await expect(page).toHaveURL(new RegExp(`/bookings/${bookingId}/guest`))
     await page.getByLabel(/^Email/).fill('delivery@playwright.example')
     await page.getByTestId('catalog-save').click()
-    await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ title: 'Check-in instructions', status: 'sent' }])
+    await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ template_title: 'Check-in instructions', status: 'sent' }])
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
     await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)
     await page.goto(`/dashboard/${tenant.slug}`)

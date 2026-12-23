@@ -90,13 +90,13 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
           display_urls: Object.fromEntries((draft?.photos ?? []).map(photo => [photo.asset_id, photo.public_url])) })
         break
       case 'title':
-        own.push(text('name', step.name_label, { max_length: step.max_length, text_editor: {} }))
+        own.push(text('name', step.name_label, { max_length: step.max_length, text_editor: { counted: true } }))
         break
       case 'highlights':
         own.push(...step.choices.map(choice => toggle(choice.value, choice.label, { inline_toggle: true, selection_group: { id: step.id, max: step.max_selections, icon: choice.icon! } })))
         break
       case 'description':
-        own.push({ key: key('description'), label: step.name_label, kind: 'textarea', value: String(answers.description ?? ''), optional: true, trim: true, max_length: STAY_SETUP_DESCRIPTION_LIMIT, text_editor: {} })
+        own.push({ key: key('description'), label: step.name_label, kind: 'textarea', value: String(answers.description ?? ''), optional: true, trim: true, max_length: STAY_SETUP_DESCRIPTION_LIMIT, text_editor: { counted: true } })
         break
       case 'booking': {
         own.push(...step.counts.map(count => number(count.key, count.label, count.min, count.max, { figure: { step: count.step } })))

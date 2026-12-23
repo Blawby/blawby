@@ -50,7 +50,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
     {/* Labelled columns name themselves, so the card's own label is not drawn above them. */}
     {row.columns?.length ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
-      <Text style={{ flexShrink: 1, color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{row.label}</Text>
+      <Text style={{ flexShrink: 1, color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{row.label}</Text>
     </View>}
     {/* A home with no photos yet asks for its first, in Vue's muted panel, where the fan would be. */}
     {row.photos && !row.photos.length && row.placeholder ? <View style={{ marginTop: 24, alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 32, borderRadius: 12, backgroundColor: ink.muted }}>
@@ -59,12 +59,13 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
     </View>
     : row.photos ? <>{row.photo_summary ? <Text style={{ ...body, marginTop: 4 }}>{row.photo_summary}</Text> : null}<Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} /></>
       : row.columns?.length ? <View style={{ flexDirection: 'row' }}>
-        {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
+        {/* The second of two is set against the card's end, as Airbnb's Checkout beside its Check-in. */}
+        {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index > 0 && { paddingLeft: 16 }), ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16 } : row.columns!.length === 2 && { alignItems: 'flex-end' }) }}>
           <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{column.label}</Text>
-          <Text style={{ ...body, marginTop: 4 }}>{column.value}</Text>
+          <Text style={{ ...body, marginTop: 4, textAlign: row.columns!.length === 2 && index === 1 ? 'right' : 'left' }}>{column.value}</Text>
         </View>)}
       </View>
-      : row.features?.length ? <View style={{ marginTop: previews ? 16 : 4, gap: previews ? 12 : 0 }}>
+      : row.features?.length ? <View style={{ marginTop: previews ? 16 : 12, gap: previews ? 12 : 0 }}>
         {row.features.map((feature, index) => { if (previews) {
           return <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
             <View style={{ width: 48, height: 48, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
@@ -77,15 +78,15 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
             </View>
           </View>
         }
-          return <View key={feature.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 32 }}>
+          return <View key={feature.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 36 }}>
             {feature.icon ? <View style={{ width: 24, height: 24 }}><Picture name={feature.icon} size={24} color={ink.text} /></View> : null}
-            <Text numberOfLines={1} style={{ flex: 1, color: ink.text, fontSize: 14, lineHeight: 20 }}>{feature.label}</Text>
+            <Text numberOfLines={1} style={{ flex: 1, color: ink.text, fontSize: 16, lineHeight: 24 }}>{feature.label}</Text>
           </View> })}
         {row.more_label ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, paddingTop: 12 }}>{row.more_label}</Text> : null}
       </View>
-      : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={row.summary_lines ?? 1} style={body}>{line}</Text>)}</View>
+      : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={row.summary_lines} style={body}>{line}</Text>)}</View>
         // A summary keeps its line breaks and shows four lines, as Vue's editor card; a title-sized one keeps two.
-        : shown ? <Text numberOfLines={row.summary_lines ?? (row.summary_style === 'title' ? 2 : 4)} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, lineHeight: 27.5, marginTop: 4, fontWeight: '500' as const }
+        : shown ? <Text numberOfLines={row.summary_lines ?? (row.summary_style === 'title' ? 2 : 4)} style={row.summary_style === 'title' ? { color: ink.secondary, fontSize: 22, lineHeight: 26, marginTop: 6, fontWeight: '500' as const }
           : { ...body, marginTop: 4 }}>{shown}</Text> : null}
     {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 12 }}>
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />

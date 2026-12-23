@@ -212,37 +212,74 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     expect(new URL(oldLink.headers().location!, baseURL).pathname).toBe(`/stays/${slug}`)
     await page.screenshot({ path: testInfo.outputPath('listing-editor-custom-link-reloaded-375.png') })
 
+    // Opened from the listing, so the app reads and parses the sheet's document itself.
+    await open(page, listing)
+    await page.getByTestId('catalog-property-type').click()
+    // Airbnb's three selects: the kind of place, the types that kind offers, and what guests book.
+    const place = page.getByRole('combobox', { name: 'Which is most like your place?', exact: true })
+    const type = page.getByRole('combobox', { name: 'Property type', exact: true })
+    const choose = async (select: Locator, name: string) => {
+      await select.click()
+      await page.getByRole('option', { name, exact: true }).click()
+    }
+    const saveType = async () => {
+      const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+      await page.getByTestId('catalog-save').click()
+      expect((await saved).status()).toBe(200)
+      const read = await page.request.get(endpoint)
+      expect(read.status()).toBe(200)
+      return (await read.json()).product.stay
+    }
+    await choose(place, 'House')
+    await type.click()
+    await expect(page.getByRole('option', { name: 'Townhouse', exact: true })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'Loft', exact: true })).toHaveCount(0)
+    await page.getByRole('option', { name: 'Home', exact: true }).click()
+    expect(await saveType()).toMatchObject({ property_type_group: 'houses', property_type: 'house' })
     await open(page, `${listing}/property-type`)
-    // One picker in Airbnb's order: each kind of place, then the types within it.
-    const propertyTypes = page.getByRole('radiogroup', { name: 'Which is most like your place?', exact: true })
-    await expect(page.getByRole('radiogroup', { name: 'Property type', exact: true })).toHaveCount(0)
-    await expect(propertyTypes.getByRole('group', { name: 'House', exact: true }).getByRole('radio', { name: 'Townhouse, House', exact: true })).toBeVisible()
-    await expect(propertyTypes.getByRole('group', { name: 'Apartment', exact: true }).getByRole('radio', { name: 'Loft, Apartment', exact: true })).toBeVisible()
-    await propertyTypes.getByRole('radio', { name: 'Home, House', exact: true }).click()
-    const houseSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
-    await page.getByTestId('catalog-save').click()
-    expect((await houseSaved).status()).toBe(200)
-    const houseRead = await page.request.get(endpoint)
-    expect(houseRead.status()).toBe(200)
-    expect((await houseRead.json()).product.stay).toMatchObject({ property_type_group: 'houses', property_type: 'house' })
-    await open(page, `${listing}/property-type`)
-    await expect(propertyTypes.getByRole('radio', { name: 'Home, House', exact: true })).toBeChecked()
-    await propertyTypes.getByRole('radio', { name: 'Home, House', exact: true }).scrollIntoViewIfNeeded()
+    await expect(place).toContainText('House')
+    await expect(type).toContainText('Home')
     await page.screenshot({ path: testInfo.outputPath('calendar-walk40-house-types-375.png') })
-    await propertyTypes.getByRole('radio', { name: 'Loft, Apartment', exact: true }).click()
-    await expect(propertyTypes.getByRole('radio', { name: 'Home, House', exact: true })).not.toBeChecked()
-    const propertySaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
-    await page.getByTestId('catalog-save').click()
-    expect((await propertySaved).status()).toBe(200)
+    // The building's facts are saved only as the server takes them, and each says what is wrong under its field.
+    const save = page.getByTestId('catalog-save')
+    const floors = page.getByRole('spinbutton', { name: 'How many floors in the building?', exact: true })
+    const floor = page.getByRole('spinbutton', { name: 'Which floor is the listing on?', exact: true })
+    const year = page.getByRole('textbox', { name: 'Year built', exact: true })
+    const size = page.getByRole('textbox', { name: 'Property size', exact: true })
+    const unit = page.getByRole('combobox', { name: 'Unit', exact: true })
+    const unsaved = async (words: string) => {
+      await expect(page.getByText(words, { exact: true })).toBeVisible()
+      await expect(save).toBeDisabled()
+    }
+    await floors.fill('2')
+    await floor.fill('3')
+    await unsaved("The listing can't be on a higher floor than the building has.")
+    await floor.fill('1')
+    await year.fill('1990.5')
+    await unsaved('Enter a whole year, such as 1990.')
+    await year.fill('1990')
+    await size.fill('0')
+    await unsaved('Enter a size above 0.')
+    await size.fill('120')
+    await unsaved('Choose a unit for this size.')
+    await choose(unit, 'Square meters')
+    await size.fill('')
+    await unsaved('Enter a size, or set the unit to Not set.')
+    await size.fill('120')
+    const building = { total_floors: 2, listing_floor: 1, year_built: 1990, property_size: 120, property_size_unit: 'square_meters' }
+    expect(await saveType()).toMatchObject({ property_type_group: 'houses', property_type: 'house', ...building })
+    await open(page, `${listing}/property-type`)
+    // Another kind of place asks for its type again, and is not saved without one.
+    await choose(place, 'Apartment')
+    await expect(type).not.toContainText('Home')
+    await expect(page.getByTestId('catalog-save')).toBeDisabled()
+    await choose(type, 'Loft')
+    // Another kind keeps what was said of the building.
+    expect(await saveType()).toMatchObject({ property_type_group: 'apartments', property_type: 'loft', ...building })
     await open(page, `${listing}/property-type`)
     await page.reload()
-    await expect(propertyTypes.getByRole('radio', { name: 'Loft, Apartment', exact: true })).toBeChecked()
-    const propertyRead = await page.request.get(endpoint)
-    expect(propertyRead.status()).toBe(200)
-    expect((await propertyRead.json()).product.stay).toMatchObject({ property_type_group: 'apartments', property_type: 'loft' })
-    await page.getByText('Which is most like your place?', { exact: true }).scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath('listing-editor-row-05-property-type-groups-375.png') })
-    await propertyTypes.getByRole('radio', { name: 'Loft, Apartment', exact: true }).scrollIntoViewIfNeeded()
+    await expect(place).toContainText('Apartment')
+    await expect(type).toContainText('Loft')
     await page.screenshot({ path: testInfo.outputPath('listing-editor-property-type-reloaded-375.png') })
 
     const nextMode = original.stay!.confirmation_mode === 'instant' ? 'review' : 'instant'
@@ -310,7 +347,8 @@ test('listing choices, custom link, booking mode and amenities save and reload o
         expect(restoredOther.status()).toBe(200)
       }
       if (original) {
-        const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, confirmation_mode: original.stay!.confirmation_mode, amenities: original.stay!.amenities, amenity_answers: original.stay!.amenity_answers } } })
+        const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, total_floors: original.stay!.total_floors, listing_floor: original.stay!.listing_floor,
+          year_built: original.stay!.year_built, property_size: original.stay!.property_size, property_size_unit: original.stay!.property_size_unit, confirmation_mode: original.stay!.confirmation_mode, amenities: original.stay!.amenities, amenity_answers: original.stay!.amenity_answers } } })
         expect(restored.status()).toBe(200)
         const restoredRead = await page.request.get(endpoint)
         expect(restoredRead.status()).toBe(200)
@@ -846,7 +884,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await edit.click()
   await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
   await expect(selected.getByText('Cabin 01', { exact: false }).first()).toBeVisible()
-  await expect(price).toBeVisible()
+  // While the nights are read the sheet names the home and the date; Close is its only control, so the read takes none away.
+  await expect(selected.locator('[data-testid^="dashboard-menu-"], [role="link"]:not([data-testid="dashboard-navbar-close"]), [role="switch"]')).toHaveCount(0)
   expect(responseReleased).toBe(false)
   const selectedRead = await requested
   expect(selectedRead.status()).toBe(200)

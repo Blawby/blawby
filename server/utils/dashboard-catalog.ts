@@ -1,3 +1,4 @@
+import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
 import { matchesSearch } from '~/shared/search'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
@@ -208,9 +209,13 @@ export function finishCatalogDocument<T extends CatalogScreenDocument | Agreemen
   for (const field of document.fields) {
     if (field.figure?.money) field.invalid_label ??= invalid.money
     else if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
+    if (field.text_editor && field.max_length) {
+      field.invalid_label ??= platformText(locale, 'cms.text_is_too_long')
+      field.text_editor.counter = platformText(locale, 'cms.value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' })
+      field.text_editor.over_limit = platformText(locale, 'cms.value_1_over_the_limit_of_value_2', { value_1: '{over}', value_2: '{limit}' })
+    }
     if (field.max_length || field.max_items || field.accepted_value !== undefined) field.invalid_label ??= platformText(locale, 'cms.check_this_field_value')
     if (field.suffix) field.accessible_label ??= platformText(locale, 'cms.label_with_unit_value_1_value_2', { value_1: field.label, value_2: field.suffix })
-    if (field.text_editor && field.max_length) field.text_editor.counter = platformText(locale, 'cms.value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' })
   }
   // A field that could stop Save without saying why is a screen built wrong: the request fails naming it, rather than sending a Save left off in silence.
   const unexplained = document.fields.find(field => !field.disabled && (!field.optional && !document.required_label || isCheckedKind(field.kind) && !field.invalid_label))
@@ -480,12 +485,13 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     if ((kind !== 'stay' || !listing_context?.manage) && (kind !== 'all' || offered.length)) document.toolbar!.push(add)
   }
   if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
-  // A draft that cannot be published yet names its first missing step, as Airbnb's listings say Action required: the nightly price, then a host profile guests can see.
+  // A draft that cannot be published yet names its first missing step, as Airbnb's listings say Action required: the nightly price, the photos, then a host profile guests can see.
   const requirement = (home: NonNullable<typeof listing_context>['homes'][number]) => {
     // A home still arriving from Airbnb has its price and host on the way; nothing is asked of the host until the import ends.
     if (stayHomeStatus(home) !== 'draft' || home.channel?.status === 'importing') return null
     const listing = `${base}/${encodeURIComponent(home.product_id)}`
     if (home.base_price_minor === null) return { label: t('add_a_nightly_price'), icon: 'i-lucide-tag', to: `${listing}/price/nightly` }
+    if (('photo_count' in home ? home.photo_count : home.photos.length) < STAY_SETUP_MIN_PHOTOS) return { label: t('add_count_photos', { count: STAY_SETUP_MIN_PHOTOS }), icon: 'i-lucide-image', to: `${listing}/photo` }
     if (!home.host_profile_published) return { label: t('publish_your_host_profile'), icon: 'i-lucide-user-round',
       to: home.assigned_member_id ? `${dashboard}/team/${encodeURIComponent(home.assigned_member_id)}/profile` : `${listing}/team` }
     return null

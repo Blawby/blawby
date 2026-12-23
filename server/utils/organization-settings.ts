@@ -90,7 +90,7 @@ function buildSlug(value: string): string {
 const INTEGRATION_LOCATIONS_JSON = `(SELECT json_group_array(json_object('id', id, 'slug', slug, 'title', title, 'address', address,
                      'phone', phone, 'website_url', website_url, 'image', image,
                      'google_place_id', google_place_id, 'rating', rating, 'review_count', review_count,
-                     'last_synced_at', last_synced_at))
+                     'last_synced_at', last_synced_at, 'timezone', timezone))
               FROM (SELECT bl.*, COALESCE(hma.thumbnail_url, hma.public_url) AS image FROM business_locations bl
                       LEFT JOIN media_placements hmp ON hmp.organization_id = bl.organization_id AND hmp.owner_type = 'business_location' AND hmp.owner_id = bl.id
                         AND hmp.slot = 'hero' AND hmp.sort_order = 0 AND hmp.status = 'active'
@@ -301,6 +301,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
 }
 
 interface IntegrationLocation {
+  timezone: string
   id: string
   slug: string
   title: string

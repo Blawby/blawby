@@ -17,7 +17,7 @@ import { offer, offerDestination, offerRow } from '~/shared/offers'
 import { hoursSummary } from '~/shared/availability-settings'
 import { platformText } from '~/shared/platform-locales'
 import { parseOpeningHours } from '~/shared/reservation-hours'
-import { addLocalDays, formatCalendarDate, isValidCalendarDate } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate } from '~/utils/timezone'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { prepareOrganizationPlan } from './billing-access'
 import { getPlanEntitlements } from './billing-entitlements'
@@ -142,7 +142,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
             labels: { permission: definition.asks, retry: text('retry'), connect: text('connect_google_calendar'), disconnect: text('disconnect_google_calendar'),
               disconnect_confirmation: text('disconnect_google_calendar_from_this_workspace'), cancel: text('cancel'), failure: text('google_calendar_could_not_be_updated'),
               ...(!unlocked && !canManageBilling ? { locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }) } : {}),
-              ...(account.calendar ? { connected: platformText(locale, 'cms.connected_on_value_1', { value_1: formatCalendarDate(account.calendar.created_at.slice(0, 10), locale) }) } : {}),
+              ...(account.calendar ? { connected: platformText(locale, 'cms.connected_on_value_1', { value_1: formatTimestamp(account.calendar.created_at, locale, organization.timezone, { dateStyle: 'medium' }) }) } : {}),
               checking: text('check_for_conflicts'), bookings: text('add_bookings_to'), disconnecting: text('disconnecting'),
               coverage: account.coverage ? platformText(locale, 'cms.value_1_of_value_2_team_members_checking_their_calendar', { value_1: account.coverage.checking, value_2: account.coverage.members }) : text('team_members_checking_their_calendar'),
               conflict_detail: text('times_someone_is_busy_in_google_calendar_can_t_be_booked_with'),

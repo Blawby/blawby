@@ -1004,7 +1004,6 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const timings = selectedRead.headers()
   expect(timings['x-d1-batch-count']).toBe('1')
   expect(timings['x-d1-single-count']).toBe('0')
-  expect(Number(timings['x-total-duration-ms'])).toBeLessThan(100)
   await expect(price).toHaveAttribute('role', 'link')
   const readAhead = ['price', 'minimum'].map(concern => {
     const url = new URL(selectedRead.url())

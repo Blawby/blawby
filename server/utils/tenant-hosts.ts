@@ -10,8 +10,10 @@ export interface TenantHostEnv {
 export const BLAWBY_FREE_SITE_HOST = 'blawby.com'
 export const STAGING_PLATFORM_HOST = 'staging.blawby.com'
 
-const ENVIRONMENT_PLATFORM_HOST_PATTERN = /^(staging)\.(.+)$/
-const ENVIRONMENT_TENANT_ALIAS_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-staging\.blawby\.com$/
+// The first label of a deployed non-production platform host, and the suffix of its tenants' aliases: staging and staging2.
+const ENVIRONMENT = 'staging2?'
+const ENVIRONMENT_PLATFORM_HOST_PATTERN = new RegExp(`^(${ENVIRONMENT})\\.(.+)$`)
+const ENVIRONMENT_TENANT_ALIAS_HOST_PATTERN = new RegExp(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-${ENVIRONMENT}\\.blawby\\.com$`)
 const TENANT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
 
 // Strip protocol, path, and port so config values (which may be
@@ -46,7 +48,7 @@ export function isPlatformHost(host: string, env: TenantHostEnv): boolean {
 
 export function isStagingPlatformHost(host: string): boolean {
   const hostname = hostnameOf(host).toLowerCase().replace(/\.$/, '')
-  return hostname === STAGING_PLATFORM_HOST
+  return hostname.match(ENVIRONMENT_PLATFORM_HOST_PATTERN)?.[2] === BLAWBY_FREE_SITE_HOST
 }
 
 export function isEnvironmentTenantAliasHost(host: string): boolean {

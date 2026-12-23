@@ -1884,6 +1884,12 @@ test('a request that is refused changes nothing the guest has, and one the datab
   assert.deepEqual([await rows(), await messages()], [before, said])
   await pay('in_5')
   assert.deepEqual(await months(), [100000, 50000, 0, 0, 0])
+
+  // A request that replaced one the guest had, and did not reach them, does not read as requested on the first one's day.
+  await ask('reached', 100000)
+  assert.deepEqual(await owed(), [{ owed: 150000, requested: 100000 }])
+  await assert.rejects(requestStayMoney(db, { ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'Blawby <proof@example.com>', RESEND_API_KEY: '' } as CloudflareEnv, access, bookingId, { idempotency_key: 'not-reached', amount_minor: 120000 }), /could not be sent to the guest/)
+  assert.deepEqual(await owed(), [{ owed: 150000, requested: null }])
  } finally { await runtime.dispose() }
 })
 

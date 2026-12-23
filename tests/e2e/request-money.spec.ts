@@ -22,9 +22,9 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       await captureWholePage(page, `${directory}/request-money-${name}${suffix}.png`)
     }
   }
-  await mkdir(directory, { recursive: true })
   let bookingId: string | undefined
   try {
+    await mkdir(directory, { recursive: true })
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.setViewportSize({ width: 375, height: 812 })
     await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
@@ -95,6 +95,8 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       await guest.goto(link!)
       await expect(guest.getByText(/15,000/).first()).toBeVisible({ timeout: 30_000 })
       await expect(guest.getByRole('button', { name: /^Pay\b/ }).last()).toBeVisible({ timeout: 30_000 })
+      // The ways to pay load after the page, in a frame of Stripe's own.
+      await expect.poll(async () => (await Promise.all(guest.frames().map(frame => frame.getByText('Card', { exact: true }).filter({ visible: true }).count()))).some(Boolean), { timeout: 30_000 }).toBe(true)
       await guest.screenshot({ path: `${directory}/request-money-stripe-page${suffix}.png` })
       await guest.close()
     }

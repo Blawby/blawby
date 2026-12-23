@@ -388,9 +388,13 @@ export function depositTaskQuery(organizationId: string, booking: { sql: string;
 /** How the message that requests money is keyed in its conversation. */
 export const MONEY_REQUEST_MESSAGE = 'money-request:'
 
-/** When the guest was last sent a request for money: that message itself, unless its delivery failed. */
-const moneyRequestSentSql = (conversation: string) => `(SELECT MAX(m.created_at) FROM messages m
-    WHERE m.dedupe_key >= 'guest-thread-operation:' || ${conversation} || ':money-request:' AND m.dedupe_key < 'guest-thread-operation:' || ${conversation} || ':money-request;'
+/** The payment opened for money requested of booking `b`, not paid yet. */
+const openMoneyRequestSql = (column: string) => `(SELECT ${column} FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id AND captured_amount = 0
+          AND json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL)`
+
+/** When the guest of booking `b` was sent the money requested of them, in conversation `r`: that request's own message, unless its delivery failed. */
+const moneyRequestSentSql = `(SELECT m.created_at FROM messages m
+    WHERE m.dedupe_key = 'guest-thread-operation:' || r.id || ':${MONEY_REQUEST_MESSAGE}' || COALESCE(${openMoneyRequestSql("json_extract(price_snapshot_json, '$.request.key')")}, json_extract(b.rent_settings_json, '$.autopay.requested_key'))
       AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status NOT IN ('accepted', 'sent', 'delivered', 'read')))`
 
 /** One unpaid-candidate booking as `unpaidQuery` reads it. */
@@ -412,9 +416,8 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         COALESCE(sc.internal_name, p.name) AS product_name, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
-        json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, b.rent_settings_json, ${moneyRequestSentSql('r.id')} AS money_request_sent_at,
-        (SELECT amount FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id AND captured_amount = 0
-          AND json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL) AS money_request_open_minor, ${stayMoneyColumns('b')}
+        json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, b.rent_settings_json, ${moneyRequestSentSql} AS money_request_sent_at,
+        ${openMoneyRequestSql('amount')} AS money_request_open_minor, ${stayMoneyColumns('b')}
       FROM bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id

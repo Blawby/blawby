@@ -594,20 +594,20 @@ for (const collection of ['blog', 'docs'] as const) {
       const settings = page.getByRole('button', { name: 'Article settings', exact: true })
       await settings.click()
       for (const name of ['Category · Not set', 'Excerpt', 'SEO keywords', 'Visibility · Draft']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible()
-      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-menu-375.png')
+      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-menu-375.png', true)
       await page.getByRole('menuitem', { name: 'Excerpt', exact: true }).click()
       await expect(page).toHaveURL(`${root}/${id}/excerpt`)
       // An article with no excerpt of its own is introduced by how it opens.
       const excerpt = page.getByRole('textbox', { name: 'Excerpt', exact: true })
       await expect(excerpt).toHaveAttribute('placeholder', 'Article keyword editing evidence.')
-      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-excerpt-375.png')
+      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-excerpt-375.png', true)
       await excerpt.fill('What to bring to a school law consultation.')
       await page.locator('#dashboard-panel-blog-article-excerpt').getByRole('button', { name: 'Save', exact: true }).click()
       await expect.poll(async () => (await article()).excerpt).toBe('What to bring to a school law consultation.')
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       await expect(page.getByTestId('article-canvas').getByText('What to bring to a school law consultation.', { exact: true })).toBeVisible()
       if (collection === 'blog') {
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-article-375.png')
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-article-375.png', true)
         // Its first translation carries every section's words; one left blank is named and nothing is saved.
         await call('add_organization_language', { locale: 'es' })
         expect((await page.goto(`${root}/${id}?editMode=translations&locale=es`))?.status()).toBe(200)
@@ -616,7 +616,7 @@ for (const collection of ['blog', 'docs'] as const) {
         await page.getByTestId('localize-save').click()
         await expect(page.getByRole('alert')).toHaveText('Translate “Name · Bring the letters” before saving.')
         await page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`).fill('Traiga las cartas')
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-translate-375.png')
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-translate-375.png', true)
         await page.getByTestId('localize-save').click()
         await expect(page.getByTestId('translation-sheet')).toHaveCount(0)
         const translated = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_resource_localization', args: { organization_id: tenant.organizationId, resource_type: 'content_document', resource_id: id, locale: 'es' } })
@@ -628,7 +628,7 @@ for (const collection of ['blog', 'docs'] as const) {
         // The empty line under the last section offers what can be added.
         await page.getByRole('textbox', { name: 'Article body', exact: true }).last().click()
         await page.getByRole('button', { name: /^Insert an image, video/ }).click()
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-insert-menu-375.png')
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-insert-menu-375.png', true)
         // Moving a section takes its translation with it.
         await page.getByTestId('article-block-0').getByRole('textbox', { name: 'Article body', exact: true }).click()
         for (const place of [1, 2]) {
@@ -645,7 +645,7 @@ for (const collection of ['blog', 'docs'] as const) {
         await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`)).toHaveValue('Traiga las cartas')
         expect((await page.goto(`${root}/${id}/category`))?.status()).toBe(200)
         await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeVisible()
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-category-375.png')
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-category-375.png', true)
         // A callout and a gallery written elsewhere are edited here like the rest.
         const { office, attorney } = tenant.media
         const callout = 'Bring every letter the school sent you.'
@@ -661,7 +661,7 @@ for (const collection of ['blog', 'docs'] as const) {
         await page.getByRole('button', { name: 'The waiting room', exact: true }).click()
         await expect(page.getByRole('heading', { name: 'Browse your media library', exact: true })).toHaveCount(0)
         await expect(gallery.getByRole('button', { name: 'Remove photo', exact: true })).toHaveCount(2)
-        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-callout-gallery-375.png')
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-callout-gallery-375.png', true)
         await save.click()
         await expect(page.getByText('Saved', { exact: true })).toBeVisible()
         const illustrated = await article()
@@ -677,7 +677,7 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
       // On a phone the keywords screen is a sheet named as its field is, so the field is found as the text box it is.
       await expect(page.getByRole('textbox', { name: 'SEO keywords', exact: true })).toHaveValue('')
-      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-seo-keywords-375.png')
+      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-seo-keywords-375.png', true)
     } finally {
       if (id) {
         const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)

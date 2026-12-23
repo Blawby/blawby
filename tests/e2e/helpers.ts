@@ -135,9 +135,27 @@ export async function dismissPreviewToolbar(page: Page) {
   })
 }
 
-export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo, name: string) {
+export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo, name: string, wholePage = false) {
   const artifact = testInfo.outputPath(name)
+  // The whole page: the dashboard scrolls inside its panes, so the window grows until none has more to show. Not for a list that reads more as it grows.
+  const viewport = page.viewportSize()!
+  const hidden = () => page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return Math.max(0, ...[document.documentElement, ...document.querySelectorAll('div, main, section')]
+      .filter(pane => pane === document.documentElement || (/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.checkVisibility()))
+      .map(pane => pane.scrollHeight - pane.clientHeight))
+  })
+  let { height } = viewport
+  for (let rest = wholePage ? await hidden() : 0; rest > 0;) {
+    await page.setViewportSize({ width: viewport.width, height: height + rest })
+    const left = await hidden()
+    if (left >= rest) break
+    height += rest
+    rest = left
+  }
+  if (wholePage) await page.setViewportSize({ width: viewport.width, height })
   await page.screenshot({ path: artifact })
+  if (wholePage) await page.setViewportSize(viewport)
   const directory = '.github/pr-evidence/dashboard-fixes-10'
   await mkdir(directory, { recursive: true })
   await copyFile(artifact, `${directory}/${name}`)

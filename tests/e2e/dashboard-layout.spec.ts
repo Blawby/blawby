@@ -3671,7 +3671,7 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeAttached()
     await page.getByRole('button', { name: 'Add author', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Author name', exact: true })).toBeVisible()
-    await saveDashboardFixesEvidence(page, testInfo, 'website-new-article-375.png')
+    await saveDashboardFixesEvidence(page, testInfo, 'website-new-article-375.png', true)
     const collection = page.getByRole('combobox', { name: 'Collection', exact: true })
     await collection.scrollIntoViewIfNeeded()
     await saveDashboardFixesEvidence(page, testInfo, 'website-article-collection-375.png')

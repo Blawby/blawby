@@ -388,7 +388,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       {offeringOpen && data.filters.offering ? data.filters.offering.choices.map(choice => <View key={choice.param} style={styles.column}>
         <Text style={{ color: colors.secondary }}>{choice.legend}</Text>
         <View style={styles.row}>{choice.options.map(option => <Link key={option.value} colors={colors} label={option.label} selected={choice.selected === option.value}
-          onPress={() => void open(filterLink({ [choice.param]: option.value }))} />)}</View>
+          onPress={() => { if (option.value !== choice.selected) void open(filterLink({ [choice.param]: option.value })) }} />)}</View>
       </View>) : null}
       {rangeOpen ? <View role="group" accessibilityLabel={data.labels.performance_date_range} style={styles.column}>
         <View style={styles.row}>

@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
 // TextInput is read for the field that has the keyboard, never drawn.
 // eslint-disable-next-line no-restricted-imports
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
 import type { Caret } from './catalog/caret'
 
 /** Who measures again when the keyboard's space is laid out or its form scrolls. */
@@ -12,7 +12,7 @@ const Moved = createContext<Set<() => void> | null>(null)
  * shell wraps its panes in one and every modal has its own (Dialog.tsx); the browser moves its page itself.
  */
 export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
-  /** The surface is an iOS page sheet, whose own window coordinates start at the sheet's top. */
+  /** The surface is an iPhone's page sheet, which ends at the screen's bottom and whose own window coordinates start at the sheet's top. */
   pageSheet?: boolean
   /** Another surface has the keyboard. */
   idle?: boolean
@@ -33,13 +33,14 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
   </KeyboardAvoidingView>
 }
 
-/** Where the control a panel hangs from is in the window while the panel is open, measured again when the keyboard leaves or returns: the content around the control moves with it. */
+/** Where the control a panel hangs from is in the window while the panel is open, measured again when the keyboard leaves or returns: the content around the control moves with it. The panel takes the keyboard from the field that had it, which the form would otherwise scroll back to. */
 export function useAnchor(anchor: React.RefObject<React.ComponentRef<typeof View> | null>, open: boolean) {
   const { width, height } = useWindowDimensions()
   const moved = useContext(Moved)
   const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
   useLayoutEffect(() => {
     if (!open) return setAt(undefined)
+    if (Platform.OS !== 'web') Keyboard.dismiss()
     const measure = () => anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
     measure()
     moved?.add(measure)

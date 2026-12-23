@@ -369,13 +369,13 @@ export function FieldLabel({ label, required, hint, ink }: { label: string; requ
 }
 
 /**
- * The full-screen dialog: a page sheet on iOS. Android draws every window edge to edge, so the sheet keeps its content clear of the status and
- * navigation bars itself.
+ * The full-screen dialog: a page sheet on an iPhone. An iPad floats a page sheet as a card and does not say where, which its foot must know to
+ * stand on the keyboard, so there it fills the window. The sheet keeps its content clear of the status and navigation bars itself.
  */
 export function PageSheet({ visible = true, label, background, close, children }: {
   visible?: boolean; label?: string; background?: string; close: () => void; children: React.ReactNode | (() => React.ReactNode)
 }) {
-  return <Modal visible={visible} accessibilityLabel={label} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+  return <Modal visible={visible} accessibilityLabel={label} animationType="slide" presentationStyle={Platform.OS === 'ios' && Platform.isPad ? 'fullScreen' : 'pageSheet'} onRequestClose={close}>
     {() => <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{typeof children === 'function' ? children() : children}</SafeAreaView>}
   </Modal>
 }

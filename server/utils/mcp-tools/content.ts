@@ -54,7 +54,7 @@ function blockArraySchema(types: readonly ContentBlockType[], translation = fals
   const properties = {
     id: { type: 'string' },
     type: { type: 'string', enum: [...types] },
-    source_block_id: translation ? { type: 'string', description: 'The id of the source block this one translates.' } : { type: ['string', 'null'] },
+    source_block_id: translation ? { type: 'string' } : { type: ['string', 'null'] },
     parent_block_id: { type: ['string', 'null'] },
     level: { type: ['integer', 'null'], minimum: 1, maximum: 6 },
     data: { anyOf: types.map(type => ({ ...contentBlockDataSchema(type), title: type })) },

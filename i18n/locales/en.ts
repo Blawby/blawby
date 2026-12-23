@@ -2744,6 +2744,7 @@ export default {
     "loading_calendar": "Loading calendar",
     "booking_value": "Booking value",
     "year": "Year",
+    "month": "Month",
     "confirmed_booking_value": "Confirmed booking value",
     "confirmed_reservation_value": "Confirmed reservation value",
     "confirmed_consultation_value": "Confirmed consultation value",

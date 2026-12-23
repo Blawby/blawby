@@ -654,17 +654,20 @@ for (const collection of ['blog', 'docs'] as const) {
       }
       await settings.click()
       for (const name of ['Status Draft', 'Visibility Listed', 'Category Not set', 'Excerpt Not set', 'SEO keywords Not set']) await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
-      if (collection === 'blog') await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-375.png', true)
       if (collection === 'blog') {
         // The cover is the article's own picture, set on its own screen and not a block of its text.
         await row('cover').click()
         await expect(page).toHaveURL(`${root}/${id}/cover`)
         const cover = page.locator('#dashboard-panel-blog-article-cover')
-        await cover.getByRole('button', { name: 'Media library', exact: true }).click()
+        await cover.getByRole('button', { name: 'Browse your media library', exact: true }).click()
         await page.getByRole('button', { name: 'The waiting room', exact: true }).click()
+        await expect(page.getByRole('heading', { name: 'Browse your media library', exact: true })).toHaveCount(0)
+        await expect(cover.getByRole('button', { name: 'Remove photo', exact: true })).toBeVisible()
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-cover-375.png', true)
         await cover.getByRole('button', { name: 'Save', exact: true }).click()
         await expect(page).toHaveURL(`${root}/${id}/settings`)
         await expect(row('cover')).toContainText('Change')
+        await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-375.png', true)
         const covered = await article()
         expect(covered.cover?.asset_id).toBe(tenant.media['family-gallery-2']!.id)
         expect(covered.content_blocks.map(block => block.id)).toEqual(composed.content_blocks.map(block => block.id))

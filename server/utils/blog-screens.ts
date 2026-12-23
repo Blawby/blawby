@@ -278,7 +278,7 @@ function settingFields(locale: string, slug: string, organization: DashboardOrga
         choices: tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') })) },
     ]
   }
-  if (setting === 'cover') return [{ key: 'cover_asset_id', label: t('cover_photo'), kind: 'upload', value: post.cover?.asset_id ?? '', display_url: post.cover?.public_url ?? null, optional: true, empty_as_null: true,
+  if (setting === 'cover') return [{ key: 'cover_asset_id', label: t('cover_photo'), hide_label: true, kind: 'upload', value: post.cover?.asset_id ?? '', display_url: post.cover?.public_url ?? null, optional: true, empty_as_null: true,
     upload: { ...photoUpload(locale, organization.id), choose_label: t('add_photo'), replace_label: t('change_photo') } }]
   if (setting === 'author') return [{ key: 'site_author_id', label: t('authoring_author'), kind: 'select', value: String(post.site_author_id ?? ''), optional: true, empty_as_null: true,
     choices: [{ value: '', label: t('no_author') }, ...authors.map(person => ({ value: person.id, label: person.name }))],

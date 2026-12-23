@@ -164,10 +164,10 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
 
     assert.deepEqual(metrics(await read('rates/cancellation-rate')), { cancellation_rate: '33.3%', cancelled: '1', bookings: '3' })
     assert.deepEqual(metrics(await read('rates/party-size')), { average_party: '2', largest_party: '2' })
-    assert.deepEqual(metrics(await read('rates/average-value')), { average_value: 'THB\u00a01,052.50', income: 'THB\u00a02,105.00' })
+    assert.deepEqual(metrics(await read('rates/average-value')), { average_value: '฿1,052.5', income: '฿2,105' })
     const income = await read('rates/income-by-channel')
-    assert.deepEqual(metrics(income), { income: 'THB\u00a02,105.00', direct: 'THB\u00a02,105.00', refunded: 'THB\u00a035.00' })
-    assert.deepEqual(rows(income), [['Direct', 'THB\u00a02,105.00']])
+    assert.deepEqual(metrics(income), { income: '฿2,105', direct: '฿2,105', refunded: '฿35' })
+    assert.deepEqual(rows(income), [['Direct', '฿2,105']])
 
     // The ad visitor calls the beach twice and follows a dish's order link once: each click's own write counts it.
     const click = (id: string, eventName: 'phone_click' | 'product_order_external_click') => recordOrganizationConversionEvent(db, ad, {
@@ -402,7 +402,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual([occupancy.list.heading, occupancy.list.change_label, occupancy.list.rate_label, occupancy.list.rows[0]!.change], ['Home', 'Change', 'Rate', '+27.8 points'])
     assert.match(occupancy.list.rows[0]!.image_url!, /-photo-0\.jpg$/)
     assert.deepEqual(metrics(await read('rates/length-of-stay')), { average_nights: '2.5 nights', longest: '3 nights' })
-    assert.deepEqual(metrics(await read('rates/nightly-rate')), { nightly_rate: '$120.00', income: '$600.00' })
+    assert.deepEqual(metrics(await read('rates/nightly-rate')), { nightly_rate: '$120', income: '$600' })
     assert.equal(occupancy.series.empty, undefined)
     const quiet = async (page: string) => (await readInsightsPage(db as never, reader, page, { start_date: addLocalDays(today, 30), end_date: addLocalDays(today, 32) }, env)).series
     const unbooked = await quiet('rates/occupancy-rate')

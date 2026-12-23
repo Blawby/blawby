@@ -93,6 +93,9 @@ export const removeBlock = (blocks: ArticleBlock[], index: number): ArticleBlock
  * a block still waiting for its picture, link or text stays where it is.
  */
 export function reconcileBlocks(canvas: ArticleBlock[], saved: ArticleBlock[]): ArticleBlock[] {
+  // The empty block the canvas ends on is the writer's place, not the saved article's: it stays the same one.
+  const place = canvas.at(-1)
+  if (place && !place.id && isEmptyText(place) && !isTextBlock(saved.at(-1))) return [...canvas.length > 1 ? reconcileBlocks(canvas.slice(0, -1), saved).slice(0, -1) : saved, place]
   const sent = canvas.filter(isSavable)
   if (sent.length !== saved.length || sent.some((block, index) => block.type !== saved[index]!.type || block.id && block.id !== saved[index]!.id)) return withTrailingText(saved)
   let at = 0

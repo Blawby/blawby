@@ -520,7 +520,7 @@ for (const collection of ['blog', 'docs'] as const) {
       const keywords = page.getByLabel('SEO keywords', { exact: true })
       await expect(keywords).toHaveValue('Consultation requests, school law')
       await keywords.fill('Editor saved keywords')
-      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await page.locator('#dashboard-panel-blog-article-seo-keywords').getByRole('button', { name: 'Save', exact: true }).click()
       await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBe('Editor saved keywords')
 
       expect((await call('update_blog_post', { post_id: id, seo_keywords: 'MCP saved keywords' })).seo_keywords).toBe('MCP saved keywords')

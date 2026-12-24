@@ -55,15 +55,16 @@ export const problemProps = (problem?: Problem, hint?: string) => ({
  * starts three lines high (84 px) unless it asks for more, its text starting at the top, and grows with its text so all of it is read without an
  * inner scroll. A problem is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, onLayout, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle; mark?: React.ReactNode }
+export function TextField({ ink, style, multiline, rows = 3, problem, prefix, suffix, display, frame: variant, onFocus, onBlur, onLayout, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle; mark?: React.ReactNode }
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
-  suffix?: string }) {
+  suffix?: string; /** The currency's sign before the value, inside the frame. */ prefix?: string }) {
   const [focused, setFocused] = useState(false)
   const trackFocus = useContext(FieldFocus)
   const grow = Boolean(multiline)
   const web = Platform.OS === 'web'
-  // A suffix's frame is drawn around the input and the unit, so the input itself has no edge.
-  const borderHeight = suffix ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
+  // A unit's frame is drawn around the input and the unit, so the input itself has no edge.
+  const framed = Boolean(prefix || suffix)
+  const borderHeight = framed ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   // Android lays a placeholder out on the font's own line, 24 for Poppins at 16, whatever the line height, so a single line is that high there: a lower one cuts it.
@@ -97,10 +98,11 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
     onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
-    style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
+    style={framed ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42, ...prefix && { paddingLeft: 0 } }, line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
       : [inputStyle(ink), line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
-  return suffix ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
-    {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text></View>
+  return framed ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12, ...prefix && { paddingLeft: 12 } }, fieldFrame(ink), ...frame]}>
+    {prefix ? <Text aria-hidden style={{ color: props.editable === false ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20 }}>{prefix}</Text> : null}
+    {input}{suffix ? <Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text> : null}</View>
     : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>
       {input}
       {/* The value at rest, and beside it the mark that says it can be changed, as Airbnb's pencil by its price: a tap on either reaches the field under them. */}
@@ -383,8 +385,10 @@ export function FieldLabel({ label, required, hint, link, ink }: { label: string
  * stand on the keyboard, so there it fills the window, where it has no swipe: the header every sheet has holds its Close. The sheet keeps its
  * content clear of the status and navigation bars itself.
  */
-export function PageSheet({ visible = true, title, ink, busy, close, actions, children }: {
+export function PageSheet({ visible = true, title, headingInContent, ink, busy, close, actions, children }: {
   visible?: boolean; title?: string; ink: Ink
+  /** The content opens with the title as its heading, so the header does not repeat it. */
+  headingInContent?: boolean
   /** Something is being sent: the sheet cannot be closed until it is answered. */
   busy?: boolean
   close: () => void
@@ -395,7 +399,7 @@ export function PageSheet({ visible = true, title, ink, busy, close, actions, ch
   const closeLabel = useContext(CloseLabel)
   return <Modal visible={visible} accessibilityLabel={title} animationType="slide" presentationStyle={Platform.OS === 'ios' && Platform.isPad ? 'fullScreen' : 'pageSheet'} onRequestClose={() => { if (!busy) close() }}>
     {() => <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: ink.background }}>
-      <SheetHeader ink={ink} title={title ?? ''} closeLabel={closeLabel!} onClose={close} disabled={busy} actions={actions} />
+      <SheetHeader ink={ink} title={headingInContent ? '' : title ?? ''} closeLabel={closeLabel!} onClose={close} disabled={busy} actions={actions} />
       {typeof children === 'function' ? children() : children}
     </SafeAreaView>}
   </Modal>

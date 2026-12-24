@@ -908,16 +908,17 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         WHERE k.viewer_known OR k.viewer_calendar OR k.viewer_cleaning
       ), grid_receipts AS (
         SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
+          CASE WHEN json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL THEN 'true' ELSE 'false' END AS requested,
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
             THEN json_extract(price_snapshot_json, '$.installments') END AS installments
         -- The page's bookings pick their own rows in the join below; naming grid_bookings here materialized it a second time.
         FROM payments WHERE organization_id = CASE WHEN ${management} THEN ${viewer.organization} END AND subject_type = 'booking'
       ), grid_payments AS (
         SELECT subject_id, MAX(installments) AS installments_json, json_group_array(json_object(
-          'period_start', period_start, 'captured_minor', captured_minor, 'refunded_minor', refunded_minor)) AS online_payments_json
+          'period_start', period_start, 'requested', json(requested), 'captured_minor', captured_minor, 'refunded_minor', refunded_minor)) AS online_payments_json
         FROM (
-          SELECT subject_id, period_start, SUM(captured_amount) AS captured_minor, SUM(refunded_amount) AS refunded_minor,
-            MAX(installments) AS installments FROM grid_receipts GROUP BY subject_id, period_start
+          SELECT subject_id, period_start, requested, SUM(captured_amount) AS captured_minor, SUM(refunded_amount) AS refunded_minor,
+            MAX(installments) AS installments FROM grid_receipts GROUP BY subject_id, period_start, requested
         ) GROUP BY subject_id
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
         b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,

@@ -32,7 +32,8 @@ export function conversationDeliveryReceipt(deliveries: readonly Pick<HistoryDel
   if (!replies.length) return null
   if (conversationDeliveryFailed(replies)) return platformText(locale, 'cms_metadata.messages.not_delivered')
   const best = replies.reduce((top, delivery) => RECEIPT_RANK.indexOf(delivery.status as typeof RECEIPT_RANK[number]) > RECEIPT_RANK.indexOf(top.status as typeof RECEIPT_RANK[number]) ? delivery : top)
-  if (best.provider === 'log_only') return platformText(locale, 'cms_metadata.messages.recorded_locally')
+  // An email that was only logged reached nobody, so nothing is said of its delivery.
+  if (best.provider === 'log_only') return null
   switch (best.status) {
     case 'read': return platformText(locale, 'cms_metadata.messages.read_by_guest', { guest: guestName })
     case 'delivered': return platformText(locale, 'cms_metadata.messages.delivered')

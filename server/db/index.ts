@@ -143,28 +143,18 @@ export function tableColumnsSql(table: Table, alias: string): string {
 export function selectedColumnNames(query: string): string[] {
   const items: string[] = []
   let depth = 0
-  let start = -1
   let item = -1
-  const word = (at: number, name: string) => query.slice(at, at + name.length).toUpperCase() === name
-    && !/\w/.test(query[at - 1] ?? ' ') && !/\w/.test(query[at + name.length] ?? ' ')
-  for (let at = 0; at < query.length; at++) {
-    const char = query[at]!
-    if (char === "'" || char === '"') {
-      at = query.indexOf(char, at + 1)
-      if (at < 0) throw new Error('Merged statement has an unterminated string')
-    } else if (char === '-' && query[at + 1] === '-') {
-      at = query.indexOf('\n', at)
-      if (at < 0) break
-    } else if (char === '(') depth++
-    else if (char === ')') depth--
-    else if (depth === 0 && start < 0 && word(at, 'SELECT')) {
-      start = at + 6
-      const first = start + query.slice(start).search(/\S/)
-      item = word(first, 'DISTINCT') ? first + 8 : start
-    } else if (depth === 0 && start >= 0 && (char === ',' || word(at, 'FROM'))) {
+  for (const { 0: token, index: at } of query.matchAll(/'[^']*'?|"[^"]*"?|--.*|[(),]|\bSELECT\b(?:\s+DISTINCT\b)?|\bFROM\b/gi)) {
+    if (token[0] === "'" || token[0] === '"') {
+      if (token.length === 1 || token.at(-1) !== token[0]) throw new Error('Merged statement has an unterminated string')
+    } else if (token === '(') depth++
+    else if (token === ')') depth--
+    else if (depth || token[0] === '-') continue
+    else if (/^S/i.test(token)) { if (item < 0) item = at + token.length }
+    else if (item >= 0) {
       items.push(query.slice(item, at).trim())
       item = at + 1
-      if (char !== ',') { item = -1; break }
+      if (token !== ',') { item = -1; break }
     }
   }
   // A select list with no FROM ends with the statement.

@@ -8,7 +8,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import type { InsightsIndex, InsightsOverview, InsightsPage } from '~/shared/insights-contract'
+import type { InsightsIndex, InsightsLabels, InsightsOverview, InsightsPage } from '~/shared/insights-contract'
 import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, supportsInsightsListingFilters, type InsightsComparison, type InsightsListingFilter } from '~/shared/insights-pages'
 import { firstName } from '~/server/domain/guest-threads/presentation'
 import { unnamedReviewerKey } from '~/utils/vertical-copy'
@@ -230,7 +230,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
           : [...(current.booked.length ? [metric('rates/occupancy-rate', 'nights_booked'), metric('rates/bookings', 'confirmed', mixed?.bookings)] : [metric('conversion/page-views', 'page_views')]),
             metric('rates/nightly-rate', 'income', mixed?.stay_value), metric('rates/average-value', 'income', mixed?.income),
             // Four headline numbers fill their rows; the Quality card has this one too.
-            mixed ? null : metric('quality/overall-rating', 'five_star')]).filter(Boolean),
+            mixed ? null : metric('quality/overall-rating', 'five_star')]).filter(value => value !== null),
         sections: (agency ? ['conversion'] : ['quality', 'rates', 'conversion']).map(section => ({
           id: section, title: sectionTitle(section as InsightsPageDefinition['section'], current.booked, 'all', reader.locale),
           ...(section === 'quality' && quality.ratingCounts ? { rating_counts: [
@@ -241,7 +241,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
             .flatMap(result => agency ? result.read.metrics.map(value => metric(result.definition.id, value.key)!) : [metric(result.definition.id)!])
         })).filter(section => section.metrics.length),
         recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, image, rating, rating_label, content }) => ({ id, author, line, image: cfImageVariant(image, { width: 112, height: 112, fit: 'cover' }), rating, rating_label, content, page: 'quality/overall-rating' })) : [],
-        opportunities: opportunities?.opportunities ?? [],
+        opportunities: (opportunities?.opportunities ?? []).map(({ id, title, detail, path, progress }) => ({ id, title, detail, path, ...progress ? { progress } : {} })),
       }
     }
   }
@@ -252,7 +252,7 @@ const insightsLabels = (locale: string) => Object.fromEntries(Object.entries({
   recent_issues: 'cms.recent_issues', opportunities: 'cms.opportunities', last_7_days: 'cms.last_7_days', last_30_days: 'cms.last_30_days', last_365_days: 'cms.last_365_days',
   show_all: 'cms.show_all', performance_date_range: 'cms.performance_date_range', overview: 'cms.overview', ratings: 'cms.ratings',
   view_recent_issues: 'cms.view_recent_issues', no_recent_issues_in_this_period: 'cms.no_recent_issues_in_this_period', all_insights: 'cms.all_insights',
-}).map(([name, key]) => [name, platformText(locale, key)]))
+} satisfies InsightsLabels).map(([name, key]) => [name, platformText(locale, key)])) as InsightsLabels
 const percent = (part: number, whole: number) => whole ? part / whole * 100 : null
 const average = (total: number, count: number, digits = 1) => count ? Math.round(total / count * 10 ** digits) / 10 ** digits : null
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
@@ -617,7 +617,7 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
       display: metric.format === 'text' ? metric.text ?? '—' : metric.value === null ? '—' : show(metric.format)(metric.value)
     })),
     series: {
-      dates: chartSpans(range.dates).map(span => ({ date: span[0], label: spanLabel(span, locale) })),
+      dates: chartSpans(range.dates).map(span => ({ date: span[0]!, label: spanLabel(span, locale) })),
       current_period_label: periodLabel(range.startDate, range.endDate, locale, range.startDate.slice(0, 4) !== range.endDate.slice(0, 4)),
       ...(prior || read.metrics.some(metric => metric.previous) ? { previous_date_labels: earlier.map(span => spanLabel(span, locale)), period_labels: [
         periodLabel(range.startDate, range.endDate, locale, years),

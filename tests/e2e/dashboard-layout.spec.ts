@@ -1556,12 +1556,13 @@ test('dashboard document 404s render the existing Expo states and return actions
   await open(page, returnTo)
   await expect(page.getByTestId('dashboard-nav')).toBeVisible()
   query.set('location_id', '00000000-0000-0000-0000-000000000000')
-  const refused = page.waitForResponse(response => response.request().method() === 'GET'
-    && new URL(response.url()).pathname === '/api/dashboard/sessions/form')
-  await page.evaluate(path => {
+  const openSession = () => page.evaluate(path => {
     history.pushState(null, '', path)
     dispatchEvent(new PopStateEvent('popstate'))
   }, `${calendar}/sessions/new?${query}`)
+  const refused = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/dashboard/sessions/form')
+  await openSession()
   expect((await refused).status()).toBe(404)
   const officeUnavailable = page.locator('#dashboard-panel-calendar-session').getByTestId('dashboard-not-found')
   await expect(officeUnavailable.getByRole('heading', { name: 'Office unavailable', exact: true })).toBeVisible()
@@ -1569,6 +1570,17 @@ test('dashboard document 404s render the existing Expo states and return actions
   await officeUnavailable.screenshot({ path: testInfo.outputPath('consultation-office-after-375.png') })
   await officeUnavailable.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
+  await openSession()
+  await expect(officeUnavailable).toBeVisible()
+  // A link to a different office at the same pane path reads and draws its own document.
+  query.set('location_id', practice.locations.raleigh!.id)
+  await openSession()
+  await expect(page).toHaveURL(new URL(`${calendar}/sessions/new?${query}`, baseURL).href)
+  const sessionPane = page.locator('#dashboard-panel-calendar-session')
+  await expect(sessionPane.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
+  await expect(sessionPane.getByRole('button', { name: 'Add to calendar', exact: true })).toBeVisible()
+  await expect(officeUnavailable).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-refusal-cleared.png')
 })
 
 test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in return path', async ({ page, browser, baseURL }, testInfo) => {

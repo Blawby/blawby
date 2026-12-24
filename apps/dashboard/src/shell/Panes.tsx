@@ -1,7 +1,7 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { isWritten, readRefused, useMessage, type RefusedRead } from '../catalog/ink'
+import { DocumentReadAddress, isWritten, readRefused, useMessage, type RefusedRead } from '../catalog/ink'
 import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -36,13 +36,17 @@ type Mode = 'index' | 'pair' | 'yield'
  * A page of this workspace the server refused (403, 404) says so in its pane, with the way back, under the member's own tabs. An ended session or a
  * business the reader is not in goes on to the route, whose screen for it replaces the workspace; so does a failure without the workspace's words.
  */
-class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(error: RefusedRead): ReactNode | null }, { cause?: { error: unknown } }> {
+class ScreenBoundary extends React.Component<{ address: string; children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(error: RefusedRead): ReactNode | null }, { cause?: { error: unknown } }> {
   state: { cause?: { error: unknown } } = {}
   static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
+  static getDerivedStateFromProps({ address }: { address: string }, { cause }: { cause?: { error: unknown } }) {
+    const refused = readRefused(cause?.error)
+    return refused && refused.address !== address ? { cause: undefined } : null
+  }
   // A refused read was reported where it was read.
   componentDidCatch(error: unknown) { if (!readRefused(error)) this.props.failed(error) }
   render() {
-    if (!this.state.cause) return this.props.children
+    if (!this.state.cause) return <DocumentReadAddress.Provider value={this.props.address}>{this.props.children}</DocumentReadAddress.Provider>
     const refused = readRefused(this.state.cause.error)
     if (refused) {
       const shown = refused.status === 401 || refused.code === 'ORGANIZATION_NOT_FOUND' ? null : this.props.refused(refused)
@@ -482,7 +486,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
-        {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
+        {drawn ? <ScreenBoundary address={documentPath} failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
           <SurfaceBack.Provider value={stepBack ?? close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
         </ScreenBoundary> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}

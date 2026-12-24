@@ -27,6 +27,7 @@ export class Said extends Error {}
 
 type FailureWords = { unreachable: string; write?: string; unconfirmed?: string; read?: string; retry?: string; report?: import('../host').DashboardHost['reportError'] }
 export const Unreachable = createContext<FailureWords | undefined>(undefined)
+export const DocumentReadAddress = createContext<string | undefined>(undefined)
 
 /**
  * A screen's own document read that the server refused for this reader, which Try again cannot change: 401 (the session ended), 403 (not
@@ -36,7 +37,7 @@ export const Unreachable = createContext<FailureWords | undefined>(undefined)
 export class RefusedRead extends Error {
   readonly details: ReturnType<typeof dashboardRefusalDetails>
 
-  constructor(readonly status: 401 | 403 | 404, readonly code: string | undefined, cause: unknown) {
+  constructor(readonly status: 401 | 403 | 404, readonly code: string | undefined, cause: unknown, readonly address: string | undefined) {
     super(`Dashboard document read refused (${status})`, { cause })
     this.details = dashboardRefusalDetails((cause as { data?: unknown } | undefined)?.data)
   }
@@ -87,6 +88,7 @@ export const message = (cause: unknown, unreachable: string) => {
 /** An action can fail outside React's render. Show a refusal or deliver the defect to the route boundary on the next render. */
 export function useMessage(supplied?: FailureWords, host?: Pick<import('../host').DashboardHost, 'reportError'>) {
   const inherited = useContext(Unreachable)
+  const address = useContext(DocumentReadAddress)
   const words = supplied ?? inherited
   const unreachable = words?.unreachable ?? ''
   const write = words?.write
@@ -94,7 +96,11 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
   const read = words?.read
   const report = host?.reportError ?? words?.report
   const [defect, setDefect] = useState<{ cause: unknown }>()
-  if (defect) throw defect.cause
+  if (defect) {
+    const refused = readRefused(defect.cause)
+    if (refused && refused.address !== address) setDefect(undefined)
+    else throw defect.cause
+  }
   /**
    * `document`: the screen's own document read; a refused status opens its screen, anything else says the catalog sentence. `read`: any other
    * read, said in place in the catalog's words and never replacing the screen. Both report and never show the server's message, code or status.
@@ -113,7 +119,7 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
       const status = responseStatus(cause)
       if (action === 'document' && (status === 401 || status === 403 || status === 404)) {
         const code = (cause as { code?: unknown }).code
-        setDefect({ cause: new RefusedRead(status, typeof code === 'string' ? code : undefined, cause) })
+        setDefect({ cause: new RefusedRead(status, typeof code === 'string' ? code : undefined, cause, address) })
         return ''
       }
       const said = (isUnreachable(cause) && unreachable) || fallback || read
@@ -134,5 +140,5 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
       setDefect({ cause: reason })
       return ''
     }
-  }, [unreachable, write, unconfirmed, read, report])
+  }, [unreachable, write, unconfirmed, read, report, address])
 }

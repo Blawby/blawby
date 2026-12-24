@@ -211,6 +211,8 @@ const catalogRowSchema = z.object({
   switch_link: z.optional(z.object({ label: z.string(), hint: z.optional(z.string()), value: z.boolean(), to: z.string() })),
   leading_icon: z.optional(z.literal(true)),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
+  /** The person an avatar's initial is for, where the row's label is a sentence about them. */
+  avatar_name: z.optional(z.string()),
   avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())), photo_summary: z.optional(z.string()),
   /** An avatar's corner mark, as the channel a stay was booked through, and the party beyond this person as "+N" beside it, as Vue's reservation. */
   avatar_mark: z.optional(z.object({ url: z.string(), label: z.string() })), avatar_more: z.optional(z.object({ text: z.string(), label: z.string() })),
@@ -330,6 +332,12 @@ const catalogFieldSchema = z.object({
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   whole_number: z.optional(z.literal(true)),
   excluded_numbers: z.optional(z.object({ values: z.array(z.number()), label: z.string() })),
+  /** Amounts a money field between its bounds still refuses, in minor units, each with what to enter instead. */
+  excluded_ranges: z.optional(z.array(z.object({ from: z.int(), to: z.int(), label: z.string() }))),
+  /** The least step between two amounts a money field takes, in minor units, with what to enter instead of one between them. */
+  amount_step: z.optional(z.object({ minor: z.int().check(z.positive()), label: z.string() })),
+  /** What a money field's amount also does from this many minor units up, said under it only then. */
+  amount_note: z.optional(z.object({ from: z.int(), label: z.string() })),
   /** Needed once the other field has a value, as a size its unit; the label says so under this one. */
   required_with: z.optional(z.object({ field: z.string(), label: z.string() })),
   /** A number no higher than the other field's, as a home's floor in its building. */
@@ -352,6 +360,8 @@ const catalogFieldSchema = z.object({
   invalid_label: z.optional(z.string()),
   /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */
   suffix: z.optional(z.string()),
+  /** The currency's sign before the amount, inside the field. */
+  prefix: z.optional(z.string()),
   /** A phone field's country picker, as Vue's PhoneInput: its label, its search box's and its empty choice's names, and the country it starts on where the number names none. */
   phone: z.optional(z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.optional(z.string().check(z.length(2))) })),
   figure: z.optional(figureSchema),
@@ -674,7 +684,7 @@ const catalogScreenSchema = z.object({
     labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) })),
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
-  intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), rows: z.array(catalogRowSchema) })),
+  intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), rows_label: z.optional(z.string()), rows: z.array(catalogRowSchema) })),
   /** A picture centred above the rows, as Airbnb's house over Listing status. */
   artwork: z.optional(z.string()),
   /** The picture fills a tinted panel across the top, and the screen's title in large type and its lead follow it in place of the header's. */

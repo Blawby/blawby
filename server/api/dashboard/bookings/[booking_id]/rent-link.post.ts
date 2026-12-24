@@ -3,6 +3,7 @@ import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { dashboardBookingContext } from '~/server/utils/dashboard-bookings'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '~/server/domain/payments/installments'
+import { requestStayMoney } from '~/server/domain/stays'
 import { configureRentReminders, endOngoingRent } from '~/server/domain/rent-reminders'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 import { rentReviewKey, rentState, writeRentSetting } from '~/server/domain/rent-settings'
@@ -19,6 +20,7 @@ export default defineHandler(async event => {
     return jsonResponse(await configureRentReminders(db, env, organizationId, bookingId, body.enabled))
   }
   await assertRoleAllows({ ...principal, permissions: { payments: ['read'] } })
+  if (body.operation === 'request_money') return jsonResponse(await requestStayMoney(db, env, access, bookingId, body))
   if (body.operation === 'end_ongoing_rent') return jsonResponse(await endOngoingRent(db, env, organizationId, bookingId))
   if (body.operation === 'stop_autopay') return jsonResponse(await stopRentAutopay(db, env, organizationId, bookingId))
   if (body.operation === 'collect_outside_blawby') {
@@ -29,7 +31,7 @@ export default defineHandler(async event => {
   }
   const { period_start, idempotency_key } = body
   if (!isValidCalendarDate(period_start)
-    || (idempotency_key !== null && (typeof idempotency_key !== 'string' || !/^[0-9a-f-]{36}$/.test(idempotency_key)))) {
+    || (idempotency_key != null && (typeof idempotency_key !== 'string' || !/^[0-9a-f-]{36}$/.test(idempotency_key)))) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a rent period.' })
   }
   if (body.operation === 'invite_autopay' || body.operation === 'collect_in_blawby') {
@@ -52,6 +54,6 @@ export default defineHandler(async event => {
     return jsonResponse({ collection_start: period_start })
   }
   if (body.operation !== 'payment_link') throw new HTTPError({ statusCode: 422, message: 'Choose a rent payment action.' })
-  const result = await openStayRentInvoice(db, env, { organizationId, bookingId, periodStart: period_start, sendKey: idempotency_key })
+  const result = await openStayRentInvoice(db, env, { organizationId, bookingId, periodStart: period_start })
   return jsonResponse(result, { headers: { 'cache-control': 'private, no-store' } })
 })

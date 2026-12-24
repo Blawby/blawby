@@ -1,3 +1,4 @@
+import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { agreementTemplatePresentation } from '~/shared/agreement-templates'
@@ -224,6 +225,12 @@ export async function presentDashboardProduct(
   const plan = prepareDashboardProductRead(product.id, editor, product)
   return plan.read(await executeBatch(context.db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read saved product editor' }),
     { ...context, organization }, locationId)
+}
+
+/** A product's editor as its reader's app draws it, read or just saved: the released app refuses an offering whose rows open screens it does not have. */
+export function productEditorAnswer<T extends { offering?: { rows: Array<{ id: string }> } | null }>(event: H3Event, editor: T): T {
+  if (!editor.offering || !releasedApp(event)) return editor
+  return { ...editor, offering: { ...editor.offering, rows: editor.offering.rows.filter(row => row.id !== 'questions' && row.id !== 'team') } }
 }
 
 /**

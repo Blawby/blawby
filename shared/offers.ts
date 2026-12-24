@@ -86,6 +86,9 @@ const STRATEGY_COPY: Record<OrganizationVertical, string> = {
   service: 'julia_maps_what_your_clients_search_for_and_where_you_can_win_580116', agency: 'julia_maps_what_your_clients_search_for_and_where_you_can_win_580116',
 }
 
+/** Whether a kind of business is offered payments: one that lists something it can be paid for. */
+export const offersPayments = (vertical: OrganizationVertical) => VERTICAL_PRODUCT_KINDS[vertical].length > 0
+
 /** The offers that apply to a kind of business, in the order they are made. */
 export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.registry.${key}`, values)
@@ -93,7 +96,7 @@ export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
   const business = formatPlanPrice(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly)
   // Only a business that lists homes is billed for them.
   const homes = VERTICAL_PRODUCT_KINDS[vertical].includes('stay')
-  const payments = VERTICAL_PRODUCT_KINDS[vertical].length ? PAYMENTS_COPY[vertical as keyof typeof PAYMENTS_COPY] : null
+  const payments = offersPayments(vertical) ? PAYMENTS_COPY[vertical as keyof typeof PAYMENTS_COPY] : null
   return [
     ...payments ? [{
       id: 'payments' as const, name: PAYMENTS_NAME, line: t(payments.line), detail: t(payments.line), illustration: PAYMENTS_ILLUSTRATION, artwork: `${ILLUSTRATIONS}/payments-intro.webp`, path: 'billing/payments' as const,
@@ -132,7 +135,7 @@ export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
 const isPayments = (item: Offer) => item.id === 'payments'
 
 /** Whether a business has the payments screens: its kind is offered payments, or it already has a Stripe account. */
-export const hasPayments = (vertical: OrganizationVertical, connected: boolean) => connected || offers(vertical).some(isPayments)
+export const hasPayments = (vertical: OrganizationVertical, connected: boolean) => connected || offersPayments(vertical)
 
 /** What setting up payments asks of a business now: Stripe's own setup (`open`), a plan that has payments first (`upgrade`), or nothing, for a kind of business that is not offered them. */
 export function paymentsSetup(state: { vertical: OrganizationVertical; connected: boolean; entitled: boolean }): 'open' | 'upgrade' | 'none' {
@@ -146,7 +149,7 @@ export function paymentsOffer(vertical: OrganizationVertical, status: string | n
 }
 
 /** An offer's introduction, which returns to `from`, the screen under the dashboard it was opened on. */
-export const offerPath = (item: Offer, base: string, from: string) => `${base}/${item.path}?${new URLSearchParams({ from })}`
+export const offerPath = (item: Pick<Offer, 'path'>, base: string, from: string) => `${base}/${item.path}?${new URLSearchParams({ from })}`
 
 /** What decides which offer a business is made: what it has on, and what its reader may start. */
 export interface OfferState {

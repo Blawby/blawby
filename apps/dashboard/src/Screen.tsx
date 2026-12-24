@@ -51,7 +51,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   // The height of what floats over the content, which scrolls clear of it.
   const [floatingHeight, setFloatingHeight] = useState(0)
   const [path, setPath] = useState(documentPath)
-  // The inline document arrives with the page. API documents use the decoder when the browser first has one to read.
+  // The inline document draws before the decoder downloads and is read by it once drawn. Every other document is read before it draws.
   const seedReader = initialDocument !== undefined && !served
     ? Platform.OS === 'web' ? readyLayoutReader ?? use(loadLayoutReader())
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -145,9 +145,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     if (seededPath.current !== path) {
       seededPath.current = undefined
       void refresh()
+    } else if (served) {
+      const read = latest.current
+      loadLayoutReader().then(({ readLayout }) => readLayout(kind, lastRead.current)).catch((cause: unknown) => {
+        if (latest.current === read) setDocumentError(say(cause, 'document'))
+      })
     }
     return () => { latest.current++ }
-  }, [path, refresh])
+  }, [path, refresh, served, kind, say])
   useEffect(() => subscribeRefresh(() => void refresh()), [subscribeRefresh, refresh])
   useEffect(() => {
     const interval = document?.screen.refresh_interval_seconds

@@ -3,7 +3,7 @@ import type { UpdateProductInput } from '~/server/types/products'
 import { jsonResponse, readRequiredBody, rethrowHttpError } from '~/server/utils/api-response'
 import { requireProductAccess } from '~/server/utils/location-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { presentDashboardProduct } from '~/server/utils/dashboard-editor-resources'
+import { presentDashboardProduct, productEditorAnswer } from '~/server/utils/dashboard-editor-resources'
 import { updateProduct } from '~/server/utils/product-management'
 import { defineHandler } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
@@ -29,7 +29,7 @@ export default defineHandler(async (event) => {
       organizationId: organization.id, productId, patch: body, actor: { actorId: session.user.id }, env, idempotencyKey, locale,
     })
     if (query.editor === '1') {
-      const saved = await presentDashboardProduct({ env, db, organization, locale }, product, query.location_id as string | undefined ?? null, true)
+      const saved = productEditorAnswer(event, await presentDashboardProduct({ env, db, organization, locale }, product, query.location_id as string | undefined ?? null, true))
       return jsonResponse({ ...saved, product: { ...saved.product, channel_push: product.channel_push, airbnb_unsynced: product.airbnb_unsynced } })
     }
     return jsonResponse({ success: true, product })

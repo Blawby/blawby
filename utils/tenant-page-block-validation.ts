@@ -29,12 +29,11 @@ function asRecord(value: unknown, label: string): Record<string, unknown> {
 }
 
 function asString(value: unknown, label: string, required = false): string | null {
-  if (value == null || value === '') {
-    if (required) throw new Error(label + ' is required.')
-    return null
-  }
-  if (typeof value !== 'string') throw new Error(label + ' must be a string.')
-  return value.trim()
+  if (value != null && typeof value !== 'string') throw new Error(label + ' must be a string.')
+  const text = value?.trim()
+  if (text) return text
+  if (required) throw new Error(label + ' is required.')
+  return null
 }
 
 function byteLength(value: unknown): number {

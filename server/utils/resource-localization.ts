@@ -539,7 +539,7 @@ export async function writeDocumentTranslation(db: D1Database, read: DocumentTra
   const provided = new Set(Object.keys(changes.metadata ?? {}))
   const removeMetadata = clearedMetadata.filter(key => !provided.has(key))
   const blocks = input.contentBlocks
-  if (blocks !== undefined && !Array.isArray(blocks)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'content_blocks must be an array')
+  if (blocks !== undefined && !(Array.isArray(blocks) && blocks.every(isRecord))) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'content_blocks must be an array of blocks')
   if ((root.kind === 'article' || root.kind === 'page') && !existing && !blocks) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Translated content blocks are required')
   const requested = blocks === undefined ? undefined : existing ? blocks as ContentBlockInput[] : remapNewLocalizedBlockIds(blocks as ContentBlockInput[])
   const { prepareTenantBlogContentBlocks } = await import('~/server/utils/content/publishing')

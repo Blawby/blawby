@@ -1142,7 +1142,6 @@ export default {
       "switch_workspace": "Switch workspace",
       "help": "Help",
       "payments": "Payments",
-      "support_access": "Support access",
       "switch_personal": "Switch to Personal",
       "log_out": "Log out",
       "create_listing": "Create a new listing",

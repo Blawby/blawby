@@ -298,8 +298,8 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     const editorRows = await listOrganizationReviews(db, 'org', { locationId: 'room' })
     assert.equal(editorRows.find(row => row.id === dinnerReviewId)?.private_feedback, 'The patio heater was broken.')
 
-    // Who reads the feedback: owners everything; the dining room's host its visit only; an unrelated member nothing.
-    // Insights → Overall quality is where they are read: a member who reads no analytics reads their own visits' reviews.
+    // Insights counts the reviews the site shows, so the privately shared consultation review is read in Reviews, not here.
+    // Who reads an approved review's private feedback: owners everything; the dining room's host its visit only; an unrelated member nothing.
     const organization = (await db.prepare("SELECT timezone, default_currency FROM organization WHERE id = 'org'").first<{ timezone: string; default_currency: string }>())!
     const feedbackFor = async (userId: string, analytics: boolean) => {
       const page = await readInsightsPage(db, { organizationId: 'org', locale: 'en', slug: 'proof', timezone: organization.timezone, defaultCurrency: organization.default_currency, userId, analytics }, 'quality/overall-rating', {}, env)
@@ -307,8 +307,7 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
       return page.list?.kind === 'reviews' ? page.list.reviews : []
     }
     const owner = await feedbackFor('owner', true)
-    assert.deepEqual(owner.map(review => review.id).sort(), [consultationReviewId, dinnerReviewId].sort())
-    assert.equal(owner.filter(review => review.private_feedback !== null).length, 2)
+    assert.deepEqual(owner.map(review => [review.id, review.private_feedback]), [[dinnerReviewId, 'The patio heater was broken.']])
     assert.equal(owner.find(review => review.id === dinnerReviewId)?.categories, 'Atmosphere 3 · Food 5')
     const dined = await db.prepare("SELECT starts_at FROM bookings WHERE id = 'dinner-record'").first<string>('starts_at')
     assert.equal(owner.find(review => review.id === dinnerReviewId)?.line, `${formatCalendarDate(localDateAt(new Date(dined!), organization.timezone), 'en')} • room tables`)

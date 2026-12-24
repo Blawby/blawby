@@ -213,7 +213,7 @@ export const insightsPageSchema = z.object({
         rating: z.int().check(z.gte(1)).check(z.lte(5)),
         /** The stars in words: "4 out of 5 stars". */
         rating_label: text,
-        /** "Awaiting review", "Not published", "Private"; none once published. */
+        /** Always null: Insights lists published reviews only. Kept because released apps require it. */
         status: z.nullable(text),
         category_rating: z.optional(text),
         image_url: z.optional(z.nullable(text)),

@@ -802,17 +802,13 @@ const receivedDay = (context: PageContext) => (row: BookingRow) => localDateAt(n
 const inRange = (context: PageContext) => (row: BookingRow) => context.dates.includes(startDay(row))
 const nightsOf = (row: BookingRow) => row.nights ?? dayDiff(startDay(row), bookingDay(row.ends_at, row.timezone))
 
-/** A review's state when it is not published. */
-export const insightsReviewEligibility = "(r.source = 'airbnb' OR (r.booking_id IS NOT NULL AND r.status <> 'rejected') OR (r.booking_id IS NULL AND r.status = 'approved'))"
-
-const REVIEW_STATUS = { pending: 'cms.not_published_yet', rejected: 'cms.not_published', private: 'cms_metadata.today.private' } as const
 
 interface PageReadPlan { queries: BatchQuery[]; read: (rows: Row[][]) => PageRead }
 function reviewCategoryQuery(organization: InsightsScope): BatchQuery {
   return {
     query: `SELECT DISTINCT c.category FROM review_category_ratings c
       JOIN reviews r ON r.id = c.review_id
-      WHERE r.organization_id = ${organization.sql} AND ${insightsReviewEligibility}`,
+      WHERE r.organization_id = ${organization.sql} AND r.status = 'approved'`,
     params: organization.params,
   }
 }
@@ -824,7 +820,7 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
   const pictures = projection === 'issues' ? mediaPlacementsJsonSql({ organizationId: { sql: 'r.organization_id' }, ownerType: 'product', owners: { placementIds: `SELECT ${productCoverPlacementIdSql('r.organization_id', 'r.product_id')}` } }) : null
   const fields = {
     ratings: `r.product_id, ${category === null ? 'r.rating' : 'c.rating'}`,
-    reviews: `r.id, r.author_name, r.rating, r.status, r.title, r.content, r.private_feedback, COALESCE(p.name, bl.title) AS subject,
+    reviews: `r.id, r.author_name, r.rating, r.title, r.content, r.private_feedback, COALESCE(p.name, bl.title) AS subject,
       b.starts_at, b.ends_at, b.timezone, b.product_session_id IS NULL AS stay, (SELECT u.image FROM user u WHERE u.id = r.user_id) AS image_url,
       (SELECT json_group_array(json_object('category', score.category, 'rating', score.rating))
         FROM review_category_ratings score WHERE score.review_id = r.id) AS categories
@@ -840,7 +836,7 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
       ${list ? `LEFT JOIN business_locations bl ON bl.organization_id = r.organization_id AND bl.id = r.location_id
         LEFT JOIN bookings b ON b.organization_id = r.organization_id AND b.id = r.booking_id` : ''}
       WHERE r.organization_id = ${organization.sql} AND ${written} >= ? AND ${written} < ?
-        AND ${insightsReviewEligibility}
+        AND r.status = 'approved'
         ${projection === 'issues' ? "AND r.rating < 5 AND EXISTS (SELECT 1 FROM organization o WHERE o.id = r.organization_id AND o.vertical IS NOT 'agency')" : ''}
         ${category !== null ? 'AND c.category = ?' : ''}
         ${kind !== 'all' ? 'AND p.kind = ?' : ''}
@@ -911,7 +907,8 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
           id: String(row.id), author: text(row.author_name)?.trim() ? firstName(String(row.author_name)) : platformText(locale, unnamedReviewerKey(context.business.vertical)),
           image_url: text(row.image_url), rating: num(row.rating),
           rating_label: platformText(locale, 'site.reviews.stars_aria', { rating: num(row.rating) }),
-          status: Object.hasOwn(REVIEW_STATUS, String(row.status)) ? platformText(locale, REVIEW_STATUS[row.status as keyof typeof REVIEW_STATUS]) : null,
+          // Released apps require the field; every review Insights lists is published, which the contract writes as null.
+          status: null,
           line: [visitDates(row, locale) ?? formatCalendarDate(date, locale), text(row.subject)].filter(Boolean).join(' • '),
           categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${exact.format(score.rating)}`).join(' · ') || null,
           title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback),

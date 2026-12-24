@@ -933,16 +933,10 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.equal(badEvent.review_sync?.could_not_import, 1)
     assert.equal(await db.prepare("SELECT count(*) AS count FROM activity_entries WHERE event_name = 'review.import_failed'").first('count'), 1)
 
-    const overall = await readQuality()
-    assert.deepEqual(overall.metrics.map(({ key, display }) => [key, display]), [['five_star', '0%'], ['overall_rating', '4.0'], ['reviews', '1']])
-    assert.deepEqual(overall.category_averages?.map(({ key, display }) => [key, display]), [
-      ['cleanliness', '4.0'], ['accuracy', '5.0'], ['check_in', '5.0'], ['communication', '3.0'], ['location', '5.0'], ['value', '5.0'],
-    ])
-    assert.equal(overall.list?.kind, 'reviews')
-    assert.deepEqual(overall.list.reviews.map(({ id, author, rating }) => [id, author, rating]), [['channex:revealed', 'Actual', 4]])
-    const prior = await readQuality('overall-rating', old)
-    assert.equal(prior.list?.kind, 'reviews')
-    assert.deepEqual(prior.list.reviews.map(({ id }) => id), ['channex:historical'])
+    // Insights counts what the site shows: an imported review awaiting approval is in neither.
+    const awaiting = await readQuality()
+    assert.equal(awaiting.list?.kind, 'reviews')
+    assert.deepEqual(awaiting.list.reviews, [])
     assert.equal((await db.prepare('SELECT count(*) AS count FROM reviews').first<{ count: number }>())?.count, 100)
     assert.deepEqual(await db.prepare('SELECT booking_id, product_id FROM reviews WHERE id = ?').bind('channex:historical').first(),
       { booking_id: null, product_id: productId })
@@ -951,11 +945,6 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.deepEqual(persisted, { booking_id: stay.id, product_id: productId, google_review_id: 'revealed', status: 'pending', original_review_date: received_at, rating: 4 })
 
     await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: 'revealed' }, new Date())
-    const cleanliness = await readQuality('cleanliness')
-    assert.equal(cleanliness.list?.kind, 'reviews')
-    assert.deepEqual(cleanliness.list.reviews.map(({ id, rating, category_rating, content }) => [id, rating, category_rating, content]),
-      [['channex:revealed', 4, '4', 'Edited review.']])
-    assert.deepEqual((await readQuality()).category_averages?.map(({ key }) => key), ['cleanliness'])
     const managed = await listOrganizationReviews(db, ORG)
     assert.equal(managed.find(review => review.id === 'channex:revealed')?.owner_reply, 'Thanks for visiting.')
     assert.equal(managed.find(review => review.id === 'channex:historical')?.author_name, 'Airbnb guest')
@@ -968,6 +957,18 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const beforeVisibility = Number(await invalidations())
     await setAirbnbReviewVisibility(db, ORG, true)
     assert.equal(Number(await invalidations()), beforeVisibility + 1)
+    const overall = await readQuality()
+    assert.deepEqual(overall.metrics.map(({ key, display }) => [key, display]), [['five_star', '0%'], ['overall_rating', '4.0'], ['reviews', '1']])
+    assert.deepEqual(overall.category_averages?.map(({ key }) => key), ['cleanliness'])
+    assert.equal(overall.list?.kind, 'reviews')
+    assert.deepEqual(overall.list.reviews.map(({ id, author, rating }) => [id, author, rating]), [['channex:revealed', 'Actual', 4]])
+    const prior = await readQuality('overall-rating', old)
+    assert.equal(prior.list?.kind, 'reviews')
+    assert.deepEqual(prior.list.reviews.map(({ id }) => id), ['channex:historical'])
+    const cleanliness = await readQuality('cleanliness')
+    assert.equal(cleanliness.list?.kind, 'reviews')
+    assert.deepEqual(cleanliness.list.reviews.map(({ id, rating, category_rating, content }) => [id, rating, category_rating, content]),
+      [['channex:revealed', 4, '4', 'Edited review.']])
     await db.prepare("INSERT INTO reviews (id, organization_id, rating, status) VALUES ('anonymous-direct', ?, 5, 'pending')").bind(ORG).run()
     const reviewDocument = await app.request(Object.assign(new Request(`https://proof.example${contentScreenEndpoint(ORG, 'reviews')}`, {
       headers: { authorization: `Bearer ${token}`, 'accept-language': 'en' },
@@ -991,7 +992,7 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.deepEqual(await refreshSocialCard({ db, env, owner }), { kind: 'skipped', owner, reason: 'owner_not_found' })
     const hiddenOnSite = await readQuality()
     assert.equal(hiddenOnSite.list?.kind, 'reviews')
-    assert.deepEqual(hiddenOnSite.list.reviews.map(row => row.id), ['channex:revealed'])
+    assert.deepEqual(hiddenOnSite.list.reviews, [])
     await setAirbnbReviewVisibility(db, ORG, false)
     assert.deepEqual(await publicReviews(), [])
     await setAirbnbReviewVisibility(db, ORG, true)

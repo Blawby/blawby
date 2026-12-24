@@ -911,6 +911,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
       ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}'), ('${fixture}-refused', '${fixture}-stay', '${fixture}-refused', 20000, 'business', 'failed', '${paidAt}', '${paidAt}')`)
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
     for (const label of ['Refund sent', 'Refund on its way', 'Refund failed', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
+    await expect(page.getByText('Details', { exact: true }).filter({ visible: true })).toHaveCount(1)
     await wholePicture(page, info, 'payment-refunded')
     // Only the refund Stripe confirmed is taken away: the one on its way and the one it refused read as their amounts alone.
     await page.setViewportSize({ width: 1280, height: 900 })

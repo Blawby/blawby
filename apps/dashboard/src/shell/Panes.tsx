@@ -1,7 +1,7 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { readRefused, useMessage } from '../catalog/ink'
+import { isWritten, readRefused, useMessage } from '../catalog/ink'
 import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -185,7 +185,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
     request: (path, method, body, signal) => {
       const read = async (signal?: AbortSignal) => {
-        if (path !== documentPath || method && method !== 'GET') return host.request(path, method, body, signal)
+        if (method && method !== 'GET') return host.request(path, method, body, signal).catch((cause: unknown) => {
+          if (isWritten(cause)) cause.reread = () => host.changed?.(writeDocuments(scope.current.level, scope.current.parents, host.organizationId))
+          throw cause
+        })
+        if (path !== documentPath) return host.request(path, method, body, signal)
         const arriving = !signal && (path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting')
         if (arriving) arrivalRead.current = undefined
         const value = await (arriving && arrivingDocument(path) || store.read(path, signal))

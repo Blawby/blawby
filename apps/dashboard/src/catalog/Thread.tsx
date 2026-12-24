@@ -10,7 +10,7 @@ import { groupConversationEntries, messageTimes } from '../../../../shared/messa
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { alpha, useMessage, Said, type CatalogInk } from './ink'
+import { alpha, useMessage, Said, writeDone, type CatalogInk } from './ink'
 import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
 import { SurfaceBack } from '../SaveBar'
@@ -331,10 +331,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       }
       if (!attempt.current || attempt.current.body !== body || attempt.current.photos.length !== photos.length || attempt.current.photos.some((photo, at) => photo.file !== photos[at]!.file)) attempt.current = { key: newRequestId(), body, photos }
       const current = attempt.current
-      const sent = photos.length
-        ? await host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(usedSuggestion ? { suggestion: JSON.stringify(usedSuggestion) } : {}) }, photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
-        : await host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion })
-      if (!isRecord(sent) || !isRecord(sent.message)) throw new Said(L('cms.failed_to_send_reply'))
+      const sent = await (photos.length
+        ? host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(usedSuggestion ? { suggestion: JSON.stringify(usedSuggestion) } : {}) }, photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
+        : host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion })).catch(writeDone(host))
+      if (sent !== null && (!isRecord(sent) || !isRecord(sent.message))) throw new Said(L('cms.failed_to_send_reply'))
       attempt.current = null
       // A photo that finished joining while this was sending stays for the next message.
       const sentPhotos = new Set(photos)

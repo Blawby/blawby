@@ -182,7 +182,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   </View>
   // An amount sits on its row's first line when a second one follows, as Airbnb's payments; beside a picture it is centred with it.
   const topped = endValue !== undefined && !card && !row.image && !row.avatar && (shown || row.lines?.length) ? { alignSelf: 'flex-start' as const } : undefined
-  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label].filter(Boolean).join(' ')}
+  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label, !card && !foot && row.open_label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to && !foot || (!editing && row.external_url) || copying || row.jump)} {...(foot ? {} : nav)} {...(menu ? { role: 'menuitem' as const } : {})}
     style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : valueCard

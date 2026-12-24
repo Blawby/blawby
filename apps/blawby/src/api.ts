@@ -61,7 +61,14 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   const events = response.headers.get('x-announced-events')
   if (events) announced.push(...events.split(','))
   if (response.status === 204) return null
-  return isJson ? await response.json() as unknown : await response.text()
+  // The server answered and its body was cut short: a read failed with that status, and a write was made (`written`).
+  const text = await response.text().catch((cause: unknown) => {
+    if (signal?.aborted) throw cause
+    throw Object.assign(new Error(`The body of HTTP ${response.status} could not be read`, { cause }), {
+      statusCode: response.status, requestId: response.headers.get('x-request-id'), worded: false, ...(method !== 'GET' && { written: true }),
+    })
+  })
+  return isJson ? JSON.parse(text) as unknown : text
 }
 
 export const api = (path: string, method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low') =>

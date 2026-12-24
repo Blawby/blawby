@@ -34,6 +34,18 @@ const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true
 /** A quick reply's editor on the step it is named for. */
 const quickReply = (page: Page, step: string) => page.locator('#dashboard-panel-quick-reply').filter({ has: page.getByRole('heading', { name: step, exact: true }) })
 
+/** The next answer to this request keeps the status and headers the server sent and loses its body on the way, which a routed answer cannot do. */
+const cutNextAnswer = (page: Page, method: string, path: string) => page.evaluate(({ method, path }) => {
+  const send = window.fetch
+  window.fetch = async (input, init) => {
+    const response = await send(input, init)
+    const url = input instanceof Request ? input.url : String(input)
+    if ((init?.method ?? 'GET') !== method || new URL(url, location.href).pathname !== path) return response
+    window.fetch = send
+    return new Response(new ReadableStream({ start: controller => controller.error(new TypeError('Failed to fetch')) }), response)
+  }
+}, { method, path })
+
 /** The panes on screen, left to right, by the id of the level each one draws. */
 async function visiblePanes(page: Page): Promise<string[]> {
   return page.locator('[id^="dashboard-panel-"]').evaluateAll(elements => elements
@@ -2173,6 +2185,8 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(description).toHaveValue('Keep this unsaved task')
   await expect(save).toBeEnabled()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended', data: { code: 'ORGANIZATION_NOT_FOUND' } } }), { times: 1 })
+  // A refusal whose body never finished is still that refusal.
+  await cutNextAnswer(page, 'GET', '/api/dashboard/today')
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
   await expect(page.getByText('Workspace access ended', { exact: true })).toHaveCount(0)
@@ -4780,7 +4794,13 @@ test.describe('dashboard pane hierarchy', () => {
     await repair.click()
     const title = 'Review the guest arrival message ' + testInfo.retry
     await task.getByLabel(/^What needs doing/).fill(title)
+    // The server makes the task and its answer is cut short: the form closes as saved, and Today shows the one task.
+    await cutNextAnswer(page, 'POST', taskCollectionPath(tenant.organizationId))
+    const answered = page.waitForResponse(response =>
+      new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Saved form completion')
     await task.getByTestId('catalog-save').click()
+    expect((await answered).status()).toBe(200)
+    await expect(task).toHaveCount(0)
     // The undated task is today's work in Today's task section: its own grid under "You have … tasks", or the first grid when nothing else heads the day.
     const item = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: title })
     await page.setViewportSize(WIDE)

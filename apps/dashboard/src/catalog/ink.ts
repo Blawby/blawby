@@ -54,6 +54,16 @@ export function useRetryLabel() { return useContext(Unreachable)?.retry }
 export function isUnreachable(cause: unknown): boolean {
   return cause instanceof Error && (cause as { unreachable?: unknown }).unreachable === true
 }
+/** A write the server made whose answer was cut short. `reread` reads the documents it changed again, the pane's own included. */
+export function isWritten(cause: unknown): cause is Error & { written: true; reread?(): void } {
+  return cause instanceof Error && (cause as { written?: unknown }).written === true
+}
+/** Takes such a write as done, with no answer, where the caller goes on to read the stored state or leave. */
+export const writeDone = (host: Pick<import('../host').DashboardHost, 'reportError'>) => (cause: unknown): null => {
+  if (!isWritten(cause)) throw cause
+  void host.reportError(cause, 'Saved form completion')
+  return null
+}
 export function responseRefusal(cause: unknown): string | undefined {
   const transport = cause as { status?: number; statusCode?: number; worded?: boolean; error?: { message?: unknown } } | null
   const said = transport?.error?.message
@@ -85,6 +95,13 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
    * `write`: a change, which may say the server's refusal sentence; with none, its own catalog sentence (fallback) or the shell's.
    */
   return useCallback((cause: unknown, action?: 'write' | 'read' | 'document', fallback?: string) => {
+    // The change was made: there is no failure to say, and the screen shows what is stored.
+    if (isWritten(cause)) {
+      if (!report) throw new Error('Dashboard write failures require a reporter', { cause })
+      void report(cause, 'Saved form completion')
+      cause.reread?.()
+      return ''
+    }
     if ((action === 'read' || action === 'document') && (responseStatus(cause) !== undefined || isUnreachable(cause))) {
       if (!report) throw new Error('Dashboard read failures require a reporter', { cause })
       void report(cause, 'Dashboard background refresh')

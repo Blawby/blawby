@@ -66,7 +66,7 @@ export interface DashboardHost {
   organizationId?: string | null
   apiBaseUrl: string
   embeddingOrigin?: string
-  /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
+  /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`, and a write that was made but whose answer was cut short with `written: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low'): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
   /**

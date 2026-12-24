@@ -20,6 +20,7 @@ import { youTubeVideoId } from '../../../../shared/youtube-video'
 import { isSiteLink, isInternalRoute } from '../../../../shared/site-link'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
+import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import type { ValuesWaiting } from './RowsFrom'
 import { TextLeafEditor, textCount } from './TextLeafEditor'
 import { enteredFigureAmount, HeroValueEditor } from './HeroValueEditor'
@@ -384,7 +385,7 @@ function formCommit(doc: CatalogScreenDocument) {
 }
 
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
-export function CatalogForm({ route, doc, host, ink, saved, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: DocumentChange): Promise<void>; savedBefore(to: string | undefined, change?: DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const at = useAt()
   // Cancel returns to the sheet this one was opened from (a setting of Selected nights to its summary); a screen opened from an index closes.
@@ -771,11 +772,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     setOverride(null)
     setRemedies(null)
     const editedDraft = draft, editedLists = lists
-    const savedForm: typeof saved = change => {
+    const savedForm = (change?: DocumentChange, to?: string) => {
       touched.current.clear()
       // What was typed is saved: the emptied form is a new one, checked again as it is filled in.
       setChecked(new Set())
-      return saved(change)
+      return savedBefore(to, change)
     }
     try {
       const draft = keepDraft(initial({ ...doc, steps }), editedDraft)
@@ -901,12 +902,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           setStepId(next.id)
           return true
         }
-        // The last step completes what its document sets up, and the response names where to go: read again, that document would send its reader elsewhere.
-        if (commit.step_key && commit.return_key && !leaving) {
-          touched.current.clear()
-          setChecked(new Set())
-          host.changed?.(commit.refresh_documents && { documents: commit.refresh_documents })
-        } else await savedForm(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
@@ -916,6 +911,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
         const to = opens === false ? undefined : typeof named === 'string' ? named : (opens ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         // What the bar opens over a saved record is left with Back; a record just created takes the place of its blank form.
         const replaces = !opens || opens.includes('{id}')
+        await savedForm(commit.refresh_documents && { documents: commit.refresh_documents }, replaces ? to : undefined)
         if (!announce(response, () => { if (to) go(to, replaces) }) && to) go(to, replaces)
         return true
       }
@@ -940,7 +936,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           }
           setUnfinishedRefresh('')
         }
-        await savedForm()
+        await savedForm(undefined, commit.return_to)
         if (commit.return_to) go(commit.return_to, true)
         else if (doc.close_on_save) host.closed?.()
         return true
@@ -951,8 +947,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
       for (const field of sent) if (!field.section) body[field.key] = field.value
       const response = await host.request(commit.path, commit.method, body) as Record<string, { id: string }>
       const record = response[commit.resource]!
-      await savedForm()
       const to = commit.return_path_template?.replace('{record_id}', record.id)
+      await savedForm(undefined, to)
       if (to) go(to, true)
       else if (doc.close_on_save) host.closed?.()
       return true

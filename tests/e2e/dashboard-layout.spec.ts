@@ -3122,6 +3122,17 @@ test('A host moves a guest to another free home from the reservation, and All Ho
     // A full-height sheet starts 96 points below the top of the screen.
     expect(box.height).toBeLessThan(PHONE.height - 96)
     await page.screenshot({ path: testInfo.outputPath('cancel-stay-sheet.png') })
+    // Cancelled, the stay has no Cancel screen left to read: the sheet returns to the reservation without asking for it again.
+    const missing: string[] = []
+    page.on('response', response => { if (response.request().method() === 'GET' && response.status() === 404) missing.push(response.url()) })
+    await cancel.click()
+    await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}`)
+    await expect(details.getByText(/cancelled/i).first()).toBeVisible()
+    const cancelledRead = await page.request.get(`/api/dashboard/bookings/${added}`, { params: { org: tenant.slug } })
+    expect(cancelledRead.status(), await cancelledRead.text()).toBe(200)
+    expect((await cancelledRead.json() as { booking: { status: string } }).booking.status).toBe('cancelled')
+    expect(missing).toEqual([])
+    added = undefined
   } finally {
     try {
       if (added) {

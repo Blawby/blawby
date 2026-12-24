@@ -1,4 +1,5 @@
 import { ReadFailure } from '../ReadFailure'
+import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
 import { type ScrollView, ActivityIndicator, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
@@ -228,6 +229,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       }
     }
   }
+  /** What a saved change leaves to do before opening `to`: this document is read again only when it is still open there. One being left may no longer exist, as a cancelled stay's Cancel. */
+  const savedBefore = async (to: string | undefined, change?: DocumentChange) => {
+    if (!to || resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) await saved(change)
+    else host.changed?.(change)
+  }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
   const [notice, setNotice] = useState<{ entries: Unsynced[]; next(): void }>()
   const announce = (response: unknown, next: () => void) => {
@@ -361,8 +367,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         }
         const to = action.return_to
         const leave = async () => {
-          if (!to || resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) await saved()
-          else host.changed?.()
+          await savedBefore(to)
           if (to) await host.openRoute({ to, presentation: 'page', replace: true })
         }
         if (!announce(response, () => void act(leave))) await leave()
@@ -507,7 +512,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
-      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} confirm={asking.confirm} retitle={setRetitled} toTop={() => scroller.current?.scrollTo({ y: 0, animated: false })} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
+      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} savedBefore={savedBefore} go={goAfterSave} announce={announce} confirm={asking.confirm} retitle={setRetitled} toTop={() => scroller.current?.scrollTo({ y: 0, animated: false })} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.done_label && !doc.edit_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} fullWidth={!doc.compact_sheet} save={<Button ink={ink} label={doc.done_label} primary commit={!doc.compact_sheet} onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />

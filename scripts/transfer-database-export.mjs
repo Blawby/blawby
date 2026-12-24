@@ -115,6 +115,7 @@ function copyRows(from, to) {
   const held = new Set(tableNames(to))
   const missing = tableNames(from).filter(table => !held.has(table))
   assert(missing.length === 0, `The current schema has no table for: ${missing.join(', ')}; no rows were written remotely`)
+  const schemaMatches = sameSchema(from, to)
   to.pragma('foreign_keys = OFF')
   let addressed = 0
   to.transaction(() => {
@@ -127,7 +128,7 @@ function copyRows(from, to) {
       assert(lost.length === 0, `The current schema has no column for: ${lost.map(name => `${table}.${name}`).join(', ')}; no rows were written remotely`)
       const rows = transferRows(from, table, names.map(qi).join(','))
       // v32: a translation is addressed by its source document, so it carries no slug or path of its own.
-      if (table === 'content_documents' && !sameSchema(from, to)) for (const row of rows) {
+      if (table === 'content_documents' && !schemaMatches) for (const row of rows) {
         if (row.row_role !== 'representation' || (row.slug === null && row.path === null)) continue
         Object.assign(row, { slug: null, path: null })
         addressed++

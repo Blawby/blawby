@@ -196,16 +196,33 @@ table must change, either rebuild and drop every child first, or use a
 replacement database.
 
 A replacement database gets a new generated baseline and moves the previous
-migrations to `migrations-history/<version>/`. Prepare it while the old Worker
-stays live with `scripts/pull-production-snapshot.ts`: run the read-only
-preflight against the live source (`--source`, `--out`) and keep its report,
-bulk-load the unbound database, wait for the `blawby-events` and
-`blawby-reservation-webhooks` queues to empty, repoint the binding, wait for old
-HTTP and cron invocations to finish, then load the final delta with
-`--delta-from`. The delta only inserts rows the initial copy did not hold, so it
-never overwrites a write already made on the replacement; it names every row
-that changed or was deleted on the source since the initial copy, and those are
-carried over by hand.
+migrations to `migrations-history/<version>/`. Apply the migration chain to the
+unbound replacement with `yarn wrangler d1 migrations apply "$NEW_DB" --remote`.
+Set `OLD_DB` and `NEW_DB` to the old and replacement database names and
+`PRIVATE_DIR` to a private directory. Run the read-only preflight, keep its
+report, then bulk-load `NEW_DB` by name while production continues serving reads
+and writes on `OLD_DB`. The bulk load requires no binding change.
+
+```bash
+node --experimental-strip-types scripts/pull-production-snapshot.ts \
+  --source "$OLD_DB" --out "$PRIVATE_DIR/preflight.sqlite"
+node --experimental-strip-types scripts/pull-production-snapshot.ts \
+  --production --source "$OLD_DB" --target "$NEW_DB" --out "$PRIVATE_DIR/initial.sqlite"
+```
+
+Wait for the `blawby-events` and `blawby-reservation-webhooks` queues to empty.
+Then repoint the `DB` binding to `NEW_DB`, deploy, and wait for old HTTP and cron
+invocations to finish. Verify the old database stays unchanged through the final
+capture. Use the transformed output of the bulk load for the delta comparison:
+
+```bash
+node --experimental-strip-types scripts/pull-production-snapshot.ts \
+  --production --source "$OLD_DB" --target "$NEW_DB" --delta-from "$PRIVATE_DIR/initial.sqlite"
+```
+
+The delta inserts rows the bulk load did not hold and reports existing rows
+that changed or were deleted on the old database for manual reconciliation.
+Production keeps accepting writes throughout the switch.
 
 After the repoint the new Worker consumes both queues, and an event whose row
 the delta has not carried yet fails. To hold events that arrive during the

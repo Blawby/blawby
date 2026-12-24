@@ -15,7 +15,7 @@
  *
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --staging
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --out <target.sqlite> [--source <database>] [--export <source.sqlite>]
- *   node --experimental-strip-types scripts/pull-production-snapshot.ts --production --source <replaced database> [--delta-from <initial.sqlite>]
+ *   node --experimental-strip-types scripts/pull-production-snapshot.ts --production --source <old database> --target <replacement database> [--delta-from <initial.sqlite>]
  *
  * The default source is the deployed production Worker's `DB` binding unless
  * `--source` names a D1 database. This reads the live database even while the
@@ -48,13 +48,6 @@ import { parseArgs } from 'node:util'
 import { unstable_readConfig as readWranglerConfig } from 'wrangler'
 import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, printTransferReport, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
 
-// Staging is a release gate, so it has to hold what production holds. It had no
-// target here, so it was never refreshed and drifted to whatever an older
-// epoch's migration left in it — a Kikuzuki homepage of four blocks against
-// production's eight, three product sessions against production's 808. A gate
-// standing in front of `main` on data that does not resemble production is the
-// reason tenant rendering, booking and localisation defects kept reaching
-// production green. Ordinary refreshes retain staging auth; replacements retain source auth.
 const { values } = parseArgs({
   options: {
     staging: { type: 'boolean', default: false },
@@ -62,6 +55,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     export: { type: 'string' },
     source: { type: 'string', default: 'DB' },
+    target: { type: 'string' },
     'source-file': { type: 'string' },
     'delta-from': { type: 'string' },
   },
@@ -72,6 +66,8 @@ const { values } = parseArgs({
 const loads = (['staging', 'production'] as const).filter(name => values[name])
 if (loads.length > 1 || (loads.length === 0 && !values.out)) throw new Error('Choose one of --staging or --production, or --out <target.sqlite> alone for a preflight.')
 const target = loads[0] ?? 'out'
+if (target === 'production' && !values.target) throw new Error('--production requires --target <replacement database name>.')
+if (target !== 'production' && values.target !== undefined) throw new Error('--target requires --production.')
 try { process.loadEnvFile() } catch (error) {
   if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
 }
@@ -83,9 +79,7 @@ if (values['source-file'] && values.export) throw new Error('--export keeps a ne
 // make foreign ciphertext usable; Better Auth owns reconnect and encryption:
 // https://www.better-auth.com/docs/concepts/oauth
 const preserveDestinationAuth = target === 'staging' && values.source === 'DB'
-// Production is only ever loaded as a schema replacement: the top-level `DB`
-// binding already names the replacement, and the database it replaces has to
-// be named, or the source would be the destination.
+// Replacements carry the previous database's auth, so name that source explicitly.
 if ((target === 'production' || (target === 'staging' && values['delta-from'])) && values.source === 'DB') {
   throw new Error(`--${target} loads a replacement database; name that environment's previous database with --source <database>.`)
 }
@@ -110,13 +104,6 @@ const productionDatabaseId = async () => {
   return sourceId
 }
 if (live) values.source = await productionDatabaseId()
-const refuseServingDatabase = async (state: string) => {
-  if (target !== 'production' || deltaFrom) return
-  const destinationId = readWranglerConfig({ config: 'wrangler.toml' }).d1_databases.find((database: { binding: string }) => database.binding === 'DB')?.database_id
-  if (!destinationId) throw new Error('A production load requires an explicit DB database_id in wrangler.toml.')
-  if (destinationId === await productionDatabaseId()) throw new Error(`The production Worker is already serving the database this load would clear; ${state}.`)
-}
-await refuseServingDatabase('nothing was read or written')
 
 /**
  * A failed `d1 execute` prints `✘ [ERROR]` with nothing after it and writes the
@@ -288,13 +275,29 @@ execFileSync('yarn', ['lint:schema-drift'], { cwd: process.cwd(), stdio: 'inheri
 
 const directory = mkdtempSync(join(tmpdir(), 'blawby-snapshot-'))
 try {
+  const databaseInfo = (name: string) => JSON.parse(run(['d1', 'info', name, '--json'], true)) as { uuid?: string; name?: string; running_in_region?: string }
+  let productionTargetId: string | undefined
+  if (values.target) {
+    const replacement = databaseInfo(values.target)
+    if (!replacement.uuid || replacement.name !== values.target) throw new Error('--target must name the replacement database itself.')
+    if (replacement.running_in_region !== 'WNAM') throw new Error('The production replacement must be in WNAM.')
+    productionTargetId = replacement.uuid
+  }
+  const checkProductionTarget = async () => {
+    if (!productionTargetId) return
+    const serving = productionTargetId === await productionDatabaseId()
+    if (serving && !deltaFrom) throw new Error('The production Worker is already serving the database this bulk load would clear.')
+    if (!serving && deltaFrom) throw new Error('Repoint the production Worker to --target before loading its final delta.')
+  }
+  await checkProductionTarget()
   const dumpPath = values.export ? resolve(values.export) : join(directory, 'source.sqlite')
   // The transfer below owns validation, destination auth preservation,
   // payload generation and load audits for either copy.
   if (!values['source-file']) {
     if (!accountId || !apiToken) throw new Error('Database snapshot requires a configured Cloudflare account and API token.')
-    const source = live ? { uuid: values.source } : JSON.parse(run(['d1', 'info', values.source, '--json'], true)) as { uuid?: string }
+    const source = live ? { uuid: values.source } : databaseInfo(values.source)
     if (!source.uuid) throw new Error(`Could not resolve the source database: ${values.source}`)
+    if (source.uuid === productionTargetId) throw new Error('--source and --target must identify different databases.')
     await readLiveDatabase(source.uuid, dumpPath)
   }
 
@@ -306,14 +309,14 @@ try {
   if (target === 'out') {
     console.log(`Preflight passed: ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${targetPath}; payload ${manifest.payload?.files.join(', ')}. Nothing remote was written.`)
   } else {
-    const destination = target === 'production' ? ['--remote'] : ['--env', target, '--remote']
+    const destination = productionTargetId ? [productionTargetId, '--remote'] : ['DB', '--env', target, '--remote']
     // The payload is data only and must match the exact current migration
     // chain before any remote row is written.
     const expectedSchema = manifest.schema
     if (!expectedSchema) throw new Error('The transfer did not report the schema it built')
-    const [actual] = JSON.parse(run(['d1', 'execute', 'DB', ...destination, '--command', SCHEMA_OBJECTS_QUERY, '--json'], true)) as Array<{ results: Array<{ type: string; name: string; sql: string }> }>
+    const query = <T>(sql: string) => (JSON.parse(run(['d1', 'execute', ...destination, '--command', sql, '--json'], true)) as Array<{ results: T[] }>)[0]?.results ?? []
     const key = (object: { type: string; name: string }) => `${object.type} ${object.name}`
-    const actualSchema = new Map((actual?.results ?? []).map(object => [key(object), object.sql]))
+    const actualSchema = new Map(query<{ type: string; name: string; sql: string }>(SCHEMA_OBJECTS_QUERY).map(object => [key(object), object.sql]))
     const drift = expectedSchema.filter(object => actualSchema.get(key(object)) !== object.sql).map(key)
     if (drift.length || actualSchema.size !== expectedSchema.length) {
       throw new Error(`${target} D1 does not carry the current migration chain (${drift.length ? drift.slice(0, 5).join(', ') : 'extra objects'} differ); no data was written. Apply pending forward migrations or use the schema replacement in docs/operations/release-and-outage-prevention.md if a referenced constraint changed.`)
@@ -322,7 +325,6 @@ try {
     // whose ledger does not already record each migration file would have the
     // baseline applied again on top of the rows loaded here, so it is refused
     // until it was built with `wrangler d1 migrations apply`.
-    const query = <T>(sql: string) => (JSON.parse(run(['d1', 'execute', 'DB', ...destination, '--command', sql, '--json'], true)) as Array<{ results: T[] }>)[0]?.results ?? []
     const ledgered = query<{ n: number }>("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'")[0]?.n === 1
       ? query<{ name: string }>('SELECT name FROM d1_migrations ORDER BY name').map(row => row.name)
       : []
@@ -332,9 +334,10 @@ try {
     }
     if (deltaFrom) {
       if (!accountId || !apiToken) throw new Error('Remote delta requires a configured Cloudflare account and API token.')
-      const config = readWranglerConfig({ config: 'wrangler.toml', env: target === 'staging' ? 'staging' : undefined })
-      const databaseId = config.d1_databases.find((database: { binding: string; database_id?: string }) => database.binding === 'DB')?.database_id
+      const databaseId = productionTargetId ?? readWranglerConfig({ config: 'wrangler.toml', env: 'staging' })
+        .d1_databases.find((database: { binding: string; database_id?: string }) => database.binding === 'DB')?.database_id
       if (!databaseId) throw new Error(`${target} delta requires an explicit DB database_id in wrangler.toml.`)
+      await checkProductionTarget()
       // One normal query batch is atomic and retains foreign-key deferral.
       // A live delta must not use the blocking bulk-import operation.
       const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`, {
@@ -354,11 +357,10 @@ try {
       // the JSON even with `--json`, and an interrupted import exits zero with
       // no JSON at all — so success is the parsed result, not the exit code.
       const files = manifest.payload?.files ?? []
-      // Reading the source takes minutes; the Worker may have been repointed since the first check.
-      await refuseServingDatabase('nothing was written')
       for (const [index, file] of files.entries()) {
+        await checkProductionTarget()
         try {
-          const importOutput = run(['d1', 'execute', 'DB', ...destination, '--file', file, '--json'], true)
+          const importOutput = run(['d1', 'execute', ...destination, '--file', file, '--json'], true)
           const imported = JSON.parse(importOutput.slice(importOutput.indexOf('['))) as Array<{ success: boolean }>
           if (!Array.isArray(imported) || imported.length === 0 || imported.some(result => result.success !== true)) throw new Error('The import did not return a successful D1 result')
         } catch (error) {
@@ -388,7 +390,7 @@ try {
       const [unmigrated] = query<Record<string, number>>(`SELECT ${Object.entries(MIGRATED_ROW_QUERIES).map(([name, sql]) => `(SELECT count(*) FROM (${sql})) AS ${identifier(name)}`).join(', ')}`)
       if (!unmigrated || Object.values(unmigrated).some(rows => rows !== 0)) throw new Error(`${target} holds rows the data-changing migrations did not reach: ${JSON.stringify(unmigrated)}`)
     }
-    console.log(`Restored ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${target} D1${deltaFrom ? ' as a delta' : ''}.`)
+    console.log(`Restored ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${values.target ?? target} D1${deltaFrom ? ' as a delta' : ''}.`)
   }
 } finally {
   rmSync(directory, { recursive: true, force: true })

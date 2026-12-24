@@ -60,7 +60,7 @@ const META_THREAD = `
   INSERT INTO channel_threads (provider, external_thread_id, organization_id, conversation_id, provider_updated_at)
     VALUES ('instagram', 'page:person', 'org', 'social', '2026-01-01T00:00:00.000Z');`
 
-test('transfers keep the recorded order of existing night claims and each member\'s chosen busy calendars', async () => {
+test('transfers preserve translated pages, recorded night claim order, and chosen busy calendars', async () => {
   const { transferDatabaseExport } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'
   const archived = readdirSync(archive).filter(name => name.endsWith('.sql')).sort()
@@ -106,7 +106,15 @@ test('transfers keep the recorded order of existing night claims and each member
               VALUES ('fees:1:1', 1, 0, 1, 'processed', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
           `)
         }
-        if (recordedMove) source.exec("UPDATE bookings SET nights_held_at = '2026-01-03T00:00:00.000Z' WHERE id = 'moved'")
+        if (recordedMove) source.exec(`
+          UPDATE bookings SET nights_held_at = '2026-01-03T00:00:00.000Z' WHERE id = 'moved';
+          INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES
+            ('org-en', 'org', 'en', 1, 'published'), ('org-fr', 'org', 'fr', 0, 'published');
+          INSERT INTO content_documents (id, organization_id, kind, row_role, locale, title, slug, path)
+            VALUES ('page', 'org', 'page', 'root', 'en', 'Cabins', 'cabins', '/cabins');
+          INSERT INTO content_documents (id, organization_id, kind, row_role, root_id, root_role, locale, title, slug, path)
+            VALUES ('page-fr', 'org', 'page', 'representation', 'page', 'root', 'fr', 'Chalets', 'chalets', '/fr/chalets');
+        `)
         selectionOnScheduling = Boolean(source.prepare("SELECT 1 FROM pragma_table_info('member_scheduling') WHERE name = 'calendar_ids_json'").get())
         source.exec(`
           INSERT INTO user (id, name, email) VALUES ('host', 'Host', 'host@example.test'), ('mate', 'Mate', 'mate@example.test');
@@ -130,6 +138,10 @@ test('transfers keep the recorded order of existing night claims and each member
         selectionOnScheduling ? [{ member_id: 'teammate', calendars: 2 }] : undefined, environment)
       const target = new Database(targetPath, { readonly: true, fileMustExist: true })
       try {
+        if (recordedMove) assert.deepEqual(target.prepare('SELECT id, root_id, locale, title, slug, path FROM content_documents ORDER BY id').all(), [
+          { id: 'page', root_id: null, locale: 'en', title: 'Cabins', slug: 'cabins', path: '/cabins' },
+          { id: 'page-fr', root_id: 'page', locale: 'fr', title: 'Chalets', slug: null, path: null },
+        ], environment)
         assert.deepEqual(target.prepare('SELECT booking_id AS id, held_order FROM occupied_stay_nights ORDER BY held_order').all(), recordedMove ? [
           { id: 'holder', held_order: Date.parse('2026-01-02T00:00:00.000Z') },
           { id: 'moved', held_order: Date.parse('2026-01-03T00:00:00.000Z') },

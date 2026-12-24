@@ -679,7 +679,7 @@ function prepareStayHomesRead(organizationId: string | { sql: string }, productI
   const rooms = prepareStayPhotoRooms(organizationId, shown)
   const accessibility = prepareStayHomeAccessibility(organizationId, shown)
   const merged = mergeStatements({ query: `SELECT product_id AS id FROM (${ids.query})`, params: ids.params }, [prices, ...rooms.queries, ...accessibility.queries])
-  return { queries: [listed, photos!, merged.query], read([homeRows, photoRows, mergedRow]: D1Result[]): StayHome[] {
+  return { queries: [listed!, photos!, merged.query], read([homeRows, photoRows, mergedRow]: D1Result[]): StayHome[] {
     const [offers, ...details] = merged.read(mergedRow!)
     const homes = homesWithPhotosFrom([homeRows!, offers!, photoRows!], stayHomeDetailsFrom)
     const productIds = homes.map(home => home.product_id)

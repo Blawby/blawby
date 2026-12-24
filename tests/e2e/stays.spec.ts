@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { seededTenant } from './seed/manifest'
 import { SeedClient } from './seed/client'
 import { subscribe } from './seed/seed'
@@ -357,7 +356,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const organization = organizationId.replaceAll("'", "''")
   const channel = `non-refundable-${product}`
   try {
-    localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
+    await localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
       VALUES ('${channel}', '${organization}', 'connected', '${channel}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
       INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
       VALUES ('${organization}', '${product}', 'channex', '${channel}-property', '${channel}-room', '${channel}-rate', 'complete', 0);
@@ -367,7 +366,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(airbnbDisclosure).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('listing-editor-non-refundable-375.png'), animations: 'disabled' })
   } finally {
-    localSql(baseURL!, `DELETE FROM product_airbnb_listings WHERE organization_id = '${organization}' AND listing_id = '${channel}';
+    await localSql(baseURL!, `DELETE FROM product_airbnb_listings WHERE organization_id = '${organization}' AND listing_id = '${channel}';
       DELETE FROM product_channel_mappings WHERE organization_id = '${organization}' AND product_id = '${product}' AND provider = 'channex';
       DELETE FROM channex_connections WHERE organization_id = '${organization}' AND id = '${channel}';`)
   }
@@ -1820,11 +1819,9 @@ test('calendar settings show the home link and the reason an external calendar c
   // The parser and scheduler are exercised on D1. This fixture supplies their saved
   // failure to the actual settings document and shared renderer.
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
-  execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
-    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command',
-    `INSERT INTO stay_connected_calendars (id, organization_id, product_id, name, url, last_read_at, last_failure)
+  await localSql(baseURL!, `INSERT INTO stay_connected_calendars (id, organization_id, product_id, name, url, last_read_at, last_failure)
       VALUES (${quote(crypto.randomUUID())}, ${quote(organizationId)}, ${quote(productId)}, 'Other website',
-        'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`], { stdio: 'pipe' })
+        'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`)
   await page.reload()
   const failure = page.getByText('The calendar must list each stay separately.', { exact: true })
   // The connected calendars stand over the form, on screen as the sheet opens.

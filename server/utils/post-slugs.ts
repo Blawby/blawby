@@ -1,5 +1,5 @@
-import { slugifyTitle } from '../shared/slug'
-export { slugifyTitle } from '../shared/slug'
+import { slugifyTitle } from '../../shared/slug'
+export { slugifyTitle } from '../../shared/slug'
 
 /**
  * A post's route segment from its words, or '' when they hold nothing usable

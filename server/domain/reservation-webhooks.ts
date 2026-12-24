@@ -86,7 +86,7 @@ export async function enqueueReservationWebhooks(env: Pick<CloudflareEnv, 'DB' |
   return messages.length
 }
 
-type Delivery = { url: string; signing_secret_ciphertext: string; event_name: string; occurred_at: string; data: string }
+type Delivery = { url: string | null; signing_secret_ciphertext: string; event_name: string; occurred_at: string; data: string }
 
 export async function deliverReservationWebhook(
   env: Pick<CloudflareEnv, 'DB' | 'BETTER_AUTH_SECRET'>, job: ReservationWebhookDelivery,
@@ -95,11 +95,13 @@ export async function deliverReservationWebhook(
     SELECT w.url, w.signing_secret_ciphertext, a.event_name, a.occurred_at,
       json_extract(a.payload_json, '$.data') AS data
     FROM activity_entries a
-    JOIN webhook_endpoints w ON w.organization_id = a.organization_id AND w.id = ?
-    JOIN json_each(a.payload_json, '$.endpoint_ids') recipient ON recipient.value = w.id
+    LEFT JOIN webhook_endpoints w ON w.organization_id = a.organization_id AND w.id = ?
+      AND EXISTS (SELECT 1 FROM json_each(a.payload_json, '$.endpoint_ids') WHERE value = w.id)
     WHERE a.id = ? AND a.event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')
   `, [job.endpoint_id, job.activity_id])
-  if (!delivery) return
+  // Queued beside a database this Worker has just left; it is here once the final delta lands, and the queue delivers again.
+  if (!delivery) throw new Error(`Reservation event ${job.activity_id} was not found`)
+  if (delivery.url === null) return // The business removed this endpoint.
 
   const secret = await symmetricDecrypt({ key: encryptionKey(env), data: delivery.signing_secret_ciphertext })
   const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(secret.slice('whsec_'.length)), c => c.charCodeAt(0)),

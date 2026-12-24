@@ -18,7 +18,7 @@ import { STARTER_PALETTES } from '~/shared/site-palette'
 import { isOrganizationFontPreset } from '~/shared/organization-fonts'
 import { LOGO_SHAPES } from '~/shared/media-placement-contract'
 import { onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
-import { slugifyTitle } from '~/utils/post-slugs'
+import { slugifyTitle } from '~/server/utils/post-slugs'
 
 type DraftSourceType = 'google_places' | 'manual'
 export const ONBOARDING_ORGANIZATION_MARKER = '__blawby_organization_creation_marker'

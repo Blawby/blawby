@@ -4631,7 +4631,6 @@
   "cms_metadata.registry.private_entrance_f976bd": "전용 출입구",
   "cms_metadata.registry.private_living_room_b9f54d": "전용 거실",
   "cms_metadata.registry.product_image_1d9518": "상품 이미지",
-  "cms_metadata.registry.product_image_caption_623b82": "상품 이미지 설명",
   "cms_metadata.registry.product_name_bfa93e": "상품명",
   "cms_metadata.registry.products_to_show_75661d": "표시할 상품",
   "cms_metadata.registry.prompt_5c3912": "요청",
@@ -6340,5 +6339,17 @@
   "cms_metadata.today.add_the_guest_s_email": "게스트의 이메일 추가",
   "cms_metadata.today.add_the_client_s_email": "의뢰인의 이메일 추가",
   "cms_metadata.today.add_email": "이메일 추가",
-  "cms.reminder_value_1": "알림 · {value_1}"
+  "cms.reminder_value_1": "알림 · {value_1}",
+  "cms_metadata.registry.a_third_of_the_width_ed1e72": "너비의 3분의 1",
+  "cms_metadata.registry.bottom_left_f5a57b": "왼쪽 아래",
+  "cms_metadata.registry.bottom_right_b4b7cb": "오른쪽 아래",
+  "cms_metadata.registry.fill_the_block_1087ca": "블록 채우기",
+  "cms_metadata.registry.full_width_d34008": "전체 너비",
+  "cms_metadata.registry.opacity_60fdcc": "불투명도 (%)",
+  "cms_metadata.registry.position_6d031a": "위치",
+  "cms_metadata.registry.right_883361": "오른쪽",
+  "cms_metadata.registry.size_1af851": "크기",
+  "cms_metadata.registry.stars_above_the_headline_7b1e79": "제목 위 별점",
+  "cms_metadata.registry.top_left_a0eda5": "왼쪽 위",
+  "cms_metadata.registry.top_right_d83cbe": "오른쪽 위"
 }

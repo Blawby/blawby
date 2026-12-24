@@ -59,40 +59,49 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   const photoLabel = (id: string) => t('photo_value_1', { value_1: photos.findIndex(photo => photo.asset_id === id) + 1 })
   /** Add photos posts the photos chosen, so with nothing chosen (none uploaded, or the upload removed) Save is off. */
-  const addPhotos = (title: string, add: { fields: CatalogField[]; base: Record<string, unknown>; path: string }, returnTo: string, extra: Partial<CatalogScreenDocument> = {}) =>
-    form(title, add.fields, add.path, 'POST', add.base, returnTo, { allow_unchanged: false, require_one_of: ['asset_id', 'library'], ...extra })
-  /** Choose a photo already in the organization's library, or upload one. */
-  const addFields = async (path: string, extraBody: Record<string, unknown>): Promise<{ fields: CatalogField[]; base: Record<string, unknown>; path: string }> => {
+  const addPhotos = (title: string, add: { fields: CatalogField[]; base: Record<string, unknown>; path: string }, returnTo: string, extra: Partial<CatalogScreenDocument> = {}, method: 'POST' | 'PUT' = 'POST') =>
+    form(title, add.fields, add.path, method, add.base, returnTo, { allow_unchanged: false, require_one_of: ['asset_id', 'library'], ...extra })
+  /**
+   * Choose a photo already in the organization's library, or upload one. `into` is where the chosen photo's id lands in the
+   * request: the stay's own photo route takes `asset_id`; a gallery placement takes its whole list, the new photo last.
+   */
+  const addFields = async (path: string, extraBody: Record<string, unknown>, into = 'asset_id'): Promise<{ fields: CatalogField[]; base: Record<string, unknown>; path: string }> => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const library = (rows[0]!.results as unknown as MediaAsset[]).filter(asset => !photos.some(photo => photo.asset_id === asset.id))
     return { path, base: extraBody, fields: [
-      { key: 'asset_id', hide_label: true, label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), inline_library: true, tile: true } },
+      { key: 'asset_id', hide_label: true, label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), inline_library: true, tile: true },
+        ...(into === 'asset_id' ? {} : { submit: { key: into, format: 'text' as const }, omit_empty: true as const }) },
       ...(library.length ? [{ key: 'library', label: t('content_1_add_from_media_library', { content_1: '' }).trim(), kind: 'radio' as const, choice_layout: 'tiles' as const, value: '', optional: true,
-        choices: library.map(asset => ({ value: asset.id, label: asset.alt_text || t('photo_55c64d'), image: asset.public_url, body: { asset_id: asset.id } })) }] : [])] }
+        choices: library.map(asset => ({ value: asset.id, label: asset.alt_text || t('photo_55c64d'), image: asset.public_url, body: { [into]: asset.id } })) }] : [])] }
   }
 
   if (product.kind !== 'stay' || !product.stay) {
-    // The cover and the gallery after it, each a placement the media routes keep.
+    // The cover and the gallery after it, each a placement written as its whole ordered list.
     const placements = `/api/editor/organizations/${org}/media/placements`
     const gallery = { owner_type: 'product', owner_id: productId, slot: 'gallery' }
     const items = product.gallery.filter(photo => photo.kind === 'image')
-    if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), tile: true, choose_label: t('add_photo'), replace_label: t('change_photo') } }],
-      placements, 'PUT', { placement: { owner_type: 'product', owner_id: productId, slot: 'image' } }, index, {
+    const order = items.map(item => item.asset_id)
+    const moved = (photoId: string, placement: Placement) => {
+      const rest = order.filter(id => id !== photoId)
+      const at = rest.indexOf('before' in placement ? placement.before : placement.after) + ('before' in placement ? 0 : 1)
+      return [...rest.slice(0, at), photoId, ...rest.slice(at)]
+    }
+    if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, omit_empty: true, submit: { key: 'asset_ids.0', format: 'text' }, upload: { ...photoUpload(locale, organization.id), tile: true, choose_label: t('add_photo'), replace_label: t('change_photo') } }],
+      placements, 'PUT', { placement: { owner_type: 'product', owner_id: productId, slot: 'image' }, asset_ids: [] }, index, {
         lead: t('the_picture_guests_recognise_this_by_in_the_list_and_on_your'), back_to: base,
         ...(manage ? { primary_action: { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${index}/gallery/add`, document: link('photo/gallery/add') } } : {}),
         // Each photo is its picture in the grid; its ••• moves it one place or removes it, as the stay's photos.
         row_style: 'grid', rows: items.map((photo, at): CatalogRow => {
           const label = t('photo_value_1', { value_1: at + 1 })
           return { id: photo.asset_id, label, image: mediaStillUrl(photo), ...(manage ? { menu_label: t('options_for_value_1', { value_1: label.toLowerCase() }), menu: [
-            ...placeItems(items.map(item => item.asset_id), photo.asset_id, placement => ({ path: `${placements}/reorder`, method: 'POST', body: { placement: gallery,
-              moves: [{ asset_id: photo.asset_id, ...('before' in placement ? { before_asset_id: placement.before } : { after_asset_id: placement.after }) }] } }), false),
+            ...placeItems(order, photo.asset_id, placement => ({ path: placements, method: 'PUT', body: { placement: gallery, asset_ids: moved(photo.asset_id, placement) } }), false),
             { id: 'remove', label: t('remove_photo'), icon: 'i-lucide-trash-2', action: { kind: 'request' as const, label: t('remove_photo'),
-              requests: [{ path: `${placements}/remove`, method: 'POST' as const, body: { placement: gallery, asset_id: photo.asset_id } }],
+              requests: [{ path: placements, method: 'PUT' as const, body: { placement: gallery, asset_ids: order.filter(id => id !== photo.asset_id) } }],
               confirm: { title: t('remove_photo'), detail: t('remove_photo'), confirm_label: t('remove_photo'), cancel_label: t('cancel') } } }] } : {}) }
         }) })
     if (area !== 'gallery' || parts[2] !== 'add' || parts.length !== 3) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
-    const add = await addFields(`${placements}/attach`, { placement: gallery })
-    return addPhotos(t('add_photos'), add, index)
+    const add = await addFields(placements, { placement: gallery, asset_ids: order }, `asset_ids.${order.length}`)
+    return addPhotos(t('add_photos'), add, index, {}, 'PUT')
   }
 
   // A stay: rooms and spaces, then photos by room.

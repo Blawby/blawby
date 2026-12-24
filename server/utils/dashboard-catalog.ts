@@ -343,11 +343,11 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       document.create_open = name.to
     } else if (field === 'photo' && authoredSection) {
       document.fields = [{ key: 'asset_id', label: t(dishSection ? 'section_photo' : 'collection_photo'), kind: 'upload', value: authoredSection.image?.asset_id ?? '', display_url: authoredSection.image?.public_url ?? null,
-        optional: true, empty_as_null: true, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', ...uploadLimit(locale, MAX_IMAGE_BYTES),
+        optional: true, empty_as_null: true, omit_empty: true, submit: { key: 'asset_ids.0', format: 'text' }, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', ...uploadLimit(locale, MAX_IMAGE_BYTES),
           choose_label: t(authoredSection.image ? 'change_photo' : 'choose_photo'), replace_label: t('change_photo'), remove_label: t('remove_photo') } }]
       document.save_label = t('save')
       document.commit = { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/placements${queryScope}`, method: 'PUT',
-        base: { placement: { owner_type: 'collection', owner_id: authoredSection.id, slot: 'image' } }, return_to: sectionLink(authoredSection.id).to }
+        base: { placement: { owner_type: 'collection', owner_id: authoredSection.id, slot: 'image' }, asset_ids: [] }, return_to: sectionLink(authoredSection.id).to }
     } else if (field === 'name' || field === 'description') {
       document.fields = [{
         key: field, label: title, kind: field === 'name' ? 'text' : 'textarea',

@@ -4631,7 +4631,6 @@
   "cms_metadata.registry.private_entrance_f976bd": "Entrada privada",
   "cms_metadata.registry.private_living_room_b9f54d": "Sala de estar privada",
   "cms_metadata.registry.product_image_1d9518": "Imagen del producto",
-  "cms_metadata.registry.product_image_caption_623b82": "Pie de la imagen del producto",
   "cms_metadata.registry.product_name_bfa93e": "Nombre del producto",
   "cms_metadata.registry.products_to_show_75661d": "Productos que mostrar",
   "cms_metadata.registry.prompt_5c3912": "Solicitud",
@@ -6340,5 +6339,17 @@
   "cms_metadata.today.add_the_guest_s_email": "Añade el correo del huésped",
   "cms_metadata.today.add_the_client_s_email": "Añade el correo del cliente",
   "cms_metadata.today.add_email": "Añadir correo",
-  "cms.reminder_value_1": "Recordatorio · {value_1}"
+  "cms.reminder_value_1": "Recordatorio · {value_1}",
+  "cms_metadata.registry.a_third_of_the_width_ed1e72": "Un tercio del ancho",
+  "cms_metadata.registry.bottom_left_f5a57b": "Abajo a la izquierda",
+  "cms_metadata.registry.bottom_right_b4b7cb": "Abajo a la derecha",
+  "cms_metadata.registry.fill_the_block_1087ca": "Llenar el bloque",
+  "cms_metadata.registry.full_width_d34008": "Ancho completo",
+  "cms_metadata.registry.opacity_60fdcc": "Opacidad (%)",
+  "cms_metadata.registry.position_6d031a": "Posición",
+  "cms_metadata.registry.right_883361": "Derecha",
+  "cms_metadata.registry.size_1af851": "Tamaño",
+  "cms_metadata.registry.stars_above_the_headline_7b1e79": "Estrellas sobre el titular",
+  "cms_metadata.registry.top_left_a0eda5": "Arriba a la izquierda",
+  "cms_metadata.registry.top_right_d83cbe": "Arriba a la derecha"
 }

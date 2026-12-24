@@ -6,7 +6,7 @@ import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { majorAmountToMinor, minorAmountToMajor } from '~/shared/prices'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
-import { setSingleMediaPlacement } from '~/server/utils/media-placement'
+import { setMediaPlacements } from '~/server/utils/media-placement'
 import { firstMenuSetupApplies, parseOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
 import { createCollection, createProduct, listCollectionProducts, resolveVariantPrice, setCollectionProducts, updateCollection, updateProduct } from '~/server/utils/product-management'
 import { requireTrimmedProductString } from '~/server/utils/product-validation'
@@ -176,7 +176,7 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
       if (prices.length) await updateProduct(db, { ...target, patch: { updated_at: dish.updated_at, variants: [{ id: variant.id, prices }] } })
     }
     if (step === 'photo' && value !== (photo?.asset_id ?? '')) {
-      await setSingleMediaPlacement(db, { organizationId, env, principal, placement: { owner_type: 'product', owner_id: dish.id, slot: 'image' }, assetId: value || null, imageOnly: true })
+      await setMediaPlacements(db, { organizationId, env, principal, placement: { owner_type: 'product', owner_id: dish.id, slot: 'image' }, assetIds: value ? [value] : [], imageOnly: true })
     }
     if (step === 'description' && value !== dish.description) {
       if (value.length > PRODUCT_LIMITS.description) throw invalidOfferingAnswer(t('offering_setup_description_too_long'))

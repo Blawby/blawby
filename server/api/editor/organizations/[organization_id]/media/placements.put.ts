@@ -1,35 +1,27 @@
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { jsonResponse, readRequiredBody, rethrowHttpError } from '~/server/utils/api-response'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
-import { parseMediaPlacementKey, setSingleMediaPlacement } from '~/server/utils/media-placement'
-import { isSingleMediaPlacement } from '~/shared/media-placement-contract'
+import { parseMediaPlacementKey, setMediaPlacements } from '~/server/utils/media-placement'
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 
-// Single-value placements only (logo, cover, hero, featured, thumbnail, ...).
-// Ordered collections (galleries, compliance documents) use the dedicated
-// attach/remove/reorder routes in this same directory instead — a full
-// replace is the wrong operation for anything with more than one member.
+// A slot's whole ordered list of pictures: one for a logo or cover, several for a gallery, none to clear it.
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
   if (!organizationId) return jsonResponse({ error: 'Organization ID required' }, { status: 400 })
 
   try {
     const { env, db, organization } = await requireOrganizationAccess(event, organizationId)
-    const body = await readRequiredBody<{ placement?: unknown; asset_id?: unknown }>(event)
-    if (body.asset_id !== null && (typeof body.asset_id !== 'string' || !body.asset_id.trim())) {
-      return jsonResponse({ error: 'asset_id must be a non-empty string or null' }, { status: 400 })
+    const body = await readRequiredBody<{ placement?: unknown; asset_ids?: unknown }>(event)
+    if (!Array.isArray(body.asset_ids) || body.asset_ids.some(id => typeof id !== 'string' || !id.trim())) {
+      return jsonResponse({ error: 'asset_ids must be a list of asset ids' }, { status: 400 })
     }
-    const placement = parseMediaPlacementKey(body.placement)
-    if (!isSingleMediaPlacement(placement)) {
-      return jsonResponse({ error: 'This placement is an ordered collection; use attach/remove/reorder instead' }, { status: 400 })
-    }
-    const result = await setSingleMediaPlacement(db, {
+    const result = await setMediaPlacements(db, {
       env,
       organizationId: organization.id,
       principal: memberAccessPrincipal(organization.membership, { env, event }),
-      placement,
-      assetId: typeof body.asset_id === 'string' ? body.asset_id.trim() : null,
+      placement: parseMediaPlacementKey(body.placement),
+      assetIds: body.asset_ids.map(id => String(id).trim()),
     })
     return jsonResponse(result)
   } catch (error) {

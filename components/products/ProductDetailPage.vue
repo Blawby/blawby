@@ -59,6 +59,7 @@
 
         <header v-if="!isStay" class="mx-auto mt-10 max-w-3xl text-center" :class="galleryItems.length ? 'lg:mt-0' : undefined">
           <p class="tenant-kicker mb-3">{{ collectionName }}</p>
+          <TenantHeroStars v-if="stars" class="mb-3 justify-center" />
           <h1 class="tenant-display-md text-3xl text-default sm:text-4xl lg:text-5xl">{{ displayTitle }}</h1>
           <p v-if="tagline" class="mx-auto mt-4 max-w-2xl text-base text-muted sm:text-lg">{{ tagline }}</p>
           <HostedBy v-if="booking" class="mt-5 justify-center" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :vertical="vertical" :session-id="bookingController.selectedSession.value?.id" />
@@ -95,7 +96,7 @@
             </li>
           </ul>
           <ShareButton v-if="!previewAuthorized" class="mt-5" :title="displayTitle" :url="publicShareUrl" />
-          <slot name="actions" />
+          <div v-if="$slots.actions" class="mt-5 flex flex-wrap justify-center gap-3"><slot name="actions" :can-book="canBook" /></div>
         </header>
         </div>
 
@@ -397,6 +398,7 @@
           <MediaGallery v-if="galleryItems.length" ref="mediaGallery" :items="galleryItems" :title="displayTitle" :layout="product.kind === 'item' ? 'product' : 'mosaic'" class="min-w-0" />
           <div class="py-2" :class="product.kind === 'item' ? 'lg:sticky lg:top-24' : undefined">
             <p class="tenant-kicker">{{ collectionName }}</p>
+            <TenantHeroStars v-if="stars" class="mt-3" />
             <h1 class="tenant-display tenant-italic mt-3 text-3xl sm:text-4xl lg:text-5xl text-default leading-tight">{{ product.name }}</h1>
             <p class="mt-2 text-sm sm:text-base text-muted">{{ location?.title ?? organizationName }}</p>
             <!-- An item is priced as Shopify's product form prices it: the chosen variant's one price, never a list of every combination. -->
@@ -406,7 +408,8 @@
               <span>{{ priceLabel }}</span>
             </div>
             <p v-if="product.description && product.kind !== 'item'" class="mt-6 whitespace-pre-line text-base sm:text-lg leading-relaxed text-muted">{{ product.description }}</p>
-            <p v-if="!isAvailable" class="mt-6 font-semibold text-muted">{{ t('site.common.temporarily_unavailable') }}</p>
+            <!-- A page that gives its own way to get in touch is not unavailable; a paused offering is. -->
+            <p v-if="!product.active || (!isAvailable && !$slots.actions)" class="mt-6 font-semibold text-muted">{{ t('site.common.temporarily_unavailable') }}</p>
             <ProductBuyPanel v-if="canBuy" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8" @variant="value => chosenVariantId = value" />
             <p v-if="product.description && product.kind === 'item'" class="mt-8 whitespace-pre-line text-base leading-relaxed text-muted">{{ product.description }}</p>
             <MembershipJoinPanel v-if="isMembership && isAvailable && !scopeRequired && (location || !product.locations.length)" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8 max-w-md" />
@@ -419,7 +422,9 @@
                 rel="noopener noreferrer"
                 @click="recordExternalOrderClick"
               >{{ externalActionLabel }}</TenantButton>
+              <slot name="actions" :can-book="canBook" />
               <NuxtLink
+                v-if="!$slots.actions"
                 :to="localePath(verticalCopy.reservationExploreRoute)"
                 class="border-b border-default pb-0.5 text-xs font-bold uppercase tracking-widest text-default no-underline transition hover:opacity-60"
               >
@@ -580,6 +585,8 @@ const props = defineProps<{
   presentation: ProductPresentation
   /** The page supplies its route, authored blocks and SEO; the Product owns the offer. */
   pageDocument?: PublicTenantPage
+  /** Five stars above the title: a style the page's top block chooses. */
+  stars?: boolean
   /** The directory supplies its own selected-service introduction. */
   scopeRequired?: boolean
   locations?: PublicProductLocation[]

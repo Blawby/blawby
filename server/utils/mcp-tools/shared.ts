@@ -5,7 +5,7 @@ import { openingHoursSchema, specialHoursSchema } from '~/shared/reservation-hou
 import type { OrganizationPermissions } from '~/utils/organization-access'
 import type { McpToolRole } from '~/server/utils/mcp-auth'
 import { STAY_MAP_SHARING_MODES } from '~/shared/stay-listing'
-import { INDEXED_MEDIA_PLACEMENT_SLOTS, MEDIA_PLACEMENT_SLOTS, isEditableMediaPlacement, isSingleMediaPlacement, type EditableMediaPlacementOwnerType } from '~/shared/media-placement-contract'
+import { INDEXED_MEDIA_PLACEMENT_SLOTS, MEDIA_PLACEMENT_SLOTS, isEditableMediaPlacement, type EditableMediaPlacementOwnerType } from '~/shared/media-placement-contract'
 
 export interface McpToolDefinition {
   name: string
@@ -184,13 +184,12 @@ export function contentBlockTypeBranches(schema: {
 }
 
 /** Fixed names, indexed patterns and cardinality come from the placement writer's registry. */
-export function mediaPlacementSlotInputSchema(ownerType: EditableMediaPlacementOwnerType, options: { single?: boolean; excludedFixedSlots?: readonly string[] } = {}) {
-  const slots = MEDIA_PLACEMENT_SLOTS[ownerType].filter(slot => isEditableMediaPlacement({ owner_type: ownerType, slot })
-    && (options.single === undefined || isSingleMediaPlacement({ owner_type: ownerType, slot }) === options.single)
+export function mediaPlacementSlotInputSchema(ownerType: EditableMediaPlacementOwnerType, options: { excludedFixedSlots?: readonly string[] } = {}) {
+  // The platform hero's scene layers are written by the platform's own pages, not by a business's assistant.
+  const slots = MEDIA_PLACEMENT_SLOTS[ownerType].filter(slot => !slot.startsWith('parallax_') && isEditableMediaPlacement({ owner_type: ownerType, slot })
     && !options.excludedFixedSlots?.includes(slot))
   const indexedSlots = INDEXED_MEDIA_PLACEMENT_SLOTS.filter(entry => entry.ownerType === ownerType)
     .map(entry => ({ type: 'string', pattern: entry.runtime.source, examples: [entry.sqlGlob.replace('[0-9]*', '0').replace(/\*$/, 'item_1')] }))
-    .filter(entry => options.single === undefined || isSingleMediaPlacement({ owner_type: ownerType, slot: entry.examples[0]! }) === options.single)
   if (!slots.length && !indexedSlots.length) return null
   const fixedSlots = { type: 'string', enum: slots }
   return indexedSlots.length ? { anyOf: [...(slots.length ? [fixedSlots] : []), ...indexedSlots] } : fixedSlots
@@ -788,7 +787,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   resend_scheduled_guest_message: { ...D, openWorldHint: true },
   schedule_guest_reply: { ...D, openWorldHint: true },
   append_content_block: { ...W, openWorldHint: true },
-  attach_media: { ...W, openWorldHint: true, idempotentHint: true },
   update_menu: { ...D, openWorldHint: true, idempotentHint: true },
   // Creating a home reports the live-home count to the business's Stripe subscription.
   batch_create_products: { ...W, openWorldHint: true, idempotentHint: true },
@@ -857,8 +855,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   send_article_broadcast: { ...D, openWorldHint: true },
   publish_post: { ...D, openWorldHint: true },
   put_resource_localization: { ...D, openWorldHint: true },
-  remove_media: { ...D, openWorldHint: true },
-  reorder_media: { ...D, openWorldHint: true },
   replace_content_block: { ...D, openWorldHint: true },
   set_consultation_mode: { ...D, openWorldHint: true },
   set_media: { ...D, openWorldHint: true },

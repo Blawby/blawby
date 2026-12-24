@@ -34,8 +34,8 @@ export async function seedExperience(createTenant: CreateTenant): Promise<SeedTe
           weekly_slots: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, start_time: input.start })),
         },
       })
-      await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, asset_id: input.image.id })
-      for (const asset of [input.image, studioImage]) await tool('attach_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'gallery' }, asset_id: asset.id })
+      await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, asset_ids: [input.image.id] })
+      await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'gallery' }, asset_ids: [input.image.id, studioImage.id] })
       await tool('set_product_location', { product_id: product.id, location_id: input.location.id, active: true, published: true })
       await tool('set_product_publication', { product_id: product.id, published: true })
       return recordProduct(tenant, key, product)
@@ -57,8 +57,8 @@ export async function seedExperience(createTenant: CreateTenant): Promise<SeedTe
       ],
       idempotency_key: 'seed-ceramic-bowl',
     })
-    await tool('set_media', { placement: { owner_type: 'product', owner_id: item.id, slot: 'image' }, asset_id: classImage.id })
-    for (const asset of [studioImage]) await tool('attach_media', { placement: { owner_type: 'product', owner_id: item.id, slot: 'gallery' }, asset_id: asset.id })
+    await tool('set_media', { placement: { owner_type: 'product', owner_id: item.id, slot: 'image' }, asset_ids: [classImage.id] })
+    await tool('set_media', { placement: { owner_type: 'product', owner_id: item.id, slot: 'gallery' }, asset_ids: [studioImage.id] })
     await tool('set_product_location', { product_id: item.id, location_id: aoNang.id, active: true, published: true })
     await tool('set_product_publication', { product_id: item.id, published: true })
     await tool('set_pickup', { location_id: aoNang.id, pickup_enabled: true })

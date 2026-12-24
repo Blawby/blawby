@@ -53,13 +53,15 @@ async function commitListingLeaf(page: Page, status = 200) {
 
 /** The photos a home needs before it is listed. */
 async function addFivePhotos(request: APIRequestContext, baseURL: string, organizationId: string, productId: string) {
+  const assetIds: string[] = []
   for (const name of ['room', 'venue', 'class', 'office', 'dish']) {
     const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers: authRequestHeaders(baseURL),
       multipart: { image: { name: `${name}.avif`, mimeType: 'image/avif', buffer: await readFile(`tests/e2e/seed/media/${name}.avif`) } } })
     await expectStatus(uploaded, 200)
-    const attached = await tool(request, baseURL, organizationId, 'attach_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_id: (await uploaded.json() as { asset_id: string }).asset_id })
-    expect(attached.error).toBeNull()
+    assetIds.push((await uploaded.json() as { asset_id: string }).asset_id)
   }
+  const placed = await tool(request, baseURL, organizationId, 'set_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_ids: assetIds })
+  expect(placed.error).toBeNull()
 }
 
 async function createStayHome(page: Page, baseURL: string, options: { selectDifferentLocation?: boolean; internalName?: string; createInForm?: boolean } = {}) {

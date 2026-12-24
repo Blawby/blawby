@@ -35,7 +35,7 @@ import { normalizeBlogSlug } from '~/server/utils/blog-editor'
 import { creationDedupeKey, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
-import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs, insertInitialMediaPlacements } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries } from '~/server/utils/content/cover'
 import { attachPageQa } from '~/server/utils/location-qa'
 import { getMediaPlacements } from '~/server/utils/media-placement'
@@ -269,6 +269,7 @@ function contentBlockPlacementQueries(
         const current = currentBySlot.get(slot) ?? []
         const requested = (bySlot.get(slot) ?? []).map(item => item.asset_id)
         if (current.length === requested.length && current.every((assetId, index) => assetId === requested[index])) continue
+        // The block's pictures in each slot are the list it was saved with.
         queries.push(...buildMediaPlacementReplacementQueries({
           ...scope,
           placement: { owner_type: 'content_block', owner_id: block.id, slot },
@@ -278,7 +279,7 @@ function contentBlockPlacementQueries(
       }
       continue
     }
-    queries.push(...[...bySlot.keys()].flatMap(slot => insertInitialMediaPlacements({
+    queries.push(...[...bySlot.keys()].flatMap(slot => buildMediaPlacementReplacementQueries({
         ...scope,
         placement: { owner_type: 'content_block', owner_id: block.id, slot },
         media: bySlot.get(slot) ?? [],

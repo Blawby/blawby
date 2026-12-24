@@ -1,5 +1,5 @@
 <template>
-  <!-- A video or a list of points beside the pictures -->
+  <!-- A video, with any pictures under it, beside a list of points -->
   <section v-if="block.data.video_url || features.length" class="relative isolate overflow-hidden bg-elevated py-20" data-parity-section="approach">
     <div class="tenant-container">
       <div class="grid grid-cols-1 items-center gap-x-12 gap-y-12 lg:grid-cols-2">
@@ -47,14 +47,14 @@
         </div>
         <div>
           <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
-          <h2 v-if="title" class="tenant-display-md text-highlighted" :class="image ? '' : 'max-w-3xl'">
+          <component :is="opensPage ? 'h1' : 'h2'" v-if="title" class="tenant-display-md text-highlighted" :class="image ? '' : 'max-w-3xl'">
             {{ title }}
-          </h2>
-          <p v-if="body" class="mt-6 text-base leading-relaxed text-muted" :class="image ? '' : 'max-w-2xl'">
+          </component>
+          <p v-if="body" class="mt-6 whitespace-pre-line text-base leading-relaxed text-muted" :class="image ? '' : 'max-w-2xl'">
             {{ body }}
           </p>
-          <div v-if="linkUrl && linkLabel" class="mt-8">
-            <TenantButton :to="linkUrl">{{ linkLabel }}</TenantButton>
+          <div v-if="actions.length" class="mt-8 flex flex-wrap gap-4">
+            <TenantButton v-for="(action, index) in actions" :key="action.url" :to="action.url" :variant="index ? 'outline' : undefined">{{ action.label }}</TenantButton>
           </div>
         </div>
       </div>
@@ -82,6 +82,12 @@ const linkUrl = computed(() => {
   const url = blockText(props.block.data.url)
   return url && isInternalRoute(url) ? localePath(url) : siteHref(url)
 })
+const actions = computed(() => [[props.block.data.label, props.block.data.url], [props.block.data.secondary_label, props.block.data.secondary_url]]
+  .map(([label, url]) => ({ label: blockText(label), url: blockText(url) }))
+  .filter(action => action.label && action.url)
+  .map(action => ({ ...action, url: isInternalRoute(action.url) ? localePath(action.url) : action.url })))
+// The page's first block carries its headline.
+const opensPage = computed(() => props.page.blocks[0]?.id === props.block.id)
 
 const asset = computed(() => blockMedia(props.block, 'media')[0] ?? null)
 const image = computed(() => asset.value?.public_url ?? '')

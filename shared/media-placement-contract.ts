@@ -12,8 +12,10 @@ export const MEDIA_PLACEMENT_SLOTS = {
   // A menu section's own picture: the intro over its dishes on the site and its tile in Catalog.
   collection: ['image'],
   content_document: ['cover', 'gallery', 'social_card'],
+  // Each block type takes only the slots its own fields declare (blockMediaSlots in utils/tenant-page-blocks.ts);
+  // this is every slot any block has, which reads filter on.
   content_block: [
-    'media', 'gallery', 'featured', 'decoration',
+    'media', 'gallery', 'background',
     'parallax_sky', 'parallax_sky_xxs', 'parallax_sky_xs', 'parallax_sky_sm', 'parallax_sky_md', 'parallax_sky_lg',
     'parallax_clouds', 'parallax_clouds_xxs', 'parallax_clouds_xs', 'parallax_clouds_sm', 'parallax_clouds_md', 'parallax_clouds_lg',
     'parallax_mountains', 'parallax_mountains_xxs', 'parallax_mountains_xs', 'parallax_mountains_sm', 'parallax_mountains_md', 'parallax_mountains_lg',

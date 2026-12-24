@@ -35,7 +35,7 @@ import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
 import { contentScreenEndpoint } from '../../shared/catalog-routes.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
-import { insightsPageSchema } from '../../shared/insights.ts'
+import { insightsPageSchema } from '../../shared/insights-contract.ts'
 import { loadPublicProductReviews, type PublicProductDetail } from '../../server/utils/public-products.ts'
 
 const ORG = 'org', OWNER = 'owner'

@@ -127,12 +127,13 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     const home = pages.find(page => page.path === '/')
     if (!home) throw new Error('Ember & Slice has no home page')
     // Its posts appear on the home page as they are published.
-    await editPage(tool, home.id, (blocks) => {
+    const { page } = await editPage(tool, home.id, (blocks) => {
       if (!blocks.some(block => block.type === 'hero')) throw new Error('Ember & Slice\'s home page has no hero')
       return [...blocks.map(block => block.type === 'hero'
         ? { ...block, data: { title: block.data.title ?? 'Ember & Slice', subtitle: 'Wood-fired pizza in Brooklyn.', cta_label: 'Reserve a table', cta_url: '/reservations', secondary_label: 'View menu', secondary_url: '/menu' } }
         : block), { type: 'social_posts', data: { title: 'From the kitchen', limit: 6 } }]
     })
+    const hero = page.blocks.find(block => block.type === 'hero')!
 
     // The site is also published in Japanese and Thai for visitors, each starting with its homepage.
     const translations = {

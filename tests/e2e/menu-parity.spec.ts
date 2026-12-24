@@ -2,7 +2,7 @@ import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_WORKSPACE_PICKER, accountAvailabilityPath } from '../../shared/account-screen'
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
-import { captureWholePage } from './helpers'
+import { captureWholePage, cutNextAnswer } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
@@ -588,6 +588,17 @@ test('new authoring screens show one destination label, and an article’s Publi
   await expect(page.getByRole('textbox', { name: 'Post title', exact: true })).toBeInViewport()
   await expect(page.getByRole('textbox', { name: 'Article body', exact: true })).toBeEditable()
   await picture(page, info, 'new-article')
+  // Saved, but the answer naming it was cut short: the articles list opens and has it.
+  const unnamed = `Unnamed ${crypto.randomUUID()}`
+  await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(unnamed)
+  await cutNextAnswer(page, 'POST', `/api/editor/organizations/${tenant.organizationId}/blog/posts`)
+  await page.getByTestId('editor-settings').click()
+  await expect(page).toHaveURL(`${website}/blog`)
+  const listed = page.getByRole('link', { name: unnamed })
+  await expect(listed).toHaveCount(1)
+  const made = (await listed.getAttribute('href'))!.split('?')[0]!.split('/').at(-1)!
+  expect((await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${made}`)).status()).toBe(200)
+  await page.goto(`${website}/blog/new`)
   // The author is one of the article's settings, opened from its bar once the writing is saved.
   await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(`Byline ${crypto.randomUUID()}`)
   await page.getByTestId('editor-settings').click()

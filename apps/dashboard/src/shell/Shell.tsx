@@ -18,7 +18,7 @@ import { CloseLabel, LinkOrigin } from '../catalog/link'
 import { ShellNav } from './Nav'
 import { data, useAt, widthNow } from './breakpoints'
 import { Panes } from './Panes'
-import { changeDocuments, createDocuments, DashboardDocuments, openingFrom, subscribeChanges } from './documents'
+import { changeDocuments, createDocuments, DashboardDocuments, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf, useWorkspaceInk } from '../ink'
 import { EmptyDateLabel } from '../FormControls'
@@ -72,7 +72,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useEffect(() => settleRouteDraft(url), [url])
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
-  const failureWords = useMemo(() => ({ unreachable: chrome?.unreachable_label ?? words.unreachable, write: chrome?.write_failure_label ?? words.write_failed,
+  const failureWords = useMemo(() => ({ unreachable: chrome?.unreachable_label ?? words.unreachable, write: chrome?.write_failure_label ?? words.write_failed, unconfirmed: words.write_unconfirmed,
     read: chrome?.page_failure_label ?? words.failed, retry: chrome?.retry_label ?? words.retry, report: host.reportError }), [chrome, words, host.reportError])
   const say = useMessage(failureWords)
   const hideContent = offline && Boolean(chrome)
@@ -91,20 +91,16 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const shown = useRef(levels)
   shown.current = levels
   // A navigation reads its foreground document while the router commits the new pane.
-  // Where the destination's document is already here, so is the row it opens beside it: both open at once, and nothing moves under the reader's next click.
+  // A conversation read ahead opens with its reservation, its own for good, so nothing moves under the reader's next click. A list's first row can change:
+  // only the list's fresh read says which one opens (Panes).
   const open = useCallback(async (chosen: Parameters<DashboardHost['openRoute']>[0]) => {
-    let action = chosen
-    let level = action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
-    for (let hop = 0; level && hop < 3 && !action.draft && !action.replace; hop++) {
-      const path = level.path
-      if (level.autoOpenOnce && shown.current.some(pane => pane.path === path)) break
-      const parent = resolveDashboardLevels(action.to).at(-2)?.path
-      const next = opensNext(level, store.held(level.documentPath), action.to, shown.current.some(pane => pane.path === parent))
-      if (!next) break
-      openingFrom(level, next.to)
-      action = { ...action, to: next.to }
-      level = next.level
-    }
+    const chain = chosen.presentation === 'page' ? resolveDashboardLevels(chosen.to) : []
+    const isShown = (path?: string) => shown.current.some(pane => pane.path === path)
+    const chosenLevel = chain.at(-1)
+    const beside = chosenLevel?.autoOpenOnce && !chosen.draft && !chosen.replace && !isShown(chosenLevel.path)
+      ? opensNext(chosenLevel, store.held(chosenLevel.documentPath), chosen.to, isShown(chain.at(-2)?.path)) : undefined
+    const action = beside ? { ...chosen, to: beside.to } : chosen
+    const level = beside?.level ?? chosenLevel
     const startsRead = web && level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))

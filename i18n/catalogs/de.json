@@ -1316,6 +1316,7 @@
   "cms.enter_a_valid_price": "Geben Sie einen gültigen Preis ein",
   "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby war nicht erreichbar. Prüfe deine Verbindung und versuche es dann erneut.",
   "cms.dashboard_write_failed": "Das konnte nicht gespeichert werden. Versuche es erneut.",
+  "cms.dashboard_write_unconfirmed": "Das wurde möglicherweise nicht gespeichert. Prüfe es und versuche es erneut.",
   "cms.check_this_field_value": "Prüfe den Wert in diesem Feld.",
   "cms.this_field_is_required": "Dieses Feld ist erforderlich",
   "cms.enter_a_valid_amount": "Geben Sie einen gültigen Betrag ein",

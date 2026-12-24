@@ -2,7 +2,7 @@ import { parsePostInput, PostValidationError, providerCaption } from '../../../.
 import React, { Suspense, lazy, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
-import { resolveDashboardRoute } from '../../../../shared/dashboard-route'
+import { resolveDashboardLevels, resolveDashboardRoute } from '../../../../shared/dashboard-route'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -12,7 +12,7 @@ import { approvalRoute, receiveRouteDraft, refusal, refusedField, type Dashboard
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
-import { responseRefusal, useMessage, Said, writeDone, type CatalogInk } from './ink'
+import { isWritten, responseRefusal, useMessage, Said, writeDone, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { FieldScroll } from '../KeyboardSpace'
 import { slugifyTitle } from '../../../../shared/slug'
@@ -731,8 +731,9 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
    */
   async function finishSocialCards(path: string, refreshId: string): Promise<boolean> {
     for (;;) {
-      const batch = await host.request(path, 'POST', { refresh_id: refreshId }).catch(writeDone(host)) as { refresh: { status: string }; next_cursor?: unknown } | null
-      if (!batch) return false
+      const batch = await host.request(path, 'POST', { refresh_id: refreshId }).catch(writeDone(host)) as { refresh: { status: string }; next_cursor?: unknown } | Error
+      // Retry asks for this same refresh, whose stored status is the answer.
+      if (batch instanceof Error) return false
       if (batch.refresh.status !== 'pending' || !batch.next_cursor) return batch.refresh.status !== 'failed'
     }
   }
@@ -783,6 +784,13 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       // What was typed is saved: the emptied form is a new one, checked again as it is filled in.
       setChecked(new Set())
       return savedBefore(to, change)
+    }
+    const listed = async (lost: Error) => {
+      const list = route && resolveDashboardLevels(route).at(-2)?.path
+      if (!list) throw lost
+      await savedForm(commit.kind === 'submit_request' && commit.refresh_documents ? { documents: commit.refresh_documents } : undefined, list)
+      go(list, true)
+      return true
     }
     try {
       const draft = keepDraft(initial({ ...doc, steps }), editedDraft)
@@ -868,12 +876,12 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
           const { [commit.idempotency_key!]: _key, ...changes } = body
           const { id, updated_at } = made.data
           const updated = await host.request(commit.resume!.path.replace('{id}', encodeURIComponent(String(id))), 'PATCH', { ...changes, updated_at }).catch(writeDone(host))
-          return { ...updated as object | null, id }
+          return { ...isWritten(updated) ? {} : updated as object, id }
         }).catch(writeDone(host))
-        // Its answer named what to do next: the form shows what is stored instead.
-        if (response === null && (publishing || commit.step_key && step && !lastStep && !leaving || commit.return_key || opens !== false && (opens ?? commit.return_to)?.includes('{id}'))) {
-          await savedForm(commit.refresh_documents && { documents: commit.refresh_documents })
-          return !publishing
+        if (isWritten(response)) {
+          // A record made without its id is in the list this form was opened from; any other answer that says where to go next is needed.
+          if (commit.return_to?.includes('/{id}')) return await listed(response)
+          if (publishing || commit.step_key && step && !lastStep && !leaving || commit.return_key || commit.return_to?.includes('{id}')) throw response
         }
         if (publishing && publish) {
           const id = isRecord(response) ? getPath(response, publish.id_key) : undefined
@@ -882,6 +890,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
           const result = await host.request(publish.path.replace('{id}', encodeURIComponent(id)), 'POST', {
             updated_at: revision,
             ...(publish.targets ? { targets: (lists[publish.targets.field] ?? []).map(key => publish.targets!.values[key]!) } : {}),
+          // Each destination's outcome is stored with the post, whose own screen opens next and says it.
           }).catch(writeDone(host)).catch(async (cause: unknown) => {
             // The record itself was saved: it is read again, so trying again starts from the saved one.
             if (commit.method === 'PATCH') await saved()
@@ -937,8 +946,9 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       if (commit.kind === 'save_organization_settings') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         for (const field of sent) setPath(body, field.key, field.value)
-        const answer = await host.request(commit.path, commit.method, body).catch(writeDone(host)) as { settings: Record<string, unknown> } | null
-        const refresh = answer?.settings.social_card_refresh
+        const answer = await host.request(commit.path, commit.method, body).catch(writeDone(host)) as { settings: Record<string, unknown> } | Error
+        // The server draws the social cards by itself too, and one that fails is said, with Retry, where the sharing image is set.
+        const refresh = answer instanceof Error ? undefined : answer.settings.social_card_refresh
         if (commit.social_cards && isRecord(refresh) && refresh.status !== 'complete' && typeof refresh.id === 'string') {
           setUnfinishedRefresh(refresh.id)
           if (!await finishSocialCards(commit.social_cards.path, refresh.id)) {
@@ -956,8 +966,9 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       const details = Object.fromEntries(sent.filter(field => field.section === 'details').map(field => [field.key, field.value]))
       if (Object.keys(details).length) body.details = details
       for (const field of sent) if (!field.section) body[field.key] = field.value
-      const response = await host.request(commit.path, commit.method, body).catch(writeDone(host)) as Record<string, { id: string }> | null
-      const to = response ? commit.return_path_template?.replace('{record_id}', response[commit.resource]!.id) : undefined
+      const response = await host.request(commit.path, commit.method, body).catch(writeDone(host)) as Record<string, { id: string }> | Error
+      if (response instanceof Error && commit.return_path_template) return await listed(response)
+      const to = response instanceof Error ? undefined : commit.return_path_template?.replace('{record_id}', response[commit.resource]!.id)
       await savedForm(undefined, to)
       if (to) go(to, true)
       else if (doc.close_on_save) host.closed?.()

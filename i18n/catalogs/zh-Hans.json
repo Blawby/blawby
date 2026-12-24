@@ -1316,6 +1316,7 @@
   "cms.enter_a_valid_price": "请输入有效价格",
   "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "无法连接 Blawby。请检查网络连接，然后重试。",
   "cms.dashboard_write_failed": "保存失败，请重试。",
+  "cms.dashboard_write_unconfirmed": "可能未保存。请检查后重试。",
   "cms.check_this_field_value": "请检查此字段的值。",
   "cms.this_field_is_required": "此项为必填项",
   "cms.enter_a_valid_amount": "请输入有效金额",

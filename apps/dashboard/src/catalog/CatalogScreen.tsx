@@ -30,7 +30,7 @@ import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
-import { useMessage, Said, writeDone, type CatalogInk } from './ink'
+import { isWritten, useMessage, Said, writeDone, type CatalogInk } from './ink'
 import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { RowTiles } from './RowTiles'
@@ -349,7 +349,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         let response: unknown
         for (const request of action.requests) response = await host.request(request.path, request.method, request.body).catch(writeDone(host))
         // What the answer was to open or copy did not arrive.
-        if (response === null && (action.open_response_url || action.copy_response_value)) { await saved(); return }
+        if (isWritten(response) && (action.open_response_url || action.copy_response_value)) throw response
         if (isRecord(response) && response.ok === false && typeof response.failure_path === 'string' && response.failure_path.startsWith('/dashboard/')) {
           await saved()
           await host.openRoute({ to: response.failure_path, presentation: 'page', replace: true })

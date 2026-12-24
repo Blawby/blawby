@@ -1316,6 +1316,7 @@
   "cms.enter_a_valid_price": "Inserisci un prezzo valido",
   "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Impossibile raggiungere Blawby. Controlla la connessione, poi riprova.",
   "cms.dashboard_write_failed": "Impossibile salvare. Riprova.",
+  "cms.dashboard_write_unconfirmed": "Il salvataggio potrebbe non essere riuscito. Controlla e riprova.",
   "cms.check_this_field_value": "Controlla il valore di questo campo.",
   "cms.this_field_is_required": "Questo campo è obbligatorio",
   "cms.enter_a_valid_amount": "Inserisci un importo valido",

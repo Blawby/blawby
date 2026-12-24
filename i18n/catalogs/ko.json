@@ -1316,6 +1316,7 @@
   "cms.enter_a_valid_price": "올바른 요금을 입력하세요",
   "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
   "cms.dashboard_write_failed": "저장하지 못했습니다. 다시 시도하세요.",
+  "cms.dashboard_write_unconfirmed": "저장되지 않았을 수 있습니다. 확인한 후 다시 시도하세요.",
   "cms.check_this_field_value": "이 필드의 값을 확인하세요.",
   "cms.this_field_is_required": "필수 항목입니다",
   "cms.enter_a_valid_amount": "올바른 금액을 입력하세요",

@@ -24,7 +24,7 @@ export function useInkScheme(): 'light' | 'dark' {
 /** A failure said in the document's own catalog wording: the only text of the dashboard's own that may reach a failure line. */
 export class Said extends Error {}
 
-type FailureWords = { unreachable: string; write?: string; read?: string; retry?: string; report?: import('../host').DashboardHost['reportError'] }
+type FailureWords = { unreachable: string; write?: string; unconfirmed?: string; read?: string; retry?: string; report?: import('../host').DashboardHost['reportError'] }
 export const Unreachable = createContext<FailureWords | undefined>(undefined)
 
 /**
@@ -54,15 +54,16 @@ export function useRetryLabel() { return useContext(Unreachable)?.retry }
 export function isUnreachable(cause: unknown): boolean {
   return cause instanceof Error && (cause as { unreachable?: unknown }).unreachable === true
 }
-/** A write the server made whose answer was cut short. `reread` reads the documents it changed again, the pane's own included. */
-export function isWritten(cause: unknown): cause is Error & { written: true; reread?(): void } {
-  return cause instanceof Error && (cause as { written?: unknown }).written === true
+/** A write the server took whose answer was cut short: what it answered is not known. `reread` reads the documents it changed again. */
+type Written = Error & { written: true; reread?(): void }
+export function isWritten(value: unknown): value is Written {
+  return value instanceof Error && (value as { written?: unknown }).written === true
 }
-/** Takes such a write as done, with no answer, where the caller goes on to read the stored state or leave. */
-export const writeDone = (host: Pick<import('../host').DashboardHost, 'reportError'>) => (cause: unknown): null => {
+/** For a write whose screen is drawn again from what is stored: a lost answer comes back as itself, which `isWritten` tells from an answer. Without this it is a failure the form says. */
+export const writeDone = (host: Pick<import('../host').DashboardHost, 'reportError'>) => (cause: unknown): Written => {
   if (!isWritten(cause)) throw cause
   void host.reportError(cause, 'Saved form completion')
-  return null
+  return cause
 }
 export function responseRefusal(cause: unknown): string | undefined {
   const transport = cause as { status?: number; statusCode?: number; worded?: boolean; error?: { message?: unknown } } | null
@@ -85,6 +86,7 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
   const words = supplied ?? inherited
   const unreachable = words?.unreachable ?? ''
   const write = words?.write
+  const unconfirmed = words?.unconfirmed
   const read = words?.read
   const report = host?.reportError ?? words?.report
   const [defect, setDefect] = useState<{ cause: unknown }>()
@@ -95,12 +97,11 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
    * `write`: a change, which may say the server's refusal sentence; with none, its own catalog sentence (fallback) or the shell's.
    */
   return useCallback((cause: unknown, action?: 'write' | 'read' | 'document', fallback?: string) => {
-    // The change was made: there is no failure to say, and the screen shows what is stored.
-    if (isWritten(cause)) {
+    if (isWritten(cause) && unconfirmed && action !== 'read' && action !== 'document') {
       if (!report) throw new Error('Dashboard write failures require a reporter', { cause })
-      void report(cause, 'Saved form completion')
+      void report(cause, 'Dashboard write')
       cause.reread?.()
-      return ''
+      return fallback ?? unconfirmed
     }
     if ((action === 'read' || action === 'document') && (responseStatus(cause) !== undefined || isUnreachable(cause))) {
       if (!report) throw new Error('Dashboard read failures require a reporter', { cause })
@@ -129,5 +130,5 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
       setDefect({ cause: reason })
       return ''
     }
-  }, [unreachable, write, read, report])
+  }, [unreachable, write, unconfirmed, read, report])
 }

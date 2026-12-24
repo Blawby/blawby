@@ -1316,6 +1316,7 @@
   "cms.enter_a_valid_price": "Saisissez un prix valide",
   "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Impossible de joindre Blawby. Vérifiez votre connexion, puis réessayez.",
   "cms.dashboard_write_failed": "Impossible d’enregistrer. Réessayez.",
+  "cms.dashboard_write_unconfirmed": "L’enregistrement n’a peut-être pas abouti. Vérifiez, puis réessayez.",
   "cms.check_this_field_value": "Vérifiez la valeur de ce champ.",
   "cms.this_field_is_required": "Ce champ est obligatoire",
   "cms.enter_a_valid_amount": "Saisissez un montant valide",

@@ -8,7 +8,7 @@ import { IconButton, TextField } from '../FormControls'
 import { X } from '../Glyphs'
 import { Images } from '../ScreenGlyphs'
 import type { DashboardHost, PickedPhoto } from '../host'
-import { useMessage, Said, type CatalogInk } from './ink'
+import { useMessage, writeDone, Said, type CatalogInk } from './ink'
 import type { PhotoUploadLimit } from '../../../../shared/catalog-screen'
 import type { ThreadWords } from './Thread'
 
@@ -124,11 +124,11 @@ export function ChecklistSheet({ photoUpload, checklist, path, locale, host, ink
     const fields: Record<string, string> = { checklist: JSON.stringify({ items: given }) }
     if (note.trim()) fields.note = note.trim()
     const files = Object.entries(photos).map(([id, photo]): [string, PickedPhoto] => [`photo:${id}`, photo])
-    await host.photos.post(path, fields, files)
+    await host.photos.post(path, fields, files).catch(writeDone(host))
     done()
   })
   const closeWithout = () => attempt(async () => {
-    await host.request(path, 'POST', note.trim() ? { note: note.trim() } : {})
+    await host.request(path, 'POST', note.trim() ? { note: note.trim() } : {}).catch(writeDone(host))
     done()
   })
   // Continue moves on once the item is answered; a count left empty, or a required photo not taken, says so.

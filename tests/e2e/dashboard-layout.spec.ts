@@ -2,7 +2,7 @@ import { access, readFile, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, cutNextAnswer, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -33,18 +33,6 @@ const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true
 
 /** A quick reply's editor on the step it is named for. */
 const quickReply = (page: Page, step: string) => page.locator('#dashboard-panel-quick-reply').filter({ has: page.getByRole('heading', { name: step, exact: true }) })
-
-/** The next answer to this request keeps the status and headers the server sent and loses its body on the way, which a routed answer cannot do. */
-const cutNextAnswer = (page: Page, method: string, path: string) => page.evaluate(({ method, path }) => {
-  const send = window.fetch
-  window.fetch = async (input, init) => {
-    const response = await send(input, init)
-    const url = input instanceof Request ? input.url : String(input)
-    if ((init?.method ?? 'GET') !== method || new URL(url, location.href).pathname !== path) return response
-    window.fetch = send
-    return new Response(new ReadableStream({ start: controller => controller.error(new TypeError('Failed to fetch')) }), response)
-  }
-}, { method, path })
 
 /** The panes on screen, left to right, by the id of the level each one draws. */
 async function visiblePanes(page: Page): Promise<string[]> {

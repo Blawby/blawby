@@ -5,11 +5,11 @@ import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
 import type { BusinessToday, TodayCard, TodayGlyph, TodayItem } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
-import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
+import { TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
-import { dashboardBackTo, layoutScreenSchema, type DashboardLayout, type DashboardLayoutAction, type DashboardLayoutNode, type DashboardLayoutStyle, type LayoutScreen } from '~/shared/dashboard-layout'
+import { dashboardBackTo, type DashboardLayout, type DashboardLayoutAction, type DashboardLayoutNode, type DashboardLayoutStyle, type LayoutScreen } from '~/shared/dashboard-layout'
 
 type Node = DashboardLayoutNode
 type Route = Extract<DashboardLayoutAction, { kind: 'route' }>
@@ -109,12 +109,12 @@ export function businessTodayScreen(
     content.push(agendaEmpty(title))
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
-  return agendaScreenSchema.parse({
+  return {
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
     read_ahead: [...new Set(data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []))].slice(0, 3),
     layout: { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
     refresh_interval_seconds: refreshSeconds, sheet,
-  })
+  }
 }
 
 function notificationSheet(platforms: NotificationSheet['platforms'], detail: string, styles: DashboardLayout['styles'], locale: string): NotificationSheet {
@@ -201,12 +201,12 @@ export function tasksAgendaScreen({ slug, locale, title, filters, lists, more, e
     action: { kind: 'route' as const, presentation: 'page' as const, to: item.to, document: item.document, replace: true } }))), role: 'tablist' as const, accessibility_label: platformText(locale, 'cms.view') }
   styles.filters = { ...styles.filters, fill_width: true }
   const last = lists.at(-1)
-  return layoutScreenSchema.parse({ title, header_dismiss: true, back_to: dashboardBackTo(slug, `/dashboard/${encodeURIComponent(slug)}`), presentation: dashboardPresentation,
+  return { title, header_dismiss: true, back_to: dashboardBackTo(slug, `/dashboard/${encodeURIComponent(slug)}`), presentation: dashboardPresentation,
     layout: { styles, header: group('row', 'tasks-header', 'header', [{ ...text('tasks-title', title, 'screen_title'), role: 'heading' }]),
       body: group('column', 'tasks-body', 'body', [chips,
         ...lists.flatMap(list => [...list.title ? [{ ...text('tasks-section:' + list.id, list.title, 'heading'), role: 'heading' as const }] : [], agendaList('tasks-list:' + list.id, list.cards, locale)]),
         ...more && last ? [{ ...text('tasks-more', more.label, 'secondary'), action: { kind: 'append' as const, document: more.document, list_id: 'tasks-list:' + last.id, control_id: 'tasks-more' } }] : [],
-        ...lists.length ? [] : [agendaEmpty({ ...text('tasks-empty', empty, 'heading'), role: 'heading' })]]) } })
+        ...lists.length ? [] : [agendaEmpty({ ...text('tasks-empty', empty, 'heading'), role: 'heading' })]]) } }
 }
 
 /** The guest as Airbnb's cards show them: their photo in a circle, or their initial until it draws and when they have none. */
@@ -293,8 +293,8 @@ export function personalTodayScreen(range: 'today' | 'upcoming', locale: string,
   const body = group('column', 'today-body', 'body', [
     rows.length ? { ...group('column', 'today-list', 'personal_list', rows), role: 'list' } : empty,
   ])
-  return agendaScreenSchema.parse({
+  return {
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
     layout: { header, body, styles }, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS,
-  })
+  }
 }

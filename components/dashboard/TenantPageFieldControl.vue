@@ -86,17 +86,40 @@
       @update:model-value="writeNumber($event)"
     />
 
-    <!-- A record is one object of named fields: a button is its label and its URL. -->
+    <!-- A record is one object of named fields: a button is its label and its URL; a background its position, size and opacity. -->
     <div v-else-if="field.kind === 'record'" class="flex flex-col gap-3">
-      <UInput
-        v-for="(child, childKey) in field.of"
-        :key="childKey"
-        :model-value="recordValue(String(childKey))"
-        class="w-full"
-        :placeholder="child.kind === 'url' ? $t('cms.contact_or_https_example_com') : child.label"
-        :aria-label="child.label"
-        @update:model-value="writeRecord(String(childKey), $event)"
-      />
+      <template v-for="(child, childKey) in field.of" :key="childKey">
+        <USelect
+          v-if="child.kind === 'enum'"
+          :model-value="recordValue(String(childKey)) || undefined"
+          :items="child.options ?? []"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          :placeholder="child.label"
+          :aria-label="child.label"
+          @update:model-value="writeRecord(String(childKey), $event)"
+        />
+        <UInput
+          v-else-if="child.kind === 'number'"
+          :model-value="recordValue(String(childKey))"
+          type="number"
+          :min="child.min"
+          :max="child.max"
+          class="w-full"
+          :placeholder="child.label"
+          :aria-label="child.label"
+          @update:model-value="writeRecord(String(childKey), $event === '' || $event == null ? null : Number($event))"
+        />
+        <UInput
+          v-else
+          :model-value="recordValue(String(childKey))"
+          class="w-full"
+          :placeholder="child.kind === 'url' ? $t('cms.contact_or_https_example_com') : child.label"
+          :aria-label="child.label"
+          @update:model-value="writeRecord(String(childKey), $event)"
+        />
+      </template>
     </div>
 
     <UTextarea
@@ -229,14 +252,16 @@ function writeNumber(value: unknown) {
 function recordValue(childKey: string): string {
   const record = block.value.data[props.fieldKey]
   const value = record && typeof record === 'object' && !Array.isArray(record) ? (record as Record<string, unknown>)[childKey] : ''
-  return typeof value === 'string' ? value : ''
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 }
 
-/** A record with every field empty is no record at all, not an object of blanks. */
+/** A record with every field empty is no record at all, not an object of blanks; an unset part is left out. */
 function writeRecord(childKey: string, value: unknown) {
   const current = block.value.data[props.fieldKey]
-  const next = { ...(current && typeof current === 'object' && !Array.isArray(current) ? current as Record<string, unknown> : {}), [childKey]: value == null ? '' : String(value) }
-  block.value.data[props.fieldKey] = Object.values(next).every(item => !String(item ?? '').trim()) ? null : next
+  const unset = value == null || (typeof value === 'string' && !value.trim()) || (typeof value === 'number' && !Number.isFinite(value))
+  const next = Object.fromEntries([...Object.entries(current && typeof current === 'object' && !Array.isArray(current) ? current as Record<string, unknown> : {}).filter(([key]) => key !== childKey),
+    ...unset ? [] : [[childKey, typeof value === 'number' ? value : String(value)]]])
+  block.value.data[props.fieldKey] = Object.keys(next).length ? next : null
 }
 
 function writeStringList(value: unknown) {

@@ -123,7 +123,7 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     assert.equal(invitation.body.role, 'member')
     const screen = await app.request(Object.assign(new Request(`${BASE}/api/account/invitation?id=${invitationId}`, { headers: { authorization: `Bearer ${token}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(screen.status, 200, await screen.clone().text())
-    const detailExpiry = formatTimestamp(String(invited.body.expiresAt), 'en', 'America/Denver', { month: 'long', day: 'numeric', year: 'numeric' })
+    const detailExpiry = formatTimestamp(String(resent.body.expiresAt), 'en', 'America/Denver', { month: 'long', day: 'numeric', year: 'numeric' })
     assert.equal(catalogScreenDocumentSchema.parse(await screen.json()).lead, `You've been invited to join Strut Stays on Blawby as General Staff. The invitation is for ${INVITEE} and expires on ${detailExpiry}.`)
     assert.equal(await db.prepare('SELECT role FROM member WHERE "organizationId" = ? AND "userId" = ?').bind(ORG, 'invitee').first(), null)
 

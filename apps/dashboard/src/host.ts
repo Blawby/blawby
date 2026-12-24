@@ -2,6 +2,7 @@ import type { DocumentChange } from '../../../shared/dashboard-document-change'
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
+import type { dashboardAppWords } from '../../../shared/dashboard-app-words'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
@@ -207,6 +208,8 @@ export interface ShellProps {
   levels: readonly DashboardLevel[]
   /** The workspace the reader is in: a business's, or their own. Absent until it is known. */
   workspace?: ShellWorkspace
+  /** What a failed read or save says where no workspace supplies its own words, as in website setup. */
+  words: Pick<ReturnType<typeof dashboardAppWords>, 'unreachable' | 'write_failed' | 'failed' | 'retry'>
   /** The reader is in their own workspace, not a business's. */
   personal: boolean
   /** An app has pushed another screen over this one: a sheet this screen holds is not drawn over that screen. */

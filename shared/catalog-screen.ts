@@ -368,6 +368,8 @@ const catalogFieldSchema = z.object({
   /** A list chosen all at once: the one control says `all` until everything is chosen, then `none`. */
   select_every: z.optional(z.object({ all: z.string(), none: z.string() })),
   slug_preview: z.optional(z.object({ prefix: z.string(), unchanged: z.string() })),
+  /** The website address a business name gets, read-only under it: a website's own, or the one `path` answers with while the name is typed. */
+  website_address: z.optional(z.union([z.object({ address: z.string() }), z.object({ path: z.string().check(z.startsWith('/api/')), suffix: z.string() })])),
   video_url: z.optional(z.literal(true)),
   initial_group: z.optional(z.string().check(z.minLength(1))),
   choice_style: z.optional(z.enum(['person', 'chips'])),
@@ -394,10 +396,9 @@ const catalogFieldSchema = z.object({
     timezone: z.optional(z.string()), link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
   })) })),
   display_value: z.optional(z.string()), empty_label: z.optional(z.string()), badge: z.optional(catalogBadgeSchema),
-  /** The example each choice stands for, with an optional picture to draw while none is selected. */
+  /** The example each choice stands for, drawn once it is chosen. */
   choice_preview: z.optional(z.object({
     previews: z.record(z.string(), z.union([z.object({ image: z.string(), caption: z.string() }), z.object({ document: z.string().check(z.startsWith('/api/')), caption: z.string() })])),
-    empty: z.optional(z.object({ image: z.string(), caption: z.string() })),
   })),
   /** An options field's value is the body the product save takes: its options, the variants they multiply into and the stock counts changed, one request. */
   goods_options: z.optional(z.object({
@@ -507,7 +508,7 @@ const catalogFieldSchema = z.object({
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
     /** Finds the address where the reader is. */
     current_location: z.optional(z.object({ label: z.string(), denied: z.string(), failed: z.string() })),
-    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'sublocality', 'language_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
+    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'sublocality', 'language_code', 'timezone', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
     /** The last suggestion: it opens the fields the search fills, to type the address in. */
     manual_label: z.optional(z.string()),
     /** The fields kept back until a result is chosen, the address is entered manually or one of them holds a value. */

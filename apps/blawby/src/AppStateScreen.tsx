@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
+import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
+import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
 import { FailureCard, inkOf, NotFound, Offline, OfflineBanner, ShellNav } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
@@ -15,6 +17,7 @@ export { appWords } from './app-words'
 import { appWords } from './app-words'
 import { apiBaseUrl, authClient } from './auth'
 import { reportExpoError } from './error-report'
+import { dashboardAddress } from './host'
 import { platform } from './platform'
 import { useWorkspace } from './workspace'
 
@@ -69,6 +72,15 @@ function goBack() {
 export function DashboardFailureScreen(props: ErrorBoundaryProps) {
   useLayoutEffect(() => finishDashboardFrame('failure'), [])
   const refused = readRefused(props.error)
+  const href = useUnstableGlobalHref()
+  const params = useLocalSearchParams()
+  const url = new URL(Platform.OS === 'web' || !params.path ? href ?? '/' : dashboardAddress(params), 'https://dashboard.local')
+  url.searchParams.sort()
+  const address = url.pathname + url.search
+  const refusedAddress = useRef(address).current
+  const moved = Boolean(refused && address !== refusedAddress)
+  useLayoutEffect(() => { if (moved) void props.retry() }, [moved, props.retry])
+  if (moved) return null
   if (refused?.status === 401) return <SessionEnded retry={props.retry} />
   const unavailable = dashboardUnavailable(refused?.status ?? 500, refused?.code)
   if (unavailable === 'business') return <BusinessUnavailableScreen />

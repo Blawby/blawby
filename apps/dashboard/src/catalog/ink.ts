@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { responseStatus } from '../../../../shared/error-telemetry'
 import { dashboardRefusalDetails } from '../../../../shared/dashboard-first-paint'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -28,6 +28,13 @@ export class Said extends Error {}
 type FailureWords = { unreachable: string; write?: string; unconfirmed?: string; read?: string; retry?: string; report?: import('../host').DashboardHost['reportError'] }
 export const Unreachable = createContext<FailureWords | undefined>(undefined)
 export const DocumentReadAddress = createContext<string | undefined>(undefined)
+const documentReadAddresses = new WeakMap<object, string>()
+
+/** A pane can be at another address by the time one of its reads is refused. */
+export function refusedAt(cause: unknown, address: string): never {
+  if (cause && typeof cause === 'object') documentReadAddresses.set(cause, address)
+  throw cause
+}
 
 /**
  * A screen's own document read that the server refused for this reader, which Try again cannot change: 401 (the session ended), 403 (not
@@ -89,6 +96,8 @@ export const message = (cause: unknown, unreachable: string) => {
 export function useMessage(supplied?: FailureWords, host?: Pick<import('../host').DashboardHost, 'reportError'>) {
   const inherited = useContext(Unreachable)
   const address = useContext(DocumentReadAddress)
+  const currentAddress = useRef(address)
+  useLayoutEffect(() => { currentAddress.current = address }, [address])
   const words = supplied ?? inherited
   const unreachable = words?.unreachable ?? ''
   const write = words?.write
@@ -119,7 +128,8 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
       const status = responseStatus(cause)
       if (action === 'document' && (status === 401 || status === 403 || status === 404)) {
         const code = (cause as { code?: unknown }).code
-        setDefect({ cause: new RefusedRead(status, typeof code === 'string' ? code : undefined, cause, address) })
+        const readAddress = (cause && typeof cause === 'object' ? documentReadAddresses.get(cause) : undefined) ?? currentAddress.current
+        if (readAddress === currentAddress.current) setDefect({ cause: new RefusedRead(status, typeof code === 'string' ? code : undefined, cause, readAddress) })
         return ''
       }
       const said = (isUnreachable(cause) && unreachable) || fallback || read
@@ -140,5 +150,5 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
       setDefect({ cause: reason })
       return ''
     }
-  }, [unreachable, write, unconfirmed, read, report, address])
+  }, [unreachable, write, unconfirmed, read, report])
 }

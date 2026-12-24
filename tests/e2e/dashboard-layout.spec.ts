@@ -2329,6 +2329,23 @@ test('a first read answered 404 shows not found with the way to the reader\'s bu
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL!).href)
 })
 
+test('a route-level refused read clears when a valid address opens', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await openTodayUnread(page, baseURL!, tenant.slug, { status: 404, json: { message: 'Workspace unavailable', data: { code: 'ORGANIZATION_NOT_FOUND' } } })
+  const refused = page.getByTestId('dashboard-not-found')
+  await expect(refused.getByRole('button', { name: 'Your businesses', exact: true })).toBeVisible()
+  const destination = `/dashboard/${tenant.slug}?range=upcoming`
+  await page.evaluate(path => {
+    history.pushState(null, '', path)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, destination)
+  await expect(page).toHaveURL(new URL(destination, baseURL!).href)
+  await expect(page.getByTestId('today-title')).toBeVisible()
+  await expect(refused).toHaveCount(0)
+})
+
 test('a first read answered 500 says the catalog sentence with Try again and no server text', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

@@ -1,7 +1,7 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DocumentReadAddress, isWritten, readRefused, useMessage, type RefusedRead } from '../catalog/ink'
+import { DocumentReadAddress, isWritten, readRefused, refusedAt, useMessage, type RefusedRead } from '../catalog/ink'
 import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -211,9 +211,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         }
         return value
       }
-      const waiting = !method || method === 'GET' ? whenShown() : undefined
-      if (!waiting) return read(signal)
-      const shared = held.current.get(path) ?? waiting.then(() => { held.current.delete(path); return read() })
+      if (method && method !== 'GET') return read(signal)
+      const readAtAddress = (signal?: AbortSignal) => read(signal).catch((cause: unknown) => refusedAt(cause, documentPath))
+      const waiting = whenShown()
+      if (!waiting) return readAtAddress(signal)
+      const shared = held.current.get(path) ?? waiting.then(() => { held.current.delete(path); return readAtAddress() })
       held.current.set(path, shared)
       if (!signal) return shared
       return new Promise((settle, fail) => {

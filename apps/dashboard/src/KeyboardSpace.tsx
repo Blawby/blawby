@@ -38,7 +38,7 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
     return () => { shown.remove(); hidden.remove() }
   }, [])
   if (Platform.OS === 'web') return children
-  const body = <View ref={content} collapsable={Platform.OS === 'ios' ? false : undefined} onLayout={() => moved.forEach(measure => measure())} style={{ flex: 1, minHeight: 0 }}>
+  const body = <View ref={content} collapsable={false} onLayout={() => moved.forEach(measure => measure())} style={{ flex: 1, minHeight: 0 }}>
     <Moved.Provider value={moved}>{children}</Moved.Provider>
   </View>
   if (Platform.OS === 'ios') {

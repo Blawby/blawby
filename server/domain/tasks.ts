@@ -1625,7 +1625,10 @@ function instant(value: unknown, field: string): string | null {
 }
 
 /** When a task is due, as sent: a calendar date, due by the end of it where the task is, or an instant, which is what the released iOS apps send. */
-const dueInput = (value: unknown) => typeof value === 'string' && isValidCalendarDate(value) ? value : instant(value, 'due_at')
+function dueInput(value: unknown): string | null {
+  if (typeof value !== 'string' || isValidInstant(value)) return instant(value, 'due_at')
+  return isValidCalendarDate(value) ? value : fail(422, 'INVALID_TASK_FIELD', 'Enter the due date as year-month-day, such as 2026-12-31', 'due_at')
+}
 function dueInstant(due: string | null, startsAt: string | null, timezone: string): string | null {
   const dueAt = due !== null && isValidCalendarDate(due) ? endOfLocalDay(due, timezone) : due
   if (startsAt && dueAt && startsAt > dueAt) fail(422, 'INVALID_TASK_FIELD', 'starts_at must not be after due_at', 'starts_at')

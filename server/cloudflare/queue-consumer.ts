@@ -1,4 +1,5 @@
 import type { MessageBatch } from '@cloudflare/workers-types'
+import { deliverReservationWebhook, isReservationWebhookDelivery } from '~/server/domain/reservation-webhooks'
 import { bindDatabaseEvents } from '~/server/db'
 import { consumeEvent, isAirbnbSyncMessage, type DomainEvent } from '~/server/events'
 import { describeFailure } from '~/server/scheduled-tasks'
@@ -12,6 +13,7 @@ export async function consumeEventBatch(env: CloudflareEnv, batch: MessageBatch)
     try {
       // AIRBNB_SYNC carries only its own messages; EVENTS carries domain events.
       if (isAirbnbSyncMessage(message.body)) await (await import('~/server/integrations/channex/airbnb-sync')).consumeAirbnbSync(env, message.body)
+      else if (isReservationWebhookDelivery(message.body)) await deliverReservationWebhook(env, message.body)
       else await consumeEvent(env, message.body as DomainEvent)
       message.ack()
     } catch (cause) {

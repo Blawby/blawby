@@ -98,7 +98,7 @@ export const NotificationEmail = defineComponent({
         hero ? h(EmailHero, { src: hero.imageUrl, alt: hero.alt }) : null,
 
         h(ESection, { class: 'email-gutter', style: `padding:28px ${layout.gutter} 0` }, () => [
-          // The event keeps its headline even when SMTP retains the conversation's subject.
+          // The headline is the event; the subject line carries all of its details.
           h('h1', { class: 'email-title', style: `margin:0;${type.title};font-family:var(--x,inherit);color:${light.text}` }, message.title),
           message.intro
             ? h(EText, { style: `margin:12px 0 0;${type.body};color:${light.textMuted};white-space:pre-line` }, () => message.intro)
@@ -134,7 +134,13 @@ export interface RenderOptions {
 }
 
 export interface RenderedNotificationEmail extends RenderedEmail {
+  subject: string
   emailPurpose: NotificationEmailPurpose
+}
+
+/** A subject is a header, not HTML: CR/LF are removed so a guest's name cannot add headers. */
+function headerValue(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim()
 }
 
 export async function renderNotificationEmail(message: NotificationMessage, options: RenderOptions): Promise<RenderedNotificationEmail> {
@@ -147,5 +153,7 @@ export async function renderNotificationEmail(message: NotificationMessage, opti
     preferencesUrl: options.preferencesUrl ?? null,
     unsubscribeUrl: options.unsubscribeUrl ?? null,
   })
-  return { ...rendered, emailPurpose: message.emailPurpose }
+  const subject = headerValue(message.subject)
+  if (!subject) throw new Error('Notification email requires its subject')
+  return { ...rendered, subject, emailPurpose: message.emailPurpose }
 }

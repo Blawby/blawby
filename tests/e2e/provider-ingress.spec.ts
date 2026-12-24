@@ -221,7 +221,7 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
   expect(replied.entries.filter(item => item.type === 'message' && item.body === staffBody)).toMatchObject([{ side: 'business', author: 'You' }])
   expect(replied.entries.filter(item => item.type === 'message' && item.body === nextStaffBody)).toMatchObject([{ side: 'business', author: 'You' }])
 
-  // The owner was alerted to each guest email, in one conversation: one subject,
+  // The owner was alerted to each guest email, each subject saying who wrote what,
   // and on each a signed reply-to naming that message, which answers the guest as that owner.
   const alerts = (await readDeliveries('read owner alerts')).filter(delivery => delivery.purpose === 'owner_alert' && delivery.email_json !== null)
     .map(delivery => JSON.parse(delivery.email_json!) as FrozenEmail).filter(email => email.message.replyTo?.startsWith('rm'))
@@ -229,7 +229,8 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
   const ownerAddress = findE2eAuthFixture('user-e2e-demo-owner').email
   const ownerAlerts = alerts.filter(email => email.message.to === ownerAddress)
   expect(ownerAlerts.length).toBeGreaterThanOrEqual(2)
-  expect(new Set(ownerAlerts.map(email => email.message.subject)).size).toBe(1)
+  // The contact's place, when it has one, follows the sender's name.
+  expect(ownerAlerts.find(email => email.message.text.includes(body))?.message.subject).toMatch(new RegExp(`^Message from ${name}(?: - [^:]+)?: ${body}$`, 'u'))
   expect(new Set(ownerAlerts.map(email => email.message.replyTo)).size).toBe(ownerAlerts.length)
   expect(ownerAlerts.some(email => email.message.text.includes(body))).toBe(true)
   expect(ownerAlerts.every(email => email.message.text.includes('Reply to this email or from the dashboard.'))).toBe(true)

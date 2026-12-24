@@ -1397,7 +1397,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.goto(reservationPath)
     if (width === 375) {
       await record.getByText(left, { exact: true }).scrollIntoViewIfNeeded()
-      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-top-375.png') })
+      await captureWholePage(page, testInfo.outputPath('stay-host-parity-reservation-top-375.png'))
       await record.getByTestId('catalog-manage').scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-actions-375.png') })
     }
@@ -1741,60 +1741,8 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
         'The cabin was spotless and check-in was easy.', 'airbnb', 'pending', '${day}'
       FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
       INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4), (${quote(id)}, 'check_in', 4), (${quote(id)}, 'location', 5), (${quote(id)}, 'value', 4);`)
-    const after = await read('1')
-    await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
-    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
-    await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
-    await expect(page.getByTestId('insights-metric-five_star').getByText('0%', { exact: true })).toBeVisible()
-    await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.0')
-    const averages = page.getByTestId('insights-category-averages')
-    await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.0')
-    const imported = page.getByTestId(`insights-review-${id}`)
-    await expect(imported.getByText('Sample', { exact: true })).toBeVisible()
-    await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toHaveText('★ 4')
-    await expect(imported.getByText('Not published yet', { exact: true })).toBeVisible()
-    const text = imported.getByText('The cabin was spotless and check-in was easy.').first()
-    await imported.getByRole('button', { name: 'Read more' }).click()
-    await expect(imported.getByText(/Cleanliness 4/)).toBeVisible()
-    await expect(text).toBeVisible()
-    await text.scrollIntoViewIfNeeded()
-    await expect(text).toBeInViewport()
-    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png')
-    await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    // A business that books stays and experiences: each headline number names its kind.
-    const tour = quote(`tour-${providerId}`)
-    sql(`INSERT INTO products (id, kind, organization_id, name, slug, created_by, updated_by)
-        SELECT ${tour}, 'experience', organization_id, 'Bay tour', 'bay-tour', created_by, updated_by FROM products WHERE id = ${quote(home.id)};
-      INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by)
-        SELECT id, organization_id, 'slot', 60, 4, 'business', created_by, updated_by FROM products WHERE id = ${tour};`)
-    await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
-    for (const label of ['Nights booked', 'Experience bookings', 'Stay booking value', 'Experience booking income']) {
-      await expect(page.getByText(label, { exact: true })).toBeVisible()
-    }
-    // The overview's ranges end on the day they are read: three seeded stays have arrived on the seed's day, five the day after.
-    for (const amount of [['฿31,300', '฿2,845.45'], ['฿49,600', '฿2,917.65']][daysSinceSeed(tenant)]!) await expect(page.getByText(amount, { exact: true })).toBeVisible()
-    await expect(page.getByTestId('insights-rating-counts')).toHaveText(/^Ratings3\s*5 stars★★★★★2\s*Below 5 stars★★★★★$/)
-    const ranges = (await page.getByRole('tablist', { name: 'Performance date range' }).boundingBox())!
-    expect(ranges.x + ranges.width).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 16)
-    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overview-375.png')
-    // A review opened from Recent issues, and the same address opened directly, shows that review marked and on screen.
-    await page.setViewportSize(EVIDENCE_PHONE)
-    await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
-    await page.getByRole('button', { name: 'View recent issues' }).click()
-    await page.getByRole('link', { name: /Sample ·/ }).click()
-    const named = async () => {
-      await expect(page).toHaveURL(url => url.searchParams.get('review') === id)
-      await expect(imported).toHaveCSS('background-color', 'rgb(247, 247, 247)')
-      await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toBeInViewport({ ratio: 1 })
-    }
-    await named()
-    await page.reload()
-    await named()
-    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-named-review-375.png')
-    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
-    await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
-    await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
-    await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
+    // An imported review counts in Insights once it is shown on the site, as every rating the business sees does.
+    await read('0')
     const reviewList = `/dashboard/${tenant.slug}/website/reviews`
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 820 })
     await guest.setViewportSize({ ...EVIDENCE_PHONE, height: 920 })
@@ -1828,6 +1776,66 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await visit()
     await expect(guestReview).toBeVisible()
     await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
+    const after = await read('1')
+    await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
+    await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
+    await expect(page.getByTestId('insights-metric-five_star').getByText('0%', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.0')
+    const averages = page.getByTestId('insights-category-averages')
+    await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.0')
+    await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
+    await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
+    const imported = page.getByTestId(`insights-review-${id}`)
+    await expect(imported.getByText('Sample', { exact: true })).toBeVisible()
+    await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toHaveText('★ 4')
+    const text = imported.getByText('The cabin was spotless and check-in was easy.').first()
+    await imported.getByRole('button', { name: 'Read more' }).click()
+    await expect(imported.getByText(/Cleanliness 4/)).toBeVisible()
+    await expect(text).toBeVisible()
+    await text.scrollIntoViewIfNeeded()
+    await expect(text).toBeInViewport()
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png')
+    await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    // A business that books stays and experiences: each headline number names its kind.
+    const tour = quote(`tour-${providerId}`)
+    sql(`INSERT INTO products (id, kind, organization_id, name, slug, created_by, updated_by)
+        SELECT ${tour}, 'experience', organization_id, 'Bay tour', 'bay-tour', created_by, updated_by FROM products WHERE id = ${quote(home.id)};
+      INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by)
+        SELECT id, organization_id, 'slot', 60, 4, 'business', created_by, updated_by FROM products WHERE id = ${tour};`)
+    await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
+    for (const label of ['Nights booked', 'Experience bookings', 'Stay booking value', 'Experience booking income']) {
+      await expect(page.getByText(label, { exact: true })).toBeVisible()
+    }
+    // The overview's ranges end on the day they are read: three seeded stays have arrived on the seed's day, five the day after.
+    for (const amount of [['฿31,300', '฿2,845.45'], ['฿49,600', '฿2,917.65']][daysSinceSeed(tenant)]!) await expect(page.getByText(amount, { exact: true })).toBeVisible()
+    await expect(page.getByTestId('insights-rating-counts')).toHaveText(/^Ratings3\s*5 stars★★★★★2\s*Below 5 stars★★★★★$/)
+    const ranges = (await page.getByRole('tablist', { name: 'Performance date range' }).boundingBox())!
+    expect(ranges.x + ranges.width).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 16)
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overview-375.png')
+    // A review opened from Recent issues, and the same address opened directly, shows that review marked and on screen.
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await open(page, `/dashboard/${tenant.slug}/insights?days=365`)
+    await page.getByRole('link', { name: 'View recent issues' }).click()
+    // Performance opens its recent issues on their own address, which goes back to it.
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/insights/recent-issues` && url.searchParams.get('days') === '365')
+    await page.reload()
+    await expect(page.getByTestId('insights-recent-issues')).toContainText('Sample')
+    await captureWholePage(page, testInfo.outputPath('menu-parity-recent-issues-375.png'))
+    await page.getByRole('link', { name: /Sample ·/ }).click()
+    const named = async () => {
+      await expect(page).toHaveURL(url => url.searchParams.get('review') === id)
+      await expect(imported).toHaveCSS('background-color', 'rgb(247, 247, 247)')
+      await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toBeInViewport({ ratio: 1 })
+    }
+    await named()
+    await page.reload()
+    await named()
+    await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-named-review-375.png')
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
+    await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
+    await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
+    await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
 
     await open(page, `${reviewList}/${encodeURIComponent(id)}`)
     const reviewDialog = page.getByRole('dialog', { name: 'Review from Sample Guest' })
@@ -1873,6 +1881,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
 })
 
 test('Insights compares the current and previous periods on a phone', async ({ page, baseURL }) => {
+  test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize(EVIDENCE_PHONE)
@@ -1893,6 +1902,16 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   const unrated = page.getByTestId(`insights-offering-${tenant.products['cabin-03']!.id}`)
   await expect(unrated.getByText('—', { exact: true })).toHaveCount(2)
   await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png')
+  // The change keeps to one line in the languages that spell its unit out.
+  for (const value of ['de', 'fr', 'it', 'vi', 'th', 'es']) {
+    await page.context().addCookies([{ name: 'blawby-language', value, url: baseURL! }])
+    await page.reload()
+    const change = page.getByTestId(`insights-offering-${tenant.products['cabin-01']!.id}`).getByText(/^-100/)
+    await expect(change).toBeVisible()
+    expect((await change.boundingBox())!.height, value).toBeLessThan(24)
+  }
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-overall-es-375.png')
+  await page.context().clearCookies({ name: 'blawby-language' })
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.reload()
   await expect(unrated).toBeVisible()
@@ -1982,6 +2001,18 @@ test('Insights compares the current and previous periods on a phone', async ({ p
     await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
     await captureWholePage(page, `.github/pr-evidence/insights-airbnb-parity/insights-occupancy-${days}-days-375.png`)
   }
+
+  // A business that takes tables and classes at two locations chooses what a page reads from its first chip.
+  const restaurant = seededTenant('restaurant')
+  const branch = restaurant.locations['west-village']!
+  await loginAs(page.request, baseURL!, undefined, restaurant.organizationId)
+  await open(page, `/dashboard/${restaurant.slug}/insights/rates/bookings`)
+  await page.getByTestId('insights-offering-pill').click()
+  await page.getByRole('link', { name: branch.title, exact: true }).click()
+  await expect(page).toHaveURL(url => url.searchParams.get('location_id') === branch.id)
+  await page.reload()
+  await page.getByTestId('insights-offering-pill').filter({ hasText: branch.title }).click()
+  await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-bookings-offerings-375.png')
 })
 
 test('Insights restores a comparison and listing scope from the URL', async ({ page, baseURL }) => {
@@ -2001,6 +2032,8 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   await listing.click()
   const picker = page.getByRole('dialog', { name: 'Rooms and beds' })
   await picker.getByRole('link', { name: 'Bedrooms: 2', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length)).toBe(0)
+  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-picker-375.png' })
   await picker.getByRole('button', { name: 'Apply' }).click()
   await expect(page).toHaveURL(/bedrooms=%5B%222%22%5D/)
   await page.reload()
@@ -4050,8 +4083,8 @@ test.describe('dashboard pane hierarchy', () => {
     const root = `/dashboard/${tenant.slug}`
     await open(page, `${root}/earnings/performance`)
     await expect(page.getByRole('dialog', { name: 'Performance', exact: true }).getByRole('heading', { name: 'Performance', exact: true })).toBeVisible()
-    await expect(page.getByRole('dialog', { name: 'Performance', exact: true }).getByRole('heading', { name: 'Summary', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('group', { name: 'Earnings by month', exact: true })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Performance', exact: true }).getByText('Summary', { exact: true })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Performance', exact: true }).getByRole('group', { name: 'Earnings by month', exact: true })).toBeVisible()
     await page.screenshot({ fullPage: true, path: testInfo.outputPath('calendar-walk40-performance-off-375.png') })
     await page.getByRole('switch', { name: 'Display future earnings', exact: true }).click()
     await expect(page.getByRole('switch', { name: 'Display future earnings', exact: true })).toBeChecked()

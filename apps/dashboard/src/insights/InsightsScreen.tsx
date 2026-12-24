@@ -13,6 +13,7 @@ import { IconButton, OutlineButton, SelectField } from '../FormControls'
 import { ChevronRight, Menu } from '../Glyphs'
 import { Chip, ChipRow } from '../Chips'
 import { DocumentSheet } from '../DocumentSheet'
+import { Picture } from '../Picture'
 import { EmptyPanel } from '../catalog/Chrome'
 import { Avatar, Clamped } from '../catalog/Rows'
 import { useImage } from '../catalog/link'
@@ -89,13 +90,16 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     rendered.current = true
     host.rendered?.().catch(cause => setFailure({ path, message: say(cause) }))
   }, [host, path, shown, error, say])
-  const title = shown && ('overview' in shown ? shown.overview.labels.performance : shown.page.title)
-  useEffect(() => { if (title) host.titled?.({ title }) }, [host, title])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
   const open = (to: string, replace?: boolean) => host.openRoute({ to, presentation: 'page', replace })
   const days = Number(url.searchParams.get('days') ?? 7)
   const overviewDays = overview ? url.searchParams.get('days') : route ? new URL(route, url).searchParams.get('days') : null
   const overviewTo = overviewDays ? `${base}?${new URLSearchParams({ days: overviewDays })}` : base
+  // Recent issues lists what the overview's document already holds, on its own screen that goes back to Performance.
+  const issues = overview && Boolean(route) && new URL(route!, url).pathname === `${base}/recent-issues`
+  const title = shown && ('overview' in shown ? issues ? shown.overview.labels.recent_issues : shown.overview.labels.performance : shown.page.title)
+  const backTo = issues ? overviewTo : undefined
+  useEffect(() => { if (title) host.titled?.({ title, ...(backTo ? { back_to: backTo } : {}) }) }, [host, title, backTo])
   const pageLink = (id: string, metric?: string) => {
     const query = new URLSearchParams()
     const range = shown && 'overview' in shown ? shown.overview.range : undefined
@@ -136,9 +140,9 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   return <ScrollView ref={scroller} refreshControl={pullControl(pulled, () => { setPulled(true); retry(); setNumbersAttempt(count => count + 1) }, colors.secondary)} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}><View ref={scrolled}>
     {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
-      in shown ? <Overview data={shown.overview} days={days}
+      in shown ? issues ? <RecentIssues data={shown.overview} open={open} pageLink={pageLink} colors={colors} /> : <Overview data={shown.overview} days={days}
         setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
-        open={open} pageLink={pageLink} colors={colors} />
+        open={open} pageLink={pageLink} colors={colors} issuesTo={`${base}/recent-issues${overviewDays ? `?${new URLSearchParams({ days: overviewDays })}` : ''}`} />
         : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { loading: read.failure === undefined, failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
           url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} reveal={reveal} />}
   </View></ScrollView>
@@ -147,9 +151,8 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
 type Colors = (typeof dashboardPresentation)['light']
 type Navigation = { open(to: string, replace?: boolean): Promise<void>; pageLink(id: string, metric?: string): string }
 
-function Link({ label, onPress, colors, selected, testID, pill }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string; pill?: boolean }) {
-  if (pill) return <Chip label={label} selected={Boolean(selected)} ink={colors} onPress={onPress}
-    accessibilityRole="link" accessibilityState={{ selected }} testID={testID} />
+/** A page in the list of pages; the open one is filled. */
+function PageLink({ label, onPress, colors, selected, testID }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string }) {
   return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, selected && { backgroundColor: colors.text }]}>
     <Text style={{ color: selected ? colors.background : colors.text, ...selected && strongText }}>{label}</Text>
   </Pressable>
@@ -159,7 +162,7 @@ function PageList({ index, current, colors, ...navigation }: { index: InsightsIn
   return <View accessibilityRole="list" testID="insights-pages">
     {index.sections.map(section => <View key={section.id} style={styles.section}>
       <Text style={[styles.sectionTitle, { color: colors.text }]}>{section.title}</Text>
-      {[...section.pages, ...(section.category_pages ?? [])].map(page => <Link key={page.id} colors={colors} label={page.title} selected={current === page.id}
+      {[...section.pages, ...(section.category_pages ?? [])].map(page => <PageLink key={page.id} colors={colors} label={page.title} selected={current === page.id}
         testID={`insights-page-${page.id.replace('/', '-')}`} onPress={() => void navigation.open(navigation.pageLink(page.id))} />)}
     </View>)}
   </View>
@@ -178,14 +181,14 @@ function CategoryAverages({ categories, colors, open, pageLink }: { categories: 
 }
 
 /** Vue's Performance: opportunities to act on first, then the range, its headline numbers and one card per section. The pane's header carries the title. */
-function Overview({ data, days, setDays, open, pageLink, colors }: { data: InsightsOverview; days: number; setDays(days: (typeof RANGES)[number]): void; colors: Colors } & Navigation) {
+function Overview({ data, days, setDays, open, pageLink, colors, issuesTo }: { data: InsightsOverview; issuesTo: string; days: number; setDays(days: (typeof RANGES)[number]): void; colors: Colors } & Navigation) {
   const ink = inkOf(data.presentation, useInkScheme())
   const look = data.presentation
   // Three headline numbers share a phone's width, so they step down to the section size there and stay on one line.
   const { width } = useWindowDimensions()
   const narrow = width < 480
   const wide = width >= 1024
-  const titles = { opportunities: data.labels.opportunities, pages: data.labels.all_insights, issues: data.labels.recent_issues }
+  const titles = { opportunities: data.labels.opportunities, pages: data.labels.all_insights }
   const [dialog, setDialog] = useState<keyof typeof titles>()
   // The sheet keeps the last one it drew through its closing animation, so it never empties as it slides away, also when a row inside it navigates.
   const [drawn, setDrawn] = useState(dialog)
@@ -254,7 +257,9 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
           </View>
           <View style={[styles.part, { borderColor: ink.border, alignItems: 'flex-start' }]}>
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 15 }}>{data.labels.recent_issues}</Text>
-            {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}
+            <Pressable accessibilityRole="link" onPress={() => void open(issuesTo)}>
+              <Text style={{ color: ink.text, fontSize: 14, ...strongText, textDecorationLine: 'underline' }}>{data.labels.view_recent_issues}</Text>
+            </Pressable>
           </View>
         </> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <View style={{ flex: 1, minWidth: 0, gap: 16 }}>
@@ -270,22 +275,36 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     <View style={{ alignItems: 'flex-start', gap: 16 }}>
       {underline(data.labels.all_insights, () => setDialog('pages'), dialog === 'pages')}
     </View>
-    {/* Show all, Recent issues and All insights open in the shared sheet: its title, its Close, and what it lists, or the catalog's empty state. */}
+    {/* Show all and All insights open in the shared sheet: its title, its Close, and what it lists. */}
     <DocumentSheet visible={Boolean(dialog)} sheet={drawn ? { id: `insights-${drawn}`, accessibility_label: titles[drawn], close_label: data.close_label, compact_below: 768, max_width: 480, corner_radius: 20 } : undefined}
       ink={ink} busy={false} dismiss={closeDialog}>
       {() => drawn ? <View style={{ width: '100%', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 24, gap: 12 }}>
         {drawn === 'opportunities' ? data.opportunities.map(item => opportunity(item, true))
-          : drawn === 'pages' ? <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />
-          : data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {
-            const to = pageLink(issue.page)
-            void follow(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
-          }} style={[styles.review, { borderColor: ink.border }]}>
-            <Text style={{ color: ink.text, ...strongText }}>{issue.line}</Text>
-            <Text style={{ color: ink.secondary }}>{issue.author} · <Stars rating={issue.rating} label={issue.rating_label} color={ink.accent} /></Text>
-            {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
-          </Pressable>) : <EmptyPanel title={data.labels.no_recent_issues_in_this_period} illustration="/images/empty-states/reviews.webp" ink={ink} />}
+          : <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />}
       </View> : null}
     </DocumentSheet>
+  </View>
+}
+
+/** The period's reviews below five stars, each opening the review it names: what was reviewed, its photo, who wrote it and what they said. */
+function RecentIssues({ data, open, pageLink, colors }: { data: InsightsOverview; colors: Colors } & Navigation) {
+  if (!data.recent_issues.length) return <EmptyPanel title={data.labels.no_recent_issues_in_this_period} illustration="/images/empty-states/reviews.webp" ink={colors} />
+  return <View testID="insights-recent-issues">
+    <Text style={{ color: colors.secondary, fontSize: 13 }}>{data.range.label}</Text>
+    {data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {
+      const to = pageLink(issue.page)
+      void open(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
+    }} style={[styles.review, { borderColor: colors.border, flexDirection: 'row', gap: 16, paddingVertical: 16 }]}>
+      <View style={{ width: 56, height: 56, borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.muted }}>
+        {issue.image ? <Image accessibilityIgnoresInvertColors source={{ uri: issue.image }} style={{ width: 56, height: 56 }} />
+          : <Picture name="i-lucide-star" size={20} color={colors.secondary} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text style={{ color: colors.text, ...strongText }}>{issue.line}</Text>
+        <Text style={{ color: colors.secondary }}>{issue.author ? `${issue.author} · ` : ''}<Stars rating={issue.rating} label={issue.rating_label} color={colors.accent} /></Text>
+        {issue.content ? <Text style={{ color: colors.secondary }}>{issue.content}</Text> : null}
+      </View>
+    </Pressable>)}
   </View>
 }
 
@@ -412,9 +431,9 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       {listOpen && !wide && data.index ? <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /> : null}
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <ChipRow>
-        {data.filters.offering ? <Link pill colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
-        <Link pill colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" selected={customRange} onPress={toggleRange} />
-        {data.filters.listings?.map(choice => <Link pill key={choice.param} colors={colors}
+        {data.filters.offering ? <Chip accessibilityRole="link" ink={colors} label={data.filters.offering.label} testID="insights-offering-pill" selected={false} onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
+        <Chip accessibilityRole="link" ink={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" selected={customRange} onPress={toggleRange} />
+        {data.filters.listings?.map(choice => <Chip accessibilityRole="link" key={choice.param} ink={colors}
           label={choice.selected.length ? `${choice.label} (${choice.selected.length})` : choice.label}
           selected={choice.selected.length > 0} onPress={() => setListingPicker({ choice, selected: choice.selected })} />)}
       </ChipRow>
@@ -426,7 +445,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
             <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{listingPicker.choice.label}</Text>
               <View style={styles.row}>
-                {listingPicker.choice.options.map(option => <Link key={option.value} colors={colors} label={option.label}
+                {listingPicker.choice.options.map(option => <Chip accessibilityRole="link" key={option.value} ink={colors} label={option.label}
                   selected={listingPicker.selected.includes(option.value)} onPress={() => setListingPicker({
                     ...listingPicker, selected: listingPicker.selected.includes(option.value)
                       ? listingPicker.selected.filter(value => value !== option.value) : [...listingPicker.selected, option.value],
@@ -446,7 +465,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       </> : null}</Modal>
       {offeringOpen && data.filters.offering ? data.filters.offering.choices.map(choice => <View key={choice.param} style={styles.column}>
         <Text style={{ color: colors.secondary }}>{choice.legend}</Text>
-        <View style={styles.row}>{choice.options.map(option => <Link key={option.value} colors={colors} label={option.label} selected={choice.selected === option.value}
+        <View style={styles.row}>{choice.options.map(option => <Chip accessibilityRole="link" key={option.value} ink={colors} label={option.label} selected={choice.selected === option.value}
           onPress={() => { if (option.value !== choice.selected) void open(filterLink({ [choice.param]: option.value })) }} />)}</View>
       </View>) : null}
       {rangeOpen ? <View role="group" accessibilityLabel={data.labels.performance_date_range} style={styles.column}>
@@ -544,7 +563,7 @@ function Table({ table, colors }: { table: Pick<Extract<NonNullable<InsightsPage
   const image = useImage()
   const phone = useWindowDimensions().width < 768
   if (table.rate_label) {
-    const rate = { width: table.rows.some(row => row.share === undefined) ? 88 : phone ? 56 : 76 }
+    const rate = { width: table.rows.length && table.rows.every(row => row.share !== undefined) ? phone ? 56 : 76 : 88 }
     const label = (words: string, column?: { width: number }) => <Text style={[styles.offeringCell, column, { color: colors.secondary, fontSize: 12, textTransform: 'uppercase' }]}>{words}</Text>
     // Every row's change is as wide as the widest one, which each cell holds unseen, so it keeps to one line and the column stays straight.
     const widest = table.rows.reduce((longest, row) => (row.change?.length ?? 0) > longest.length ? row.change! : longest, '').replace(/\d/g, '0').replace(/^-/, '+')

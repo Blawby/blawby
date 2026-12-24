@@ -3,14 +3,15 @@ import { Platform, Pressable, ScrollView, type TextStyle, type ViewStyle } from 
 import { Text } from './Typography'
 import { dashboardFilterChip as filter, type DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { documentFont } from './fonts'
+import { Picture } from './Picture'
 
 type Ink = DashboardPresentation['light']
 
-/** A filter chip, the one every screen draws: an outlined pill, filled in the text colour when it is the chosen one. `tinted`, a detail to put in a message: filled in the tint its text there has, with no line round it, and never wider than what holds it. */
+/** A filter chip, the one every screen draws: a grey pill with no edge, filled in the text colour when it is the chosen one. `tinted`, a detail to put in a message: filled in the tint its text there has, and never wider than what holds it. */
 export function chipStyle(ink: Ink, selected: boolean, tinted = false): { box: ViewStyle; label: TextStyle } {
   return {
-    box: { minHeight: filter.min_height, paddingHorizontal: filter.padding_x, borderRadius: filter.radius, borderWidth: tinted ? 0 : filter.border_width, maxWidth: tinted ? '100%' : undefined, alignItems: 'center', justifyContent: 'center',
-      borderColor: selected ? ink.text : ink.border, backgroundColor: selected ? ink.text : tinted ? ink.today_fill : ink.background },
+    box: { minHeight: filter.min_height, paddingHorizontal: filter.padding_x, borderRadius: filter.radius, maxWidth: tinted ? '100%' : undefined, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: selected ? ink.text : tinted ? ink.today_fill : ink.border },
     label: { color: selected ? ink.background : ink.text, fontSize: filter.font_size, lineHeight: filter.line_height, textAlign: 'center', ...documentFont(filter) },
   }
 }
@@ -31,8 +32,10 @@ export function ChipRow({ children, gap = 8, style, ...rest }: React.ComponentPr
     style={[{ flexGrow: 0, flexShrink: 1, maxWidth: '100%' }, style]} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap }}>{children}</ScrollView></ChosenChip>
 }
 
-export function Chip({ label, note, selected, tinted, ink, onPress, ...rest }: { label: string; note?: string; selected: boolean; tinted?: boolean; ink: Ink; onPress(): void } & Omit<React.ComponentProps<typeof Pressable>, 'style' | 'children' | 'onPress'>) {
+/** `icon` is drawn in place of the label, which then names the chip for assistive technology. */
+export function Chip({ label, note, icon, selected, tinted, ink, onPress, ...rest }: { label: string; note?: string; icon?: string; selected: boolean; tinted?: boolean; ink: Ink; onPress(): void } & Omit<React.ComponentProps<typeof Pressable>, 'style' | 'children' | 'onPress'>) {
   const chip = chipStyle(ink, selected, tinted)
   const choose = useContext(ChosenChip)
-  return <Pressable {...rest} onLayout={selected && choose ? event => choose(event.nativeEvent.layout) : undefined} onPress={onPress} style={[chip.box, Platform.OS === 'web' && { cursor: 'pointer' }, rest.disabled && { opacity: 0.4 }]}><Text style={chip.label}>{label}{note ? <Text style={{ color: selected ? ink.background : ink.secondary, fontWeight: '400' as const }}>{` · ${note}`}</Text> : null}</Text></Pressable>
+  return <Pressable {...(icon ? { accessibilityLabel: label } : {})} {...rest} onLayout={selected && choose ? event => choose(event.nativeEvent.layout) : undefined} onPress={onPress} style={[chip.box, Platform.OS === 'web' && { cursor: 'pointer' }, rest.disabled && { opacity: 0.4 }]}>{icon ? <Picture name={icon} required size={18} color={selected ? ink.background : ink.text} />
+    : <Text style={chip.label}>{label}{note ? <Text style={{ color: selected ? ink.background : ink.secondary, fontWeight: '400' as const }}>{` · ${note}`}</Text> : null}</Text>}</Pressable>
 }

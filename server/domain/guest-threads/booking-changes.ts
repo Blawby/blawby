@@ -452,7 +452,12 @@ async function deliverEmail(db: DbClient, env: ChangeEnv, thread: GuestThreadRow
   const summary = await sourceSummary(db, thread)
   if (!summary.guestEmail) throw new HTTPError({ statusCode: 400, message: 'Guest email is required' })
   const guest = await changePresentation(db, thread, proposal)
-  const subject = guest.labels[`booking.change_${status === 'requested' ? 'review' : status}`]!
+  const heading = guest.labels[`booking.change_${status === 'requested' ? 'review' : status}`]!
+  // A proposal names both times; an answer names what is booked now.
+  const when = status === 'requested' ? `${guest.before.when_label} → ${guest.after.when_label}` : status === 'declined' ? guest.before.when_label : guest.after.when_label
+  const party = status === 'declined' ? guest.before.party_size : guest.after.party_size
+  const what = guest.productTitle ? `${guest.productTitle} - ${guest.organizationName}` : guest.organizationName
+  const subject = `${heading}: ${what} @ ${when} · ${guest.copy.guestsLabel}: ${party}`
   const actionUrl = status === 'requested'
     ? new URL(formatTenantLocalePath(`/booking-changes/${thread.id}/${entryId}`, guest.locale, 'en'), env.NUXT_PUBLIC_PLATFORM_DOMAIN)
     : null
@@ -485,13 +490,13 @@ async function deliverEmail(db: DbClient, env: ChangeEnv, thread: GuestThreadRow
     env,
     to: summary.guestEmail,
     fromName: guest.fromName,
-    subject,
     email: await (await import('~/server/emails/render')).renderNotificationEmail(bookingChangeProposalMessage({
       guestName: summary.guestName,
       locale: guest.locale,
       organizationName: guest.organizationName,
       organizationLogoUrl: await organizationLogo(db, thread.organization_id),
-      heading: subject,
+      subject,
+      heading,
       intro: guest.labels[`booking.change_${status === 'requested' ? 'pending' : status === 'declined' ? 'unchanged' : status === 'moved' ? 'moved_detail' : 'updated'}`]!,
       rows,
       manageUrl: await buildBuyerRequestActivityUrl(env, db, { organizationId: thread.organization_id, threadId: thread.id }),

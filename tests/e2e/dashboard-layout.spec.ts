@@ -1741,6 +1741,41 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
         'The cabin was spotless and check-in was easy.', 'airbnb', 'pending', '${day}'
       FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
       INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4), (${quote(id)}, 'check_in', 4), (${quote(id)}, 'location', 5), (${quote(id)}, 'value', 4);`)
+    // An imported review counts in Insights once it is shown on the site, as every rating the business sees does.
+    await read('0')
+    const reviewList = `/dashboard/${tenant.slug}/website/reviews`
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 820 })
+    await guest.setViewportSize({ ...EVIDENCE_PHONE, height: 920 })
+    const publicHome = `${seededSiteURL('lodging')}/stays/${home.slug}`
+    const guestReview = guest.getByText('The cabin was spotless and check-in was easy.', { exact: true })
+    const evidence = '.github/pr-evidence/insights-airbnb-parity'
+    const visit = async () => expect((await openTenantPage(guest, publicHome, seededSiteHeaders('lodging')))?.status()).toBe(200)
+    await visit()
+    await expect(guestReview).toHaveCount(0)
+    await guest.screenshot({ path: `${evidence}/airbnb-public-home-before-375.png`, fullPage: true })
+    await open(page, reviewList)
+    const visibility = page.getByRole('switch', { name: 'Show Airbnb reviews on your website' })
+    await expect(visibility).toHaveAttribute('aria-checked', 'false')
+    await expectDashboardFont(page.getByText('Show Airbnb reviews on your website', { exact: true }))
+    await visibility.click()
+    const toggled = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === reviewsPath)
+    const reread = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return response.request().method() === 'GET' && url.pathname === '/api/dashboard/catalog'
+        && url.searchParams.get('org') === tenant.slug && url.searchParams.get('leaf') === 'reviews'
+    })
+    await page.getByTestId('catalog-save').click()
+    expect((await toggled).status()).toBe(200)
+    const reviewsDocument = await reread
+    expect(reviewsDocument.status()).toBe(200)
+    const savedVisibility = catalogScreenDocumentSchema.parse(await reviewsDocument.json())
+    expect(savedVisibility.fields.find(field => field.key === 'show_airbnb_reviews')?.value).toBe('true')
+    await expect(visibility).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByText('Page could not be loaded')).toHaveCount(0)
+    await captureWholePage(page, `${evidence}/airbnb-review-switch-375.png`)
+    await visit()
+    await expect(guestReview).toBeVisible()
+    await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
     const after = await read('1')
     await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
@@ -1752,7 +1787,6 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const imported = page.getByTestId(`insights-review-${id}`)
     await expect(imported.getByText('Sample', { exact: true })).toBeVisible()
     await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toHaveText('★ 4')
-    await expect(imported.getByText('Not published yet', { exact: true })).toBeVisible()
     const text = imported.getByText('The cabin was spotless and check-in was easy.').first()
     await imported.getByRole('button', { name: 'Read more' }).click()
     await expect(imported.getByText(/Cleanliness 4/)).toBeVisible()
@@ -1795,39 +1829,6 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
     await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
-    const reviewList = `/dashboard/${tenant.slug}/website/reviews`
-    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 820 })
-    await guest.setViewportSize({ ...EVIDENCE_PHONE, height: 920 })
-    const publicHome = `${seededSiteURL('lodging')}/stays/${home.slug}`
-    const guestReview = guest.getByText('The cabin was spotless and check-in was easy.', { exact: true })
-    const evidence = '.github/pr-evidence/insights-airbnb-parity'
-    const visit = async () => expect((await openTenantPage(guest, publicHome, seededSiteHeaders('lodging')))?.status()).toBe(200)
-    await visit()
-    await expect(guestReview).toHaveCount(0)
-    await guest.screenshot({ path: `${evidence}/airbnb-public-home-before-375.png`, fullPage: true })
-    await open(page, reviewList)
-    const visibility = page.getByRole('switch', { name: 'Show Airbnb reviews on your website' })
-    await expect(visibility).toHaveAttribute('aria-checked', 'false')
-    await expectDashboardFont(page.getByText('Show Airbnb reviews on your website', { exact: true }))
-    await visibility.click()
-    const toggled = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === reviewsPath)
-    const reread = page.waitForResponse(response => {
-      const url = new URL(response.url())
-      return response.request().method() === 'GET' && url.pathname === '/api/dashboard/catalog'
-        && url.searchParams.get('org') === tenant.slug && url.searchParams.get('leaf') === 'reviews'
-    })
-    await page.getByTestId('catalog-save').click()
-    expect((await toggled).status()).toBe(200)
-    const reviewsDocument = await reread
-    expect(reviewsDocument.status()).toBe(200)
-    const savedVisibility = catalogScreenDocumentSchema.parse(await reviewsDocument.json())
-    expect(savedVisibility.fields.find(field => field.key === 'show_airbnb_reviews')?.value).toBe('true')
-    await expect(visibility).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByText('Page could not be loaded')).toHaveCount(0)
-    await captureWholePage(page, `${evidence}/airbnb-review-switch-375.png`)
-    await visit()
-    await expect(guestReview).toBeVisible()
-    await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
 
     await open(page, `${reviewList}/${encodeURIComponent(id)}`)
     const reviewDialog = page.getByRole('dialog', { name: 'Review from Sample Guest' })

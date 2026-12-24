@@ -3926,7 +3926,6 @@
   "cms_metadata.menu.platform_accounts": "บัญชีแพลตฟอร์ม",
   "cms_metadata.menu.platform_reports": "รายงานแพลตฟอร์ม",
   "cms_metadata.menu.review_count": "{count} รีวิว | {count} รีวิว",
-  "cms_metadata.menu.support_access": "สิทธิ์เข้าถึงของฝ่ายสนับสนุน",
   "cms_metadata.menu.switch_organization": "สลับไปยังองค์กร",
   "cms_metadata.menu.switch_personal": "สลับไปยังพื้นที่ส่วนตัว",
   "cms_metadata.menu.switch_to": "สลับไปยัง {name}",

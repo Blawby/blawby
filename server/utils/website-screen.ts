@@ -99,7 +99,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           ...(items[0] && items[0].total > 3 ? { more_label: t('value_1_more', { value_1: items[0].total - 3 }) } : {}) }] : []
       }
       const pages = content('pages')
-      const rating = settings.average_rating !== null ? `${Number(settings.average_rating).toFixed(2).replace(/\.?0+$/, '')}★` : '—'
+      const rating = settings.average_rating !== null ? `${Number(settings.average_rating).toFixed(1)}★` : '—'
       const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
       const toggleTo = published ? 'inactive' : 'active'
       return { title: t('website'), presentation: dashboardPresentation, fields: [], row_style: 'cards', auto_open: opens,

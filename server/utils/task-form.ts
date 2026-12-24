@@ -82,8 +82,9 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
       placeholder: text('choose_a_listing_or_location'),
       choices: availablePlaces.map(place => ({ value: placeKey(place), label: place.label, body: { product_id: place.product_id, location_id: place.location_id } })) },
     notes,
-    // The business's own day, as its calendar counts it.
-    { key: 'due_at', kind: 'date', label: text('due'), value: '', optional: true, empty_as_null: true, today: localDateAt(new Date(), organization.timezone) },
+    // The business's own day, as its calendar counts it. Sent as the date itself; the released app sends only fields that name their key.
+    { key: 'due_at', kind: 'date', label: text('due'), value: '', optional: true, empty_as_null: true, today: localDateAt(new Date(), organization.timezone),
+      submit: { key: 'due_at', format: 'text' } },
     ...(!report ? [{
       key: 'assignment', kind: 'select' as const, label: text('assigned'), value: people.find(person => person.you) ? `member:${people.find(person => person.you)!.id}` : 'none', optional: true,
       choices: [

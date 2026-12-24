@@ -301,13 +301,14 @@ try {
   const beforeSwitch = Boolean(deltaFrom && productionTargetId && !serving)
   const destination = productionTargetId ? [productionTargetId, ...productionEnv, '--remote'] : ['DB', '--env', target, '--remote']
   const query = <T>(sql: string) => (JSON.parse(run(['d1', 'execute', ...destination, '--command', sql, '--json'], true)) as Array<{ results: T[] }>)[0]?.results ?? []
+  const out = values.out ? resolve(values.out) : join(directory, 'target.sqlite')
+  const receiptPath = productionTargetId ? join(dirname(out), `.confirmed-${productionTargetId}.json`) : null
   if (deltaFrom && target !== 'out' && !beforeSwitch &&
     query(`SELECT name FROM sqlite_schema WHERE name = '${TRANSFER_REVIEW}'`).length &&
     query(`SELECT kind FROM ${TRANSFER_REVIEW} WHERE kind = 'applied'`).length) {
+    if (receiptPath) confirmSnapshot(receiptPath, null, deltaFrom, true)
     throw new Error(`The final catch-up was already applied. Read ${TRANSFER_REVIEW} on the replacement before dropping it.`)
   }
-  const out = values.out ? resolve(values.out) : join(directory, 'target.sqlite')
-  const receiptPath = productionTargetId ? join(dirname(out), `.confirmed-${productionTargetId}.json`) : null
   if (receiptPath && deltaFrom) requireConfirmedSnapshot(receiptPath, deltaFrom)
   const runDirectory = receiptPath ? mkdtempSync(join(dirname(out), `${basename(out, '.sqlite')}-${new Date().toISOString().replaceAll(':', '-')}-`)) : dirname(out)
   const confirmedPath = join(runDirectory, basename(out))

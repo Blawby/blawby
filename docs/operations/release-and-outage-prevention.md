@@ -283,9 +283,10 @@ for competing claims on the live home and date before retrying.
 The batch stores its applied marker and review records in
 `__transfer_review` on the replacement. If the response gets lost or cannot
 be parsed, read the table below. The `applied` row confirms the whole
-catch-up committed, and a rerun while the marker exists is refused. Resume
-delivery on all three queues with `npx wrangler queues resume-delivery <queue>`
-after confirming the commit.
+catch-up committed. If the receipt was lost, run the same final command
+while the marker still exists. It records the recovered confirmation and
+reports that the catch-up already applied. Resume delivery on all three queues
+with `npx wrangler queues resume-delivery <queue>` after confirming the commit.
 
 Apply the reviewed updates, including any scheduled-message changes, **before
 the earliest pending due time printed by the last pre-switch catch-up**. The
@@ -356,8 +357,9 @@ the following before resuming ordinary operations:
 A production bulk load refuses a database the production Worker is already
 serving. Both bulk loads and pre-switch catch-ups refuse a destination bound
 as `DB` in any environment in `wrangler.toml`. A bulk load is
-sent as several files in order; if one fails,
-the load stops and names it. Run it again with a fresh `--export` path if you gave one: the new load starts by clearing the database.
+sent as several files in order. If one fails, the load stops and names it.
+Run it again with a fresh `--export` path if you gave one. The new load starts
+by clearing the database.
 A failed source read, including HTTP 429, or a failed media audit before the
 load can be rerun with the same source, target, and options. No remote rows
 were written. Use fresh paths for any local artifacts already created.

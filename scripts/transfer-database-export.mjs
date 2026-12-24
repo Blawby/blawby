@@ -451,9 +451,11 @@ export function requireConfirmedSnapshot(receiptPath, earlier) {
 }
 
 export function confirmSnapshot(receiptPath, pendingPath, snapshot, final = false) {
-  renameSync(`${pendingPath}.manifest.json`, `${snapshot}.manifest.json`)
-  renameSync(pendingPath, snapshot)
-  const pendingReceipt = `${pendingPath}.confirmed.json`
+  if (pendingPath) {
+    renameSync(`${pendingPath}.manifest.json`, `${snapshot}.manifest.json`)
+    renameSync(pendingPath, snapshot)
+  }
+  const pendingReceipt = `${receiptPath}.${process.pid}.tmp`
   writeFileSync(pendingReceipt, JSON.stringify({ snapshot, final }), { flag: 'wx', mode: 0o600 })
   renameSync(pendingReceipt, receiptPath)
 }
@@ -630,8 +632,6 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
     write(table, row, sql =>
       `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) SELECT ${names.map(name => sql[name]).join(', ')}
        WHERE ${unblocked} ${day ? ANALYTICS_DAY_COUNT_CONFLICT + ' ' : ''}ON CONFLICT DO NOTHING;`)
-    push(`INSERT INTO ${TRANSFER_REVIEW} (kind, table_name, source_key)
-      SELECT 'unique', ${sqlLiteral(table)}, ${sourceKey} WHERE changes() = 0 AND ${unblocked};`)
   }
   if (earlier) {
     const deletes = beforeSwitch ? preSwitchDeletes(earlier, target, order, fks) : null
@@ -947,6 +947,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const deltaFrom = option('--delta-from')
   const beforeSwitch = flag('--before-switch')
   assert(!beforeSwitch || deltaFrom, '--before-switch requires --delta-from')
+  assert(!deltaFrom || payloadPath, '--delta-from requires --payload')
   const [sourcePath, targetPath] = args
   if (!sourcePath || !targetPath || args.length !== 2) throw new Error('Usage: transfer-database-export.mjs <source.sql|source.sqlite> <target.sqlite> [--payload <payload.sql>] [--preserve-destination-auth] [--delta-from <earlier-target.sqlite> [--before-switch]]')
   printTransferReport(await transferDatabaseExport(sourcePath, targetPath, { payloadPath, preserveDestinationAuth, deltaFrom, beforeSwitch }))

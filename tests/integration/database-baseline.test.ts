@@ -368,8 +368,11 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.deepEqual(booked(live), booked(source), 'a booking the delta carries brings only the event the source recorded')
     live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'late'")
     assert.equal(booked(live).length, 2, 'and the triggers are back after it')
+    // Recover the local receipt from the marker after a lost apply response.
+    if (live.prepare(`SELECT kind FROM ${TRANSFER_REVIEW} WHERE kind = 'applied'`).pluck().get()) {
+      confirmSnapshot(receiptPath, null, caughtUpPath, true)
+    }
     live.exec(`DROP TABLE ${TRANSFER_REVIEW}`)
-    confirmSnapshot(receiptPath, finalPath, join(directory, 'final.sqlite'), true)
     assert.throws(() => requireConfirmedSnapshot(receiptPath, caughtUpPath), /already applied/)
     const staging = await transferDatabaseExport(sourcePath, join(directory, 'staging.sqlite'), { payloadPath: join(directory, 'staging.sql'), omitWebhooks: true })
     load(staging.payload!.files)

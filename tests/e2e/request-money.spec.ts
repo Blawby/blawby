@@ -115,6 +115,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     expect(cash.ok(), await cash.text()).toBe(true)
     await expect(page.getByText('Nothing is left to pay on this stay.', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0)
+    await picture('nothing-left')
 
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto(`/dashboard/${tenant.slug}`)

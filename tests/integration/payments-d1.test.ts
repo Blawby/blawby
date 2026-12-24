@@ -2469,6 +2469,7 @@ test('Better Auth Stripe tells the business its new plan, its change of plan and
     return Response.json({ ...list, data: [...list.data, ...extra] })
    }
    if (url.pathname === '/v1/subscriptions/sub_plan') return Response.json(trialing)
+   if (url.pathname === '/v1/customers/cus_operating') return Response.json({ id: 'cus_operating', object: 'customer', metadata: { organizationId: ORG } })
    if (url.pathname === '/v1/billing/meter_events') return Response.json({ object: 'billing.meter_event', event_name: 'krabiclaw_homes', identifier: crypto.randomUUID(), payload: {}, timestamp: 1, created: 1, livemode: false })
    throw new Error(`Unexpected Stripe request ${init?.method} ${url.pathname}`)
   })
@@ -2521,6 +2522,17 @@ test('Better Auth Stripe tells the business its new plan, its change of plan and
   assert.deepEqual((await db.prepare("SELECT json_extract(email_json, '$.message.subject') subject, count(*) n FROM guest_thread_deliveries WHERE channel='email' AND provider='resend' AND status='sent' GROUP BY subject ORDER BY subject").all()).results, [
    { subject: 'Your Business plan will not renew', n: 2 }, { subject: 'Your new plan: Growth', n: 2 }, { subject: 'Your plan changed to Business', n: 2 },
   ])
+
+  // The plan ends: open screens are told once Better Auth's record and the homes are settled.
+  const told: string[] = []
+  const hubs = env.GUEST_INBOX_HUBS!
+  env.GUEST_INBOX_HUBS = { idFromName: (name: string) => hubs.idFromName(name), get: () => ({ fetch: async (_url: string, sent: RequestInit) => {
+   const { type, organization_id } = JSON.parse(String(sent.body)) as { type: string; organization_id: string }
+   if (type === 'business.changed') told.push(`${organization_id}:${await db.prepare("SELECT status FROM subscription WHERE id='sub-row'").first('status')}`)
+   return new Response(null, { status: 204 })
+  } }) } as unknown as typeof hubs
+  await deliver({ id: 'evt_deleted', type: 'customer.subscription.deleted', data: { object: subscription('business', { status: 'canceled', ended_at: period.current_period_end }) } })
+  assert.ok(told.includes(`${ORG}:canceled`), told.join())
  } finally { await runtime.dispose() }
 })
 

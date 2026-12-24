@@ -5,6 +5,10 @@ import { getStripeConnectedAccount } from '~/server/utils/stripe-connect'
 import { paymentPayouts, paymentTransactions } from '~/server/domain/payments/earnings'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { isRecord } from '~/server/utils/type-guards'
+import { queryFirst } from '~/server/db'
+import { hasPayments } from '~/shared/offers'
+import { platformText } from '~/shared/platform-locales'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { organizationTool, type McpToolDefinition } from './shared'
 import { cancelMembership, organizationMemberships } from '~/server/domain/memberships'
 import { MEMBERSHIP_STATES } from '~/shared/memberships'
@@ -116,6 +120,9 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
     }
     case 'get_payments_dashboard_link': {
       await authorizePayments(principal, 'integration')
+      const seller = await queryFirst<{ vertical: string; connected: number }>(db, 'SELECT vertical, EXISTS (SELECT 1 FROM stripe_connected_accounts WHERE organization_id = organization.id) AS connected FROM organization WHERE id = ?', [organizationId])
+      if (!seller) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
+      if (!hasPayments(normalizeVertical(seller.vertical) as OrganizationVertical, seller.connected === 1)) throw new HTTPError({ statusCode: 403, message: platformText('en', 'cms.payments_not_offered'), data: { code: 'PAYMENTS_NOT_OFFERED' } })
       return { organization_id: organizationId, dashboard_url: dashboard('/payments'), source: 'Authenticated Payments integration dashboard' }
     }
     default: return NOT_HANDLED

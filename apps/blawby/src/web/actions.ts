@@ -2,7 +2,7 @@ import type { DashboardHost } from '@blawby/dashboard/host'
 import type { CatalogItinerary } from '../../../../shared/catalog-screen'
 import { isCurrencyCode } from '../../../../shared/currencies'
 import { formatMinorAmount } from '../../../../shared/prices'
-import { buildStripeSubscriptionMetadata, classifyStripePlanChange } from '../../../../shared/stripe-ga4'
+import { buildStripeSubscriptionMetadata, checkoutPaid, classifyStripePlanChange } from '../../../../shared/stripe-ga4'
 import { ZARAZ_ANALYTICS_PURPOSE_ID } from '../../../../shared/zaraz-consent-mode'
 import { isRecord } from '../../../../server/utils/type-guards'
 import { parseGaClientId, parseGaSessionId } from '../../../../utils/ga-cookies'
@@ -22,9 +22,10 @@ function billingAnalyticsContext(): { gaClientId?: string; gaSessionId?: string;
 
 /**
  * Changes the business's plan through Better Auth Stripe: the change must be one `/api/billing/status` still offers, the intent is recorded for
- * the GA4 purchase Stripe reports later, and the browser goes to Stripe's page. Stripe returns to the billing screen, or to `service` on it.
+ * the GA4 purchase Stripe reports later, and the browser goes to Stripe's page. Stripe returns to the billing screen, or, bought on the way to something
+ * else, to `returnTo`, and to this page where it is left unpaid.
  */
-export async function startOrganizationCheckout(request: DashboardHost['request'], organization: { id: string; slug: string }, plan: string, service?: 'managed-ads' | 'strategy') {
+export async function startOrganizationCheckout(request: DashboardHost['request'], organization: { id: string; slug: string }, plan: string, returnTo?: string) {
   const scope = new URLSearchParams({ org: organization.slug })
   const status = await request(`/api/billing/status?${new URLSearchParams({ organization_id: organization.id, org: organization.slug })}`)
   const billing = isRecord(status) && status.success === true && isRecord(status.billing) ? status.billing : null
@@ -51,11 +52,9 @@ export async function startOrganizationCheckout(request: DashboardHost['request'
 
   const session = await authClient.getSession()
   if (session.error) throw new Error(session.error.message || 'Your session could not be read.')
-  const back = new URL(`/dashboard/${encodeURIComponent(organization.slug)}/billing${service ? `/${service}` : ''}`, window.location.origin)
-  const success = new URL(back)
-  success.searchParams.set('success', 'true')
-  success.searchParams.set('plan', plan)
-  const cancel = new URL(back)
+  const back = new URL(returnTo ?? `/dashboard/${encodeURIComponent(organization.slug)}/billing`, window.location.origin)
+  const success = new URL(checkoutPaid(back.pathname + back.search, plan), back.origin)
+  const cancel = new URL(returnTo ? window.location.href : back)
   cancel.searchParams.set('canceled', 'true')
   const { url } = await authClient.subscription.upgrade({
     plan, referenceId: organization.id, ...subscriptionId ? { subscriptionId } : {}, customerType: 'organization',

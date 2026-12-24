@@ -4,7 +4,7 @@ import { ACCOUNT_AVATAR_MAX_BYTES, ACCOUNT_PHONE_OTP_LENGTH, ACCOUNT_LOGIN_PATH,
 import { scopedAvailabilityReturn } from '~/shared/calendar-settings'
 import { deviceNotificationControl } from '~/server/utils/device-notifications'
 import { menuInstallPrompt, searchPalette } from '~/server/utils/dashboard-menu'
-import { offer, offerActionLabel, offerDestination } from '~/shared/offers'
+import { planFeature, planUpgradeDestination, planUpgradeLabel } from '~/shared/offers'
 import { WEEKDAYS } from '~/shared/reservation-hours'
 import type { CatalogRow, CatalogScreen, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { catalogFilterLink } from '~/shared/catalog-routes'
@@ -167,12 +167,12 @@ export function accountAvailabilityScreen(
     enabled_detail: t('clients_can_t_book_you_when_google_calendar_shows_you_busy_only'),
     timezone_required: t('choose_your_timezone_in_hours_before_connecting_google_calendar'),
     locked: t('account_calendar_not_in_plan'),
-    billing: offerActionLabel(offer('calendar_sync'), locale),
+    billing: planUpgradeLabel(planFeature('calendar_sync').plan, locale),
     locked_detail: t('an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
   }, {
     lead: t('busy_on_your_calendar_booked_out_on_your_website_new_bookings_show'),
     calendar_path: `${base}/calendar`, authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: organization.slug })}`,
-    ...(organization.canManageBilling ? { billing_to: offerDestination(offer('calendar_sync'), `/dashboard/${encodeURIComponent(organization.slug)}`) } : {}),
+    ...(organization.canManageBilling ? { billing_to: planUpgradeDestination(`/dashboard/${encodeURIComponent(organization.slug)}`, planFeature('calendar_sync').plan) } : {}),
   })
   throw new HTTPError({ statusCode: 404, message: t('account_availability_field_unavailable') })
 }

@@ -173,12 +173,12 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(nativeToday.website.action.type, 'visit')
     assert.equal(nativeToday.website.action.to, 'https://bistro.proof.example/?view=public')
     assert.ok(new URL(nativeToday.website.preview_url).searchParams.get('preview_token'))
-    assert.deepEqual(nativeToday.opportunities?.map(step => step.title), ['Set up payments', 'Add your first dish', 'Add photos of “bistro office”'])
+    assert.deepEqual(nativeToday.opportunities?.map(step => step.title), ['Blawby Payments', 'Add your first dish', 'Add photos of “bistro office”'])
     assert.deepEqual(nativeToday.opportunity_issues, [])
     const nativeUpcoming = await today('bistro', 'upcoming', true)
     assert.equal(nativeUpcoming.website, null)
     assert.deepEqual(nativeUpcoming.tasks, [])
-    assert.deepEqual(nativeUpcoming.opportunities?.map(step => step.title), ['Set up payments', 'Add your first dish', 'Add photos of “bistro office”'])
+    assert.deepEqual(nativeUpcoming.opportunities?.map(step => step.title), ['Blawby Payments', 'Add your first dish', 'Add photos of “bistro office”'])
     assert.equal((await today('bistro', 'today')).website?.address, nativeToday.website.address)
     // Today's Add task form decodes in the released apps' own schema.
     const taskForm = await app.request(Object.assign(new Request('https://proof.example/api/organizations/bistro/tasks/form?range=today', { headers: { origin: 'https://proof.example', authorization: `Bearer ${token}` } }),
@@ -351,7 +351,7 @@ test('Today shows every booking type as one card for its own business, with the 
           [`product.description:${product.id}`, `Describe “${product.name}”`, 'Help people decide whether it’s right for them', `/dashboard/${org}/products/${product.id}/description`]]),
       ]
       assert.deepEqual({ title, cards: cards.map(card => [card.id, card.headline, card.action.title, card.to]) },
-        { title: org === 'bistro' ? 'Finish setting up to take bookings' : 'Nothing needs you today', cards: [[`payments.connect:${org}`, 'Set up payments', 'Connect with Stripe', `/dashboard/${org}/payments/payout-method`], ...dish, ...photos].slice(0, 3) })
+        { title: org === 'bistro' ? 'Finish setting up to take bookings' : 'Nothing needs you today', cards: [[`payments.connect:${org}`, 'Blawby Payments', 'Set up payments', `/dashboard/${org}/billing/payments?from=today`], ...dish, ...photos].slice(0, 3) })
     }
 
     // The message is written from the offering's and the home's own fields, and the conversation opens with it.

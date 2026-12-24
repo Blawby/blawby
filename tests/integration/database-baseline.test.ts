@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 import Database from 'better-sqlite3'
+import { Miniflare } from 'miniflare'
+import { unstable_splitSqlQuery as splitSql } from 'wrangler'
 
 test('the migration chain applies from zero and builds every table the schema declares', () => {
   const database = new Database(':memory:')
@@ -164,7 +166,7 @@ test('transfers preserve translated pages, recorded night claim order, and chose
 })
 
 test('a transfer from production runs the data-changing migrations on its rows, and no copied booking records an event', async () => {
-  const { confirmSnapshot, printTransferReport, requireConfirmedSnapshot, transferDatabaseExport, TRANSFER_REVIEW } = await import('../../scripts/transfer-database-export.mjs')
+  const { compareSnapshots, confirmSnapshot, printTransferReport, requireConfirmedSnapshot, transferDatabaseExport, applyFinalInserts, writePayload } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'
   const list = (path: string) => readdirSync(path).filter(name => name.endsWith('.sql')).sort().map(name => `${path}/${name}`)
   const directory = mkdtempSync(join(tmpdir(), 'blawby-production-transfer-'))
@@ -272,7 +274,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     const caughtUp = await transferDatabaseExport(sourcePath, pendingPath, {
       payloadPath: join(directory, 'catch-up.sql'), deltaFrom: initialPath, beforeSwitch: true,
     })
-    assert.equal(caughtUp.payload!.review_table, null)
+    assert.equal(caughtUp.payload!.review_path, undefined)
     live.exec(`INSERT INTO business_locations (id, organization_id, slug, title, timezone)
       VALUES ('conflicting-location', 'org', 'free', 'Conflict', 'UTC');
       UPDATE business_locations SET slug = 'independent' WHERE id = 'swap-b';
@@ -287,7 +289,12 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     const retry = await transferDatabaseExport(sourcePath, retryPath, {
       payloadPath: join(directory, 'retry.sql'), deltaFrom: initialPath, beforeSwitch: true,
     })
+    const recoveryPath = join(directory, 'replacement-read-back.sqlite')
+    await live.backup(recoveryPath)
+    assert.throws(() => compareSnapshots(retryPath, recoveryPath), /Replacement content differs/)
     load(retry.payload!.files)
+    await live.backup(recoveryPath)
+    compareSnapshots(retryPath, recoveryPath)
     confirmSnapshot(receiptPath, retryPath, caughtUpPath)
     assert.throws(() => requireConfirmedSnapshot(receiptPath, initialPath), /latest confirmed snapshot/)
     assert.deepEqual(live.prepare("SELECT slug FROM business_locations WHERE id LIKE 'swap-%' ORDER BY id").pluck().all(), ['slug-b', 'slug-a'])
@@ -339,73 +346,54 @@ test('a transfer from production runs the data-changing migrations on its rows, 
         '{"guest":{"name":"Fixture Guest","email":null,"phone":null}}');`)
     booking(live, 'live-competing', 'live-competing-key', '2099-05-01')
     night(live, 'live-competing', '2099-05-01')
-    const finalPath = join(directory, 'final-pending.sqlite')
-    const delta = await transferDatabaseExport(sourcePath, finalPath, { payloadPath: join(directory, 'delta.sql'), deltaFrom: caughtUpPath })
-    load(delta.payload!.files)
-    assert.equal(live.prepare(`SELECT count(*) FROM ${TRANSFER_REVIEW} WHERE kind = 'applied'`).pluck().get(), 1)
-    assert.throws(() => load(delta.payload!.files), /already exists/)
-    live.exec('ROLLBACK')
-    const review = live.prepare(`SELECT table_name AS 'table', source_key AS key, kind, live_key, parent_table, parent_key, night_date, sql
-      FROM ${TRANSFER_REVIEW} ORDER BY sequence`).all() as Array<{ table: string; key: string; kind: string; live_key: string; parent_table: string; parent_key: string; night_date: string; sql: string }>
-    const conflicts = review.filter(row => row.kind === 'unique').map(row => [JSON.parse(row.key)[0], JSON.parse(row.live_key)[0]])
-    assert.deepEqual(conflicts.map(pair => pair.join(' ')).sort(), [
-      'hourly hourly', 'replacement-booking earlier-booking', 'source-booking live-booking', 'source-category live-category', 'source-event live-event', 'source-message live-message', 'source-session live-session',
-    ])
-    assert.deepEqual(review.filter(row => row.kind === 'night taken').map(row =>
-      [row.table, JSON.parse(row.key), JSON.parse(row.live_key), row.night_date]), [
-      ['bookings', ['replacement-booking'], ['earlier-booking'], '2099-03-01'],
-      ['stay_nights', ['replacement-booking', '2099-03-01'], ['earlier-booking'], '2099-03-01'],
-      ['bookings', ['source-competing'], ['live-competing'], '2099-05-01'],
-      ['stay_nights', ['source-competing', '2099-05-01'], ['live-competing'], '2099-05-01'],
-    ])
-    assert.deepEqual(live.prepare("SELECT id FROM bookings WHERE id LIKE '%-competing'").pluck().all(), ['live-competing'])
-    assert.deepEqual(live.prepare("SELECT booking_id, date FROM stay_nights WHERE date LIKE '2099-05-%'").all(),
-      [{ booking_id: 'live-competing', date: '2099-05-01' }])
-    assert.equal(live.prepare("SELECT count(*) FROM conversations WHERE id = 'competing-thread'").pluck().get(), 0)
-    assert.deepEqual(review.filter(row => row.kind === 'parent missing').map(row => [row.table, row.parent_table, JSON.parse(row.parent_key)]).sort(), [
-      ['stay_nights', 'bookings', ['org', 'replacement-booking']], ['stay_nights', 'bookings', ['org', 'source-booking']],
-      ['stay_nights', 'bookings', ['org', 'source-competing']], ['stay_nights', 'bookings', ['org', 'source-competing']],
-      ['conversations', 'bookings', ['org', 'source-competing']],
-      ['guest_thread_deliveries', 'messages', ['source-message']],
-    ].sort())
-    assert.deepEqual(live.prepare("SELECT id FROM messages WHERE dedupe_key = 'same-message'").pluck().all(), ['live-message'])
-    assert.equal(live.prepare("SELECT count(*) FROM guest_thread_deliveries WHERE id = 'source-delivery'").pluck().get(), 0)
-    assert.deepEqual(live.pragma('foreign_key_check'), [])
-    assert.deepEqual(live.prepare("SELECT id, payload_json ->> '$.page_views' AS views FROM analytics_summaries WHERE kind <> 'session' ORDER BY date").all(), [
-      { id: 'old-day', views: 20 }, { id: 'live-day', views: 11 },
-    ])
-    assert.equal(live.prepare("SELECT count FROM rate_limits WHERE key = 'hourly'").pluck().get(), 2)
-    assert.equal(live.prepare("SELECT updated_at FROM analytics_summaries WHERE id = 'old-day'").pluck().get(), '2100-01-01T00:00:00.000Z')
-    const applyReview = (table: string, kind = 'changed') => {
-      const row = review.find(row => row.table === table && row.kind === kind)
-      assert.ok(row)
-      // The reviewed SQL ends with a read-back; execute each statement unchanged.
-      let reason
-      for (const statement of row.sql.matchAll(/^[ \t]*SELECT CASE WHEN .* AS reason;/gm)) {
-        reason = live.prepare(statement[0]).pluck()
+    source.exec(`INSERT INTO content_documents (id, organization_id, kind, row_role, locale, title, path)
+      VALUES ('late-page', 'org', 'page', 'root', 'en', 'Late page', '/late');`)
+    const delta = await transferDatabaseExport(sourcePath, join(directory, 'final.sqlite'), { payloadPath: join(directory, 'delta.json'), deltaFrom: caughtUpPath })
+    const runtime = new Miniflare({ workers: [{ config: {
+      name: 'final-catch-up', compatibilityDate: '2024-11-01',
+      manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
+      env: { DB: { type: 'd1' } },
+    } }] })
+    try {
+      const d1 = await runtime.getD1Database('DB')
+      const schema = list('migrations').map(path => readFileSync(path, 'utf8')).join('\n')
+      const batch = (sql: string) => d1.batch(splitSql(sql).filter(statement => !/^PRAGMA foreign_keys/i.test(statement.trim())).map(statement => d1.prepare(statement)))
+      for (const file of list('migrations')) await batch(readFileSync(file, 'utf8'))
+      for (const file of writePayload(live, join(directory, 'seed.sql'), schema).files) await batch(readFileSync(file, 'utf8'))
+      const execute = async (sql: string, params: unknown[]) => {
+        try { return { rows: (await d1.prepare(sql).bind(...params).all()).results } }
+        catch (error) { return { rows: [], error: String(error) } }
       }
-      live.exec(`BEGIN;\n${row.sql}\nCOMMIT;`)
-      return reason?.get()
-    }
-    assert.equal(applyReview('stay_nights', 'deleted'), null)
-    assert.equal(applyReview('bookings', 'deleted'), 'referencing live child remains')
-    assert.deepEqual(live.prepare("SELECT date FROM stay_nights WHERE booking_id = 'earlier-booking'").pluck().all(), ['2099-03-02'])
-    assert.equal(applyReview('scheduled_guest_messages'), 'replacement row changed')
-    assert.equal(applyReview('tasks'), null)
-    assert.equal(live.prepare("SELECT updated_at FROM tasks WHERE id = 'delivery-follow-up'").pluck().get(), '2026-01-02T00:00:00.000Z')
-    assert.equal(live.prepare("SELECT body FROM scheduled_guest_messages WHERE id = 'follow-up'").pluck().get(), 'New replacement copy')
-    assert.deepEqual(invalidations(live), invalidations(source), 'the delta retains the source invalidation ID and timestamp')
-    const booked = (database: InstanceType<typeof Database>) => database.prepare("SELECT * FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").all()
-    assert.equal(booked(source).length, 1)
-    assert.deepEqual(booked(live), booked(source), 'a booking the delta carries brings only the event the source recorded')
-    live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'late'")
-    assert.equal(booked(live).length, 2, 'and the triggers are back after it')
-    // Recover the local receipt from the marker after a lost apply response.
-    if (live.prepare(`SELECT kind FROM ${TRANSFER_REVIEW} WHERE kind = 'applied'`).pluck().get()) {
-      confirmSnapshot(receiptPath, null, caughtUpPath, true)
-    }
-    live.exec(`DROP TABLE ${TRANSFER_REVIEW}`)
-    assert.throws(() => requireConfirmedSnapshot(receiptPath, caughtUpPath), /already applied/)
+      const inserts = JSON.parse(readFileSync(delta.payload!.files[0]!, 'utf8'))
+      type Report = { table: string; key: string[]; status: string; error?: string }
+      const run = async () => {
+        const results: Report[] = []
+        await applyFinalInserts(inserts, execute, (record: Report) => results.push(record))
+        return results
+      }
+      const first = await run()
+      const result = (results: Report[], table: string, key: string) => results.find(row => row.table === table && row.key[0] === key)!
+      assert.equal(result(first, 'bookings', 'late').status, 'inserted')
+      assert.equal(result(first, 'content_documents', 'late-page').status, 'inserted')
+      assert.match(result(first, 'bookings', 'source-booking').error!, /UNIQUE/)
+      assert.match(result(first, 'stay_nights', 'source-booking').error!, /FOREIGN KEY/)
+      assert.match(result(first, 'guest_thread_deliveries', 'source-delivery').error!, /FOREIGN KEY/)
+      assert.equal(await d1.prepare("SELECT count(*) AS n FROM stay_nights WHERE date = '2099-05-01'").first('n'), 2)
+      assert.equal(await d1.prepare("SELECT count(*) AS n FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").first('n'), 2)
+      assert.equal(await d1.prepare("SELECT count FROM rate_limits WHERE key = 'hourly'").first('count'), 2)
+      assert.equal(await d1.prepare("SELECT payload_json ->> '$.page_views' AS views FROM analytics_summaries WHERE id = 'old-day'").first('views'), 17)
+      const again = await run()
+      assert.equal(result(again, 'bookings', 'late').status, 'already applied')
+      assert.equal(result(again, 'content_documents', 'late-page').status, 'already applied')
+      assert.match(result(again, 'stay_nights', 'source-booking').error!, /FOREIGN KEY/)
+      const reviews = readFileSync(delta.payload!.review_path!, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+      const changed = reviews.find(row => row.table === 'scheduled_guest_messages' && row.kind === 'changed')
+      const deleted = reviews.find(row => row.table === 'bookings' && row.kind === 'deleted')
+      for (const [review, reason] of [[changed, 'replacement row changed'], [deleted, 'referencing live child remains']]) {
+        const results = await batch(review.sql)
+        assert.equal(results.flatMap(result => result.results).find(row => row && 'reason' in row)?.reason, reason)
+      }
+    } finally { await runtime.dispose() }
     const staging = await transferDatabaseExport(sourcePath, join(directory, 'staging.sqlite'), { payloadPath: join(directory, 'staging.sql'), omitWebhooks: true })
     load(staging.payload!.files)
     assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 0, 'staging holds no endpoint of a business')

@@ -22,7 +22,6 @@ import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { CONTENT_DOCUMENT_SCOPE_QUERY, MEDIA_PLACEMENT_OWNER_AUDIT_QUERY } from './audit-orphaned-media-placements.mjs'
 import { isSupportedMediaPlacement } from '../shared/media-placement-contract.ts'
-import { ANALYTICS_DAY_COUNT_CONFLICT } from '../shared/analytics-day-count-sql.ts'
 
 register('../tests/unit/support/alias-hooks.mjs', import.meta.url)
 
@@ -363,9 +362,6 @@ function primaryKey(db, table) {
 
 const isDayCount = (table, row) => table === 'analytics_summaries' && row.kind !== 'session'
 const rowKey = (row, names) => JSON.stringify(names.map(name => row[name]))
-const deltaKey = (table, row, primary) => rowKey(row,
-  isDayCount(table, row) ? ['organization_id', 'kind', 'date', 'key'] : primary)
-
 // Restore local claims before channel claims. A channel may have sold a night
 // that was already occupied by a local booking.
 function transferRows(db, table, projection = '*') {
@@ -409,54 +405,52 @@ function parentFirst(rows, selfKeys) {
   return ordered
 }
 
-export const TRANSFER_REVIEW = '__transfer_review'
-
-function uniqueKeys(db, table, primary) {
-  const indexes = db.prepare('SELECT name, origin FROM pragma_index_list(?) WHERE "unique"').all(table)
-  const indexSql = db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').pluck()
-  const keys = indexes.map(({ name }) => {
-    const parts = db.prepare('SELECT name, coll FROM pragma_index_xinfo(?) WHERE key ORDER BY seqno').all(name)
-    const ddl = indexSql.get(name)
-    if (!ddl) return { parts: parts.map(part => ({ ...part, expression: qi(part.name) })) }
-    // Split the CREATE INDEX key list at top-level commas. Quoted text, including
-    // JSON paths, and nested expressions stay intact.
-    const start = ddl.indexOf('(')
-    let depth = 1, from = start + 1
-    const expressions = []
-    const tokens = ddl.slice(from).matchAll(/'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[(),]/gu)
-    for (const token of tokens) {
-      const at = start + 1 + token.index
-      if (token[0] === '(') depth++
-      if (token[0] === ')') depth--
-      if (!depth || (depth === 1 && token[0] === ',')) {
-        expressions.push(ddl.slice(from, at).trim().replace(/\s+(?:ASC|DESC)$/iu, ''))
-        from = at + 1
-      }
-      if (!depth) break
-    }
-    assert(depth === 0 && expressions.length === parts.length, `Cannot read unique index ${name}`)
-    const where = ddl.slice(from).trim().replace(/^WHERE\s+/iu, '')
-    return { parts: parts.map((part, index) => ({ ...part, expression: expressions[index] })), where }
-  })
-  if (!indexes.some(index => index.origin === 'pk')) keys.push({ parts: primary.map(name => ({ name, expression: qi(name) })) })
-  return keys
+export function compareSnapshots(expectedPath, actualPath) {
+  const expected = new Database(expectedPath, { readonly: true, fileMustExist: true })
+  const actual = new Database(actualPath, { readonly: true, fileMustExist: true })
+  try {
+    assert(sameSchema(expected, actual), 'Replacement schema differs from the pending snapshot')
+    const differences = tableNames(expected).filter(table => {
+      const names = columns(expected, table)
+      return digest(transferRows(expected, table), names) !== digest(transferRows(actual, table), names)
+    })
+    assert(!differences.length, `Replacement content differs: ${differences.join(', ')}`)
+  } finally { expected.close(); actual.close() }
 }
 
-/** A replacement accepts only its last acknowledged snapshot as the comparison. */
+export async function applyFinalInserts(entries, execute, report) {
+  for (const { table, names, key, row } of entries) {
+    const fields = names.map(qi).join(', ')
+    const values = names.map(name => row[name])
+    const prefix = `INSERT INTO ${qi(table)} (${fields}) VALUES `
+    const result = await execute(prefix + `(${names.map(() => '?').join(', ')});`, values)
+    const id = key.map(name => row[name])
+    if (!result.error) {
+      report({ table, key: id, status: 'inserted', ...(['bookings', 'stay_nights'].includes(table) ? { product_id: row.product_id, date: row.date } : {}) })
+      continue
+    }
+    const existing = await execute(`SELECT ${fields} FROM ${qi(table)} WHERE ${key.map(name => `${qi(name)} IS ?`).join(' AND ')}`, id)
+    if (!existing.error && existing.rows.some(live => JSON.stringify(names.map(name => live[name])) === JSON.stringify(values))) {
+      report({ table, key: id, status: 'already applied' })
+    } else {
+      report({ table, key: id, status: 'refused', error: result.error, ...(existing.error ? { read_error: existing.error } : {}), sql: prefix + `(${values.map(sqlLiteral).join(', ')});` })
+    }
+  }
+}
+
 export function requireConfirmedSnapshot(receiptPath, earlier) {
   const confirmation = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) : null
-  assert(!confirmation?.final, 'The final catch-up was already applied.')
   assert(confirmation?.snapshot === earlier && existsSync(earlier),
     `--delta-from must be the latest confirmed snapshot for this target: ${confirmation?.snapshot ?? 'no confirmed bulk load'}`)
 }
 
-export function confirmSnapshot(receiptPath, pendingPath, snapshot, final = false) {
+export function confirmSnapshot(receiptPath, pendingPath, snapshot) {
   if (pendingPath) {
     renameSync(`${pendingPath}.manifest.json`, `${snapshot}.manifest.json`)
     renameSync(pendingPath, snapshot)
   }
   const pendingReceipt = `${receiptPath}.${process.pid}.tmp`
-  writeFileSync(pendingReceipt, JSON.stringify({ snapshot, final }), { flag: 'wx', mode: 0o600 })
+  writeFileSync(pendingReceipt, JSON.stringify({ snapshot }), { flag: 'wx', mode: 0o600 })
   renameSync(pendingReceipt, receiptPath)
 }
 
@@ -518,15 +512,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   const order = childFirstOrder(target, tables)
   const fks = foreignKeys(target, tables)
   const final = Boolean(earlier && !beforeSwitch)
-  // Events and accepted invitation grants are already present in the source rows.
   const triggers = businessTriggers(target)
-  // Migration 0005 dropped the trigger for live writes. The final catch-up uses
-  // its baseline predicate to withhold conflicting claims for host review.
-  const occupancy = final && schemaSql
-    .match(/CREATE TRIGGER stay_nights_app_occupancy_insert\s+BEFORE INSERT ON stay_nights\s+WHEN (EXISTS \(SELECT 1 FROM bookings [^\n]+\))\s+AND EXISTS \(\s*(SELECT 1 FROM occupied_stay_nights n[\s\S]+?)\s*\)\s*BEGIN\s+SELECT RAISE\(ABORT, 'STAY_NIGHT_OCCUPIED'\);\s*END;/u)
-  assert(!final || occupancy, 'Cannot reuse the stay-night occupancy trigger predicate')
-  const stayNightKey = final && primaryKey(target, 'stay_nights')
-  const bookingNights = final && target.prepare('SELECT organization_id, product_id, date, booking_id FROM stay_nights WHERE booking_id = ?')
   const selfKeys = table => fks.filter(fk => fk.child === table && fk.parent === table)
   const files = []
   let lines = []
@@ -581,6 +567,8 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
 
   const delta = {}
   const reviewedDeletes = new Map()
+  const inserts = [], reviewRows = []
+  const reviewPath = payloadPath + '.review.jsonl'
   const match = (sql, names, prefix) => names.map(name => `${qi(name)} IS ${sql[`${prefix}_${name}`]}`).join(' AND ')
   const fields = (row, names, prefix) => Object.fromEntries(names.map(name => [`${prefix}_${name}`, row[name]]))
   const update = (table, names, sql) => `UPDATE ${qi(table)} SET ${names.map(name => `${qi(name)} = ${sql[`new_${name}`]}`).join(', ')}`
@@ -603,62 +591,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
       return `SELECT CASE WHEN ${confirmed} THEN NULL ${row ? '' : `WHEN ${children(sql)} THEN 'referencing live child remains' `}WHEN ${exists} THEN 'replacement row changed' ELSE 'replacement row missing' END AS reason;`
     }, {}, sink)
     const command = [...triggers.map(({ name }) => `DROP TRIGGER ${qi(name)};`), ...wrapPayloadText(queries, usesText), ...triggers.map(({ sql }) => `${sql};`)].join('\n')
-    write(table, { command }, sql => `INSERT INTO ${TRANSFER_REVIEW} (table_name, source_key, kind, sql) VALUES (${sqlLiteral(table)}, ${sqlLiteral(rowKey)}, '${row ? 'changed' : 'deleted'}', ${sql.command});`)
-  }
-  if (final) {
-    push(`CREATE TABLE ${TRANSFER_REVIEW} (sequence INTEGER PRIMARY KEY, kind TEXT NOT NULL, table_name TEXT, source_key TEXT, live_key TEXT, parent_table TEXT, parent_key TEXT, night_date TEXT, sql TEXT);
-      CREATE INDEX __transfer_review_source ON ${TRANSFER_REVIEW} (table_name, source_key, kind);
-      INSERT INTO ${TRANSFER_REVIEW} (kind) VALUES ('applied');`)
-  }
-  const reviewTakenNight = (table, key, row, night) => {
-    const substitute = sql => sql.replace(/NEW\.(\w+)/gu, (_, name) => sqlLiteral(night[name]))
-    const [, owner, occupied] = occupancy
-    // At booking insert time the trigger's owner lookup sees the incoming booking.
-    const bookings = table === 'bookings'
-      ? `(SELECT ${sqlLiteral(row.id)} AS id, ${sqlLiteral(row.owner)} AS owner)`
-      : 'bookings'
-    const records = [[table, rowKey(row, key)]]
-    if (table === 'bookings') records.push(['stay_nights', rowKey(night, stayNightKey)])
-    for (const [recordTable, recordKey] of records) {
-      push(`INSERT INTO ${TRANSFER_REVIEW} (kind, table_name, source_key, live_key, night_date)
-        SELECT 'night taken', ${sqlLiteral(recordTable)}, ${sqlLiteral(recordKey)}, json_array(n.booking_id), ${sqlLiteral(night.date)}
-        ${substitute(occupied.replace(/^SELECT 1 /u, ''))}
-        AND ${substitute(owner.replace('FROM bookings ', `FROM ${bookings} `))}
-        GROUP BY n.booking_id;`)
-    }
-  }
-  const finalInsert = (table, names, key, indexes, row, day) => {
-    const sourceKey = sqlLiteral(rowKey(row, key))
-    const identity = `table_name = ${sqlLiteral(table)} AND source_key = ${sourceKey} AND kind IN ('unique', 'parent missing', 'night taken')`
-    const unblocked = `NOT EXISTS (SELECT 1 FROM ${TRANSFER_REVIEW} WHERE ${identity})`
-    for (const { parent, from, to } of fks.filter(fk => fk.child === table)) {
-      if (from.some(name => row[name] === null) || (parent === table && rowKey(row, from) === rowKey(row, to))) continue
-      const values = from.map(name => sqlLiteral(row[name]))
-      push(`INSERT INTO ${TRANSFER_REVIEW} (kind, table_name, source_key, parent_table, parent_key)
-        SELECT 'parent missing', ${sqlLiteral(table)}, ${sourceKey}, ${sqlLiteral(parent)}, json_array(${values.join(', ')})
-        WHERE NOT EXISTS (SELECT 1 FROM ${qi(parent)} WHERE ${to.map((name, i) => `${qi(name)} = ${values[i]}`).join(' AND ')});`)
-    }
-    if (table === 'bookings') {
-      for (const night of bookingNights.all(row.id)) reviewTakenNight(table, key, row, night)
-    }
-    if (table === 'stay_nights') reviewTakenNight(table, key, row, row)
-    const grain = ['organization_id', 'kind', 'date', 'key']
-    const checked = indexes.filter(({ parts }) => !day || parts.length !== grain.length || !parts.every(part => grain.includes(part.name)))
-    write(table, row, (sql) => {
-      const liveKey = `json_array(${key.map(qi).join(', ')})`
-      const probes = checked.map(({ parts, where }) => {
-        const matches = parts.map(({ expression, coll }) => `(${expression})${coll ? ` COLLATE ${qi(coll)}` : ''} = (SELECT ${expression} FROM incoming${where ? ` WHERE ${where}` : ''})`)
-        if (where) matches.push(`(${where})`)
-        if (day) matches.push(`NOT (${grain.map(name => `${qi(name)} IS ${sql[name]}`).join(' AND ')})`)
-        return `SELECT ${liveKey} AS live_key FROM ${qi(table)} WHERE ${matches.join(' AND ')}`
-      })
-      return `WITH incoming AS (SELECT ${names.map(name => `${sql[name]} AS ${qi(name)}`).join(', ')})
-        INSERT INTO ${TRANSFER_REVIEW} (kind, table_name, source_key, live_key)
-        SELECT 'unique', ${sqlLiteral(table)}, ${sourceKey}, live_key FROM (${probes.join(' UNION ALL ')}) LIMIT 1;`
-    })
-    write(table, row, sql =>
-      `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) SELECT ${names.map(name => sql[name]).join(', ')}
-       WHERE ${unblocked} ${day ? ANALYTICS_DAY_COUNT_CONFLICT + ' ' : ''}ON CONFLICT DO NOTHING;`)
+    reviewRows.push({ table, key: rowKey, kind: row ? 'changed' : 'deleted', sql: command })
   }
   if (earlier) {
     const deletes = beforeSwitch ? preSwitchDeletes(earlier, target, order, fks) : null
@@ -666,25 +599,19 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
       const names = columns(target, table)
       const key = primaryKey(target, table)
       assert(key.length > 0, `${table} has no primary key, so its new rows cannot be told apart`)
-      const id = row => beforeSwitch ? rowKey(row, key) : deltaKey(table, row, key)
+      const id = row => rowKey(row, key)
       const before = new Map(transferRows(earlier, table).map(row => [id(row), row]))
       const rows = transferRows(target, table)
       const current = new Set(rows.map(id))
-      const indexes = final ? uniqueKeys(target, table, key) : []
       delta[table] = deletes?.get(table).size ?? 0
-      if (final) reviewedDeletes.set(table, [...before.values()].filter(row => !current.has(id(row))))
+      if (final) reviewedDeletes.set(table, [...before.values()].filter(row => table !== 'rate_limits' && !isDayCount(table, row) && !current.has(id(row))))
       const ordered = beforeSwitch ? parentFirst(rows, selfKeys(table)).sort((a, b) =>
         Number(!before.has(id(a)) || deletes.get(table).has(id(a))) - Number(!before.has(id(b)) || deletes.get(table).has(id(b)))) : parentFirst(rows, selfKeys(table))
       for (const row of ordered) {
         const previous = deletes?.get(table).has(id(row)) ? undefined : before.get(id(row))
-        if (!beforeSwitch && isDayCount(table, row)) {
-          const payload = JSON.parse(row.payload_json)
-          const views = payload.page_views - (previous ? JSON.parse(previous.payload_json).page_views : 0)
-          assert(Number.isSafeInteger(views) && views >= 0, `Analytics day total decreased or is invalid: ${id(row)}`)
-          if (previous && views === 0) continue
-          finalInsert(table, names, key, indexes, { ...row, payload_json: JSON.stringify({ ...payload, page_views: views }) }, true)
-        } else if (!previous) {
-          if (final) finalInsert(table, names, key, indexes, row, false)
+        if (final && (table === 'rate_limits' || isDayCount(table, row))) continue
+        if (!previous) {
+          if (final) inserts.push({ table, names, key, row: Object.fromEntries(names.map(name => [name, row[name]])) })
           else insertRow(table, names, row)
         } else {
           const modified = names.filter(name => sqlLiteral(previous[name]) !== sqlLiteral(row[name]))
@@ -735,6 +662,11 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
       }
     }
   }
+  if (final) {
+    writeFileSync(payloadPath, JSON.stringify(inserts), { mode: 0o600 })
+    writeFileSync(reviewPath, reviewRows.map(row => JSON.stringify(row) + '\n').join(''), { mode: 0o600 })
+    return { tables: tables.length, statements: inserts.length, files: [payloadPath], delta, review_path: reviewPath }
+  }
   finishFile()
   const replay = new Database(':memory:')
   try {
@@ -746,7 +678,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
     apply()
     // Replay a replacement twice for idempotence. An empty destination has no OAuth credentials to retain.
     if (!earlier) apply()
-    for (const table of final ? [] : tables) {
+    for (const table of tables) {
       const names = columns(target, table)
       const expected = target.prepare(`SELECT * FROM ${qi(table)}`).all()
       if (preserveDestinationAuth && table === 'account') for (const row of expected) {
@@ -754,13 +686,12 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
       }
       assert(digest(expected, names) === digest(replay.prepare(`SELECT * FROM ${qi(table)}`).all(), names), `Payload replay differs: ${table}`)
     }
-    if (final) replay.exec(`DROP TABLE ${TRANSFER_REVIEW}`)
     assert(sameSchema(replay, target), 'Payload replay leaves another schema')
     assert(replay.pragma('foreign_key_check').length === 0, 'Payload replay has foreign key violations')
   } finally {
     replay.close()
   }
-  return { tables: tables.length, statements, files, ...(earlier ? { delta, review_table: final ? TRANSFER_REVIEW : null } : {}) }
+  return { tables: tables.length, statements, files, ...(earlier ? { delta } : {}) }
 }
 
 /** Every schema object, as SQLite reports it; what a destination must carry for the payload to apply. */
@@ -769,7 +700,7 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
 /**
  * @typedef {{ table: string, source_rows: number, target_rows: number }} TableTransfer
  * @typedef {{ baseline_sha256: string, source_migrations: string[], target_migrations: string[], tables: TableTransfer[], transforms: Array<{ name: string, changes: number, dropped?: Array<{ member_id: string, calendars: number }> }>,
- *   weekend_price_homes: string[], pending_reservation_webhooks: number, invariants: Array<{ name: string, violations: number, sql_sha256?: string, fetched?: number }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, number>, review_table?: string | null },
+ *   weekend_price_homes: string[], pending_reservation_webhooks: number, invariants: Array<{ name: string, violations: number, sql_sha256?: string, fetched?: number }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, number>, review_path?: string },
  *   schema?: Array<{ type: string, name: string, sql: string }> }} TransferManifest
  */
 
@@ -962,7 +893,7 @@ export function printTransferReport(manifest) {
   console.log(`Media files fetched to check they are served: ${manifest.invariants.find(result => result.name === 'media_objects_are_served').fetched}.`)
   console.log(`Reservation events still to send: ${manifest.pending_reservation_webhooks}.`)
   if (manifest.payload?.delta) console.log(`Catch-up writes: ${Object.entries(manifest.payload.delta).filter(([, rows]) => rows > 0).map(([table, rows]) => `${table}=${rows}`).join(', ') || 'none'}`)
-  if (manifest.payload?.review_table) console.log(`Review table: ${manifest.payload.review_table}`)
+  if (manifest.payload?.review_path) console.log(`Review file: ${manifest.payload.review_path}`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

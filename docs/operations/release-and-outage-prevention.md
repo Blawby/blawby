@@ -240,6 +240,17 @@ node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite"
 ```
 
+If the pre-switch apply response was lost, set `PENDING` to the printed pending
+snapshot path and use the same source, target, comparison and output directory.
+Recovery reads the replacement and confirms the pending snapshot only when
+its schema and table contents match the replacement.
+
+```bash
+node --experimental-strip-types scripts/pull-production-snapshot.ts \
+  --production --source "$OLD_DB" --target "$NEW_DB" \
+  --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite" --recover "$PENDING"
+```
+
 Pause delivery on `blawby-events`,
 `blawby-reservation-webhooks`, and `blawby-airbnb-sync` before the **last**
 pre-switch catch-up. Use `npx wrangler queues pause-delivery <queue>` for each.
@@ -273,64 +284,51 @@ catch-ups took 201.2 and 189.4 seconds, including 127.1 and 118.3 seconds for
 the full source read, 66.5 and 65.6 seconds for transform, audits, payload
 build and replay, and 7.4 and 5.3 seconds for remote checks and apply. Even
 the run with 10 changed or inserted rows read the whole source. Plan for
-about **3.5 minutes minimum** from repoint to final commit, with additional
-time for old invocations to drain or for a slower run. Until that commit,
+about **3.5 minutes minimum** from repoint through the final catch-up, plus time for old invocations to
+drain and for one D1 request per inserted row. Until each insert applies,
 rows written on the old database since the last pre-switch read can be
 absent on the live database. A booking or night claim can be temporarily missing, and a
 recent login can need to be repeated. A visitor whose session spans the switch
 may be counted as two visits that day.
 
-The final catch-up checks live keys and declared foreign keys in the same
-batch, parents first. It preserves a live row on a primary or unique key
-collision and records the source and live keys. It also records a withheld
-row's missing parent table and key. Resolve withheld parents before using
-their rows, including references the schema does not declare as foreign
-keys. Day counters add only the source increase. A `night taken` record names
-the source booking, live booking and date. Treat it as a double booking.
-Give both booking IDs and the date to the host to resolve, and reconcile the
-withheld source booking and its dependent rows after the host decides which
-reservation to honor.
+Page views recorded on the old database after the last pre-switch read are
+not carried. The final catch-up also leaves out rate-limit counters.
 
-The batch stores its applied marker and review records in
-`__transfer_review` on the replacement. If the response gets lost or cannot
-be parsed, read the table below. The `applied` row confirms the whole
-catch-up committed. If the receipt was lost, run the same final command
-while the marker still exists. It records the recovered confirmation and
-reports that the catch-up already applied. Resume delivery on all three queues
-with `npx wrangler queues resume-delivery <queue>` after confirming the commit.
+The script sends each new row in a separate D1 request, parents first. D1
+batches roll back their neighbours on a failure. A refused row goes into
+the printed local refused-inserts file with the database error, key and full
+INSERT. Review it before applying any refused SQL. Resolve missing parents
+before relying on their dependents, including references without declared
+foreign keys. If the run stops or a response is lost, rerun the same command.
+A refused insert whose existing row matches is reported as already applied.
+[Cloudflare D1 batch semantics](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch)
 
-Apply the reviewed updates, including any scheduled-message changes, **before
-the earliest pending due time printed by the last pre-switch catch-up**. The
-remaining risk is a message whose due time is edited into the window during
-the window itself. Export the review records privately from the verified
-replacement database ID (`NEW_DB_ID`). Confirm the applied marker and inspect
-the records before running the guarded SQL. Changed and deleted rows have
-independent statements, with deletes ordered children-first. A parent delete
-is refused while a referencing child remains, including a child created
-on the replacement. Withheld rows require an operator decision.
+Use the booking and night records in the summary to open each affected home
+in the calendar. Both stays can be present on the same night. The calendar
+flags the later claim as overbooked based on stored claim order. Give the
+host both bookings and the date to resolve.
 
-```bash
-umask 077
-REVIEW="$PRIVATE_DIR/final-review.jsonl"
-yarn wrangler d1 execute "$NEW_DB_ID" --env= --remote --json \
-  --command 'SELECT kind, table_name AS "table", source_key AS "key", live_key, parent_table, parent_key, night_date, sql FROM __transfer_review ORDER BY sequence' |
-  jq -ec '.[0] | select(.success and any(.results[]; .kind == "applied")) | .results[]' > "$REVIEW"
-```
+The live INSERT triggers have these effects during the final pass:
 
-The following reports the table, key and reason for every refusal and
-continues to the next row. A review with no changes only contains the marker.
+| Trigger | Effect |
+| --- | --- |
+| `search_index_conversations_insert`, `search_index_messages_insert`, `search_index_products_insert`, `search_index_product_stay_configs_insert`, `search_index_business_locations_insert`, `search_index_bookings_insert` | Index the inserted rows. The catch-up excludes search-index rows. |
+| `reservation_webhook_insert` | Writes a reservation-created activity entry if endpoints exist. The original event can also insert under its different ID, so both can be delivered. Review both events before resuming reservation delivery. |
+| `apply_invited_listing_access` | An inserted member can activate accepted invitation listing grants and clear the invitation's stored grant list. An identical grant is already applied. A differing grant needs review. Check affected members and invitations before reconciling their rows. |
+
+Apply the reviewed changes and deletes **before the earliest pending due time
+printed by the last pre-switch catch-up**. A message whose due time is edited
+into the window during the window itself remains a risk. Set `REVIEW` and
+`NEW_DB_ID` to the exact review file path and replacement ID printed by the
+script. Set and export the Cloudflare account ID and API token in your shell
+before running the review loop. Each row has its own request. A parent delete
+is refused while a referencing child remains.
 
 ```bash
+export CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
+: "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${NEW_DB_ID:?}" "${REVIEW:?}"
 while IFS= read -r row; do
-  if jq -e '.kind == "applied"' <<<"$row" >/dev/null; then continue; fi
   key=$(jq -r '[.table, .key] | @tsv' <<<"$row")
-  if ! jq -e '.sql != null' <<<"$row" >/dev/null; then
-    reason=$(jq -r 'if .kind == "unique" then "unique collision with \(.live_key)"
-      elif .kind == "night taken" then "night taken: source booking \(.key | fromjson | .[0]), live booking \(.live_key | fromjson | .[0]), date \(.night_date)"
-      else "parent missing: \(.parent_table) \(.parent_key)" end' <<<"$row")
-    printf '%s\t%s\n' "$key" "$reason"
-    continue
-  fi
   result=$(jq -c '{sql}' <<<"$row" |
     curl --silent --show-error \
       -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
@@ -345,9 +343,9 @@ while IFS= read -r row; do
 done < "$REVIEW"
 ```
 
-Keep the review table through reconciliation and the writer checks below.
-Drop it as the last step after reconciling the recorded rows. The final
-catch-up has already applied.
+Keep both local review files private. Resume delivery on all three queues with
+`npx wrangler queues resume-delivery <queue>` after the final insert pass and
+the reservation delivery check above.
 
 Durable Object alarms and cron continue to run throughout the switch. Review
 the following before resuming ordinary operations:
@@ -370,12 +368,12 @@ A production bulk load refuses a database the production Worker is already
 serving. Both bulk loads and pre-switch catch-ups refuse a destination bound
 as `DB` in any environment in `wrangler.toml`. A bulk load is
 sent as several files in order. If one fails, the load stops and names it.
-Run it again with a fresh `--export` path if you gave one. The new load starts
-by clearing the database.
+Run it again with a fresh `--export` path if you gave one. The load invalidates the old comparison before clearing the database.
+Complete a bulk reload before using another pre-switch catch-up.
 A failed source read, including HTTP 429, or a failed media audit before the
 load can be rerun with the same source, target, and options. No remote rows
 were written. Use fresh paths for any local artifacts already created.
-A `--staging` load leaves out every business's webhook endpoints and the events
+Staging refreshes always use the full `--staging` load. It leaves out every business's webhook endpoints and the events
 still to be sent to them.
 
 A transfer carries each member's chosen Google busy calendars without a watch
@@ -384,15 +382,6 @@ longer the member's, which is not carried. The deploy that repoints the binding
 runs `adopt-pending-work`, whose business wake opens each business's channels.
 After the delta load, run `node scripts/adopt-pending-work.mjs main` once more so
 calendars the delta carried open theirs too.
-
-After reviewing the writer outcomes and reconciling the withheld or refused
-rows, remove the table:
-
-```bash
-yarn wrangler d1 execute "$NEW_DB_ID" --env= --remote --json \
-  --command 'DROP TABLE __transfer_review' |
-  jq -e '.[0].success == true'
-```
 
 Before dropping a table or writer, remove every runtime reader and writer, map
 any records the canonical schema still needs, and fail on unmapped records

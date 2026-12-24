@@ -1,4 +1,3 @@
-import { ANALYTICS_DAY_COUNT_CONFLICT } from '~/shared/analytics-day-count-sql'
 import { getCookie, setCookie } from 'nitro/h3'
 import type { H3Event } from 'nitro'
 import { executeBatch, queryAll, queryFirst, type AppDb, type BatchQuery } from '~/server/db'
@@ -255,7 +254,9 @@ export function dayCountQuery(scope: { organizationId: string; date: string; now
   return {
     query: `INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json, created_at, updated_at)
       SELECT ?, ?, ?, ?, ?, json_object('page_views', ${views.sql}), ?, ? WHERE changes() = 1
-      ${ANALYTICS_DAY_COUNT_CONFLICT}`,
+      ON CONFLICT(organization_id, kind, date, key) DO UPDATE SET updated_at = excluded.updated_at,
+        payload_json = json_set(analytics_summaries.payload_json, '$.page_views',
+          (analytics_summaries.payload_json ->> '$.page_views') + (excluded.payload_json ->> '$.page_views'))`,
     params: [crypto.randomUUID(), kind, scope.organizationId, scope.date, key, ...views.params, scope.now, scope.now],
   }
 }

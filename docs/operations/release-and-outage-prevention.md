@@ -192,8 +192,8 @@ migrations to `migrations-history/<version>/`. Prepare it while the old Worker
 stays live with `scripts/pull-production-snapshot.ts`: run the read-only
 preflight against the live source (`--source`, `--out`) and keep its report,
 bulk-load the unbound database with `--out` and repoint the binding. Keep the
-file `--out` names: `--delta-from` must be that exact file, from the load that
-succeeded, not a preflight's. A production load refuses to clear the database the
+file `--out` names and its `.manifest.json`: `--delta-from` takes only that file,
+from the load that finished, and refuses a preflight's. A production load refuses to clear the database the
 production Worker is already serving. Then, in this order:
 
 1. Wait for old HTTP and cron invocations to finish.

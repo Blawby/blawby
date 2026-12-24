@@ -111,10 +111,17 @@ const productionDatabaseId = async () => {
   return sourceId
 }
 if (live) values.source = await productionDatabaseId()
+const destinationId = target === 'out' ? null : readWranglerConfig({ config: 'wrangler.toml', env: target === 'staging' ? 'staging' : undefined })
+  .d1_databases.find((database: { binding: string }) => database.binding === 'DB')?.database_id
+if (target !== 'out') {
+  if (!destinationId) throw new Error(`A ${target} load requires an explicit DB database_id in wrangler.toml.`)
+  // A finished load records the database it loaded beside the file it was made from.
+  if (deltaFrom && (JSON.parse(readFileSync(`${deltaFrom}.manifest.json`, 'utf8')) as { loaded_database_id?: string }).loaded_database_id !== destinationId) {
+    throw new Error(`${deltaFrom} is not the file ${target} was loaded from; pass the --out file of the load that finished. Nothing was read or written.`)
+  }
+}
 if (target === 'production' && !deltaFrom) {
-  const replacement = readWranglerConfig({ config: 'wrangler.toml' }).d1_databases.find(database => database.binding === 'DB')?.database_id
-  if (!replacement) throw new Error('A production load requires an explicit DB database_id in wrangler.toml.')
-  if (replacement === await productionDatabaseId()) throw new Error('The production Worker is already serving the database this load would clear; nothing was read or written.')
+  if (destinationId === await productionDatabaseId()) throw new Error('The production Worker is already serving the database this load would clear; nothing was read or written.')
 }
 
 /**
@@ -277,12 +284,9 @@ try {
     }
     if (deltaFrom) {
       if (!accountId || !apiToken) throw new Error('Remote delta requires a configured Cloudflare account and API token.')
-      const config = readWranglerConfig({ config: 'wrangler.toml', env: target === 'staging' ? 'staging' : undefined })
-      const databaseId = config.d1_databases.find((database: { binding: string; database_id?: string }) => database.binding === 'DB')?.database_id
-      if (!databaseId) throw new Error(`${target} delta requires an explicit DB database_id in wrangler.toml.`)
       // One normal query batch is atomic and retains foreign-key deferral.
       // A live delta must not use the blocking bulk-import operation.
-      const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`, {
+      const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${destinationId}/query`, {
         method: 'POST',
         headers: { authorization: `Bearer ${apiToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ sql: readFileSync(payloadPath, 'utf8') }),
@@ -336,6 +340,7 @@ try {
     }
     const [unmigrated] = query<Record<string, number>>(`SELECT ${Object.entries(MIGRATED_ROW_QUERIES).map(([name, sql]) => `(SELECT count(*) FROM (${sql})) AS ${identifier(name)}`).join(', ')}`)
     if (!unmigrated || Object.values(unmigrated).some(rows => rows !== 0)) throw new Error(`${target} holds rows the data-changing migrations did not reach: ${JSON.stringify(unmigrated)}`)
+    if (!deltaFrom) writeFileSync(`${targetPath}.manifest.json`, JSON.stringify({ ...manifest, loaded_database_id: destinationId }, null, 2), { mode: 0o600 })
     console.log(`Restored ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${target} D1${deltaFrom ? ' as a delta' : ''}.`)
   }
 } finally {

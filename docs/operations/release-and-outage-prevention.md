@@ -193,9 +193,12 @@ stays live with `scripts/pull-production-snapshot.ts`: run the read-only
 preflight against the live source (`--source`, `--out`) and keep its report,
 bulk-load the unbound database, repoint the binding, wait for old HTTP and cron
 invocations to finish, then load the final delta with `--delta-from`. The delta
-only inserts rows the initial copy did not hold, so it never overwrites a write
-already made on the replacement; it names every row that changed or was deleted
-on the source since the initial copy, and those are carried over by hand.
+carries every row inserted, changed or deleted on the source since the initial
+copy and reports the counts per table. A row the replacement has itself changed
+keeps the replacement's value, and the load names it.
+
+A bulk load is sent as several files in order. If one fails, the load stops and
+names it; run the same command again, which starts by clearing the database.
 
 A transfer carries each member's chosen Google busy calendars without a watch
 channel; the transfer report lists any selection whose Google account is no

@@ -141,6 +141,95 @@ test('transfers keep the recorded order of existing night claims and each member
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
 
+test('a transfer from production runs the data-changing migrations on its rows, and a delta carries what changed since', async () => {
+  const { transferDatabaseExport, printTransferReport } = await import('../../scripts/transfer-database-export.mjs')
+  const archive = 'migrations-history/v31'
+  const list = (path: string) => readdirSync(path).filter(name => name.endsWith('.sql')).sort().map(name => `${path}/${name}`)
+  const directory = mkdtempSync(join(tmpdir(), 'blawby-production-transfer-'))
+  const sourcePath = join(directory, 'source.sqlite')
+  const source = new Database(sourcePath)
+  const live = new Database(':memory:')
+  try {
+    source.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')
+    for (const file of [...list(archive).filter(path => basename(path) < '0012_'), ...list(`${archive}/production-hotfixes`)]) {
+      source.exec(readFileSync(file, 'utf8'))
+      source.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(basename(file))
+    }
+    source.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Cabins', 'cabins', 'USD', 'UTC');
+      INSERT INTO organization (id, name, slug, default_currency, timezone, vertical, theme_id) VALUES ('platform', 'Platform', 'platform', 'USD', 'UTC', 'service', 'blawby-theme-v1');
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('location', 'org', 'location', 'Cabins', 'UTC');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES
+        ('a', 'org', 'stay', 'A', 'a', 'fixture', 'fixture'), ('b', 'org', 'stay', 'B', 'b', 'fixture', 'fixture');
+      INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) SELECT 'org', id, 'location', 'fixture', 'fixture' FROM products;
+      INSERT INTO product_stay_configs (product_id, organization_id, location_id, created_by, updated_by) SELECT id, 'org', 'location', 'fixture', 'fixture' FROM products;
+      INSERT INTO product_booking_configs (product_id, organization_id, unit, default_capacity, min_nights, scheduling_mode, created_by, updated_by)
+        SELECT id, 'org', 'nights', 2, 1, 'business', 'fixture', 'fixture' FROM products;
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) SELECT 'night-' || id, 'org', id, 'Night', 'fixture', 'fixture' FROM products;
+      INSERT INTO prices (id, organization_id, product_variant_id, weekend, currency, unit_amount, created_by, updated_by) VALUES
+        ('a-base', 'org', 'night-a', 0, 'USD', 10000, 'fixture', 'fixture'), ('a-weekend', 'org', 'night-a', 1, 'USD', 12500, 'fixture', 'fixture'),
+        ('b-base', 'org', 'night-b', 0, 'USD', 20000, 'fixture', 'fixture');
+      INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
+        VALUES ('stay', 'org', 'a', 'night-a', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD');
+      INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_title, template_version, body, due_at, timezone, status, reason, created_at, updated_at)
+        VALUES ('message', 'org', 'stay', 'a', 'Welcome', 1, 'Hello', '2099-01-01T00:00:00.000Z', 'UTC', 'cancelled', 'The stay was cancelled.', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      INSERT INTO media_assets (id, organization_id, kind, source, provider) VALUES ('one', 'org', 'image', 'upload', 'external'), ('two', 'org', 'image', 'upload', 'external'), ('three', 'org', 'image', 'upload', 'external');
+      INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order) VALUES
+        ('first', 'org', 'product', 'a', 'gallery', 'one', 0), ('second', 'org', 'product', 'a', 'gallery', 'two', 1), ('third', 'org', 'product', 'a', 'gallery', 'three', 2);
+    `)
+    const initialPath = join(directory, 'initial.sqlite')
+    const initial = await transferDatabaseExport(sourcePath, initialPath, { payloadPath: join(directory, 'initial.sql') })
+    printTransferReport(initial)
+    for (const file of list('migrations')) live.exec(readFileSync(file, 'utf8'))
+    for (const file of initial.payload!.files) live.exec(readFileSync(file, 'utf8'))
+    assert.deepEqual(initial.weekend_price_homes, ['a'])
+    assert.deepEqual(live.prepare('SELECT product_id, weekend_adjustment_percent, confirmation_mode FROM product_booking_configs ORDER BY product_id').all(), [
+      { product_id: 'a', weekend_adjustment_percent: 25, confirmation_mode: 'instant' }, { product_id: 'b', weekend_adjustment_percent: null, confirmation_mode: 'instant' }])
+    assert.deepEqual(live.prepare('SELECT id FROM prices ORDER BY id').pluck().all(), ['a-base', 'b-base'])
+    assert.deepEqual(live.prepare('SELECT error_code, reason FROM scheduled_guest_messages').all(), [{ error_code: 'stay_cancelled', reason: null }])
+    assert.equal(live.prepare("SELECT vertical FROM organization WHERE id = 'platform'").pluck().get(), 'agency')
+    const addresses = () => live.prepare('SELECT product_id, calendar_export_token FROM product_stay_configs ORDER BY product_id').all() as Array<{ calendar_export_token: string }>
+    const given = addresses()
+    for (const { calendar_export_token } of given) assert.match(calendar_export_token, /^[a-f0-9]{32}$/)
+
+    // The source goes on: a price and a weekend price change, the first photo goes, the others trade places, a home is renamed.
+    source.exec(`
+      UPDATE prices SET unit_amount = 15000 WHERE id = 'a-weekend';
+      UPDATE prices SET unit_amount = 21000 WHERE id = 'b-base';
+      UPDATE products SET name = 'Renamed on the source' WHERE id = 'b';
+      DELETE FROM media_placements WHERE id = 'first';
+      UPDATE media_placements SET sort_order = 9 WHERE id = 'second';
+      UPDATE media_placements SET sort_order = 0 WHERE id = 'third';
+      UPDATE media_placements SET sort_order = 2 WHERE id = 'second';
+      INSERT INTO user (id, name, email) VALUES ('new', 'New', 'new@example.test');
+    `)
+    // The replacement has already renamed the same home itself.
+    live.exec("UPDATE products SET name = 'Renamed on the replacement' WHERE id = 'b'")
+    const delta = await transferDatabaseExport(sourcePath, join(directory, 'final.sqlite'), { payloadPath: join(directory, 'delta.sql'), deltaFrom: initialPath })
+    printTransferReport(delta)
+    live.exec(readFileSync(delta.payload!.files[0]!, 'utf8'))
+    assert.deepEqual(Object.fromEntries(Object.entries(delta.payload!.delta!).filter(([, rows]) => rows.inserted + rows.updated + rows.deleted > 0)), {
+      media_placements: { inserted: 0, updated: 2, deleted: 1 },
+      prices: { inserted: 0, updated: 1, deleted: 0 },
+      product_booking_configs: { inserted: 0, updated: 1, deleted: 0 },
+      products: { inserted: 0, updated: 1, deleted: 0 },
+      user: { inserted: 1, updated: 0, deleted: 0 },
+    })
+    assert.deepEqual(live.prepare('SELECT id, sort_order FROM media_placements ORDER BY sort_order').all(), [{ id: 'third', sort_order: 0 }, { id: 'second', sort_order: 2 }])
+    assert.equal(live.prepare("SELECT unit_amount FROM prices WHERE id = 'b-base'").pluck().get(), 21000)
+    assert.equal(live.prepare("SELECT weekend_adjustment_percent FROM product_booking_configs WHERE product_id = 'a'").pluck().get(), 50)
+    assert.equal(live.prepare("SELECT name FROM products WHERE id = 'b'").pluck().get(), 'Renamed on the replacement')
+    assert.deepEqual(addresses(), given, 'a calendar address already given out stays')
+
+    source.exec('CREATE TABLE only_in_production (id TEXT PRIMARY KEY)')
+    await assert.rejects(transferDatabaseExport(sourcePath, join(directory, 'refused.sqlite')), /only_in_production/)
+  } finally {
+    source.close()
+    live.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('snapshot payload preserves destination auth for refreshes and carries source auth for replacements', async () => {
   const { writePayload } = await import('../../scripts/transfer-database-export.mjs')
   const directory = mkdtempSync(join(tmpdir(), 'blawby-signing-transfer-'))
@@ -187,12 +276,11 @@ test('snapshot payload preserves destination auth for refreshes and carries sour
           destinationAccount.run(row.id, row.userId, row.providerId, row.accountId, ...bundle, `destination-password-${row.id}`)
         }
         const payload = join(directory, `payload-${preserveDestinationAuth}.sql`)
-        writePayload(source, payload, schema, { preserveDestinationAuth })
+        const { files } = writePayload(source, payload, schema, { preserveDestinationAuth })
         // The payload must read credentials at application time, after it was generated.
         destination.prepare('UPDATE account SET accessToken = ?, refreshToken = ? WHERE id = ?').run('destination-latest-access', 'destination-latest-refresh', sourceAccounts[0]!.id)
         const destinationAccounts = destination.prepare('SELECT * FROM account').all() as Array<Record<string, unknown>>
-        destination.exec(readFileSync(payload, 'utf8'))
-        destination.exec(readFileSync(payload, 'utf8'))
+        for (const file of [...files, ...files]) destination.exec(readFileSync(file, 'utf8'))
         assert.deepEqual(destination.prepare('SELECT id, publicKey, privateKey, createdAt FROM jwks').all(), [{
           id: preserveDestinationAuth ? 'destination' : 'source',
           publicKey: preserveDestinationAuth ? 'fixture-public-destination' : 'fixture-public-source',
@@ -222,7 +310,7 @@ test('snapshot payload preserves destination auth for refreshes and carries sour
         destination.close()
       }
     }
-    assert.throws(() => writePayload(source, join(directory, 'invalid-delta.sql'), schema, { preserveDestinationAuth: true, deltaFrom: join(directory, 'earlier.sqlite') }), /Destination auth preservation cannot be combined with --delta-from/)
+    assert.throws(() => writePayload(source, join(directory, 'invalid-delta.sql'), schema, { preserveDestinationAuth: true, earlier: source }), /Destination auth preservation cannot be combined with --delta-from/)
   } finally {
     source.close()
     rmSync(directory, { recursive: true, force: true })

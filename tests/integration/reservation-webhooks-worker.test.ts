@@ -29,6 +29,10 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
       compatibilityFlags: ['nodejs_compat_v2', 'nodejs_compat_populate_process_env', 'global_fetch_strictly_public', 'web_socket_auto_reply_to_close'],
       env: {
         BETTER_AUTH_SECRET: { type: 'text', value: env.BETTER_AUTH_SECRET },
+        NUXT_PUBLIC_PLATFORM_DOMAIN: { type: 'text', value: 'http://localhost:3000' },
+        NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: { type: 'text', value: 'http://localhost:3000' },
+        NUXT_PUBLIC_SITE_URL: { type: 'text', value: 'http://localhost:3000' },
+        NUXT_PUBLIC_APP_NAME: { type: 'text', value: 'Blawby' },
         DB: { type: 'd1' },
         RESERVATION_WEBHOOKS: { type: 'queue', name: 'webhooks-e2e' },
       },

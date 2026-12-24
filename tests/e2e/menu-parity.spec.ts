@@ -17,7 +17,7 @@ const picture = (page: Page, info: TestInfo, name: string) =>
   page.screenshot({ animations: 'disabled', path: info.outputPath(`menu-parity-${name}-375.png`) })
 /** A screen a pull request shows for approval, all of it. */
 const wholePicture = (page: Page, info: TestInfo, name: string) => captureWholePage(page, info.outputPath(`menu-parity-${name}-375.png`))
-const readSql = (baseURL: string, command: string) => JSON.parse(localSql(baseURL, command).toString())[0].results
+const readSql = async (baseURL: string, command: string) => (await localSql(baseURL, command))[0]!.results
 
 test('account rows open their own notification editors in a workspace session', async ({ page, baseURL }, info) => {
   test.setTimeout(90_000)
@@ -632,10 +632,9 @@ test('new authoring screens show one destination label, and an article’s Publi
 test('card surcharge enables its action only in the operation’s accepted range', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
-  const sql = (command: string) => localSql(baseURL!, command)
   const fixture = 'menu-parity-connected'
   try {
-    sql(`INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, status, card_payments_status)
+    await localSql(baseURL!, `INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, status, card_payments_status)
       VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 'US', 0, 'ready', 'active')`)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.goto(`/dashboard/${tenant.slug}/payments/surcharge`)
@@ -660,19 +659,18 @@ test('card surcharge enables its action only in the operation’s accepted range
     const saved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/connect/surcharge')
     await action.click()
     expect((await saved).status()).toBe(200)
-    expect(readSql(baseURL!, `SELECT surcharge_basis_points FROM stripe_connected_accounts WHERE id = '${fixture}'`)).toEqual([{ surcharge_basis_points: 150 }])
+    expect(await readSql(baseURL!, `SELECT surcharge_basis_points FROM stripe_connected_accounts WHERE id = '${fixture}'`)).toEqual([{ surcharge_basis_points: 150 }])
   } finally {
-    try { sql(`DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'`) } finally { await release() }
+    try { await localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'`) } finally { await release() }
   }
 })
 
 test('Sent and upcoming reads the cancellation reason from the cancelled message', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
-  const sql = (command: string) => localSql(baseURL!, command)
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
   const fixture = 'menu-parity-automatic-message'
   try {
-    sql(`INSERT INTO scheduled_guest_messages (id, organization_id, product_id, booking_id, template_title, template_version, body, due_at, timezone, status, created_at, updated_at)
+    await localSql(baseURL!, `INSERT INTO scheduled_guest_messages (id, organization_id, product_id, booking_id, template_title, template_version, body, due_at, timezone, status, created_at, updated_at)
       SELECT '${fixture}', organization_id, product_id, id, 'Arrival reminder', 1, 'Check your arrival information before leaving.', '2099-12-01T10:00:00.000Z',
         'Asia/Bangkok', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now')
       FROM bookings WHERE organization_id = '${tenant.organizationId}' AND product_id = '${tenant.products['cabin-64']!.id}' ORDER BY id LIMIT 1`)
@@ -687,13 +685,13 @@ test('Sent and upcoming reads the cancellation reason from the cancelled message
     await expect(row.getByText('Cancelled', { exact: true })).toBeVisible()
     await expect(row.getByText('Cancelled by a workspace manager.', { exact: true })).toBeVisible()
     await picture(page, info, 'sent-and-upcoming')
-    expect(readSql(baseURL!, `SELECT reason, error_code FROM scheduled_guest_messages WHERE id = '${fixture}'`)).toEqual([{ reason: null, error_code: 'cancelled_by_manager' }])
+    expect(await readSql(baseURL!, `SELECT reason, error_code FROM scheduled_guest_messages WHERE id = '${fixture}'`)).toEqual([{ reason: null, error_code: 'cancelled_by_manager' }])
     await page.context().addCookies([{ name: 'blawby-language', value: 'th', url: baseURL! }])
     await page.reload()
     await expect(row.getByText('ผู้จัดการพื้นที่ทำงานยกเลิกแล้ว', { exact: true })).toBeVisible()
     await picture(page, info, 'sent-and-upcoming-th')
   } finally {
-    try { sql(`DELETE FROM scheduled_guest_messages WHERE id = '${fixture}'`) } finally { await release() }
+    try { await localSql(baseURL!, `DELETE FROM scheduled_guest_messages WHERE id = '${fixture}'`) } finally { await release() }
   }
 })
 
@@ -738,7 +736,7 @@ test('a workspace adds a reservation webhook, is told its signing secret once, a
     await page.getByRole('button', { name: 'Remove' }).click()
     await page.getByRole('button', { name: 'Remove endpoint', exact: true }).click()
     await expect(page.getByText('No endpoints', { exact: true })).toBeVisible()
-    expect(readSql(baseURL!, `SELECT id FROM webhook_endpoints WHERE organization_id = '${tenant.organizationId}'`)).toEqual([])
+    expect(await readSql(baseURL!, `SELECT id FROM webhook_endpoints WHERE organization_id = '${tenant.organizationId}'`)).toEqual([])
   } finally {
     await release()
   }
@@ -868,7 +866,6 @@ const figureIsWhole = (element: Element) => {
 test('the Menu\'s Earnings figure shows an ordinary and a seven-figure month whole on one line at 375 px', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
-  const sql = (command: string) => localSql(baseURL!, command)
   const fixture = 'menu-parity-long-figure'
   const now = new Date().toISOString()
   const figure = page.getByTestId('dashboard-menu-earnings-figure')
@@ -881,7 +878,7 @@ test('the Menu\'s Earnings figure shows an ordinary and a seven-figure month who
     await page.evaluate(() => document.fonts.ready)
     expect(await figure.evaluate(figureIsWhole)).toBe(true)
     const earned = Number((await figure.textContent())!.replace(/[^\d.]/g, ''))
-    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
+    await localSql(baseURL!, `INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
       VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123456789, '{"title":"Stay"}', 123456789, 0, '${now}', '${now}')`)
     await page.goto(`/dashboard/${tenant.slug}/menu`)
     await expect(figure).toBeVisible()
@@ -893,14 +890,13 @@ test('the Menu\'s Earnings figure shows an ordinary and a seven-figure month who
     expect(await figure.evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeLessThan(32)
     await picture(page, info, 'menu-earnings-long-figure-375')
   } finally {
-    try { sql(`DELETE FROM payments WHERE id = '${fixture}'`) } finally { await release() }
+    try { await localSql(baseURL!, `DELETE FROM payments WHERE id = '${fixture}'`) } finally { await release() }
   }
 })
 
 test('a month\'s Transactions link lists a payment made just after midnight on its first day in the business\'s clock, and no checkout abandoned before it became a booking', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
-  const sql = (command: string) => localSql(baseURL!, command)
   const fixture = 'menu-parity-local-day-payment'
   // Two months ago, at 00:30 on its first day in the business's own clock.
   const now = new Date()
@@ -910,11 +906,11 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     .formatToParts(new Date(wall)).map(part => [part.type, Number(part.value)]))
   const paidAt = new Date(wall - (Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!) - wall)).toISOString()
   try {
-    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
+    await localSql(baseURL!, `INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
       VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 123400, 0, '${paidAt}', '${paidAt}'),
         ('${fixture}-abandoned', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 0, 0, '${paidAt}', '${paidAt}')`)
     // A card payment for a seeded stay, holding the nights its checkout priced and what Stripe took for it, so its payment and refund form name the guest, the home, the days and the money.
-    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, price_snapshot_json, capture_balance_json, captured_amount, refunded_amount, created_at, updated_at)
+    await localSql(baseURL!, `INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, price_snapshot_json, capture_balance_json, captured_amount, refunded_amount, created_at, updated_at)
       SELECT '${fixture}-stay', organization_id, 'acct_menu_parity', 0, 'booking', id, currency, total_minor,
         json_object('title', 'Cove Cabin 64', 'stay', json_object('nightly', (SELECT json_group_array(json_object('date', n.date, 'price_minor', b.total_minor / (SELECT COUNT(*) FROM stay_nights c WHERE c.booking_id = b.id))) FROM stay_nights n WHERE n.booking_id = b.id))),
         json_object('currency', currency, 'amount', total_minor, 'deducted_fee_amount', total_minor / 25, 'net', total_minor - total_minor / 25), total_minor, 0, '${paidAt}', '${paidAt}'
@@ -932,7 +928,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await expect(page.getByTestId(`catalog-${fixture}-abandoned`)).toHaveCount(0)
     await picture(page, info, 'row-07-transactions-local-day')
     // The search finds a payment by its reservation's confirmation code, and closing it lists the month again.
-    const [{ subject_id: booking }] = readSql(baseURL!, `SELECT subject_id FROM payments WHERE id = '${fixture}-stay'`) as [{ subject_id: string }]
+    const [{ subject_id: booking }] = await readSql(baseURL!, `SELECT subject_id FROM payments WHERE id = '${fixture}-stay'`) as [{ subject_id: string }]
     const search = page.getByRole('searchbox', { name: 'Search by guest or confirmation code', exact: true })
     await page.getByRole('button', { name: 'Search by guest or confirmation code', exact: true }).click()
     await search.fill(booking.slice(0, 8).toUpperCase())
@@ -953,8 +949,8 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await wholePicture(page, info, 'refund-form')
     // One refund sent, one on its way and one Stripe refused: each is a line of its own. Somebody other than the guest paid, so the page names them too.
     const payer = findE2eAuthFixture('user-e2e-lodging-invitee')
-    sql(`UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}' WHERE id = '${fixture}-stay'`)
-    sql(`INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES
+    await localSql(baseURL!, `UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}' WHERE id = '${fixture}-stay'`)
+    await localSql(baseURL!, `INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES
       ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}'), ('${fixture}-refused', '${fixture}-stay', '${fixture}-refused', 20000, 'business', 'failed', '${paidAt}', '${paidAt}')`)
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
     for (const label of ['Refund sent', 'Refund on its way', 'Refund failed', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
@@ -976,8 +972,8 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await wholePicture(page, info, 'refunds')
   } finally {
     try {
-      sql(`DELETE FROM payment_refunds WHERE payment_id = '${fixture}-stay'`)
-      sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`)
+      await localSql(baseURL!, `DELETE FROM payment_refunds WHERE payment_id = '${fixture}-stay'`)
+      await localSql(baseURL!, `DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`)
     } finally { await release() }
   }
 })

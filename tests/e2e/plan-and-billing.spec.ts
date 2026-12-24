@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
@@ -158,9 +158,9 @@ test.describe('Plan and billing', () => {
         else await open(page, `${GROWTH}/billing/upgrade`)
         const upgrade = page.locator('#dashboard-panel-organization-upgrade')
         await expect(upgrade.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
-        await expect(upgrade.getByText('$149/mo', { exact: true })).toBeVisible()
-        await expect(upgrade.getByText('This upgrade applies immediately. Stripe calculates any prorated charge for the rest of your billing period.', { exact: true })).toBeVisible()
-        await expect(upgrade.locator('[data-testid^="catalog-"]')).toHaveCount(7)
+        await expect(upgrade.getByText('$149 per month. This upgrade applies immediately. Stripe calculates any prorated charge for the rest of your billing period.', { exact: true })).toBeVisible()
+        // The four things Business adds and the action; the services are bought from their own introductions.
+        await expect(upgrade.locator('[data-testid^="catalog-"]')).toHaveCount(5)
         await expect(upgrade.getByTestId('catalog-payments')).toContainText('1.4% per payment, plus Stripe processing fees')
         await expect(upgrade.getByTestId('catalog-payments')).toContainText('Online payments and direct stay booking')
         await expect(upgrade.getByTestId('catalog-google-ads')).toContainText('Google Ads campaigns')
@@ -252,6 +252,135 @@ test.describe('Plan and billing', () => {
     })
   })
 
+  test('the Menu offer opens its introduction, leads to the next step and comes back', async ({ page, baseURL }, info) => {
+    test.setTimeout(180_000)
+    const lodging = seededTenant('lodging')
+    const restaurant = seededTenant('restaurant')
+    const agency = seededTenant('agency')
+    const picture = (at: Page, testInfo: TestInfo, name: string) => at.screenshot({ animations: 'disabled', path: testInfo.outputPath(`upsell-${name}.png`) })
+    const sheet = page.getByRole('dialog')
+    const at = (path: string) => new URL(path, baseURL).href
+    await page.setViewportSize({ width: 375, height: 1200 })
+
+    // Free plan: the introduction leads to Business, and Stripe's checkout leads back into payment setup.
+    await loginAs(page.request, baseURL!, undefined, lodging.organizationId)
+    const cove = `/dashboard/${lodging.slug}`
+    await open(page, `${cove}/menu`)
+    const cards = page.locator('#dashboard-panel-organization-settings [data-testid^="dashboard-menu-"]')
+    const payments = page.getByTestId('dashboard-menu-payments')
+    await expect(payments).toContainText('Blawby Payments')
+    await expect(payments).toContainText('Guests pay on your website when they book.')
+    const order = await cards.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
+    expect(order.indexOf('dashboard-menu-payments')).toBeLessThan(order.indexOf('dashboard-menu-add-listing'))
+    await picture(page, info, 'menu-payments-375')
+    await payments.click()
+    await expect(page).toHaveURL(at(`${cove}/billing/payments?from=menu`))
+    await expect(sheet.getByRole('heading', { name: 'Blawby Payments', exact: true })).toBeVisible()
+    await expect(sheet.getByText('1.4% per payment, plus Stripe processing fees', { exact: true })).toBeVisible()
+    await expect(sheet.getByText('Part of Business, $149 per month, plus $4 per home per month.', { exact: true })).toBeVisible()
+    await expect(sheet.getByTestId('catalog-artwork').locator('img')).toHaveJSProperty('naturalWidth', 1024)
+    await picture(page, info, 'intro-payments-375')
+    await sheet.getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(at(`${cove}/menu`))
+    await payments.click()
+    await sheet.getByRole('link', { name: 'Set up payments', exact: true }).click()
+    const upgradePath = `${cove}/billing/upgrade?service=payments&from=menu`
+    await expect(page).toHaveURL(at(upgradePath))
+    await expect(sheet.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
+    // A step goes back to the introduction; only the introduction closes.
+    await expect(sheet.getByTestId('dashboard-navbar-close')).toHaveCount(0)
+    await sheet.getByTestId('dashboard-navbar-back').click()
+    await expect(page).toHaveURL(at(`${cove}/billing/payments?from=menu`))
+    await sheet.getByRole('link', { name: 'Set up payments', exact: true }).click()
+    await expect(sheet.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
+    await expect(sheet.getByText('$149 per month, plus $4 per home per month. Stripe shows the total before you pay.', { exact: true })).toBeVisible()
+    await picture(page, info, 'upgrade-375')
+    const checkouts: unknown[] = []
+    await page.route('**/api/billing/analytics-intent**', route => route.fulfill({ json: { success: true, intent_id: 'e2e-upsell-boundary' } }))
+    await page.route('**/api/auth/subscription/upgrade**', async route => {
+      checkouts.push(route.request().postDataJSON())
+      await route.fulfill({ status: 400, json: { message: 'Stopped at the test boundary', code: 'E2E_BOUNDARY' } })
+    })
+    await sheet.getByRole('button', { name: 'Continue to Stripe', exact: true }).click()
+    await expect(sheet.getByRole('alert').getByText('Stopped at the test boundary')).toBeVisible()
+    expect(checkouts).toHaveLength(1)
+    expect(checkouts[0]).toMatchObject({ plan: 'business', referenceId: lodging.organizationId,
+      successUrl: at(`${cove}/payments/payout-method?from=menu&success=true&plan=business`), cancelUrl: at(`${upgradePath}&canceled=true`) })
+
+    // Business plan, its Stripe account under review (the seed stores it): nothing to press but Done, which goes back to the page as it was, and still offered.
+    await loginAs(page.request, baseURL!, undefined, restaurant.organizationId)
+    const ember = `/dashboard/${restaurant.slug}`
+    await open(page, `${ember}/insights?days=30`)
+    const opportunity = page.getByRole('link', { name: /Blawby Payments/ })
+    await expect(opportunity).toContainText('Set up payments')
+    await picture(page, info, 'opportunity-375')
+    await opportunity.click()
+    await expect(page).toHaveURL(at(`${ember}/billing/payments?from=insights%3Fdays%3D30`))
+    await expect(sheet.getByText('Part of Business, $149 per month.', { exact: true })).toBeVisible()
+    await sheet.getByRole('link', { name: 'Set up payments', exact: true }).click()
+    await expect(sheet.getByText('Stripe is reviewing the submitted business information.', { exact: true })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Continue Stripe setup', exact: true })).toHaveCount(0)
+    await picture(page, info, 'review-375')
+    await sheet.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(page).toHaveURL(at(`${ember}/insights?days=30`))
+    // Stripe returns to Payments, which opens the same sheet over the Menu setup started from.
+    await page.setViewportSize({ width: 1280, height: 1100 })
+    await open(page, `${ember}/payments?tab=payouts&stripe_connect=returned&from=menu`)
+    await expect(sheet.getByText('Stripe is reviewing the submitted business information.', { exact: true })).toBeVisible()
+    await picture(page, info, 'review-1280')
+    await sheet.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(page).toHaveURL(at(`${ember}/menu`))
+    await expect(payments).toContainText('Guests pay on your website when they book or buy.')
+    await page.setViewportSize({ width: 375, height: 1200 })
+
+    // An agency takes no payment on its website, so managed ads is its first offer.
+    await loginAs(page.request, baseURL!, undefined, agency.organizationId)
+    await open(page, `/dashboard/${agency.slug}/menu`)
+    const ads = page.getByTestId('dashboard-menu-managed-ads')
+    await expect(ads).toContainText('Chris hand-manages your campaigns and meets with you weekly.')
+    await expect(payments).toHaveCount(0)
+    await expect(page.locator('#dashboard-panel-organization-settings').getByRole('link', { name: 'Payments', exact: true })).toHaveCount(0)
+    await expect(ads.locator('img')).not.toHaveJSProperty('naturalWidth', 0)
+    await picture(page, info, 'menu-managed-ads-375')
+    await ads.click()
+    await expect(page).toHaveURL(at(`/dashboard/${agency.slug}/billing/managed-ads?from=menu`))
+    // Connecting Google Ads is free, so it comes before the plan.
+    await expect(sheet.getByRole('link', { name: 'Connect Google Ads', exact: true })).toHaveAttribute('href', `/dashboard/${agency.slug}/integrations/google-ads?service=managed-ads&from=menu`)
+
+    // The services' introductions, with the step a business on Business has next.
+    await loginAs(page.request, baseURL!, undefined, restaurant.organizationId)
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: width === 375 ? 1200 : 1100 })
+      await open(page, `${ember}/billing/managed-ads?from=menu`)
+      await expect(sheet.getByText('10% of monthly ad spend', { exact: true })).toBeVisible()
+      await expect(sheet.getByText('Billed at the end of each month on your Business subscription. Connecting Google Ads and reading its results in Insights is free.', { exact: true })).toBeVisible()
+      await expect(sheet.getByRole('link', { name: 'Connect Google Ads', exact: true })).toHaveAttribute('href', `${ember}/integrations/google-ads?service=managed-ads&from=menu`)
+      await expect(sheet.getByTestId('catalog-artwork').locator('img')).toHaveJSProperty('naturalWidth', 1024)
+      await picture(page, info, `intro-managed-ads-${width}`)
+      await open(page, `${ember}/billing/strategy?from=menu`)
+      await expect(sheet.getByText('$2,000 per month', { exact: true })).toBeVisible()
+      await expect(sheet.getByText('Julia maps what your diners search for and where you can win.', { exact: true })).toBeVisible()
+      await expect(sheet.getByRole('button', { name: 'Agree and turn on', exact: true })).toBeEnabled()
+      await expect(sheet.getByTestId('catalog-artwork').locator('img')).toHaveJSProperty('naturalWidth', 1024)
+      await picture(page, info, `intro-strategy-${width}`)
+    }
+    // On a wide page the introduction stands in the middle, over the Menu it was opened from.
+    const box = (await sheet.boundingBox())!
+    expect(box.width).toBe(576)
+    expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(1)
+    expect(Math.abs(box.y + box.height / 2 - 550)).toBeLessThan(1)
+    await expect(payments).toBeVisible()
+    await open(page, `${ember}/billing/payments?from=menu`)
+    await expect(sheet.getByTestId('catalog-artwork').locator('img')).toHaveJSProperty('naturalWidth', 1024)
+    await picture(page, info, 'intro-payments-1280')
+    await open(page, `${ember}/insights`)
+    await expect(opportunity).toBeVisible()
+    await picture(page, info, 'opportunity-1280')
+    await open(page, `${ember}/menu`)
+    await expect(payments.locator('img')).not.toHaveJSProperty('naturalWidth', 0)
+    await picture(page, info, 'menu-payments-1280')
+  })
+
   test('a Growth owner opens the Stripe customer portal', async ({ page, baseURL }) => {
     test.setTimeout(120_000)
     const studio = seededTenant('experience')
@@ -276,8 +405,8 @@ test.describe('Plan and billing', () => {
         await expect(index.getByTestId('catalog-homes')).toHaveCount(0)
         await expect(index.getByTestId('catalog-portal')).toContainText('Card, invoices and receipts, cancel')
         await expect(index.getByTestId('catalog-cancel')).toHaveCount(0)
-        await expect(index.getByTestId('dashboard-menu-managed-ads')).toContainText('Get more from this budget')
-        await expect(index.getByTestId('dashboard-menu-strategy')).toContainText('Rank for what people search')
+        await expect(index.getByTestId('dashboard-menu-managed-ads')).toContainText('Chris hand-manages your campaigns and meets with you weekly.')
+        await expect(index.getByTestId('dashboard-menu-strategy')).toContainText('Julia leads your SEO strategy and meets with you weekly.')
       }
 
       // Better Auth creates a real test-mode portal session for the seeded subscription.

@@ -13,7 +13,7 @@ import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, st
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
-import { offer, offerDestination, offerRow } from '~/shared/offers'
+import { calendarSyncRow } from '~/shared/offers'
 import { hoursSummary } from '~/shared/availability-settings'
 import { platformText } from '~/shared/platform-locales'
 import { parseOpeningHours } from '~/shared/reservation-hours'
@@ -126,7 +126,6 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
         const entitled = getPlanEntitlements(plan.read(rows[locationQueries.length]!, organization.id)).calendar_sync === true
         const canManageBilling = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
         const unlocked = entitled || (account.calendar !== null && account.calendar.status !== 'disabled')
-        const sync = offer('calendar_sync', locale)
         return {
           ...googleScreen,
           intro: { icon: definition.logo, title: definition.purpose,
@@ -134,7 +133,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
             rows: !account.calendar || account.calendar.status === 'disabled'
               ? definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) : [] },
           // What the sync brings, for a plan without it: the plan's owner gets the upgrade, anyone else the owner's name.
-          rows: !unlocked && canManageBilling ? [offerRow(sync, locale, offerDestination(sync, `/dashboard/${encodeURIComponent(slug)}`))] : [],
+          rows: [], cards: !unlocked && canManageBilling ? [calendarSyncRow(locale, `/dashboard/${encodeURIComponent(slug)}`)] : [],
           organization_calendar: {
             ...account, entitled, api_path, scopes: [...INTEGRATION_SCOPES['google-calendar']],
             ...(account.calendar ? { calendar_link: `https://calendar.google.com/calendar/u/0/r?cid=${btoa(account.calendar.calendar_id).replace(/=+$/, '')}` } : {}),

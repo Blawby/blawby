@@ -8,15 +8,19 @@ export default async function globalSetup(config: FullConfig) {
   const baseURL = config.projects[0]?.use.baseURL
   if (!baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname)) throw new Error('The E2E seed runs only against a local Worker')
   const { tenants } = await seedE2e(baseURL)
-  const lodging = tenants.lodging
+  const { lodging, restaurant } = tenants
   // Category scores are guest-authored. Seed the stored reviews for the
   // browser fixture without invoking review invitations or sending email.
+  // Ember & Slice has finished Stripe's hosted onboarding, which cannot run
+  // here: its account is stored as Stripe's events keep it, still under review.
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
   execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
     '--persist-to', `.wrangler/e2e-state-${new URL(baseURL).port}`, '--command', `
       -- The homes were there through every range Insights compares, not added today.
       UPDATE products SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-3 years')
         WHERE organization_id = ${quote(lodging.organizationId)} AND kind = 'stay';
+      INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, status, card_payments_status, stripe_refreshed_at) VALUES
+        ('seed-restaurant-connect', ${quote(restaurant.organizationId)}, 'acct_seed_restaurant', 'US', 0, 'pending_review', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
       INSERT INTO reviews (id, organization_id, product_id, rating, content, status, original_review_date) VALUES
         ('quality-cabin-low', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-01']!.id)}, 4,
           'The floors needed another pass.', 'approved', date(${quote(lodging.seedDay)}, '-1 day')),

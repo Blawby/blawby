@@ -75,7 +75,7 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   '/api/dashboard/members/invitations?org=org-a': ['Invite a team member'],
   '/api/dashboard/scheduled-guest-messages?path=%2Fdashboard%2Forg-a%2Fmessages%2Fscheduled': ['Sent and upcoming'],
   '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fcalendar%2Fsettings': ['Settings', 'Availability'],
-  '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar': ['Google Calendar sync', 'Never get double-booked'],
+  '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar': ['Google Calendar sync'],
 }
 
 test('a member whose role reaches only their own work is refused the workspace-wide pages the owner reads', async (t) => {
@@ -187,7 +187,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
       open_label: 'Keep Growth', action: { kind: 'restore_subscription', label: 'Keep Growth' },
     })
     // A workspace without the plan shows its owner what Google Calendar sync brings, the plan it comes with at that plan's price, and the upgrade.
-    assert.deepEqual((shown['/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar']!.rows as unknown[])[0], {
+    assert.deepEqual((shown['/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar']!.cards as unknown[])[0], {
       id: 'calendar_sync', label: 'Never get double-booked', summary: 'Google Calendar sync comes with Business.', card_style: 'offer',
       image: '/images/empty-states/calendar.webp', image_fit: 'contain', image_size: 80,
       dialog: {

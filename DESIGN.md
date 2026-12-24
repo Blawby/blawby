@@ -422,6 +422,8 @@ A pushed level centres a 16px semibold title between the round Back button and
 its actions. Every sheet has ✕ at its top left and a small centred title: a leaf
 through the shell, a `DocumentSheet` through `SheetHeader`. Secondary text under
 a title is one line.
+A sheet over the screen it was opened from has ✕, and a step inside it Back
+instead, on a row over its large title.
 
 **The control follows the decision.** A setting is a switch (`SettingRow`); a
 reported fact keeps unanswered separate from No. A one-of-N choice is
@@ -587,6 +589,7 @@ is an index.
 | --- | --- | --- |
 | **index** | lists rows linking to its children | Back → parent |
 | **leaf** | edits one concern; no children | Close → parent · Save |
+| **sheet** | a short flow over the screen that opened it | Close → that screen · one step |
 
 To add a screen, add its entry under its parent's path. The web and the apps
 reach it at once: neither has a route table of its own.
@@ -601,6 +604,34 @@ their Back. The shell derives each level's mode from how much is open below it.
 | `yield` | something deeper is open | nothing: the levels beneath it own the frame |
 
 Only the shell reads `mode`. Screens carry no breakpoints of their own.
+
+### A sheet over the screen it was opened from
+
+A table entry's `sheet` makes its level a sheet at every width: the whole of a
+phone, and centred over the page from the pane width. `?from=` names the screen
+under it by its path in the workspace (`menu`, or `today` for Today). Every step
+of the flow carries `from`, the way through Stripe included, and closing returns
+to that screen. `always` is a sheet without `from` too, over the level above it;
+`opened` is an ordinary leaf without one.
+
+### Offers
+
+`shared/offers.ts` describes the three offers (Blawby Payments, managed ads and
+the strategy service), the kinds of business each applies to and the order they
+are made in. The Menu shows the first one the business does not have as one
+tappable card; payments stays there until Stripe has enabled charges. The card
+opens the offer's introduction: `artwork` with `artwork_style: 'panel'`, the name
+and one sentence, benefit rows ending in the price, and `pinned_action`, the next
+step the business actually needs. Any screen that offers one of these opens the
+same introduction with its own `from`, an address under the dashboard with its
+query, which closing returns to. An introduction for payments is at
+`/dashboard/:organization/billing/payments?from=…`. Stripe setup needs a plan
+that includes payments: How you get paid leads to the introduction, and that to
+the upgrade, until the plan has them. `paymentsSetup` and `hasPayments` in
+`shared/offers.ts` decide that everywhere: an agency is not offered payments, so
+it has no Payments row, screens or setup unless it already has a Stripe account.
+A business that lists homes reads the
+per-home charge beside the Business price.
 
 ### Pairing and auto-selection
 

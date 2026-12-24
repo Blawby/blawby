@@ -8,12 +8,12 @@ import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { availabilityRulesQuery, type ProductAvailabilityRule } from '~/server/utils/availability'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import { getVerticalCopy } from '~/utils/vertical-copy'
+import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { timezoneLabel } from '~/utils/timezone'
 import { noticeOptions, noticeSummary } from '~/shared/availability-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
-import { offer, offerDestination, offerRow } from '~/shared/offers'
+import { offerCard, offers } from '~/shared/offers'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -189,7 +189,8 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
     })
     if (concern === 'payment') {
       const entitled = getPlanEntitlements(plan!.read(rows.at(-1)!, organization.id)).payments === true
-      const payments = offer('payments', locale)
+      const canUpgrade = !entitled && !config!.online_payment_required && await roleAllows({ ...organization, permissions: { billing: ['update'] } })
+      const payments = offers(normalizeVertical(organization.vertical) as OrganizationVertical, locale).find(item => item.id === 'payments')
       const shown = [{ field: 'online_payment_required', values: ['true'] }]
       const deposit = [{ field: 'upfront', values: ['deposit'] }]
       const basis = (key: string, label: string, whole?: string) => radio(key, label, '', [
@@ -211,9 +212,8 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
       ], {
         lead: t('value_1_pay_before_their_booking_is_made_free_value_2_remain_bookable', { value_1: people, value_2: occurrences }),
         // Online payment comes with a plan, as Google Calendar sync does: whoever manages billing sees the offer, anyone else who to ask.
-        rows: entitled || config!.online_payment_required ? [] : await roleAllows({ ...organization, permissions: { billing: ['update'] } })
-          ? [offerRow(payments, locale, offerDestination(payments, dashboard))]
-          : [{ id: 'locked', label: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }) }],
+        ...canUpgrade && payments ? { cards: [offerCard(payments, dashboard, `${index.slice(dashboard.length + 1)}/payment`)] } : {},
+        rows: entitled || config!.online_payment_required || canUpgrade ? [] : [{ id: 'locked', label: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }) }],
       })
     }
 

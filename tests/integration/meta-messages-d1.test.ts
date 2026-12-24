@@ -123,7 +123,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     app.post('/api/organizations/:organization_id/integrations/facebook/select', selectFacebookRoute)
     app.post('/api/integrations/meta/deauthorize', deauthorizeRoute)
     // The Facebook integration screen's document, as the dashboard catalog serves it.
-    app.get('/integration/facebook', defineHandler(event => readMemberPane(event, integrationScreenPane(event, 'org-a', 'facebook', null, false))))
+    app.get('/integration/facebook', defineHandler(event => readMemberPane(event, integrationScreenPane(event, 'org-a', 'facebook', null, null))))
     app.get('/api/dashboard/integrations/rows', integrationRowsRoute)
     const request = (path: string, init: RequestInit) => app.request(Object.assign(new Request(BASE + path, init), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const deliver = async (payload: unknown, signature?: string) => {

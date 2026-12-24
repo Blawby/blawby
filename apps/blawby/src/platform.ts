@@ -42,7 +42,7 @@ import type { Href } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
-import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
+import { checkoutPaid, classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { api } from './api'
 import { apiBaseUrl, authClient, requestInit } from './auth'
 import { createLive, createRealtime } from './realtime'
@@ -113,12 +113,13 @@ async function unregister() {
 }
 
 /** Stripe's hosted page in an auth session, which ends when Stripe returns to the app's scheme; a plan change Better Auth applied without Stripe returns at once. */
-async function hosted(url: string | null | undefined) {
+async function hosted(url: string | null | undefined): Promise<string | undefined> {
   if (!url) throw new Error('Blawby returned no billing destination.')
-  if (url.startsWith('blawby://')) return
+  if (url.startsWith('blawby://')) return url
   if (!url.startsWith('https://')) throw new Error('Blawby returned an invalid billing destination.')
   // Stripe returns to blawby://billing/{success,cancel,return}; Android ends the session only on an address that starts with this one.
-  await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/')
+  const result = await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/')
+  return result.type === 'success' ? result.url : undefined
 }
 
 /** The iOS and Android device: its pickers, push registration, share sheet and Stripe's hosted pages in an auth session. */
@@ -256,7 +257,7 @@ export const platform: Platform = {
   },
   // Better Auth Stripe, as the released iOS app uses it: the hosted page opens in an auth session that returns to blawby://billing/<outcome>.
   billing: organization => ({
-    async startCheckout(plan) {
+    async startCheckout(plan, returnTo) {
       const referenceId = organization().id
       const current = (await authClient.subscription.list({ query: { referenceId, customerType: 'organization' } }, { throw: true }))
         .find(subscription => subscription.status === 'active' || subscription.status === 'trialing')
@@ -268,13 +269,16 @@ export const platform: Platform = {
       if (action === 'downgrade' && plan === 'free') {
         if (!current) throw new Error('No active subscription to cancel')
         await hosted((await authClient.subscription.cancel({ referenceId, subscriptionId: subscriptionId!, customerType: 'organization', returnUrl: back('return'), disableRedirect: true }, { throw: true })).url)
-        return
+        return undefined
       }
       const result = await authClient.subscription.upgrade({
         plan, referenceId, customerType: 'organization', ...subscriptionId && { subscriptionId }, ...action === 'downgrade' && { scheduleAtPeriodEnd: true },
         successUrl: back('success'), cancelUrl: back('cancel'), returnUrl: back('return'), disableRedirect: true,
       }, { throw: true })
-      await hosted(result.url)
+      // Checkout ends at success or cancel; a change to a running subscription ends at return.
+      const ended = await hosted(result.url)
+      if (!ended || !returnTo || ended === back('cancel')) return undefined
+      return ended === back('success') ? checkoutPaid(returnTo, plan) : returnTo
     },
     async restoreSubscription() {
       await authClient.subscription.restore({ referenceId: organization().id, customerType: 'organization' }, { throw: true })

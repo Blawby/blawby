@@ -17,8 +17,9 @@ const SYSTEM_ACTOR = 'system'
  * the site and its Airbnb sync stopped (the EVENTS consumer runs the stop).
  * The oldest homes retain at most one Airbnb listing each. Locations are not counted, so none is turned
  * off. Nothing changes while another subscription still entitles a paid plan.
+ * Returns the organization the event ended a subscription of.
  */
-export async function returnExtrasToDraftsForPlanEnd(env: CloudflareEnv, db: D1Database, event: Stripe.Event): Promise<void> {
+export async function returnExtrasToDraftsForPlanEnd(env: CloudflareEnv, db: D1Database, event: Stripe.Event): Promise<string | undefined> {
   if (event.account) return
   if (event.type !== 'customer.subscription.deleted' && !(event.type === 'customer.subscription.updated' && event.data.object.status === 'paused')) return
   const subscription = event.data.object
@@ -28,7 +29,7 @@ export async function returnExtrasToDraftsForPlanEnd(env: CloudflareEnv, db: D1D
   const organizationId = organizations[0]?.id
   if (!organizationId) return
   const rows = (await readOrganizationSubscriptions(env, [organizationId])).get(organizationId) ?? []
-  if (isKnownRecurringPlan(planFromSubscriptions(organizationId, rows))) return
+  if (isKnownRecurringPlan(planFromSubscriptions(organizationId, rows))) return organizationId
 
   const homes = await queryAll<{ id: string; published: number; syncing: number }>(db, `SELECT p.id,
       EXISTS (SELECT 1 FROM product_publications pp WHERE pp.organization_id = p.organization_id AND pp.product_id = p.id AND pp.published = 1) AS published,
@@ -46,4 +47,5 @@ export async function returnExtrasToDraftsForPlanEnd(env: CloudflareEnv, db: D1D
     await setProductPublication(db, { organizationId, productId: home.id, published: false, actor: { actorId: SYSTEM_ACTOR, actorType: 'system' }, env })
   }
   await stopAirbnbSyncForPlanEnd(db, env, organizationId, extraHomes.filter(row => row.syncing).map(row => row.id), extraListings.map(row => row.listing_id))
+  return organizationId
 }

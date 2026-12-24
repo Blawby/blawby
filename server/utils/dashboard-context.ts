@@ -1,4 +1,5 @@
 import { organizationLocationIndex } from '~/server/utils/workspace-description'
+import { openedFrom } from '~/shared/dashboard-route'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { unusedLocationSql, type LocationRecord } from '~/server/utils/location-management'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -91,6 +92,13 @@ export interface ResolveOrganizationOptions {
 // truth for which org a request is for. Its documents name that route context on
 // every /api/dashboard/* request as an explicit, visible `org` query param rather
 // than a bespoke request header.
+/** The screen a request says it was opened from (`from`), under the business's dashboard; one that names no screen is refused. */
+export function requestedFrom(slug: string, from: unknown): string | undefined {
+  if (from === undefined) return undefined
+  if (typeof from !== 'string' || !openedFrom(slug, from)) throw new HTTPError({ statusCode: 422, message: 'from must name a dashboard screen', data: { code: 'VALIDATION_ERROR', field: 'from' } })
+  return from
+}
+
 export function dashboardOrgQueryParam(event: H3Event): string | null {
   const value = getQuery(event).org
   return typeof value === 'string' && value ? value : null

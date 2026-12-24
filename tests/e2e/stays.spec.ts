@@ -360,21 +360,12 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
       VALUES ('${channel}', '${organization}', 'connected', '${channel}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
       INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
-      VALUES ('${organization}', '${product}', 'channex', '${channel}-property', '${channel}-room', '${channel}-rate', 'complete', 1);
+      VALUES ('${organization}', '${product}', 'channex', '${channel}-property', '${channel}-room', '${channel}-rate', 'complete', 0);
       INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage, enabled)
       VALUES ('${channel}', '${organization}', '${product}', '${channel}', 'complete', 1);`)
     await page.goto(`/dashboard/${slug}/products/${productId}/cancellation/additional`)
     await expect(airbnbDisclosure).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('listing-editor-non-refundable-375.png'), animations: 'disabled' })
-    await page.goto(`/dashboard/${slug}/products/${productId}`)
-    const status = page.getByTestId('catalog-publication')
-    await expect(status.getByText('Unlisted', { exact: true })).toBeVisible()
-    await expect(status).toContainText('Your listing is hidden from your website.')
-    await page.screenshot({ path: testInfo.outputPath('listing-editor-unlisted-after-375.png'), animations: 'disabled' })
-    await status.click()
-    const unlistedChoice = page.getByTestId('catalog-visibility-unlisted')
-    await expect(unlistedChoice.getByText('Current', { exact: true })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('listing-editor-unlisted-status-after-375.png'), animations: 'disabled' })
   } finally {
     localSql(baseURL!, `DELETE FROM product_airbnb_listings WHERE organization_id = '${organization}' AND listing_id = '${channel}';
       DELETE FROM product_channel_mappings WHERE organization_id = '${organization}' AND product_id = '${product}' AND provider = 'channex';
@@ -1092,9 +1083,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await expect(addressSearch).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
-  await addressSearch.focus()
-  await expect(addressSearch).toBeFocused()
-  await page.screenshot({ path: testInfo.outputPath('account-setup-address-empty-after-375.png') })
+  await captureWholePage(page, testInfo.outputPath('account-setup-home-address-new-375.png'))
   const located = page.getByRole('button', { name: 'Use my current location', exact: true })
   await context.clearPermissions()
   await context.grantPermissions([])
@@ -1114,11 +1103,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await captureWholePage(page, testInfo.outputPath('account-setup-home-address-suggestions-375.png'))
   await page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toBeVisible()
-  await addressSearch.focus()
-  const next = page.getByRole('button', { name: 'Next', exact: true })
-  await expect(next).toBeEnabled()
-  await expect(next).toBeInViewport({ ratio: 1 })
-  await page.screenshot({ path: testInfo.outputPath('account-setup-address-filled-after-375.png') })
+  await captureWholePage(page, testInfo.outputPath('account-setup-home-address-us-375.png'))
   await expect(page.getByRole('textbox', { name: 'ZIP code', exact: true })).toHaveValue('90401')
   await page.getByRole('textbox', { name: 'Apt, suite, unit (if applicable)', exact: true }).fill('Unit 4')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()

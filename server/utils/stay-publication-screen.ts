@@ -1,5 +1,4 @@
 import { HTTPError, type H3Event } from 'nitro'
-import type { Product } from '~/server/types/products'
 import type { ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { prepareHomesQuote } from '~/server/utils/billing'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
@@ -10,11 +9,6 @@ import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-set
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
-
-export function stayWebsiteStatus(product: Pick<Product, 'publications' | 'stay'>, organizationId: string) {
-  if (product.publications.some(row => row.organization_id === organizationId && row.published)) return 'listed'
-  return product.stay?.live ? 'unlisted' : 'draft'
-}
 
 /** Whether a stay is listed and taking bookings: its publish checklist, visibility choice and bookings switch. */
 export function stayPublicationLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
@@ -29,9 +23,9 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
     const owner = organization.role.split(',').some(role => role === 'owner' || role === 'admin')
     const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
     const org = encodeURIComponent(organization.id)
-    const state = stayWebsiteStatus(product, organization.id)
-    const published = state === 'listed'
-    const draft = state === 'draft'
+    const published = product.publications.some(row => row.organization_id === organization.id && row.published)
+    const live = product.stay.live
+    const draft = !published && !live
     const document = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
     const leaf = (id: string, label: string, summary: string, extra: Partial<CatalogRow> = {}): CatalogRow =>
       ({ id, label, summary, to: `${base}/publication/${id}`, document: document(`publication/${id}`), ...extra })
@@ -66,7 +60,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       // Airbnb's listing status: two equal outlined choices, each its one-line consequence, the one in force marked; either opens the choice.
       return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, artwork: '/images/empty-states/homes.webp', row_style: 'cards', rows: [
         ...(['listed', 'unlisted'] as const).map(value => leaf(`visibility-${value}`, t(value), t(value === 'listed' ? 'your_listing_is_visible_on_your_website' : 'your_listing_is_hidden_from_your_website'), {
-          outlined: true, ...(state === value ? { lines: [t('current_status')] } : {}),
+          outlined: true, ...(published === (value === 'listed') ? { lines: [t('current_status')] } : {}),
           to: owner ? `${base}/publication/visibility` : undefined, document: owner ? document('publication/visibility') : undefined })),
         { ...leaf('availability', t('accept_bookings'), product.active ? t('accepting_new_bookings') : t('bookings_paused')), outlined: true },
       ] }

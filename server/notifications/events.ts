@@ -16,9 +16,10 @@ import { stayGuestFirstName } from '~/shared/bookings'
  * the approved templates have a slot for each — and because showing them as two
  * cells is how a reservation reads at a glance.
  *
- * Titles are the email's subject, in Airbnb's form: the event first, then the
- * person or place after a dash or "for" — "Reservation canceled - Mina Park,
- * Jul 20", "Message from Jamie" — never a former state before the event.
+ * A subject carries the whole event, so nobody has to open the email to act:
+ * "Reservation cancelled: Alex Carter - Main Dining Room table @ Jul 14, 2026
+ * 7:00 PM · 2 guests". The event comes first, then who, what, when and
+ * how many.
  */
 
 /** The first name a subject addresses someone by. */
@@ -30,6 +31,24 @@ function firstName(name: string): string {
 function subjectDay(date: string): string {
   return formatCalendarDate(date, 'en-US', { month: 'short', day: 'numeric' })
 }
+
+/** The details after a subject's event, each stated once: "Mina Park - Sandy 0 @ Jul 20 – 22 · 2 nights". */
+function subjectLine(event: string, who: string | null, what: string | null, when: string | null, ...more: Array<string | null>): string {
+  const head = [who, what].filter(Boolean).join(' - ')
+  const dated = when ? [head, when].filter(Boolean).join(' @ ') : head
+  return `${event}: ${[dated, ...more].filter(Boolean).join(' · ')}`
+}
+
+/** What someone wrote, on one line and short enough for a subject. */
+export function subjectExcerpt(text: string, limit = 80): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  if (line.length <= limit) return line
+  const cut = line.slice(0, limit)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > limit / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?-]+$/, '')}…`
+}
+
+const nightCount = (nights: string) => `${nights} night${nights === '1' ? '' : 's'}`
 
 // A fact the event has is stated as it is; one the event genuinely lacks is
 // null and is left out. Nothing here writes in text for a fact that is absent:
@@ -116,9 +135,12 @@ export interface StayEventInput {
 }
 
 export function stayBookedMessage(input: StayEventInput): MemberAlertMessage {
+  const dates = formatCalendarRange(input.stayDates.checkIn, input.stayDates.checkOut, 'en-US')
   return {
+    subject: subjectLine(input.overlap ? 'Double booking' : input.channel ? `${input.channel} reservation confirmed` : 'Reservation confirmed',
+      input.guestName, input.homeName, dates, nightCount(input.nights), input.guests),
     title: input.overlap
-      ? `Double booking - ${input.guestName}, ${formatCalendarRange(input.stayDates.checkIn, input.stayDates.checkOut, 'en-US')}`
+      ? `Double booking - ${input.guestName}, ${dates}`
       : `Reservation confirmed - ${input.guestName} arrives ${subjectDay(input.stayDates.checkIn)}`,
     preheader: `${input.homeName} · ${input.checkIn} – ${input.checkOut}`,
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.homeName } : null,
@@ -150,6 +172,9 @@ export function stayBookedMessage(input: StayEventInput): MemberAlertMessage {
 /** A stay was canceled: by its guest on the site, with what their booked policy refunded, or on its channel. */
 export function stayCancelledMessage(input: Omit<StayEventInput, 'notes' | 'total' | 'paid' | 'balance' | 'overlap'> & { refund: string | null }): MemberAlertMessage {
   return {
+    subject: subjectLine(input.channel ? `${input.channel} reservation cancelled` : 'Reservation cancelled', input.guestName, input.homeName,
+      formatCalendarRange(input.stayDates.checkIn, input.stayDates.checkOut, 'en-US'), nightCount(input.nights), input.guests,
+      input.refund ? `${input.refund} refunded` : null),
     title: `Reservation canceled - ${input.guestName}, ${subjectDay(input.stayDates.checkIn)}`,
     preheader: `${input.homeName} · ${input.checkIn} – ${input.checkOut}`,
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.homeName } : null,
@@ -196,9 +221,8 @@ export function bookingCreatedMessage(input: BookingEventInput & { status: 'pend
   const counterparty = input.counterpartyLabel ?? input.presentation.counterpartyLabel
   const partyLabel = input.partyLabel ?? input.presentation.partyLabel
   return {
-    subject: input.status === 'confirmed'
-      ? `${input.presentation.label} confirmed: ${input.guestName} - ${input.productTitle} @ ${input.date}${input.time ? ` ${input.time}` : ''}`
-      : `${input.presentation.label} request: ${input.guestName} - ${input.productTitle} @ ${input.date}${input.time ? ` ${input.time}` : ''}`,
+    subject: subjectLine(`${input.presentation.label} ${input.status === 'confirmed' ? 'confirmed' : 'request'}`,
+      input.guestName, input.productTitle, [input.date, input.time].filter(Boolean).join(' '), input.partySize),
     // A booking that arrived confirmed says so; one waiting for the business is a request.
     title: input.status === 'confirmed'
       ? `${input.presentation.label} confirmed - ${input.guestName}, ${input.day}`
@@ -230,7 +254,8 @@ export function bookingCancelledMessage(input: BookingEventInput & { wasConfirme
   const partyLabel = input.partyLabel ?? input.presentation.partyLabel
   const standing = input.wasConfirmed ? `Confirmed ${input.presentation.noun}` : `${input.presentation.label} request`
   return {
-    subject: `${input.presentation.label} cancelled: ${input.guestName} - ${input.productTitle} @ ${input.date}${input.time ? ` ${input.time}` : ''}`,
+    subject: subjectLine(`${input.presentation.label} ${input.wasConfirmed ? 'cancelled' : 'request withdrawn'}`,
+      input.guestName, input.productTitle, [input.date, input.time].filter(Boolean).join(' '), input.partySize),
     title: `${input.presentation.label} ${input.wasConfirmed ? 'canceled' : 'request withdrawn'} - ${input.guestName}, ${input.day}`,
     preheader: `${input.productTitle} · ${input.date} at ${input.time}`,
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.productTitle } : null,
@@ -273,6 +298,7 @@ export function contactReceivedMessage(input: ContactEventInput): MemberAlertMes
   const subject = [input.subject, input.productTitle].filter(Boolean).join(' · ')
   const first = firstName(input.guestName)
   return {
+    subject: `Message from ${input.guestName}${subject ? ` - ${subject}` : ''}: ${subjectExcerpt(input.message)}`,
     title: `Message from ${first}`,
     preheader: input.message.slice(0, 120),
     hero: null,
@@ -351,7 +377,11 @@ export function messageReceived(input: MessageEventInput): MemberAlertMessage {
   const support = input.sender.kind === 'support'
   const name = input.sender.kind === 'person' ? input.sender.name : SUPPORT
   const first = support ? SUPPORT : firstName(name)
+  // What the conversation is about: the stay, or the booked offering. The channel it arrived on is not.
+  const about = input.record ? `${input.record.homeName} @ ${formatCalendarRange(input.record.checkIn, input.record.checkOut, 'en-US')}` : input.about
   return {
+    subject: support ? `Airbnb Support replied about your case: ${subjectExcerpt(input.messagePreview)}`
+      : `Message from ${name}${about ? ` - ${about}` : ''}: ${subjectExcerpt(input.messagePreview)}`,
     title: support ? 'New message about your Airbnb Support case' : `Message from ${first}`,
     preheader: input.messagePreview.slice(0, 120),
     hero: null,
@@ -392,6 +422,7 @@ export function inquiryReceivedMessage(input: InquiryEventInput): MemberAlertMes
   const nights = Math.round((Date.parse(`${record.checkOut}T00:00:00Z`) - Date.parse(`${record.checkIn}T00:00:00Z`)) / 86_400_000)
   const first = firstName(input.guestName)
   return {
+    subject: subjectLine('Inquiry', input.guestName, record.homeName, dates, nightCount(String(nights)), record.guests, `reply by ${record.replyBy}`),
     title: `Inquiry for ${record.homeName} for ${dates}`,
     preheader: `Reply by ${record.replyBy} · ${input.message.slice(0, 100)}`,
     hero: null,
@@ -428,6 +459,7 @@ export function reviewReceivedMessage(input: ReviewEventInput): MemberAlertMessa
   const privately = input.hasPrivateFeedback ? ' and private feedback' : ''
   const excerpt = input.content.trim() ? `${input.authorName}: ${input.content.trim()}` : `${input.authorName} left a rating${privately}.`
   return {
+    subject: `${input.rating}-star review from ${input.authorName} - ${input.organizationName}${input.content.trim() ? `: ${subjectExcerpt(input.content)}` : ''}`,
     title: `Read ${firstName(input.authorName)}'s review`,
     preheader: input.content.slice(0, 120) || `${input.rating} out of 5`,
     hero: null,
@@ -566,7 +598,19 @@ export function bookingChangeMessage(input: BookingChangeEventInput): MemberAler
   // A stay is a reservation, as Airbnb calls it; a booking or consultation keeps its own name.
   const noun = input.recordKind === 'stay' ? 'reservation' : input.recordKind
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1)
+  const when = (terms: BookingChangeTerms) => [terms.date, terms.time].filter(Boolean).join(' ')
+  // A pending or refused change names what stays booked; a confirmed one names what is booked now.
+  const booked = input.status === 'accepted' || input.status === 'changed' ? input.requested : input.current
+  const event = {
+    requested: awaitingHost ? `${Noun} change requested` : `${Noun} change proposed`,
+    accepted: `${Noun} change accepted`,
+    declined: `${Noun} change declined`,
+    withdrawn: `${Noun} change withdrawn`,
+    changed: `${Noun} changed`,
+  }[input.status]
   return {
+    subject: subjectLine(input.channel ? `${input.channel} ${event.charAt(0).toLowerCase()}${event.slice(1)}` : event,
+      input.guestName, input.offering ?? booked.location, when(booked), differences),
     title: {
       requested: awaitingHost ? `${Noun} change requested - ${input.guestName}` : `${Noun} change proposed - ${input.guestName}`,
       accepted: `Your ${noun} change was accepted`,
@@ -642,7 +686,10 @@ export function domainUpdateMessage(input: DomainEventInput): MemberAlertMessage
   const impact = DOMAIN_IMPACT[input.status]
   if (!impact) throw new Error(`Domain status ${input.status} has no stated impact`)
   const { records } = input
+  const state = input.status === 'deleted' ? 'removed' : input.added ? 'added' : input.status
+  const next = input.error ? input.error : records.length ? `add ${records.length} DNS record${records.length === 1 ? '' : 's'} at your registrar` : null
   return {
+    subject: `Domain ${state}: ${input.domain}${next ? ` - ${next}` : ''}`,
     title: headline,
     preheader: `${input.domain} · ${input.status}`,
     hero: null,
@@ -680,6 +727,7 @@ export interface ContentReportedInput {
 export function contentReportedMessage(input: ContentReportedInput): MemberAlertMessage {
   const what = input.subject === 'conversation' ? 'a guest conversation' : 'a team message'
   return {
+    subject: `${input.blocked ? 'Guest blocked and reported' : 'Content reported'}: ${input.organizationName} - ${input.reporter} reported ${what} · ${input.reason}`,
     title: `${input.blocked ? 'Guest blocked and reported' : 'Content reported'} in ${input.organizationName}`,
     preheader: `${input.reporter} reported ${what}. Review it within 24 hours.`,
     hero: null,
@@ -737,8 +785,10 @@ export function ownerWelcomeMessage(input: OwnerWelcomeInput): MemberAlertMessag
     `Excited to have you on board,\n\n**Paul**  \nFounder, Blawby`,
   ].join('\n\n')
 
+  const title = input.privateSite ? 'Welcome to Blawby' : `Welcome to Blawby — congrats on launching ${input.organizationName}!`
   return {
-    title: input.privateSite ? 'Welcome to Blawby' : `Welcome to Blawby — congrats on launching ${input.organizationName}!`,
+    subject: title,
+    title,
     preheader: input.privateSite ? 'Your website is ready to preview' : `Welcome to Blawby — your site is live at ${input.siteUrl}`,
     hero: null,
     intro: `Hi ${greeting},`,
@@ -772,6 +822,7 @@ export function taskAlertMessage(input: TaskAlertInput): MemberAlertMessage {
   const assigned = input.kind === 'assigned'
   const what = `${input.task.eyebrow} · ${input.task.title}`
   return {
+    subject: `${assigned ? `Task from ${input.actorName ?? input.organizationName}` : 'Task starts today'}: ${input.task.title} - ${[input.task.eyebrow, input.task.detail].filter(Boolean).join(' · ')}`,
     title: assigned ? `${input.actorName ? firstName(input.actorName) : 'Someone'} gave you a task: ${input.task.title}` : `Today: ${input.task.title}`,
     preheader: [input.task.eyebrow, input.task.detail].filter(Boolean).join(' · ').slice(0, 120),
     hero: null,
@@ -810,6 +861,8 @@ export interface OrderEventInput {
 /** An order the business no longer has to send: its payment never completed, or it was refunded in full before it shipped. */
 export function orderCancelledMessage(input: Pick<OrderEventInput, 'organizationName' | 'orderNumber' | 'guestName' | 'guestEmail' | 'items' | 'total' | 'heroImageUrl' | 'replyUrl'> & { reason: 'unpaid' | 'refunded'; stockReturned: boolean; pickup: boolean }): MemberAlertMessage {
   return {
+    subject: subjectLine(`Order #${input.orderNumber} cancelled`, input.guestName, input.items.join(', '), null,
+      input.reason === 'unpaid' ? 'payment not completed' : `${input.total} refunded`),
     title: `Order #${input.orderNumber} cancelled - ${input.guestName}`,
     preheader: input.items.join(', '),
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.items[0] ?? '' } : null,
@@ -835,6 +888,8 @@ export function orderCancelledMessage(input: Pick<OrderEventInput, 'organization
 /** A paid order, as Shopify's new-order notification: what to send, where, and by when. */
 export function orderPlacedMessage(input: OrderEventInput): MemberAlertMessage {
   return {
+    subject: subjectLine(`New order #${input.orderNumber}`, input.guestName, input.items.join(', '), null, input.total,
+      input.pickupAt ? `pickup at ${input.pickupAt.split('\n')[0]}` : null, input.shipBy ? `ship by ${input.shipBy}` : null),
     title: `New order #${input.orderNumber} - ${input.guestName}`,
     preheader: input.items.join(', '),
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.items[0] ?? '' } : null,

@@ -41,7 +41,11 @@ function readEmailSnapshot(json: string): EmailSnapshot {
   return snapshot as unknown as EmailSnapshot
 }
 
-/** Only this conversation and this recipient can contribute email ancestry. */
+/**
+ * Only this conversation and this recipient can contribute email ancestry.
+ * Every email names its own event in its subject; a written reply to an email
+ * the guest sent is the one exception, and answers it as "Re:" its subject.
+ */
 async function conversationEmailParent(db: DbClient, delivery: GuestThreadDeliveryRow, conversationId: string, sequence: number, recipient: string) {
   const candidates = await queryAll<{
     id: string; sequence: number; created_at: string; payload_json: string | null
@@ -58,50 +62,49 @@ async function conversationEmailParent(db: DbClient, delivery: GuestThreadDelive
       AND d.status IN ('accepted', 'sent', 'delivered', 'read')
     ORDER BY sequence DESC, created_at DESC, id DESC
   `, [conversationId, sequence, conversationId, sequence, delivery.id])
-  let parent: { subject: string | null; messageId: string } | null = null
-  let knownSubject: string | null = null
+  let parent: string | null = null
+  let guestSubject: string | null = null
   const references: string[] = []
   for (const candidate of candidates) {
     if (candidate.payload_json !== null) {
       const payload: unknown = JSON.parse(candidate.payload_json)
       const email = isRecord(payload) && isRecord(payload.email) ? payload.email : null
       if (!email || typeof email.from !== 'string' || email.from.trim().toLowerCase() !== recipient) continue
+      if (!(email.subject === null || email.subject === undefined || typeof email.subject === 'string')) throw new Error('Received conversation email has invalid threading metadata')
+      // The guest wrote this subject whether or not their mail carried an RFC ID.
+      if (typeof email.subject === 'string' && email.subject.trim()) guestSubject ??= email.subject
       if (email.messageId === null || email.messageId === undefined) continue // A missing RFC ID is not the content hash used for deduplication.
-      if (!isEmailMessageId(email.messageId) || !(email.subject === null || email.subject === undefined || typeof email.subject === 'string')) throw new Error('Received conversation email has invalid threading metadata')
-      if (typeof email.subject === 'string') knownSubject ??= email.subject
-      parent ??= { subject: email.subject ?? null, messageId: email.messageId }
+      if (!isEmailMessageId(email.messageId)) throw new Error('Received conversation email has invalid threading metadata')
+      parent ??= email.messageId
       references.push(email.messageId)
       continue
     }
     const snapshot = candidate.email_json === null ? null : readEmailSnapshot(candidate.email_json)
     if (snapshot && snapshot.message.to.trim().toLowerCase() !== recipient) continue
-    if (snapshot) knownSubject ??= snapshot.message.subject
     if (candidate.provider === 'log_only') continue // No email, and therefore no provider-assigned RFC ID, exists in this mode.
     const messageId = candidate.email_message_id
     // Historical provider email expires. Only retained recipient identity and
     // genuine RFC metadata can supply ancestry; neither is required to reply.
     if (!snapshot || messageId === null) continue
-    const subject = snapshot.message.subject
     if (!isEmailMessageId(messageId)) throw new Error('Prior conversation email has an invalid RFC Message-ID')
-    knownSubject ??= subject
-    parent ??= { subject, messageId }
+    parent ??= messageId
     references.push(messageId)
   }
-  // No earlier email to answer: the email starts the conversation's thread with its own subject.
+  // No earlier email to answer: the email starts the conversation's thread.
   if (!parent) return {}
-  const subject = parent.subject ?? knownSubject
+  const reply = guestSubject !== null && (delivery.purpose === 'member_reply' || delivery.purpose === 'scheduled_message')
   return {
-    ...(subject === null ? {} : { subject: `Re: ${subject.replace(/^(?:re:\s*)+/iu, '').replace(/[\r\n]+/gu, ' ').trim()}`.trim() }),
-    inReplyTo: parent.messageId, references: [...new Set(references.reverse())],
+    ...(reply ? { subject: `Re: ${guestSubject!.replace(/^(?:re:\s*)+/iu, '').replace(/[\r\n]+/gu, ' ').trim()}`.trim() } : {}),
+    inReplyTo: parent, references: [...new Set(references.reverse())],
   }
 }
 
 /**
- * A member's alerts about one conversation, guest or team, are one email
- * thread: each keeps the subject of the first alert sent to that recipient and
- * answers the alert before it, so every mail client threads them, not only
- * Gmail by subject. Alerts to other recipients, and the guest's own emails, are
- * never its ancestry. An alert about no message (a payout, a task) starts no thread.
+ * A member's alerts about one conversation, guest or team, answer the alert
+ * before it, so a mail client that threads by reference keeps them together.
+ * Each keeps its own subject: a cancellation says it is a cancellation.
+ * Alerts to other recipients, and the guest's own emails, are never its
+ * ancestry. An alert about no message (a payout, a task) starts no thread.
  */
 async function alertEmailParent(db: DbClient, delivery: GuestThreadDeliveryRow, recipient: string) {
   if (!delivery.message_id) return {}
@@ -114,15 +117,10 @@ async function alertEmailParent(db: DbClient, delivery: GuestThreadDeliveryRow, 
     ORDER BY d.created_at, d.id`, [delivery.message_id, delivery.id])
   const alerts = earlier.map(row => ({ ...row, snapshot: readEmailSnapshot(row.email_json) }))
     .filter(row => row.snapshot.message.to.trim().toLowerCase() === recipient)
-  // The first alert to this recipient starts the thread with its own subject.
-  if (!alerts.length) return {}
   // A log-only alert was never mailed, so it has no RFC identity to answer.
   const references = alerts.flatMap(row => row.provider === 'resend' && row.email_message_id !== null ? [row.email_message_id] : [])
   if (!references.every(isEmailMessageId)) throw new Error('Prior alert email has an invalid RFC Message-ID')
-  return {
-    subject: alerts[0]!.snapshot.message.subject,
-    ...(references.length ? { inReplyTo: references.at(-1)!, references } : {}),
-  }
+  return references.length ? { inReplyTo: references.at(-1)!, references } : {}
 }
 
 /** The one receipt-backed email dispatcher, shared by notifications and replies. */
@@ -428,8 +426,7 @@ export async function deliverGuestThreadEmail(
     env: ReplyEmailEnv
     to: string
     fromName: string
-    subject: string
-    email: { html: string; text: string }
+    email: { subject: string; html: string; text: string }
     conversationId: string
     guard?: ConversationGuard
   },
@@ -440,8 +437,8 @@ export async function deliverGuestThreadEmail(
   return deliverReceiptEmail(db, {
     delivery: input.delivery, env: input.env, threadId: input.conversationId, guard: input.guard,
     email: {
-      to: input.to, fromName: input.fromName, subject: input.subject,
-      ...input.email, emailPurpose: 'transactional',
+      to: input.to, fromName: input.fromName,
+      subject: input.email.subject, html: input.email.html, text: input.email.text, emailPurpose: 'transactional',
       replyTo: await buildReplyToAddress(input.env, input.delivery.message_id, { kind: 'guest' }),
     },
   })

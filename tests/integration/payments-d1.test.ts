@@ -2223,20 +2223,20 @@ test('payout failures email owners and admins while successful payouts require a
   const mail = sentMail(emails)
   assert.deepEqual(mail.map(sent => [sent.subject, String(sent.to)]).sort(), [
    ['Your $250.00 USD payout for Payments failed', 'admin@mail-fixture.blawby.com'], ['Your $250.00 USD payout for Payments failed', 'owner@mail-fixture.blawby.com'],
-   ['Your $250.00 USD payout for Payments is on the way', 'owner@mail-fixture.blawby.com'],
+   ['Your $250.00 USD payout for Payments is on the way - arrives Oct 5, 2026', 'owner@mail-fixture.blawby.com'],
   ])
   for (const sent of mail) {
    assert.match(sent.html, /\$250\.00 USD/u)
    assert.match(sent.html, /href="https:\/\/proof\.example\/dashboard\/payments\/payments\/payout-method"/u)
   }
-  assert.match(mail.find(sent => sent.subject === 'Your $250.00 USD payout for Payments is on the way')!.html, /Oct 5, 2026/u)
+  assert.match(mail.find(sent => sent.subject === 'Your $250.00 USD payout for Payments is on the way - arrives Oct 5, 2026')!.html, /Oct 5, 2026/u)
   assert.match(mail.find(sent => sent.subject === 'Your $250.00 USD payout for Payments failed')!.html, /Review your payout details in Stripe\./u)
   // Each send is recorded as sent by Resend, to the person it went to.
   const receipts = (await db.prepare("SELECT provider, status, json_extract(email_json, '$.message.subject') subject, json_extract(email_json, '$.message.to') recipient FROM guest_thread_deliveries WHERE channel = 'email' ORDER BY subject, recipient").all()).results
   assert.deepEqual(receipts, [
    { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments failed', recipient: 'admin@mail-fixture.blawby.com' },
    { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments failed', recipient: 'owner@mail-fixture.blawby.com' },
-   { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments is on the way', recipient: 'owner@mail-fixture.blawby.com' },
+   { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments is on the way - arrives Oct 5, 2026', recipient: 'owner@mail-fixture.blawby.com' },
   ])
  } finally { await runtime.dispose() }
 })
@@ -2456,7 +2456,7 @@ test('Better Auth Stripe tells the business its new plan, its change of plan and
    const url = new URL(request instanceof Request ? request.url : String(request))
    if (url.hostname === 'api.resend.com' && init?.method === 'POST') {
     const mail = JSON.parse(String(init.body)) as { subject: string; to: string[] }
-    if (refuseEndingOwnerEmail && mail.subject === 'Your Business plan will not renew' && mail.to.includes('owner@mail-fixture.blawby.com')) {
+    if (refuseEndingOwnerEmail && mail.subject === 'Plan ending: Business for Payments on Oct 21, 2026 · then Basic' && mail.to.includes('owner@mail-fixture.blawby.com')) {
      refuseEndingOwnerEmail = false
      return Response.json({ name: 'internal_server_error', message: 'Plan email temporarily unavailable' }, { status: 500 })
     }
@@ -2488,7 +2488,7 @@ test('Better Auth Stripe tells the business its new plan, its change of plan and
   await deliver({ id: 'evt_checkout_created', type: 'customer.subscription.created', data: { object: trialing } })
   assert.equal(emails.length, 0, 'the Checkout subscription has one start notice on completion')
   await deliver({ id: 'evt_checkout', type: 'checkout.session.completed', data: { object: { id: 'cs_plan', object: 'checkout.session', mode: 'subscription', subscription: 'sub_plan', client_reference_id: ORG, metadata: { subscriptionId: 'sub-row', referenceId: ORG } } } })
-  assert.deepEqual(subjects(), [['Your new plan: Growth', 'admin@mail-fixture.blawby.com'], ['Your new plan: Growth', 'owner@mail-fixture.blawby.com']])
+  assert.deepEqual(subjects(), [['Plan started: Growth for Payments · free trial ends Oct 5, 2026', 'admin@mail-fixture.blawby.com'], ['Plan started: Growth for Payments · free trial ends Oct 5, 2026', 'owner@mail-fixture.blawby.com']])
   const started = sentMail(emails)[0]!.html
   assert.match(started, /Payments is on Growth\./u)
   assert.match(started, /Free trial ends/u)
@@ -2502,7 +2502,7 @@ test('Better Auth Stripe tells the business its new plan, its change of plan and
   // A renewal changes the subscription without changing its plan.
   await deliver({ id: 'evt_renewed', type: 'customer.subscription.updated', data: { object: subscription('business'), previous_attributes: { latest_invoice: 'in_previous' } } })
   assert.equal(emails.length, 4)
-  assert.deepEqual(subjects().slice(2), [['Your plan changed to Business', 'admin@mail-fixture.blawby.com'], ['Your plan changed to Business', 'owner@mail-fixture.blawby.com']])
+  assert.deepEqual(subjects().filter(([subject]) => subject!.startsWith('Plan changed')), [['Plan changed: Growth → Business for Payments', 'admin@mail-fixture.blawby.com'], ['Plan changed: Growth → Business for Payments', 'owner@mail-fixture.blawby.com']])
   assert.match(sentMail(emails)[2]!.html, /Payments moved from Growth to Business\./u)
 
   // A trial set to end sends a notice too. Stripe retries only the failed delivery.
@@ -2514,13 +2514,13 @@ test('Better Auth Stripe tells the business its new plan, its change of plan and
   await deliver(ending)
   assert.equal(emails.length, 6)
   const notRenewing = sentMail(emails).slice(4)
-  assert.deepEqual(notRenewing.map(sent => [sent.subject, String(sent.to)]).sort(), [['Your Business plan will not renew', 'admin@mail-fixture.blawby.com'], ['Your Business plan will not renew', 'owner@mail-fixture.blawby.com']])
+  assert.deepEqual(notRenewing.map(sent => [sent.subject, String(sent.to)]).sort(), [['Plan ending: Business for Payments on Oct 21, 2026 · then Basic', 'admin@mail-fixture.blawby.com'], ['Plan ending: Business for Payments on Oct 21, 2026 · then Basic', 'owner@mail-fixture.blawby.com']])
   assert.match(notRenewing[0]!.html, /Business stays on until Oct 21, 2026\. After that, Payments is on Basic\./u)
 
   // Read back apart from the sends: Better Auth's subscription, and each email Resend accepted.
   assert.deepEqual(await db.prepare("SELECT plan, status, cancelAtPeriodEnd FROM subscription WHERE id='sub-row'").first(), { plan: 'business', status: 'trialing', cancelAtPeriodEnd: 1 })
   assert.deepEqual((await db.prepare("SELECT json_extract(email_json, '$.message.subject') subject, count(*) n FROM guest_thread_deliveries WHERE channel='email' AND provider='resend' AND status='sent' GROUP BY subject ORDER BY subject").all()).results, [
-   { subject: 'Your Business plan will not renew', n: 2 }, { subject: 'Your new plan: Growth', n: 2 }, { subject: 'Your plan changed to Business', n: 2 },
+   { subject: 'Plan changed: Growth → Business for Payments', n: 2 }, { subject: 'Plan ending: Business for Payments on Oct 21, 2026 · then Basic', n: 2 }, { subject: 'Plan started: Growth for Payments · free trial ends Oct 5, 2026', n: 2 },
   ])
 
   // The plan ends: open screens are told once Better Auth's record and the homes are settled.

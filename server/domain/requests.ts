@@ -159,6 +159,9 @@ export function isBookingDay(value: string): boolean {
   return value.length === 10
 }
 
+/** Whether anyone reads a `user` row's Blawby inbox: a named account, or an anonymous guest's browser while it is signed in. */
+export const GUEST_ACCOUNT_READABLE_SQL = `(COALESCE("isAnonymous", 0) = 0 OR EXISTS (SELECT 1 FROM session WHERE session."userId" = user.id))`
+
 /** The local day a stored booking end falls on, in the booking's timezone. */
 export function bookingDay(value: string, timezone: string): string {
   return isBookingDay(value) ? value : localDateAt(new Date(value), timezone)

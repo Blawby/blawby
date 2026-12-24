@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:63b47f888d35e4a4c31efaf4a7ba528012da957afd9293ddb46ef5afd96576e9",
-  "documentationFingerprint": "sha256:500658ca9a685e3f76cd407d518eccc42e837578f9722f7b7c5161eff79262df",
+  "fingerprint": "sha256:7659a5e938c7777e2527f4f5cc8877ded359cb6d13a4c8b129e3e4b7c85debfc",
+  "documentationFingerprint": "sha256:9d0d091a9580de32123dcd05fa1642e166844caf2157d9f53767ea17a4d4ffb3",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -84481,7 +84481,7 @@
         "additionalProperties": false,
         "properties": {
           "amount_minor": {
-            "description": "Omit for everything due.",
+            "description": "Omit for everything due, or what falls due next.",
             "minimum": 1,
             "type": "integer"
           },

@@ -3561,8 +3561,9 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     payment.period_start && payment.captured_minor > payment.refunded_minor && !availablePeriods?.some(period => period.period_start === payment.period_start))) {
     fail(409, 'PAYMENT_CHANGED', 'These dates would remove a rent period with a Stripe payment.', 'check_in_date')
   }
+  // Another name is another tenant. A new email is the same one: what they were already sent stays payable.
   const rentChanged = dueChanged || scheduleChanged || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor
-    || before.guest_email !== fields.guest_email || before.guest_name !== fields.guest_name
+    || before.guest_name !== fields.guest_name
   if (rentChanged) {
     if (settings.autopay?.activated_at || settings.autopay?.stopping_at) {
       fail(409, 'RENT_AUTOPAY_ACTIVE', 'Stop automatic rent payments before changing the dates, rent, or tenant.', 'booking_id')

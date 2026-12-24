@@ -1,4 +1,8 @@
-import { paidAtCheckout } from '~/server/domain/unpaid'
+import { moneyRequest, moneyRequested, paidAtCheckout, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
+import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
+import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { offerPath, paymentsOffer } from '~/shared/offers'
 import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { STAY_PRESENTATION } from '~/utils/product-presentation'
@@ -9,7 +13,7 @@ import { getQuery } from 'nitro/h3'
 import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import type { BatchQuery } from '~/server/db'
-import type { MemberPane } from '~/server/utils/dashboard-context'
+import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { dashboardBookingDetailsFrom, prepareDashboardBookingRead, type BookingHome, type StaffStayDetail, type TurnoverBookingHome } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -35,7 +39,7 @@ import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, formatTimestampWithZone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { guestGroup } from '~/shared/dashboard-today'
-import { getVerticalCopy } from '~/utils/vertical-copy'
+import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { bookingScreenEndpoint, purchaseScreenEndpoint, type CatalogItinerary, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 type NightBooking<T> = Omit<T, 'id'> & { booking_id: string; unit: 'nights' }
@@ -90,7 +94,31 @@ export function bookingScreenBase(event: H3Event, slug: string, bookingId: strin
 }
 
 /** What a screen of a reservation draws from: the staff read of the booking, its id, the query of the document path it is drawn at and its own rows. */
-export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; bookingId: string; query: URLSearchParams; rows: D1Result[] }
+export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; bookingId: string; query: URLSearchParams; rows: D1Result[]; member: Omit<MemberResources, 'rows'> }
+
+/** What requesting money for a booking is decided from, read in the page's batch: what it owes, and whether the business takes payments. */
+export const moneyRequestQueries = (booking: string | BatchQuery): BatchQuery[] => [
+  unpaidQuery({ sql: BATCH_VIEWER.organization }, typeof booking === 'string' ? { sql: '?', params: [booking] } : { sql: booking.query, params: booking.params }),
+  checkoutSellerQuery({ query: BATCH_VIEWER.organization, params: [] }),
+]
+
+/**
+ * Whether this booking's guest can be asked for money, and the row the reservation ends in: Request money, Change the amount of one waiting, or the
+ * one thing it waits for. No row when nothing the host does makes it possible.
+ */
+export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: string, base: string, { env, db, organization }: BookingDraw['member'], [owes, seller]: D1Result[]) {
+  const locale = applicationLocale(event)
+  const row = owes!.results[0] as UnpaidRow | undefined
+  const setup = await readStripeCheckoutSetup(db, organization.id, env, checkoutSellerFromRows(seller!.results))
+  const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
+  const asked = row ? moneyRequested(row, requestNow(event)) : null
+  const offer = refusal === 'payments' ? paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, null, locale) : null
+  const opens = (leaf: string, query: Record<string, string> = {}) => ({ to: childAddress(base, leaf, query), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
+  const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
+    : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
+      : offer ? { id: 'set-up-payments', label: platformText(locale, 'cms_metadata.today.set_up_payments'), icon: 'i-lucide-credit-card', to: offerPath(offer, `/dashboard/${encodeURIComponent(slug)}`, `bookings/${encodeURIComponent(bookingId)}`) } : null
+  return { row, ask, asked, refusal, action }
+}
 
 /**
  * A screen of one reservation as a pane of the business's page: the booking is an id, or the SQL that reads it in the page's batch, and `statements`
@@ -113,17 +141,21 @@ export function bookingPane<T>(event: H3Event, slug: string, booking: string | B
     // Drawn at a page's document path, the screen reads that path's query, as the catalog read of that path does.
     const query = at === undefined ? new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
       : new URL(at, 'https://dashboard.local').searchParams
-    return draw({ read: details, bookingId, query, rows: rows.slice(plan.queries.length) })
+    return draw({ read: details, bookingId, query, rows: rows.slice(plan.queries.length), member })
   } }
 }
 const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: BookingDraw['read'] }>>()
 
 /** A reservation's detail as a pane; it goes back to the page its document path names. */
 export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery, timedOnly = false, view: 'record' | 'manage' = 'record'): MemberPane<CatalogScreenDocument> =>
-  bookingPane(event, slug, booking, ({ read, bookingId, query, rows }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined, view, bookingGuestReviewFrom(event, rows[0])), timedOnly ? [] : [bookingGuestReviewQuery(booking)], timedOnly)
+  bookingPane(event, slug, booking, async ({ read, bookingId, query, rows, member }) => {
+    const back = query.get('back') ?? undefined
+    const request = view === 'manage' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, back), member, rows.slice(1)) : undefined
+    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, bookingGuestReviewFrom(event, rows[0]), request?.action)
+  }, timedOnly ? [] : [bookingGuestReviewQuery(booking), ...view === 'manage' ? moneyRequestQueries(booking) : []], timedOnly)
 
 /** The reservation as the business reads it, or (`manage`) the one destination its changes and cancellation open from, as Airbnb's Manage reservation. */
-function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>): CatalogScreenDocument {
+function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>, requestMoney?: CatalogRow | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const tx: Text = (key, values) => platformText(locale, key, values)
@@ -294,6 +326,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // What the team changes about it: one Manage destination on the record, as Airbnb's, holding each change and the cancellation.
   const manage: CatalogRow[] = []
   if (withPayments && isCurrencyCode(withPayments.currency) && !isChannelManagedStay(withPayments) && !withPayments.request_status) manage.push({ id: 'record_payment', label: t(withPayments.installments && !paidAtCheckout(withPayments.online_payments) ? 'rent_payment' : 'record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
+  if (withPayments && requestMoney) manage.unshift(requestMoney)
   if (managed && !isChannelManagedStay(managed)) {
     if (actions.includes('edit')) manage.push({ id: 'dates', label: t(withPayments ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), icon: 'i-lucide-pencil', ...link('dates') })
   }
@@ -322,7 +355,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
 
   // The people and the facts of the reservation.
   const partyLine = stay ? tx('cms_metadata.stay.value_guest_value_guests', { count: partySize, value: partySize }) : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
-  if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
+  if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' ? { summary: managed.guest_email ?? t('add_guest_email') } : {}), ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: managed ? 'party' : 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
   // Someone who turns the home over messages the people who run the workspace about this stay.
   if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })

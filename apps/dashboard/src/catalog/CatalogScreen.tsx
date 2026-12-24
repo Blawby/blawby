@@ -411,7 +411,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
       {stored.result && stored.failure ? <ReadFailure message={stored.failure} retry={stored.retry} color={ink.accent} label={raw?.values_from?.retry_label} /> : null}
       {failedRead ? <ReadFailure {...failedRead} disabled={busy} color={ink.accent} /> : null}
-      {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
+      {!!succeeded && !(failure || unread || oauth) && <Text selectable accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} press={row => void press(row)} headless={headless} />}

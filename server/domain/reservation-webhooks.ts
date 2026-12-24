@@ -17,14 +17,14 @@ export function isReservationWebhookDelivery(value: unknown): value is Reservati
 
 function endpointUrl(input: unknown): string {
   if (typeof input !== 'string' || input.length > 2048) {
-    throw new HTTPError({ statusCode: 400, message: 'Enter a public HTTPS webhook URL' })
+    throw new HTTPError({ statusCode: 400, message: 'Enter a public HTTPS webhook URL', data: { code: 'WEBHOOK_URL_INVALID', field: 'url' } })
   }
   const url = URL.parse(input)
   // The Worker also uses global_fetch_strictly_public, including on retries.
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.hash || url.port
     || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.endsWith('.localhost')
     || url.hostname.endsWith('.local')) {
-    throw new HTTPError({ statusCode: 400, message: 'Enter a public HTTPS webhook URL' })
+    throw new HTTPError({ statusCode: 400, message: 'Enter a public HTTPS webhook URL', data: { code: 'WEBHOOK_URL_INVALID', field: 'url' } })
   }
   return url.href
 }
@@ -48,7 +48,7 @@ export async function createReservationWebhook(
     VALUES (?, ?, ?, ?) ON CONFLICT (organization_id, url) DO NOTHING
     RETURNING id, url, created_at
   `, [id, organizationId, url, encrypted])
-  if (!endpoint) throw new HTTPError({ statusCode: 409, message: 'This workspace already has that webhook URL' })
+  if (!endpoint) throw new HTTPError({ statusCode: 409, message: 'This workspace already has that webhook URL', data: { code: 'WEBHOOK_URL_IN_USE', field: 'url' } })
   return { ...endpoint, signing_secret }
 }
 

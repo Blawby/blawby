@@ -47,14 +47,11 @@ const BOOKED_NAME_SQL = `(SELECT CASE booked.kind WHEN 'table' THEN (SELECT l.ti
   FROM products booked WHERE booked.organization_id = b.organization_id AND booked.id = b.product_id) AS booked_name`
 // The booked product's own name, which a booking always has: what a recorded payment is called when its booking names no place.
 const BOOKED_PRODUCT_SQL = '(SELECT product.name FROM products product WHERE product.organization_id = b.organization_id AND product.id = b.product_id) AS title'
-/** What payment `p` gave back, with what is on its way back: a refund asked for whole takes what is left. */
-const PAYMENT_RETURNED_SQL = `(p.refunded_amount + MIN(p.captured_amount - p.refunded_amount, COALESCE((SELECT SUM(COALESCE(r.amount, p.captured_amount)) FROM payment_refunds r
-  WHERE r.payment_id = p.id AND r.status NOT IN ('succeeded', 'failed', 'canceled')), 0)))`
 /** What was taken from payment `p` in fees, less what of them came back. A fee settled in another currency, or billed apart from the payment, is no part of its amount. */
 const PAYMENT_FEES_SQL = `(COALESCE(CASE WHEN json_extract(p.capture_balance_json, '$.currency') = p.currency THEN json_extract(p.capture_balance_json, '$.deducted_fee_amount') END, 0)
   - COALESCE((SELECT SUM(json_extract(credit.value, '$.amount')) FROM json_each(p.fee_returns_json, '$.amounts') credit WHERE json_extract(credit.value, '$.currency') = p.currency), 0))`
-/** What the business receives of payment `p`: the one figure its line in Transactions, its own page and the month it is in all show. */
-const PAYMENT_NET_SQL = `(p.captured_amount - ${PAYMENT_RETURNED_SQL} - ${PAYMENT_FEES_SQL})`
+/** What the business receives of payment `p`, less only the refunds Stripe has confirmed: the one figure its line in Transactions, its own page and the month it is in all show. */
+const PAYMENT_NET_SQL = `(p.captured_amount - p.refunded_amount - ${PAYMENT_FEES_SQL})`
 export const PAID_FOR_SQL = `${BOOKED_NAME_SQL},
   b.starts_at AS booked_from, CASE WHEN b.product_session_id IS NULL AND NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone,
   ${paidPeriodSql('period_start')}, ${paidPeriodSql('period_end')}`
@@ -135,7 +132,7 @@ export function preparePaymentPerformance(
     mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params } })
   const queries = [...earningsYearQueries(organization, year),
   {
-    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount - ${PAYMENT_RETURNED_SQL} AS kept, ${PAYMENT_NET_SQL} AS net, p.tax_amount, p.created_at, p.currency,
+    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount - p.refunded_amount AS kept, ${PAYMENT_NET_SQL} AS net, p.tax_amount, p.created_at, p.currency,
         b.id AS booking_id, ${paymentProductSql} AS product_id, ${BOOKED_NAME_SQL} ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
@@ -573,7 +570,7 @@ export function paymentMonthsQuery(organization: string | { sql: string }, year:
   const org = typeof organization === 'string' ? '?' : organization.sql
   const orgParams = typeof organization === 'string' ? [organization] : []
   return { query: `SELECT at, day, currency, SUM(paid) AS paid, SUM(refunded) AS refunded, SUM(fees) AS fees FROM (
-      SELECT ${quarterHourSql('p.created_at')} AS at, NULL AS day, p.currency, p.captured_amount AS paid, ${PAYMENT_RETURNED_SQL} AS refunded, ${PAYMENT_FEES_SQL} AS fees
+      SELECT ${quarterHourSql('p.created_at')} AS at, NULL AS day, p.currency, p.captured_amount AS paid, p.refunded_amount AS refunded, ${PAYMENT_FEES_SQL} AS fees
         FROM payments p WHERE p.organization_id = ${org} AND p.created_at >= ? AND p.created_at < ?
       UNION ALL
       SELECT NULL, paid_on, currency, MAX(amount_minor, 0), MAX(-amount_minor, 0), 0

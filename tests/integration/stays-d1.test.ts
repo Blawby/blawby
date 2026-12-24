@@ -2662,14 +2662,17 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.equal(await approvalFor('refund'), month(second, third))
     // Cancelling gives back every month, so it names the lease: the day it began and no checkout.
     assert.equal(await approvalFor('cancel_booking'), `Villa · ${formatCalendarRange(first, first, 'en')}`)
-    // A refund on its way is one line, and its money has left the total; one asked for whole is what the others leave.
-    const onItsWay = [['part-back', 10_000, 'pending', ['-$100.00'], '$336.65'], ['rest-back', null, 'queued', ['-$100.00', '-$350.00'], '-$13.35']] as const
-    for (const [id, amount, status, refunds, total] of onItsWay) {
+    // Only a refund Stripe has confirmed is money returned: one it refused, one that failed and any number on their way leave what was received as it was, everywhere it is shown.
+    const unconfirmed: Array<[string, string]> = []
+    for (const [id, amount, status, label, value] of [['refused', null, 'creating', 'Refund on its way', 'Everything still held for this payment'], ['failed', 45_000, 'failed', 'Refund failed', '$450.00'],
+      ['part-back', 10_000, 'pending', 'Refund on its way', '$100.00'], ['rest-back', null, 'queued', 'Refund on its way', 'Everything still held for this payment']] as const) {
       await db.prepare("INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES (?, 'family-paid', ?, ?, 'business', ?, ?, ?)").bind(id, id, amount, status, NOW, NOW).run()
-      assert.deepEqual(ledger(await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'detail'))),
-        [['Amount paid', '$450.00'], ...refunds.map(value => ['Refund on its way', value]), ['Service fee', '-$13.35'], ['Total (USD)', total]])
-      assert.equal((await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))).rows.find(row => row.id === 'family-paid')?.value, total)
+      unconfirmed.push([label, value])
     }
+    const byLine = (lines: Array<[string, string]>) => lines.map(line => line.join(' ')).sort()
+    assert.deepEqual(byLine(ledger(await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'detail'))) as Array<[string, string]>), byLine([['Amount paid', '$450.00'], ...unconfirmed, ['Service fee', '-$13.35'], ['Total (USD)', '$436.65']]))
+    assert.equal((await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))).rows.find(row => row.id === 'family-paid')?.value, '$436.65')
+    assert.deepEqual((await screen(earningsScreenEndpoint(ORG, 'performance', paidOn))).cards!.find(card => card.id === 'selected-month')!.columns!.map(column => [column.label, column.value]), [['Paid', '$4,136.65'], ['Total (USD)', '$4,136.65']])
 
     const [created, edited] = await Promise.all([
       hostRequest('POST', '/api/dashboard/bookings', {

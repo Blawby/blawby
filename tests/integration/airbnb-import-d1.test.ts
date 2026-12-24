@@ -977,6 +977,9 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
     assert.equal(syncs.pending.length, 0)
     const stopped = await call('POST', { stop_listing_ids: [LISTING] })
     assert.deepEqual([stopped.status, (stopped.body.listings as Array<Record<string, unknown>>)[0]!.action], [202, 'stop'])
+    // "Full sync" of a home whose listing is asked to stop leaves the stop as it is.
+    const whileStopping = await call('POST', {}, `imports/${productId}/calendar`)
+    assert.deepEqual([whileStopping.status, (whileStopping.body.data as { code: string }).code, (await job())!.action, (await job())!.state], [409, 'CHANNEL_PROPERTY_NOT_READY', 'stop', 'pending'])
     assert.equal(channex.seen.length, callsBeforeStop, 'the stop addresses the saved mapping without asking Airbnb for the listing')
     await runSyncs()
     assert.deepEqual(await job(), { action: 'stop', state: 'done', product_id: productId, last_error_code: null })

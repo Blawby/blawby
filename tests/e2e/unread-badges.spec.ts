@@ -59,6 +59,8 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
         return (await result.json()).threads
       }).toEqual([])
       await page.goto(`/dashboard/${slug}/messages`)
+      // A member who is no owner or admin opens on every conversation.
+      await expect(page.getByTestId('inbox-filter-all')).toHaveAttribute('aria-selected', 'true')
       await page.getByTestId('inbox-unread').click()
       await expect(page.getByText('No unread messages', { exact: true })).toBeVisible()
       await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(0)
@@ -150,13 +152,18 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     const retained = await inbox(owner)
     expect(retained.status(), await retained.text()).toBe(200)
     expect(await retained.json()).toMatchObject({ threads: [{ id: conversationId, preview: missedMessage }] })
-    const ownerPage = await browser.newPage({ baseURL: origin, storageState: await owner.storageState() })
+    const ownerPage = await browser.newPage({ baseURL: origin, storageState: await owner.storageState(), viewport: { width: 1280, height: 900 } })
     try {
       const connected = ownerPage.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
       await ownerPage.goto(`/dashboard/${slug}/messages/${conversationId}`)
       const ownerSocket = await connected
       const ownerRow = ownerPage.getByTestId(`inbox-open:${conversationId}`)
       await expect(ownerRow).toContainText(missedMessage)
+      // Opened by its address, the conversation is in the list beside it, under its own kind.
+      await expect(ownerPage.getByTestId('inbox-filter-team')).toHaveAttribute('aria-selected', 'true')
+      // Every business has the same filters.
+      await expect(ownerPage.locator('[data-testid^="inbox-filter-"], [data-testid="inbox-unread"]')).toHaveText(['All', 'Unread', 'Guests', 'Support', 'Team', 'Jobs'])
+      await ownerPage.screenshot({ path: testInfo.outputPath('messages-opened-by-address-1280.png') })
       const disconnected = ownerSocket.waitForEvent('close')
       const deleted = await owner.post('/api/auth/organization/delete', { headers, data: { organizationId } })
       expect(deleted.status(), await deleted.text()).toBe(200)

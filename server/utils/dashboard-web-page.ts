@@ -4,6 +4,7 @@ import { getEventContext, type HTTPEvent } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
 import { calendarDocumentRenderers, calendarHomesOperation, dashboardInitialUnread, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
+import type { DashboardLayoutNode, LayoutDocument } from '~/shared/dashboard-layout'
 import { dashboardFontFamily, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
@@ -28,6 +29,13 @@ const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPag
   const fromEntry = `<script src="${entry}" defer fetchpriority="high"></script>` + value.html.slice(at + tag.length)
   return { ...value, bootstrap, entry, beforeEntry, fromEntry }
 })
+
+/** Blawby's own pictures a layout shows, in its order: the art of a job's row, the mark on a guest's. */
+function layoutArt(document: unknown): string[] {
+  const layout = (document as Partial<LayoutDocument> | null | undefined)?.screen?.layout
+  const art = (node: DashboardLayoutNode): string[] => [...node.kind === 'image' && node.url?.startsWith('/images/') ? [node.url] : [], ...node.children?.flatMap(art) ?? []]
+  return layout ? [...new Set(art(layout.body))] : []
+}
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -74,6 +82,8 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does). They come
     // before the page's CSS, so the browser finds every one of them in the page's first bytes.
     ...(homes ? [] : screenScripts.map(src => `<link rel="preload" as="script" href="${src}">`)),
+    // The app asks for a picture once it has drawn its row; these arrive beside its scripts, so the row draws with its picture.
+    ...layoutArt(document).map(src => `<link rel="preload" as="image" href="${src}">`),
     ...expo.font_preloads.map(src => `<link rel="preload" as="font" type="font/woff2" href="${src}" crossorigin>`),
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
     // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React

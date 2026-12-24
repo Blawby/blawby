@@ -159,7 +159,7 @@ test('consultations, classes and table bookings are sent their automatic message
     const pickerRow = async (conversationId: string, templateId: string) => {
       const path = quickRepliesLink(law.organizationId, { conversationId }).to
       const result: { screen: LayoutScreen } = await read('?' + new URLSearchParams({ path }))
-      const row = result.screen.layout.body.children?.[0]?.children?.find(node => node.id === 'automatic-message:' + templateId)
+      const row = result.screen.layout.body.children?.[0]?.children?.find(node => node.id === 'quick-reply:' + templateId)
       assert.ok(row)
       return row
     }
@@ -173,32 +173,30 @@ test('consultations, classes and table bookings are sent their automatic message
       { value: 'check_in', label: 'Consultation start', sentence_label: 'consultation start', body: { 'schedule.trigger': 'check_in' } },
       { value: 'check_out', label: 'Consultation end', sentence_label: 'consultation end', body: { 'schedule.trigger': 'check_out' } },
     ])
-    assert.deepEqual(choices('timing').find(offset => offset.value === 'h:-2'), { value: 'h:-2', label: '2 hours before', body: { 'schedule.offset_hours': -2 } })
+    assert.deepEqual(choices('timing').find(offset => offset.value === 'h:-2'), { value: 'h:-2', label: '2 hours before', sentence_label: '2 hours before', body: { 'schedule.offset_hours': -2 } })
     for (const [value, label] of [['h:0', 'At the event'], ['h:72', '72 hours after'], ['d:0', 'On the day'], ['d:-365', '365 days before'], ['d:365', '365 days after']]) {
       assert.equal(choices('timing').find(offset => offset.value === value)?.label, label)
     }
-    const scopedForm = await read(`/new?org=${law.organizationId}&view=form&product_id=${consultation}`)
-    const fields = Object.fromEntries(scopedForm.fields.map((field: { key: string }) => [field.key, field]))
+    const fields = Object.fromEntries((form.fields as Array<{ key: string }>).map((field: { key: string }) => [field.key, field]))
+    // A new reply is for everything that can be booked until some are chosen.
     assert.deepEqual(fields['schedule.product_ids'].values, [consultation])
     assert.deepEqual(fields['schedule.channels'].values, [])
     assert.equal(fields.trigger.value, 'check_in')
     assert.equal(fields.timing.value, 'd:-1')
     assert.equal(fields['schedule.local_time'].value, '10:00')
-    assert.deepEqual(fields.day_clock.choices.map(({ value, label }: { value: string; label: string }) => ({ value, label })),
-      [{ value: 'event', label: 'At the event time' }, { value: 'fixed', label: 'At a fixed time' }])
-    assert.equal(fields.day_clock.value, 'fixed')
+    assert.equal(fields.quick_schedule.value, 'none')
     assert.equal(fields['schedule.send_if_booked_late'], undefined)
     for (const [org, productId, template, label] of [
-      [law, consultation, prepare, 'Scheduled for 2 hours before consultation start'],
-      [studio, wheel, reminder, 'Scheduled for 1 day before booking start at 9:00 AM'],
-      [bistro, tables.id, thanks, 'Scheduled for 2 hours after reservation end'],
+      [law, consultation, prepare, '2 hours before consultation start'],
+      [studio, wheel, reminder, '1 day before booking start at 9:00 AM'],
+      [bistro, tables.id, thanks, '2 hours after reservation end'],
     ] as const) {
       const page = await read(`?org=${org.organizationId}&limit=100&offset=0&product_id=${productId}`)
       assert.equal(page.can_manage, true)
       assert.deepEqual(page.templates.find((row: { id: string }) => row.id === template.id), { ...template, schedule_label: label })
     }
     const translated = await read(`?org=${law.organizationId}&limit=100&offset=0&product_id=${consultation}`, 'th')
-    assert.deepEqual(translated.templates.find((row: { id: string }) => row.id === prepare.id), { ...prepare, schedule_label: 'กำหนดส่ง ก่อน 2 ชั่วโมง เริ่มการปรึกษา' })
+    assert.deepEqual(translated.templates.find((row: { id: string }) => row.id === prepare.id), { ...prepare, schedule_label: '2 ชั่วโมงก่อน เริ่มการปรึกษา' })
     const otherWorkspace = await read(`?org=${law.organizationId}&limit=100&offset=0&product_id=${wheel}`)
     assert.deepEqual(otherWorkspace.templates, [])
 

@@ -1,6 +1,7 @@
 import { createContext } from 'react'
 import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
+import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean; read: number }
@@ -8,6 +9,20 @@ interface Reading { navigation: number; promise: Promise<unknown>; controller: A
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
+
+const lists = new Map<string, string>()
+const conversationLists = new Set(['organization-messages', 'messages-past'])
+/** The panes of an address. The list a conversation or a panel was opened from stays beside it, and beside what it opens, until the reader leaves for another screen. */
+export function shownDashboardLevels(url: string): DashboardLevel[] {
+  const levels = resolveDashboardLevels(url, lists)
+  if (!levels.slice(0, -1).some(level => conversationLists.has(level.id))) lists.clear()
+  return levels
+}
+/** A pane opens `to`: what a conversation list opens keeps that list. */
+export function openingFrom(pane: DashboardLevel, to: string) {
+  const under = pane.path + '/'
+  if (conversationLists.has(pane.id) && to.startsWith(under)) lists.set(under + to.slice(under.length).split(/[/?]/)[0]!, pane.documentPath)
+}
 
 const documentLimit = 64
 const discarded = Symbol()

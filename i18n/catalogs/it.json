@@ -1111,6 +1111,7 @@
   "cms.request_money_minimum_help": "L’importo minimo di addebito di Stripe è {value_1}.",
   "cms.request_money_up_to_or_at_least": "Richiedi fino a {value_1} oppure almeno {value_2}.",
   "cms.request_money_at_least": "Richiedi almeno {value_1}.",
+  "cms.request_money_multiple_of": "Richiedi un multiplo di {value_1}.",
   "cms.request_money_autopay_help": "La richiesta chiede anche a {value_1} di autorizzare Stripe ad addebitare automaticamente i canoni successivi.",
   "cms.how_much_would_you_like_to_request_from_value_1": "Quanto vuoi richiedere a {value_1}?",
   "cms.amount_value_1": "Importo ({value_1})",

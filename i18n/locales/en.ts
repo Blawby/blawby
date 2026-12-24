@@ -5077,6 +5077,7 @@ export default {
     "request_money_minimum_help": "Stripe’s minimum charge amount is {value_1}.",
     "request_money_up_to_or_at_least": "Request up to {value_1}, or at least {value_2}.",
     "request_money_at_least": "Request at least {value_1}.",
+    "request_money_multiple_of": "Request a multiple of {value_1}.",
     "request_money_autopay_help": "This also asks {value_1} to authorize Stripe to charge later rent automatically.",
     "how_much_would_you_like_to_request_from_value_1": "How much would you like to request from {value_1}?",
     "amount_value_1": "Amount ({value_1})",

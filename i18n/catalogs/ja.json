@@ -1146,6 +1146,7 @@
   "cms.request_money_minimum_help": "Stripe の最低請求額は {value_1} です。",
   "cms.request_money_up_to_or_at_least": "{value_1} 以下、または {value_2} 以上の金額をリクエストしてください。",
   "cms.request_money_at_least": "{value_1} 以上の金額をリクエストしてください。",
+  "cms.request_money_multiple_of": "{value_1} の倍数の金額をリクエストしてください。",
   "cms.request_money_autopay_help": "以降の家賃をStripeが自動的に請求することの承認も、{value_1}に依頼します。",
   "cms.how_much_would_you_like_to_request_from_value_1": "{value_1}さんにいくらリクエストしますか？",
   "cms.amount_value_1": "金額（{value_1}）",

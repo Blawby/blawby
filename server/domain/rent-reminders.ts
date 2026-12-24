@@ -92,19 +92,20 @@ export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, orga
   if (!isCurrencyCode(state.stay.currency)) throw new Error(`Reservation ${bookingId} has an invalid rent currency`)
   const stripePeriod = (state.settings.collection_start && period.period_start >= state.settings.collection_start)
     || (state.settings.autopay?.activated_at && period.period_start >= state.settings.autopay.period_start)
-  const stripe = stripePeriod ? await rentReminderPayment(db, env, { organizationId, bookingId, periodStart: period.period_start, expectedMinor: period.amount_minor - period.paid_minor, currency: state.stay.currency }) : null
-  if (stripePeriod && !stripe) return null
-  const amount = formatMinorAmount(stripe?.amount_minor ?? period.amount_minor - period.paid_minor, state.stay.currency, 'en')
+  // Money requested for this month is the way to pay it, whether or not Stripe collects the month itself.
+  const stripe = await rentReminderPayment(db, env, { organizationId, bookingId, periodStart: period.period_start, expectedMinor: period.amount_minor - period.paid_minor, currency: state.stay.currency, collected: Boolean(stripePeriod) })
+  if (!stripe) return null
+  const amount = formatMinorAmount(stripe.amount_minor, state.stay.currency, 'en')
   const url = new URL('/unsubscribe', platformOrigin(env))
   url.search = new URLSearchParams({ rentBooking: bookingId, organization: organizationId, rentToken: await tokenFor(env, organizationId, bookingId, email) }).toString()
   const optOut = { label: 'Turn off rent reminders', url: url.href }
   const links: MessageLink[] = [optOut]
   const tense = period.due_on < localDateAt(new Date(now), state.stay.timezone) ? 'was due on' : 'is due on'
   let payment = `${amount} ${tense} ${due}. Please use the payment method agreed with your host. If you’ve already paid, reply so your host can review it.`
-  if (stripe?.scheduled_at) {
+  if (stripe.scheduled_at) {
     const date = localDateAt(new Date(stripe.scheduled_at * 1000), state.stay.timezone)
     payment = `Stripe has scheduled an automatic payment of ${amount} for ${formatCalendarDate(date, 'en', { month: 'long', day: 'numeric', year: 'numeric' })}. No payment is needed now.`
-  } else if (stripe?.pay_url) {
+  } else if (stripe.pay_url) {
     // The month is part of money already requested: that request's page is the one way to pay it.
     const pay = { label: stripe.requested_minor ? `Pay the ${formatMinorAmount(stripe.requested_minor, state.stay.currency, 'en')} requested` : `Pay ${amount}`, url: stripe.pay_url }
     links.unshift(pay)

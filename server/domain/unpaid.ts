@@ -26,25 +26,33 @@ import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils
 /** What a stay's money is read from, as `stayMoneyColumns` selects it. */
 export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null }
 
+/** Money requested of the guest rather than one month's rent: its invoice names no month. */
+const MONEY_REQUEST_SQL = "json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL"
+/** An open rent or request invoice is not a payment until something is captured on it. */
+const COUNTED_PAYMENT_SQL = "(captured_amount > 0 OR json_extract(price_snapshot_json, '$.rent_link') IS NOT 1)"
+const onlinePaymentsSql = `json_group_array(json_object('payment_id', id, 'period_start', json_extract(price_snapshot_json, '$.installment.period_start'), 'currency', currency, 'amount_minor', amount, 'captured_minor', captured_amount,
+      'requested', json(CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END),
+      'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))`
+
+const offlineMoneyColumns = (alias: string, when: string) => `
+    CASE WHEN ${when} THEN (SELECT json_group_array(json_object('id', id, 'booking_id', booking_id, 'amount_minor', amount_minor, 'currency', currency,
+      'method', method, 'paid_on', paid_on, 'reference', reference, 'note', note, 'period_start', period_start, 'created_at', created_at, 'created_by', created_by))
+      FROM (SELECT * FROM offline_payments WHERE organization_id = ${alias}.organization_id AND booking_id = ${alias}.id AND purpose = 'payment' ORDER BY paid_on, created_at)
+    ) END AS offline_payments_json,
+    json_extract(${alias}.rent_settings_json, '$.rent_due_day') AS rent_due_day,
+    json_extract(${alias}.rent_settings_json, '$.rent_schedule') AS rent_schedule_json`
+
 /**
  * A stay's receipts outside Stripe, its frozen monthly plan and its Stripe
  * payments, for a statement that names the booking `alias`; each is NULL
  * where `when` (SQL) does not hold.
  */
-export const stayMoneyColumns = (alias: string, when = '1') => `
-    CASE WHEN ${when} THEN (SELECT json_group_array(json_object('id', id, 'booking_id', booking_id, 'amount_minor', amount_minor, 'currency', currency,
-      'method', method, 'paid_on', paid_on, 'reference', reference, 'note', note, 'period_start', period_start, 'created_at', created_at, 'created_by', created_by))
-      FROM (SELECT * FROM offline_payments WHERE organization_id = ${alias}.organization_id AND booking_id = ${alias}.id AND purpose = 'payment' ORDER BY paid_on, created_at)
-    ) END AS offline_payments_json,
+export const stayMoneyColumns = (alias: string, when = '1') => `${offlineMoneyColumns(alias, when)},
     CASE WHEN ${when} THEN (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id ORDER BY created_at, id LIMIT 1) END AS installments_json,
-    CASE WHEN ${when} THEN (SELECT json_group_array(json_object('payment_id', id, 'period_start', json_extract(price_snapshot_json, '$.installment.period_start'), 'currency', currency, 'amount_minor', amount, 'captured_minor', captured_amount,
-      'requested', json(CASE WHEN json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL THEN 'true' ELSE 'false' END),
-      'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))
+    CASE WHEN ${when} THEN (SELECT ${onlinePaymentsSql}
       FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id
-        AND (captured_amount > 0 OR json_extract(price_snapshot_json, '$.rent_link') IS NOT 1) ORDER BY created_at, id)
-    ) END AS online_payments_json,
-    json_extract(${alias}.rent_settings_json, '$.rent_due_day') AS rent_due_day,
-    json_extract(${alias}.rent_settings_json, '$.rent_schedule') AS rent_schedule_json`
+        AND ${COUNTED_PAYMENT_SQL} ORDER BY created_at, id)
+    ) END AS online_payments_json`
 
 /** Totals by installment for the calendar's overdue indicator, refunds apart from receipts as stayMoney reads them. Receipt details belong to the reservation. */
 export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
@@ -388,14 +396,17 @@ export function depositTaskQuery(organizationId: string, booking: { sql: string;
 /** How the message that requests money is keyed in its conversation. */
 export const MONEY_REQUEST_MESSAGE = 'money-request:'
 
-/** The payment opened for money requested of booking `b`, not paid yet. */
-const openMoneyRequestSql = (column: string) => `(SELECT ${column} FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id AND captured_amount = 0
-          AND json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL)`
-
-/** Of the money requested of booking `b`'s guest in conversation `r`: that request's own message, unless its delivery failed. */
-const moneyRequestMessageSql = (column: string) => `(SELECT ${column} FROM messages m
-    WHERE m.dedupe_key = 'guest-thread-operation:' || r.id || ':${MONEY_REQUEST_MESSAGE}' || COALESCE(${openMoneyRequestSql("json_extract(price_snapshot_json, '$.request.key')")}, json_extract(b.rent_settings_json, '$.autopay.requested_key'))
-      AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status NOT IN ('accepted', 'sent', 'delivered', 'read')))`
+/**
+ * Every booking's Stripe payments in one pass over the organization's, for a
+ * read of many bookings: payments has no index by booking, so a subquery per
+ * booking reads them all each time.
+ */
+const bookingPaymentsSql = (organization: string, bookings?: string) => `(SELECT subject_id, MAX(installments_json) AS installments_json, ${onlinePaymentsSql} FILTER (WHERE ${COUNTED_PAYMENT_SQL}) AS online_payments_json,
+        MAX(CASE WHEN requested THEN amount END) AS money_request_open_minor, MAX(CASE WHEN requested THEN json_extract(price_snapshot_json, '$.request.key') END) AS money_request_key
+      FROM (SELECT *, captured_amount = 0 AND ${MONEY_REQUEST_SQL} AS requested,
+          CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1 THEN json_extract(price_snapshot_json, '$.installments') END AS installments_json
+        FROM payments WHERE organization_id = ${organization} AND subject_type = 'booking' ${bookings ? `AND subject_id IN (${bookings})` : ''} ORDER BY subject_id, created_at, id)
+      GROUP BY subject_id)`
 
 /** One unpaid-candidate booking as `unpaidQuery` reads it. */
 export type UnpaidRow = DueBooking & StayMoneyRow & {
@@ -416,20 +427,24 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         COALESCE(sc.internal_name, p.name) AS product_name, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
-        json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, b.rent_settings_json, ${moneyRequestMessageSql('m.created_at')} AS money_request_sent_at,
-        ${moneyRequestMessageSql("json_extract(m.payload_json, '$.request_note')")} AS money_request_note,
-        ${openMoneyRequestSql('amount')} AS money_request_open_minor, ${stayMoneyColumns('b')}
+        json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, b.rent_settings_json,
+        m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
+        pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1')}
       FROM bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+      LEFT JOIN ${bookingPaymentsSql(organization.sql, bookings?.sql)} pay ON pay.subject_id = b.id
+      -- The message that requested the money, unless its delivery failed.
+      LEFT JOIN messages m ON m.dedupe_key = 'guest-thread-operation:' || r.id || ':${MONEY_REQUEST_MESSAGE}' || COALESCE(pay.money_request_key, json_extract(b.rent_settings_json, '$.autopay.requested_key'))
+        AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status NOT IN ('accepted', 'sent', 'delivered', 'read'))
      WHERE b.organization_id = ${organization.sql} AND b.status = 'confirmed' AND b.owner = 'app' AND b.channel = 'direct'
        AND (COALESCE(b.deposit_minor, 0) > 0 OR b.total_minor > 0)
        ${bookings ? `AND b.id IN (${bookings.sql})` : ''}
      ORDER BY b.starts_at, b.id`,
-    params: [...organization.params ?? [], ...bookings?.params ?? []],
+    params: [organization, bookings, organization, bookings].flatMap(part => part?.params ?? []),
   }
 }
 

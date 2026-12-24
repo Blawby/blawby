@@ -508,9 +508,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     if (field.at_most && own && other(field.at_most.field) && Number(own) > Number(other(field.at_most.field))) return field.at_most.label
     return undefined
   }
-  const excludedRange = (field: CatalogField, text = draft[field.key] ?? '') => {
-    const amount = field.excluded_ranges ? minorAmount(text.trim(), field.minor_digits ?? 2) : null
-    return amount === null ? undefined : field.excluded_ranges?.find(range => amount >= range.from && amount <= range.to)
+  // An amount the field refuses between its bounds, with what to enter instead.
+  const refusedAmount = (field: CatalogField, text = draft[field.key] ?? '') => {
+    const amount = field.excluded_ranges || field.amount_step ? minorAmount(text.trim(), field.minor_digits ?? 2) : null
+    if (amount === null) return undefined
+    return field.amount_step && amount % field.amount_step.minor ? field.amount_step : field.excluded_ranges?.find(range => amount >= range.from && amount <= range.to)
   }
   const fieldValid = (field: CatalogField, draftValues = draft, listValues = lists) => {
     if (!field.disabled && unmet(field, draftValues)) return false
@@ -535,7 +537,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     if (field.kind === 'money') {
       const amount = minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0)
       return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || amount !== null
-        && (field.min === undefined || amount >= field.min) && (field.max === undefined || amount <= field.max) && !excludedRange(field, text)
+        && (field.min === undefined || amount >= field.min) && (field.max === undefined || amount <= field.max) && !refusedAmount(field, text)
     }
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || (field.video_url ? Boolean(youTubeVideoId(text.trim())) : field.allow_internal_path ? isSiteLink(text.trim()) : httpsUrl(text.trim()))) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
   }
@@ -653,8 +655,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     if (!checked.has(field.key) && (empty || field.accepted_value !== undefined || doc.creates_record || step?.controls)) return undefined
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
     if (field.excluded_numbers?.values.includes(Number(draft[field.key]))) return field.excluded_numbers.label
-    const range = excludedRange(field)
-    if (range) return range.label
+    const amount = refusedAmount(field)
+    if (amount) return amount.label
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }

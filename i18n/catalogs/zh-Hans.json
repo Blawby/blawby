@@ -1111,6 +1111,7 @@
   "cms.request_money_minimum_help": "Stripe 的最低收款金额为 {value_1}。",
   "cms.request_money_up_to_or_at_least": "请求金额最多为 {value_1}，或至少为 {value_2}。",
   "cms.request_money_at_least": "请求金额至少为 {value_1}。",
+  "cms.request_money_multiple_of": "请求金额须为 {value_1} 的倍数。",
   "cms.request_money_autopay_help": "此申请还会请{value_1}授权 Stripe 自动收取之后的租金。",
   "cms.how_much_would_you_like_to_request_from_value_1": "您想向{value_1}申请多少？",
   "cms.amount_value_1": "金额（{value_1}）",

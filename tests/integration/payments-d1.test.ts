@@ -1651,9 +1651,11 @@ async function handEnteredLease(t: TestContext) {
   ])
   await writeExistingPaymentTasks(db, ORG, { write: true })
   const connectStripe = () => db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,fee_mode,stripe_refreshed_at,created_at,updated_at) VALUES('ask-account',?,'acct_seller',0,'US','ready','active','standard',?,?,?)").bind(ORG, NOW, NOW, NOW).run()
-  type Invoice = { id: string; status: string; amount: number; fee: number; collection_method: string; auto_advance: boolean; at: number | null; metadata: Record<string, string>; processing?: boolean; paid_before_void?: boolean }
+  type Invoice = { id: string; status: string; amount: number; fee: number; collection_method: string; auto_advance: boolean; at: number | null; metadata: Record<string, string>; processing?: boolean; paid_before_void?: boolean; void_refused?: boolean }
   const invoices = new Map<string, Invoice>()
   const refusal = { message: '' }
+  /** What another person does while Stripe makes the page for authorizing payments. */
+  const meanwhile: { run?: () => Promise<unknown> } = {}
   const sessions = new Map<string, { id: string; status: string; metadata: Record<string, string> }>()
   const metadataOf = (body: URLSearchParams) => Object.fromEntries([...body].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]))
   const sessionBody = (session: { id: string; status: string; metadata: Record<string, string> }) => ({ ...session, mode: 'setup', customer: 'cus_ask', setup_intent: 'seti_ask', livemode: false, url: `https://checkout.stripe.com/c/setup/${session.id}` })
@@ -1666,6 +1668,7 @@ async function handEnteredLease(t: TestContext) {
    const key = new Headers(init?.headers).get('idempotency-key')
    if (key && answered.has(key)) return Response.json(answered.get(key))
    const answer = respond(request, init)
+   if (request.pathname === '/v1/checkout/sessions') await meanwhile.run?.()
    if (key && answer?.ok) answered.set(key, await answer.clone().json())
    return answer
   }, {})
@@ -1699,6 +1702,7 @@ async function handEnteredLease(t: TestContext) {
     invoice.status = 'paid'
     return Response.json({ error: { type: 'invalid_request_error', message: 'You can only void open invoices.' } }, { status: 400 })
    }
+   if (action === 'void' && invoice.void_refused) return Response.json({ error: { type: 'invalid_request_error', message: 'Stripe refused to void it' } }, { status: 400 })
    if (action === 'void') invoice.status = 'void'
    if (init?.method === 'DELETE') invoice.status = 'deleted'
    if (body.has('auto_advance')) invoice.auto_advance = body.get('auto_advance') === 'true'
@@ -1719,7 +1723,9 @@ async function handEnteredLease(t: TestContext) {
    sessions.get(id)!.status = 'complete'
    for (const event of [`evt_${id}`, `evt_${id}_again`]) await processPaymentEvent(db, getStripe(env), { id: event, type: 'checkout.session.completed', livemode: false, account: 'acct_seller', data: { object: sessionBody(sessions.get(id)!) } } as unknown as Stripe.Event, env)
   }
-  return { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, refusal, pay, authorize, access, owed, months, messages }
+  /** The invoice of every rent or request row that still waits to be paid. */
+  const waiting = async () => (await db.prepare("SELECT json_extract(price_snapshot_json,'$.invoice_id') AS invoice FROM payments WHERE subject_id=? AND captured_amount=0 ORDER BY created_at, id").bind(bookingId).all<{ invoice: string }>()).results.map(row => row.invoice)
+  return { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, meanwhile, waiting, refusal, pay, authorize, access, owed, months, messages }
 }
 
 test('money requested for a hand-entered lease pays its oldest month first, and a request for everything due authorizes the later months', { timeout: 120_000 }, async t => {
@@ -1841,7 +1847,7 @@ test('a month of a stay has one open way to pay it at a time', { timeout: 120_00
 })
 
 test('a request that is refused changes nothing the guest has, and one the database refused is sent when asked again', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, pay, access, owed, months, messages } = await handEnteredLease(t)
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, waiting, pay, access, owed, months, messages } = await handEnteredLease(t)
  try {
   await connectStripe()
   const ask = (idempotency_key: string, amount_minor?: number) => requestStayMoney(db, env, access, bookingId, { idempotency_key, amount_minor })
@@ -1859,6 +1865,7 @@ test('a request that is refused changes nothing the guest has, and one the datab
   await db.prepare("CREATE TRIGGER refuse_message BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END").run()
   await assert.rejects(ask('again', 200000))
   assert.deepEqual(statuses(), ['void', 'void', 'void'])
+  assert.deepEqual(await waiting(), [], 'no closed link is left as a way to pay')
   assert.deepEqual(await owed(), [{ owed: 300000, requested: null }])
   await db.prepare('DROP TRIGGER refuse_message').run()
   await ask('again', 200000)
@@ -1898,6 +1905,26 @@ test('a request that is refused changes nothing the guest has, and one the datab
  } finally { await runtime.dispose() }
 })
 
+test('a link Stripe will not close stops the request, and only that link stays a way to pay', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, waiting, access, owed } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  for (const periodStart of [day(-2), day(-1)]) await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart })
+  invoices.get('in_2')!.void_refused = true
+  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'stuck', amount_minor: 200000 }), /Stripe refused to void it/)
+  assert.deepEqual([...invoices.values()].map(invoice => invoice.status), ['void', 'open', 'void'])
+  assert.deepEqual(await waiting(), ['in_2'])
+  assert.deepEqual(await owed(), [{ owed: 300000, requested: null }])
+  // The new invoice cannot be closed either: the host still reads what stopped the request.
+  await db.prepare("CREATE TRIGGER refuse_message BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END").run()
+  invoices.get('in_2')!.void_refused = false
+  const create = invoices.set.bind(invoices)
+  t.mock.method(invoices, 'set', (id: string, invoice: Parameters<typeof create>[1]) => create(id, { ...invoice, void_refused: true }))
+  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'both', amount_minor: 200000 }), (error: Error) => /refused/.test(error.message) && !/void/.test(error.message) && error.cause instanceof AggregateError)
+  assert.deepEqual(await waiting(), [])
+ } finally { await runtime.dispose() }
+})
+
 for (const waiting of [false, true]) test(`authorizing later rent takes over an open link for a later month${waiting ? ', unless the guest is already paying it' : ''}`, { timeout: 120_000 }, async t => {
  const { db, runtime, env, day, bookingId, connectStripe, invoices, pay, authorize, access, months } = await handEnteredLease(t)
  try {
@@ -1922,7 +1949,7 @@ for (const waiting of [false, true]) test(`authorizing later rent takes over an 
 })
 
 test('a request the tenant has not answered does not lock the lease, and changing the lease withdraws it', { timeout: 120_000 }, async t => {
- const { db, runtime, env, bookingId, connectStripe, sessions, authorize, access, owed } = await handEnteredLease(t)
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, meanwhile, waiting, authorize, access, owed } = await handEnteredLease(t)
  try {
   await connectStripe()
   const raise = async (monthly_rate_minor: number) => updateStay(db, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version, monthly_rate_minor }, 'en')
@@ -1930,8 +1957,30 @@ test('a request the tenant has not answered does not lock the lease, and changin
   await raise(110000)
   assert.equal(sessions.get('cs_1')!.status, 'expired')
   assert.deepEqual(await owed(), [{ owed: 330000, requested: null }])
+
+  // The database refuses the request that takes an invitation's place: the closed invitation is not left as the money requested.
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'replaced' })
+  await db.prepare("CREATE TRIGGER refuse_message BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END").run()
+  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'refused', amount_minor: 50000 }), /refused/)
+  await db.prepare('DROP TRIGGER refuse_message').run()
+  assert.equal(sessions.get('cs_2')!.status, 'expired')
+  assert.deepEqual([await owed(), await waiting()], [[{ owed: 330000, requested: null }], []])
+
+  // Someone copies a month's link while the request for everything due is being made: that link stays the one way to pay the month.
+  meanwhile.run = () => openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) })
+  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'crossed' }), /Rent changed/)
+  meanwhile.run = undefined
+  assert.deepEqual((await waiting()).map(id => invoices.get(id)!.status), ['open'])
+  assert.deepEqual(await owed(), [{ owed: 330000, requested: null }])
+
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'after' })
-  await authorize('cs_2')
+  // Until the tenant answers, a reminder carries the request even where the host collects rent, and an invitation does not take its place.
+  await db.prepare("UPDATE bookings SET rent_settings_json=json_set(rent_settings_json,'$.reminders_enabled_at',?) WHERE id=?").bind(NOW, bookingId).run()
+  assert.deepEqual((await rentReminderMessage(db, env, ORG, bookingId, `${rentReminderPrefix(bookingId)}${day(-1)}:3`, new Date().toISOString()))!.links[0], { label: 'Pay the $3,300.00 requested', url: 'https://checkout.stripe.com/c/setup/cs_4' })
+  const review = (await rentState(db, ORG, bookingId))!
+  await assert.rejects(inviteRentAutopay(db, env, { organizationId: ORG, bookingId, periodStart: day(1), idempotencyKey: 'instead', reviewKey: await rentReviewKey(review.booking.version, review.periods) }), /has not paid the money you requested/)
+  assert.equal(sessions.get('cs_4')!.status, 'open')
+  await authorize('cs_4')
   await assert.rejects(raise(120000), /Stop automatic rent payments/)
  } finally { await runtime.dispose() }
 })

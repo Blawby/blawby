@@ -1111,6 +1111,7 @@
   "cms.request_money_minimum_help": "Le montant minimum de paiement de Stripe est de {value_1}.",
   "cms.request_money_up_to_or_at_least": "Demandez au maximum {value_1}, ou au moins {value_2}.",
   "cms.request_money_at_least": "Demandez au moins {value_1}.",
+  "cms.request_money_multiple_of": "Demandez un multiple de {value_1}.",
   "cms.request_money_autopay_help": "Cette demande invite aussi {value_1} à autoriser Stripe à prélever automatiquement les loyers suivants.",
   "cms.how_much_would_you_like_to_request_from_value_1": "Quel montant souhaitez-vous demander à {value_1} ?",
   "cms.amount_value_1": "Montant ({value_1})",

@@ -253,6 +253,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const rentAction = query.get('rent_action')
     const ask = stay && owing ? requestableMoney(owing) : null
     const asked = ask && owing ? moneyRequested(owing) : null
+    // A request stays the one way to pay while its invoice is open, even when its message did not reach the guest.
+    const requestOpen = Boolean(asked) || (owing?.money_request_open_minor ?? null) !== null
     if (rentAction === 'request') {
       if (!stay || !ask) throw notFound(t('no_future_rent_to_collect'))
       const guest = stayGuestFirstName(stay.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest')
@@ -261,6 +263,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: t('amount_value_1', { value_1: currency }), placeholder: t('amount_value_1', { value_1: currency }),
           kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(asked?.amount_minor ?? ask.due_minor, currency),
           min: ask.minimum_minor, max: ask.owed_minor,
+          ...(ask.step_minor > 1 ? { amount_step: { minor: ask.step_minor, label: t('request_money_multiple_of', { value_1: formatMinorAmount(ask.step_minor, currency, locale) }) } } : {}),
           excluded_ranges: ask.gaps.map(({ from, to, below, above }) => { const least = formatMinorAmount(above, currency, locale); return { from, to,
             label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: least }) : t('request_money_at_least', { value_1: least }) } }),
           // What the amount covers, then its bounds. Less owed than Stripe's minimum leaves no amount that can be sent.
@@ -339,7 +342,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       const requestQuery = { rent_action: 'request' }
       actions.push({ id: 'request-money', label: t(asked ? 'change_the_amount' : 'request_money'), to: childAddress(back, 'payment', requestQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', requestQuery) } })
     }
-    if (lease && overdue && !asked) {
+    if (lease && overdue && !requestOpen) {
       actions.push(request('copy-rent-link', t('copy_link'), { operation: 'payment_link', period_start: overdue.period_start }, { copy_response_value: 'pay_url', success_label: t('payment_link_copied') }))
     }
     if (lease && !selected) {
@@ -358,7 +361,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         actions.push({ id: 'rent-collect-blawby', label: t('collect_rent_in_blawby'),
           to: childAddress(back, 'payment', setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
       }
-      if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && future.length && !settings.autopay?.activated_at) {
+      if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && future.length && !settings.autopay?.activated_at && !requestOpen) {
         const setupQuery = { rent_action: 'autopay' }
         actions.push({ id: 'rent-autopay-invite', label: t('invite_rent_autopay'), value: settings.autopay && !settings.autopay.requested_minor ? t('rent_autopay_invitation_pending') : undefined,
           to: childAddress(back, 'payment', setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })

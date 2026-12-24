@@ -141,7 +141,7 @@ test('a stay opens its guest conversation in the one inbox', async () => {
     const homeToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(new Date())
     const arrivalIn = Math.round((Date.parse(`${day(3)}T00:00:00Z`) - Date.parse(`${homeToday}T00:00:00Z`)) / 86_400_000)
     assert.deepEqual({ ...listed[0]!, time: undefined }, { id: ana.conversation_id, kind: 'guest', title: 'Ana Silva', avatar_initial: 'A', image_url: null, channel: 'direct', home: 'Cabin',
-      when: `In ${arrivalIn} days`, preview: 'The gate code is in your confirmation.', preview_from: 'You', preview_notice: false, time: undefined, unread: false, muted_at: null, starred_at: null })
+      when: `In ${arrivalIn} days`, preview: 'The gate code is in your confirmation.', preview_from: 'You', preview_notice: false, time: undefined, unread: false, muted_at: null })
     assert.deepEqual(await db.prepare("SELECT b.product_id, b.channel, c.id AS conversation_id FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.kind = 'booking' WHERE b.id = ?").bind(ana.id).first(), { product_id: cabin.id, channel: 'direct', conversation_id: ana.conversation_id })
     assert.equal((await sheet())?.actions.archive, true)
     assert.deepEqual((await listConversations(db, ORG, { userId: CLEANER })).map(row => row.id).sort(), stays.sort())
@@ -189,7 +189,7 @@ test('a stay opens its guest conversation in the one inbox', async () => {
     await db.prepare('UPDATE messages SET occurred_at = ? WHERE conversation_id = ?').bind(`${day(-40)}T00:00:00.000Z`, ana.conversation_id).run()
     await db.prepare('UPDATE conversations SET created_at = ?, last_message_at = ? WHERE id = ?').bind(`${day(-50)}T00:00:00.000Z`, `${day(-40)}T00:00:00.000Z`, ana.conversation_id).run()
     assert.equal((await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'past' })).some(row => row.id === ana.conversation_id), true)
-    assert.deepEqual((await sheet())?.actions, { mark_unread: false, mute: true, star: true, archive: false, unarchive: false, report: true, block: true, unblock: false })
+    assert.deepEqual((await sheet())?.actions, { mark_unread: false, mute: true, archive: false, unarchive: false, report: true, block: true, unblock: false })
 
     // A guest's WhatsApp number finds their stay's thread; a cancelled stay's thread is not found.
     assert.deepEqual(await findSubmissionByPhone(db, '+61491570150'), { submissionType: 'booking', submissionId: ana.conversation_id, organizationId: ORG })

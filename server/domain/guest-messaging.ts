@@ -1,4 +1,4 @@
-import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVariables, type GuestMessageBooking, readGuestMessageBooking, renderGuestMessage } from './guest-message-variables'
+import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVariables, messageHomesQuery, requireHomeVariables, type GuestMessageBooking, type MessageHomeRow } from './guest-message-variables'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
@@ -42,7 +42,7 @@ export interface MessageTemplate {
 }
 
 function manager(access: StayAccess): void {
-  if (!access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
+  if (!access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change quick replies', 'permissions.operations.update')
 }
 
 function messageTemplateNotFound(): never {
@@ -138,6 +138,9 @@ export function messageOfferingsQuery(organization: string | { sql: string }) {
     ORDER BY name, p.id`, params: typeof organization === 'string' ? [organization] : [] }
 }
 
+/** How many homes, experiences or tables a message can be for. */
+export const messageOfferingCountQuery = (organization: string): BatchQuery => ({ query: `SELECT count(*) AS count FROM product_booking_configs WHERE organization_id = ${organization}`, params: [] })
+
 export function readMessageOfferings(offerings: MessageOfferingRow[]) {
   for (const offering of offerings) {
     if (!offering.name?.trim()) messagingError(500, 'INVALID_MESSAGE_OFFERING', `Offering ${offering.id} has no name`, 'offerings')
@@ -150,21 +153,8 @@ export function readMessageOfferings(offerings: MessageOfferingRow[]) {
 export const storedMessageDaysQuery = (organization: string): BatchQuery => ({ query: `SELECT DISTINCT json_extract(schedule_json, '$.offset_days') AS days FROM message_templates
     WHERE organization_id = ${organization} AND json_extract(schedule_json, '$.local_time') IS NULL AND abs(json_extract(schedule_json, '$.offset_days')) * 24 > ?`, params: [SCHEDULE_LIMITS.hours] })
 
-/** Preview a draft against the next confirmed reservation of the selected home. */
-export async function previewMessageTemplate(db: DbClient, access: StayAccess, product_id: unknown, value: unknown, now = new Date().toISOString()): Promise<string | null> {
-  manager(access)
-  const product = messageText(product_id, 'product_id', 200)
-  const body = messageText(value, 'body', 5000)
-  guestMessageVariables(body)
-  const context = await readGuestMessageBooking(db, access.organizationId, {
-    query: "br.product_id = ? AND br.product_session_id IS NULL AND br.status = 'confirmed' AND br.starts_at > ? ORDER BY br.starts_at, br.id LIMIT 1",
-    params: [product, now],
-  })
-  return context ? renderGuestMessage(body, context.booking, context.locale) : null
-}
-
 /** A full write names the message's text and its schedule; every automatic message has one. */
-export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString()): Promise<MessageTemplate> {
+export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), locale = 'en'): Promise<MessageTemplate> {
   manager(access)
   const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['title', 'body', 'schedule', 'version'].includes(key))) {
@@ -172,7 +162,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   }
   const input = value as Record<string, unknown>
   const title = messageText(input.title, 'title', 100), body = messageText(input.body, 'body', 5000)
-  guestMessageVariables(body)
+  const variables = guestMessageVariables(body)
   const held = current ? templateSchedule(current) : null
   const supplied = input.schedule
   const scheduleInput = supplied && typeof supplied === 'object' && !Array.isArray(supplied)
@@ -189,11 +179,13 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   const stayScope = schedule?.send_if_booked_late ? " AND c.unit = 'nights'" : ''
   const offerings = schedule ? `? = (SELECT count(*) FROM json_each(?) named WHERE EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = named.value${stayScope}))` : '1'
   const offeringGuard = schedule ? [schedule.product_ids.length, JSON.stringify(schedule.product_ids), access.organizationId] : []
-  if (schedule && !await queryFirst(db, `SELECT 1 WHERE ${offerings}`, offeringGuard)) {
+  const [bookable, homes] = schedule ? await executeBatch(db, [{ query: `SELECT 1 WHERE ${offerings}`, params: offeringGuard }, messageHomesQuery(access.organizationId, schedule.product_ids)], { operation: 'Read message offerings' }) : []
+  if (schedule && !bookable!.results.length) {
     messagingError(404, 'MESSAGE_OFFERING_NOT_FOUND', schedule.send_if_booked_late
       ? 'Late-booking delivery requires homes that can be booked in this workspace'
       : 'Every scheduled home, experience, consultation or table must be bookable in this workspace', 'schedule.product_ids')
   }
+  if (homes) requireHomeVariables(variables, homes.results as MessageHomeRow[], locale)
   const previous = current === null ? null : messageTemplate(current).schedule
   const sameReceivedScope = schedule?.trigger === 'booking_received' && previous?.trigger === 'booking_received'
     && [...schedule.product_ids].sort().join('\n') === [...previous.product_ids].sort().join('\n')

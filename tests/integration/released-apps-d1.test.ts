@@ -6,7 +6,12 @@ import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { createTenantPage } from '../../server/utils/content/pages.ts'
 import { createStay, setStayNights } from '../../server/domain/stays.ts'
+import { readGuestMessageBooking, renderGuestMessage } from '../../server/domain/guest-message-variables.ts'
+import { readWorkspaceInbox } from '../../server/domain/guest-threads/repository.ts'
+import { inboxFilterKind } from '../../server/utils/dashboard-guest-threads.ts'
+import { PLATFORM_LOCALES } from '../../shared/platform-locales.ts'
 import { addLocalDays } from '../../shared/calendar-date.ts'
+import { formatCalendarDate, formatCalendarRange } from '../../utils/timezone.ts'
 import { checkoutPaid } from '../../shared/stripe-ga4.ts'
 import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
@@ -23,6 +28,11 @@ import templateSaveRoute from '../../server/api/dashboard/message-templates/[tem
 import templatesRoute from '../../server/api/dashboard/message-templates/index.get.ts'
 import templateCreateRoute from '../../server/api/dashboard/message-templates/index.post.ts'
 import templateOfferingsRoute from '../../server/api/dashboard/message-templates/offerings.get.ts'
+import messagesRoute from '../../server/api/messages/index.get.ts'
+import conversationRoute from '../../server/api/messages/[conversation_id].get.ts'
+import archiveRoute from '../../server/api/messages/[conversation_id]/archive.post.ts'
+import conversationScreenRoute from '../../server/api/messages/[conversation_id]/screen.get.ts'
+import helpContactRoute from '../../server/api/public/help/contact.post.ts'
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
 import saveDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.post.ts'
 import onboardingAddressRoute from '../../server/api/dashboard/onboarding/address.get.ts'
@@ -49,7 +59,8 @@ import sitesRoute from '../../server/api/organizations/[organization_id]/integra
 import youtubeRoute from '../../server/api/organizations/[organization_id]/integrations/youtube/channels.get.ts'
 import appVersion from '../../server/middleware/00.app-version.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
-import { createProduct } from '../../server/utils/product-management.ts'
+import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { createProduct, updateProduct } from '../../server/utils/product-management.ts'
 import { INTEGRATION_SCOPES } from '../../shared/organization-settings.ts'
 import { captureEvents } from './support/events.ts'
 import { loadOrganizationSocialCardRefresh } from '../../server/utils/social-card.ts'
@@ -93,7 +104,7 @@ async function boot(t: TestContext) {
   const queue = captureEvents()
   const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: queue.binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_released_apps', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help',
-    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', GOOGLE_PLACES_API_KEY: 'places-proof-key', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
+    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', GOOGLE_PLACES_API_KEY: 'places-proof-key', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'released-apps-proof-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
   await applySchema(db)
   const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
   await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)", OWNER)
@@ -153,6 +164,11 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/dashboard/web-authorization', webAuthorizationRoute)
   app.get('/api/editor/organizations/:organization_id/products/:product_id', productRoute)
+  app.get('/api/messages', messagesRoute)
+  app.get('/api/messages/:conversation_id', conversationRoute)
+  app.get('/api/messages/:conversation_id/screen', conversationScreenRoute)
+  app.post('/api/messages/:conversation_id/archive', archiveRoute)
+  app.post('/api/public/help/contact', helpContactRoute)
   app.get('/api/organizations/:organization_id/integrations/discord/channels', discordRoute)
   app.get('/api/organizations/:organization_id/integrations/facebook/pages', facebookRoute)
   app.get('/api/organizations/:organization_id/integrations/google-ads/accounts', googleAdsRoute)
@@ -164,14 +180,14 @@ async function boot(t: TestContext) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } }, waitUntil: () => {} }))
   /** A request as the released app sends it, a bearer token and its version, which names no platform; the dashboard names no version. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each response is asserted field by field
-  const call = async (method: string, path: string, body?: unknown, status = 200, from: 'app' | 'dashboard' = 'app'): Promise<any> => {
-    const response = await send(method, path, { authorization: `Bearer ${token}`, ...(from === 'app' ? { 'x-blawby-app-version': '1.9.6 (74)' } : {}) }, body)
+  const call = async (method: string, path: string, body?: unknown, status = 200, from: 'app' | 'dashboard' = 'app', language = 'en'): Promise<any> => {
+    const response = await send(method, path, { authorization: `Bearer ${token}`, 'accept-language': language, ...(from === 'app' ? { 'x-blawby-app-version': '1.9.6 (74)' } : {}) }, body)
     assert.equal(response.status, status, `${method} ${path}: ${await response.clone().text()}`)
     return await response.json()
   }
   const home = (name: string) => createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: { kind: 'stay', name, variants: [{ name, prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
     stay: { location_id: 'cabin', check_in_time: '16:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-owner' } } })
-  return { db, env, run, call, send, home, queue }
+  return { db, env, queue, run, call, send, home }
 }
 
 test('Swift ChoicesRead: a linked Google account’s properties, sites and channels', { timeout: 120_000 }, async (t) => {
@@ -526,7 +542,7 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
 
 test('Swift Payouts: an owner whose plan has no payments upgrades on the way, and Stripe hands them back to the app', { timeout: 120_000 }, async (t) => {
   const { call, send, run, db, env } = await boot(t)
-  await run("INSERT INTO organization (id, name, slug, theme_id, status, onboarding_status, vertical, default_currency, timezone) VALUES ('platform', 'Blawby', 'platform', 'blawby-theme-v1', 'active', 'active', 'service', 'USD', 'UTC')")
+  await run("INSERT INTO organization (id, name, slug, theme_id, status, onboarding_status, vertical, default_currency, timezone) VALUES ('platform', 'Blawby', 'platform', 'blawby-theme-v1', 'active', 'active', 'agency', 'USD', 'UTC')")
   await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('platform-en', 'platform', 'en', 1, 'published')")
   await createTenantPage(db, { organizationId: 'platform', userId: null, env, data: { path: '/policies/terms', title: 'Terms of Service', page_type: 'legal', locale: 'en',
     blocks: [{ type: 'markdown', data: { markdown: readFileSync(new URL('../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' } }] } })
@@ -638,4 +654,144 @@ test('Swift AccountLogin: this device’s row says it is the current session', {
   assert.equal(login.devices.rows[0].summary, 'Current session')
   assert.equal(login.devices.rows[0].query, undefined)
   assert.ok(login.linked_accounts.length)
+})
+
+test('Swift InboxRowView: a clean’s row, drawn from its dates, home and preview and never its title, still names the job', { timeout: 120_000 }, async (t) => {
+  const { db, env, queue, call, home } = await boot(t)
+  bindDatabaseEvents(db, env)
+  const cabin = await home('Cabin 7')
+  const today = new Date().toISOString().slice(0, 10)
+  const checkout = (options: Intl.DateTimeFormatOptions) => formatCalendarDate(addLocalDays(today, 23), 'en', { month: 'short', day: 'numeric', ...options })
+  await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'omar', guest_name: 'Omar Reyes', guest_email: 'omar@proof.example', check_in_date: addLocalDays(today, 20), check_out_date: addLocalDays(today, 23), adults: 3, total_minor: 45_000 })
+  // A message about the stay is filled from its reservation and home in the one read a send makes.
+  await db.batch([
+    db.prepare("UPDATE product_stay_configs SET wifi_network = 'Cabin Guest', bedrooms = 2, check_in_method = 'keypad' WHERE product_id = ?").bind(cabin.id),
+    db.prepare("UPDATE products SET details_json = json_object('house_rules', 'Shoes off inside') WHERE id = ?").bind(cabin.id),
+  ])
+  const stay = await db.prepare('SELECT id, upper(substr(id, 1, 8)) AS code FROM bookings WHERE product_id = ?').bind(cabin.id).first<{ id: string; code: string }>()
+  const filled = await readGuestMessageBooking(db, ORG, { query: 'br.id = ?', params: [stay!.id] })
+  assert.equal(renderGuestMessage('{{guest_last_name}} {{party_size}} {{nights}} {{confirmation_code}} {{product_name}} {{bedrooms}} {{wifi_network}} {{check_in_method}} {{house_rules}} {{host_first_name}}', filled!.booking, 'en'),
+    `Reyes 3 3 ${stay!.code} Cabin 7 2 Cabin Guest Keypad Shoes off inside Owner`)
+  // A scheduled message is refused for a home with nothing to fill it, naming both; a home field a message sends is not emptied under it.
+  const templates = `/api/dashboard/message-templates?org=${ORG}`
+  const schedule = { trigger: 'check_in', offset_days: 0, local_time: '12:00', product_ids: [cabin.id] }
+  const unset = await call('POST', templates, { title: 'Manual', body: 'Read this: {{house_manual}}', schedule }, 422)
+  assert.equal(unset.message, 'Add “House manual” for Cabin 7, or take it out of the message.')
+  assert.deepEqual(unset.data, { code: 'MESSAGE_DETAILS_UNSET', field: 'body', links: [{ label: 'House manual · Cabin 7', to: `/dashboard/${ORG}/products/${cabin.id}/house-manual` }] })
+  const wifi = await call('POST', templates, { title: 'Wifi', body: 'Join {{wifi_network}}', schedule }, 201)
+  const homePath = `/api/dashboard/stay-homes/${cabin.id}?org=${ORG}`
+  const cleared = await call('PATCH', homePath, { wifi_network: null }, 422)
+  assert.equal(cleared.message, '“Wifi” sends “Wifi network”. Take it out of that message before you clear it.')
+  assert.deepEqual(cleared.data, { code: 'MESSAGE_DETAIL_IN_USE', field: 'wifi_network', links: [{ label: 'Wifi', to: `/dashboard/${ORG}/messages/settings/quick-replies/${wifi.template.id}` }] })
+  assert.equal((await db.prepare('SELECT wifi_network FROM product_stay_configs WHERE product_id = ?').bind(cabin.id).first<{ wifi_network: string }>())!.wifi_network, 'Cabin Guest')
+  await call('PATCH', homePath, { wifi_network: 'Cabin Guest 2' })
+  const held = () => db.prepare("SELECT c.wifi_network, p.details_json ->> '$.house_rules' AS house_rules FROM product_stay_configs c JOIN products p ON p.id = c.product_id WHERE c.product_id = ?").bind(cabin.id).first()
+  assert.deepEqual(await held(), { wifi_network: 'Cabin Guest 2', house_rules: 'Shoes off inside' })
+  // The product's own fields are held the same way.
+  await call('POST', templates, { title: 'Rooms', body: 'It has {{bedrooms}} bedrooms. {{house_rules}}', schedule }, 201)
+  await assert.rejects(updateProduct(db, { env, organizationId: ORG, productId: cabin.id, patch: { details_mode: 'merge', details: { house_rules: null } }, actor: { actorId: OWNER } }), { statusCode: 422, message: '“Rooms” sends “House rules”. Take it out of that message before you clear it.' })
+  assert.deepEqual(await held(), { wifi_network: 'Cabin Guest 2', house_rules: 'Shoes off inside' })
+  const form = await call('GET', `/api/dashboard/message-templates/new?org=${ORG}&view=form`, undefined, 200, 'dashboard')
+  const details = form.fields.find((field: { key: string }) => field.key === 'body').insertions.groups.flatMap((group: { choices: { value: string; note?: string }[] }) => group.choices)
+  assert.deepEqual(['wifi_network', 'house_manual'].map(key => details.find((choice: { value: string }) => choice.value === `{{${key}}}`).note), [undefined, 'Not set for 1 home'])
+  // Its editor reads back the schedule it was saved with, and what taking the schedule away cancels.
+  const editor = async () => {
+    const { fields } = await call('GET', `/api/dashboard/message-templates/${wifi.template.id}?org=${ORG}&view=form`, undefined, 200, 'dashboard')
+    const named = (key: string) => fields.find((field: { key: string }) => field.key === key)
+    return [named('quick_schedule').value, named('trigger').value, named('timing').value, named('schedule.local_time').value, named('schedule.product_ids').values, named('quick_schedule').per_choice.values.none.note]
+  }
+  assert.deepEqual(await editor(), ['custom', 'check_in', 'd:0', '12:00', [cabin.id], '1 scheduled send will be cancelled'])
+  await call('PUT', `/api/dashboard/message-templates/${wifi.template.id}?org=${ORG}`, { title: 'Wifi', body: 'Join {{wifi_network}}', version: 1, schedule: null }, 200, 'dashboard')
+  assert.deepEqual([(await editor())[0], (await editor()).at(-1)], ['none', '0 scheduled sends will be cancelled'])
+  await queue.drain(env, 'stay.changed')
+  await queue.drain(env, 'jobs.changed')
+  const row = async (from: 'app' | 'dashboard') => {
+    const { threads } = await call('GET', `/api/messages?organization_id=${ORG}&kind=jobs`, undefined, 200, from)
+    assert.equal(threads.length, 1)
+    assert.equal(threads[0].when, formatCalendarRange(addLocalDays(today, 20), addLocalDays(today, 23), 'en'))
+    return [threads[0].title, threads[0].home, threads[0].preview, threads[0].preview_from]
+  }
+  assert.deepEqual(await row('app'), ['Clean up after Omar’s group of 3', 'Cabin 7', `Clean Cabin 7 after Omar checks out, ${checkout({ weekday: 'short' })}, 11:00 AM.`, 'Blawby'])
+  // The installed iPhone and Android apps have All, Guests, Airbnb Support and Team: the clean is under Team there. Android sends no version.
+  for (const from of ['app', 'dashboard'] as const) assert.deepEqual((await call('GET', `/api/messages?organization_id=${ORG}&kind=team`, undefined, 200, from)).threads.map((thread: { kind: string; title: string }) => [thread.kind, thread.title]), [['team', 'Clean up after Omar’s group of 3']])
+  const web = (kind: string) => readWorkspaceInbox(db, ORG, { locale: 'en', userId: OWNER, kind: inboxFilterKind(kind as 'team' | 'jobs'), limit: 10, offset: 0 })
+  assert.deepEqual([(await web('team')).threads.length, (await web('jobs')).threads.length], [0, 1])
+  assert.deepEqual(await row('dashboard'), ['Clean up after Omar’s group of 3', 'Cabin 7', `Checkout: ${checkout({})}, 11:00 AM`, 'Blawby'])
+  // Search finds it by its post's words, by its title in every language, and by the name inside "omar’s"; not by a home or a party its title does not name.
+  const found = async (q: string, locale = 'en') => (await call('GET', `/api/messages?${new URLSearchParams({ organization_id: ORG, q })}`, undefined, 200, 'dashboard', locale)).threads.filter((thread: { kind: string }) => thread.kind === 'team').map((thread: { title: string }) => thread.title)
+  for (const { locale } of PLATFORM_LOCALES) {
+    const { threads: [{ title }] } = await call('GET', `/api/messages?organization_id=${ORG}&kind=jobs`, undefined, 200, 'dashboard', locale)
+    assert.deepEqual(await found(title, locale), [title], locale)
+  }
+  const title = 'Clean up after Omar’s group of 3'
+  assert.deepEqual([await found('clean cabin 7 after omar checks out'), await found('omar’s'), await found('mar’s group'), await found('clean up'), await found('7’s group'), await found('omar’s group of 2')], [[title], [title], [title], [title], [], []])
+  // A keyboard's straight apostrophe is the title's. A title's word counts in full, or from three letters while it is the one being typed.
+  assert.deepEqual([await found("omar's group"), await found('up group'), await found('up gro'), await found('gr'), await found('roup'), await found('gro up')], [[title], [title], [title], [], [], []])
+  // The dashboard's list opens an owner's on Guests and everyone else's on All, beside a conversation on that conversation's own kind; a search looks past the chosen filter.
+  const inbox = async (query: Record<string, string> = {}) => {
+    const { screen } = await call('GET', `/api/messages?${new URLSearchParams({ view: 'screen', org: ORG, ...query })}`, undefined, 200, 'dashboard')
+    const rows = screen.layout.body.children.find((node: { id: string }) => node.id === 'inbox-list').children
+    return [[...screen.layout.header.children, ...screen.layout.body.children].find((node: { id: string }) => node.id === 'inbox-filters').children.filter((node: { selected: boolean }) => node.selected).map((node: { text: string }) => node.text),
+      rows.map((node: { children: { accessibility_label: string }[] }) => node.children[0]!.accessibility_label.replace(': unread', '')).sort()]
+  }
+  const clean = (await call('GET', `/api/messages?organization_id=${ORG}&kind=jobs`, undefined, 200, 'dashboard')).threads[0].id
+  const guest = (await call('GET', `/api/messages?organization_id=${ORG}&kind=guests`, undefined, 200, 'dashboard')).threads.map((thread: { title: string }) => thread.title)
+  assert.equal(guest.length, 1)
+  const both = [title, ...guest].sort()
+  assert.deepEqual(await inbox(), [['Guests'], guest])
+  assert.deepEqual(await inbox({ kind: 'all' }), [['All'], both])
+  assert.deepEqual(await inbox({ conversation_id: clean }), [['Jobs'], [title]])
+  assert.deepEqual(await inbox({ q: 'omar' }), [['Guests'], both])
+  // Beside the open conversation, a list whose first page ends before it holds its row too, after the newer one; the page that reaches it puts it in its place.
+  const page = async (path: string) => {
+    const { layout } = (await call('GET', path, undefined, 200, 'dashboard')).screen
+    const find = (id: string) => layout.body.children.find((node: { id: string }) => node.id === id)
+    return { ids: find('inbox-list').children.map((node: { id: string }) => node.id.split(':')[1]), more: find('inbox-more')?.action.document.endpoint as string | undefined }
+  }
+  const [newer, older] = (await call('GET', `/api/messages?organization_id=${ORG}`, undefined, 200, 'dashboard')).threads.map((thread: { id: string }) => thread.id)
+  const listPath = `/api/messages?${new URLSearchParams({ view: 'screen', org: ORG, kind: 'all', limit: '1' })}`
+  assert.deepEqual((await page(listPath)).ids, [newer])
+  const beside = await page(`${listPath}&conversation_id=${older}`)
+  assert.deepEqual(beside.ids, [newer, older])
+  assert.deepEqual(await page(beside.more!), { ids: [older], more: undefined })
+  assert.deepEqual((await page(`${listPath}&offset=1&conversation_id=${newer}`)).ids, [older])
+  // So does the list of a conversation the reader has archived, whose row takes it back to Messages.
+  await call('POST', `/api/messages/${clean}/archive`, { archived: true }, 200, 'dashboard')
+  assert.deepEqual(await inbox({ kind: 'jobs' }), [['Jobs'], []])
+  const { layout } = (await call('GET', `/api/messages?${new URLSearchParams({ view: 'screen', org: ORG, conversation_id: clean })}`, undefined, 200, 'dashboard')).screen
+  const [archivedRow] = layout.body.children.find((node: { id: string }) => node.id === 'inbox-list').children
+  assert.deepEqual(archivedRow.children[1].options.map((option: { action: { body: unknown } }) => option.action.body).at(-1), { archived: false })
+  assert.deepEqual(await inbox({ conversation_id: clean }), [['Jobs'], [title]])
+  await call('POST', `/api/messages/${clean}/archive`, { archived: false }, 200, 'dashboard')
+  assert.deepEqual(await inbox({ q: 'omar', kind: 'support', unread: '1' }), [['Unread', 'Support'], both])
+  assert.deepEqual(await inbox({ mailbox: 'past' }), [['Guests'], []])
+  await db.prepare("UPDATE member SET role = 'member' WHERE organizationId = ? AND userId = ?").bind(ORG, OWNER).run()
+  assert.deepEqual(await inbox(), [['All'], both])
+  assert.deepEqual(await inbox({ mailbox: 'past' }), [['All'], []])
+  assert.deepEqual(await inbox({ conversation_id: clean }), [['Jobs'], [title]])
+})
+
+test('Swift InboxRowView and ConversationHeader: a help-page case is its sender’s, in the words of Blawby’s own workspace', { timeout: 120_000 }, async (t) => {
+  const { db, env, run, call, send } = await boot(t)
+  bindDatabaseEvents(db, env)
+  // Blawby's own workspace as production stored it, then as the migration leaves it.
+  await run(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
+    VALUES ('blawby', 'Blawby', 'platform', 'blawby', '{}', 'blawby-theme-v1', 'USD', 'active', 'active', 'flat', 'service', ?, 'America/Los_Angeles')`, NOW)
+  await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('blawby-en', 'blawby', 'en', 1, 'published')")
+  await run("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-blawby', 'blawby', ?, 'owner', 0)", OWNER)
+  await run(readFileSync(new URL('../../migrations/0029_platform_workspace_vertical.sql', import.meta.url), 'utf8'))
+  const sent = await send('POST', '/api/public/help/contact', {}, { name: 'Hana Host', email: 'hana@proof.example', topic: 'Calendar', message: 'My calendar is not connecting.' })
+  assert.equal(sent.status, 201, await sent.clone().text())
+  const { conversation_id: id } = await sent.json() as { conversation_id: string }
+  const heading = ({ conversation }: { conversation: { kind: string; title: string; participants: { role: string; name: string; title: string }[] } }) =>
+    [conversation.kind, conversation.title, conversation.participants.filter(person => person.role === 'guest').map(person => [person.name, person.title])]
+  const listed = async (from: 'app' | 'dashboard') => (await call('GET', '/api/messages?organization_id=blawby&kind=support', undefined, 200, from)).threads.map((thread: { id: string; kind: string; title: string }) => [thread.id, thread.kind, thread.title])
+  for (const from of ['app', 'dashboard'] as const) assert.deepEqual(await listed(from), [[id, 'guest', 'Hana Host']])
+  assert.deepEqual(heading(await call('GET', `/api/messages/${id}`)), ['guest', 'Hana Host', [['Hana Host', 'Person']]])
+  assert.deepEqual(heading(await call('GET', `/api/messages/${id}?view=thread`, undefined, 200, 'dashboard')), ['support', 'Hana Host', [['Hana Host', 'Support']]])
+  const { title, thread } = await call('GET', `/api/messages/${id}/screen`, undefined, 200, 'dashboard')
+  assert.deepEqual([title, heading(thread.page), thread.party, thread.party_label, thread.labels['cms.block_this_guest']], ['Hana Host', ['support', 'Hana Host', [['Hana Host', 'Support']]], 'guests', 'people', 'Block person'])
+  const { screen } = await call('GET', '/api/messages?view=screen&org=platform', undefined, 200, 'dashboard')
+  assert.deepEqual(screen.layout.header.children.find((node: { id: string }) => node.id === 'inbox-filters').children.map((node: { text: string }) => node.text), ['All', 'Unread', 'People', 'Support', 'Team', 'Jobs'])
+  assert.deepEqual((await readWorkspaceInbox(db, 'blawby', { locale: 'en', userId: OWNER, kind: 'support', limit: 10, offset: 0 })).threads.map(row => [row.id, row.kind, row.title]), [[id, 'support', 'Hana Host']])
 })

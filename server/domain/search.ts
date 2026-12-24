@@ -8,12 +8,14 @@ type Source = typeof SEARCH_SOURCES[number]['table']
 /** FTS runs once per query word; canonical row lookups start from those hits. */
 export function searchMatchSql(query: string, matchingRows: (hits: string) => string, scope: {
   sources: readonly Source[]; organization: string | { sql: string } | null
+  /** More terms to look up, keyed after the query's own words, and the `(id, word)` rows made from everything `matched`. */
+  derived?: { terms: string[]; sql: string; params: string[] }
 }): { sql: string; params: Array<string | number> } | null {
   if (query.length > 200 || query.includes('\0')) throw new HTTPError({ statusCode: 422, message: 'Search for up to 200 characters without null characters', data: { code: 'INVALID_SEARCH', field: 'q' } })
   const words = searchWords(query)
   if (!words.length) return null
   const kinds = scope.sources.map(table => `kind : "t${String(SEARCH_SOURCES.findIndex(source => source.table === table)).padStart(2, '0')};"`).join(' OR ')
-  const terms = words.map(word => {
+  const terms = [...words, ...scope.derived?.terms ?? []].map(word => {
     const points = Array.from(word)
     const term = points.length < 3
       ? `short_grams : "${points.length === 1 ? 'u' : 'b'}${points.map(point => point.codePointAt(0)!.toString(16).padStart(6, '0')).join('')};"`
@@ -28,9 +30,9 @@ export function searchMatchSql(query: string, matchingRows: (hits: string) => st
     sql: `WITH search_hits AS MATERIALIZED (
       SELECT search_index.rowid, search_word.key AS word FROM json_each(?) search_word
       CROSS JOIN search_index WHERE search_index MATCH (${expression})
-    ), matched AS (${matchingRows('search_hits')})
-    SELECT id FROM matched GROUP BY id HAVING count(DISTINCT word) = ?`,
-    params: [d1JsonStringSet(terms), words.length],
+    ), matched AS MATERIALIZED (${matchingRows('search_hits')})
+    SELECT id FROM ${scope.derived ? `(SELECT id, word FROM matched WHERE word < ${words.length} UNION ALL ${scope.derived.sql})` : 'matched'} GROUP BY id HAVING count(DISTINCT word) = ?`,
+    params: [d1JsonStringSet(terms), ...scope.derived?.params ?? [], words.length],
   }
 }
 
@@ -39,13 +41,8 @@ export function searchIndexMatch(table: Source, alias: string, hit: string): str
   return `${alias}.rowid = ${hit}.rowid / ${SEARCH_ROW_STRIDE} AND ${hit}.rowid % ${SEARCH_ROW_STRIDE} = ${lane}`
 }
 
-/** Match a small scoped projection, including fields without an FTS index (such as a home address). */
-export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {
-  const words = searchWords(query)
-  if (!words.length) return null
-  const text = fields.map(field => `COALESCE(${field}, '')`).join(' || char(10) || ')
-  return {
-    sql: `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
+/** The rows of `characters`: a text's characters as the index folds them. */
+const foldedCharactersSql = (text: string) => `input(text) AS MATERIALIZED (SELECT ${text}),
       characters(position, folded) AS (
         SELECT 0, ''
         UNION ALL
@@ -53,7 +50,17 @@ export function searchFieldsMatchSql(query: string, fields: string[]): { sql: st
           json_extract((SELECT characters FROM search_character_folds), '$."' || unicode(substr(input.text, position + 1, 1)) || '"'),
           substr(input.text, position + 1, 1))
         FROM characters CROSS JOIN input WHERE position < length(input.text)
-      )
+      )`
+/** A text without an FTS index, folded as the index folds one. */
+export const foldedTextSql = (text: string) => `(WITH RECURSIVE ${foldedCharactersSql(text)} SELECT group_concat(folded, '' ORDER BY position) FROM characters)`
+
+/** Match a small scoped projection, including fields without an FTS index (such as a home address). */
+export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {
+  const words = searchWords(query)
+  if (!words.length) return null
+  const text = fields.map(field => `COALESCE(${field}, '')`).join(' || char(10) || ')
+  return {
+    sql: `(WITH RECURSIVE ${foldedCharactersSql(text)}
       SELECT NOT EXISTS (
         SELECT 1 FROM json_each(?) word WHERE instr((SELECT group_concat(folded, '' ORDER BY position) FROM characters), word.value) = 0
       ))`,

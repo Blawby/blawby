@@ -3,11 +3,12 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
-import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
+import { isAirbnbSupport, type ConversationDetails, type ConversationPage, type ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { Avatar as SupportAvatar, type ThreadWords } from './Thread'
 import { Avatar } from './Rows'
+import { ChoicePicker } from './CatalogForm'
 import { newRequestId } from '../requestId'
 import { DocumentSheet } from '../DocumentSheet'
 import { Picture } from '../Picture'
@@ -36,7 +37,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
   const [manage, setManage] = useState(manageFirst)
   const [removing, setRemoving] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)
-  const [picking, setPicking] = useState<Array<{ id: string; name: string; email: string }> | null>(null)
+  const [picking, setPicking] = useState<Array<{ id: string; name: string; email: string; image: string | null }> | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [inviting, setInviting] = useState(false)
   const [email, setEmail] = useState('')
@@ -114,10 +115,10 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
     close()
     await changed()
   })
-  // Mute and Star are the reader's own: the request answers with the state it saved, and the sheet reads its details again.
-  const flag = (name: 'muted_at' | 'starred_at', on: boolean) => run(async () => {
-    const result = await host.request(`${data.api_path}/seat`, 'POST', { [name]: on })
-    if (!isRecord(result) || (typeof result[name] === 'string') !== on) throw new Said(L('cms.the_conversation_could_not_be_updated'))
+  // Mute is the reader's own: the request answers with the state it saved, and the sheet reads its details again.
+  const mute = (on: boolean) => run(async () => {
+    const result = await host.request(`${data.api_path}/seat`, 'POST', { muted_at: on })
+    if (!isRecord(result) || (typeof result.muted_at === 'string') !== on) throw new Said(L('cms.the_conversation_could_not_be_updated'))
     setAttempt(count => count + 1)
     await changed()
   })
@@ -132,7 +133,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
     try {
       const result = await host.request('/api/dashboard/team/members?org=' + encodeURIComponent(conversation.organization_slug))
       if (!isRecord(result) || !Array.isArray(result.members)) throw new Error('Invalid workspace members response')
-      setPicking((result.members as Array<{ id: string; name: string; email: string }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
+      setPicking((result.members as Array<{ id: string; name: string; email: string; image: string | null }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
     } catch (cause) { setMemberFailure(say(cause, 'read', L('cms.workspace_members_could_not_be_loaded'))) }
     finally { setBusy(false) }
   }
@@ -190,14 +191,13 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
           <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.remove'), () => void removeParticipant(), true)}{button(L('cms.cancel'), () => setRemoving(null))}</View>
         </View> : null}
       </View>)}
-      {conversation.kind === 'support' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><SupportAvatar name={L('cms.airbnb_support')} image={null} ink={ink} size={48} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
+      {isAirbnbSupport(conversation) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><SupportAvatar name={L('cms.airbnb_support')} image={null} ink={ink} size={48} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
       {reservationTo ? row(L('cms.show_reservation'), 'i-lucide-calendar-days', () => { close(); void host.openRoute({ to: reservationTo, presentation: 'page' }) }, { opens: true }) : null}
       {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), 'i-lucide-users', () => { setManage(!manage); setRemoving(null) }) : null}
       {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>
         {memberFailure ? <ReadFailure message={memberFailure} retry={() => void loadMembers()} color={ink.accent} label={L('cms.retry')} /> : picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
-          {picking.map(person => <Pressable key={person.id} accessibilityRole="checkbox" accessibilityState={{ checked: selected.includes(person.id) }} disabled={busy}
-            onPress={() => setSelected(selected.includes(person.id) ? selected.filter(id => id !== person.id) : [...selected, person.id])} style={{ paddingVertical: 8 }}>
-            <Text style={text}>{`${selected.includes(person.id) ? '☑' : '☐'} ${person.name}`}</Text><Text style={{ color: ink.secondary }}>{person.email}</Text></Pressable>)}
+          <ChoicePicker field={{ key: 'member_user_ids', label: L('cms.add_people'), kind: 'tags', choice_style: 'person', value: '', optional: false, placeholder: L('cms.search_teammates'),
+            choices: picking.map(person => ({ value: person.id, label: person.name, description: person.email, image: person.image })) }} values={selected} setValues={setSelected} disabled={busy} ink={ink} />
           {!picking.length ? <Text style={{ color: ink.secondary }}>{L('cms.everyone_in_this_workspace_is_already_in_the_conversation')}</Text> : null}
           {picking.length ? button(L('cms.add'), () => void operate({ action: 'add', member_user_ids: selected }), true, !selected.length || selected.length + conversation.participants.length > 50) : null}
         </>}
@@ -222,8 +222,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
         </View> : null}
         {heading(L('cms.conversation_actions'))}
         {can?.mark_unread ? row(L('cms.mark_as_unread'), 'i-lucide-mail-plus', () => void markUnread()) : null}
-        {can?.star ? row(details.starred_at ? L('cms.unstar') : L('cms.star'), 'i-lucide-star', () => void flag('starred_at', !details.starred_at)) : null}
-        {can?.mute ? row(details.muted_at ? L('cms.unmute_this_conversation') : L('cms.mute_this_conversation'), 'i-lucide-bell', () => void flag('muted_at', !details.muted_at)) : null}
+        {can?.mute ? row(details.muted_at ? L('cms.unmute_this_conversation') : L('cms.mute_this_conversation'), 'i-lucide-bell', () => void mute(!details.muted_at)) : null}
         {can?.archive ? row(L('cms.archive'), 'i-lucide-archive', () => void move('archive')) : null}
         {can?.unarchive ? row(L('cms.move_to_messages'), 'i-lucide-folder-input', () => void move('unarchive')) : null}
         {heading(L('cms.support'))}

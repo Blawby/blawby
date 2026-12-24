@@ -9,9 +9,8 @@ import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobal
 import { usePreventRemove } from 'expo-router/build/react-navigation/core/usePreventRemove'
 import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
-import { DashboardShell, inkOf, ModalScope, useScopeModalShown } from '@blawby/dashboard/native'
+import { DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
-import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost, createWriting, dashboardAddress, dismiss } from '../../src/host'
@@ -91,7 +90,7 @@ function DashboardRoute({ top }: { top: string }) {
   const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
   const scope = pathname.split('/')[2]
   const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, session.data?.session)
-  const levels = useMemo(() => resolveDashboardLevels(url), [url])
+  const levels = useMemo(() => shownDashboardLevels(url), [url])
   const user = session.data?.user
   const navigation = useNavigation()
   const stack = useRef(navigation)

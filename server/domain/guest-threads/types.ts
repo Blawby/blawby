@@ -1,9 +1,13 @@
 import type { GuestRequest } from '~/server/domain/requests'
+import type { BatchQuery } from '~/server/db'
+import type { TodayIcon } from '~/shared/dashboard-today'
 import type { GuestThreadMailbox } from './mailbox'
 import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind } from '../../../shared/messages-contract'
 
 export type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind }
 
+/** What the inbox filters by: a team conversation that carries a job is under Jobs, any other under Team. `staff` is both, for the installed apps, which have no Jobs filter. */
+export type InboxFilterKind = InboxThreadKind | 'job' | 'staff'
 export type GuestThreadSubmissionType = 'contact' | 'booking' | 'stay'
 export type GuestThreadDeliveryProvider = 'resend' | 'meta' | 'channex' | 'apns' | 'fcm' | 'web_push' | 'log_only'
 export type GuestThreadDeliveryPurpose = 'owner_alert' | 'guest_acknowledgement' | 'member_reply' | 'scheduled_message' | 'status_update'
@@ -57,6 +61,8 @@ export interface InboxRow {
   avatar_initial: string
   /** The listing's cover photo; null when the conversation is about no listing or it has none. */
   image_url: string | null
+  /** For a job's conversation: the picture Today's card draws for its kind of work when the home has none. */
+  job_icon?: TodayIcon
   channel: InboxChannel
   /** The home or location the conversation is about; null for one with the business itself. */
   home: string | null
@@ -70,10 +76,11 @@ export interface InboxRow {
   preview_notice: boolean
   /** The last message's time in the home's timezone: "2:33 PM", "Yesterday", "Mon", "Nov 2". */
   time: string
+  /** When that was, for the dashboard, which says it in the reader's own zone. */
+  sent_at?: string
   unread: boolean
-  /** When the viewer muted or starred it, for a member's own list; a guest's list has neither. */
+  /** When the viewer muted it, for a member's own list; a guest's list has none. */
   muted_at?: string | null
-  starred_at?: string | null
   can_restore?: true
 }
 
@@ -88,6 +95,7 @@ export interface ListGuestThreadsOptions {
   locale?: string
   conversationIds?: string[]
   includeSortKey?: boolean
+  includeSentAt?: boolean
   buyerAudience?: boolean
   organizationId?: string | null
   locationId?: string | null
@@ -95,14 +103,16 @@ export interface ListGuestThreadsOptions {
   userId: string
   type?: GuestThreadSubmissionType | null
   unreadOnly?: boolean
-  /** Only the conversations the viewer starred. */
-  starredOnly?: boolean
   /** Current or Past, as `resolveGuestThreadMailbox` defines them. Null lists both. */
   mailbox?: GuestThreadMailbox | null
-  /** The inbox's kind filter; null lists both. */
-  kind?: InboxThreadKind | null
+  /** The inbox's kind filter; null lists every kind. */
+  kind?: InboxFilterKind | null | { /** The filter the batch reads: a workspace's own, or that of the conversation the list is beside. */ filter: BatchQuery }
   /** Matches the guest's name, the home and the conversation's words. */
   q?: string | null
   limit?: number
   offset?: number
+  /** The list is read by a released iPhone app, which draws a dated row without its title. */
+  releasedApp?: boolean
+  /** The list the installed iPhone and Android apps read. They draw every `support` row as Airbnb's, so a help-page case is a guest's there. */
+  installedApp?: boolean
 }

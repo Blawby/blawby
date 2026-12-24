@@ -1,7 +1,7 @@
 import { resolveDashboardLevels } from '../../shared/dashboard-route.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDocuments } from '../../apps/dashboard/src/shell/documents.ts'
+import { createDocuments, openingFrom, shownDashboardLevels } from '../../apps/dashboard/src/shell/documents.ts'
 import { affectedDocument, writeDocuments } from '../../shared/dashboard-document-change.ts'
 import { businessCalendarLink } from '../../shared/business-calendar.ts'
 
@@ -282,7 +282,7 @@ test('workspace writers expire their dependent panes and preserve unrelated reco
   check('/bookings/booking/refund', ['/menu', '/payments/unpaid', '/earnings/booking-value', '/insights', '/insights/rates/nightly-rate?kind=stay'], ['/products/home'])
   check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/products/home', '/website'], ['/earnings', '/messages'])
   check('/website/preferences/status', ['/website', '/website/preferences'], ['/locations', '/messages'])
-  check('/messages/automatic/example', ['/messages/automatic?product_id=home', '/messages/scheduled?offset=20', '/messages/thread/scheduled'], ['/messages/thread', '/earnings'])
+  check('/messages/settings/quick-replies/example', ['/messages/settings/quick-replies?unread=1', '/messages/thread/quick-replies', '/messages/scheduled?offset=20', '/messages/thread/scheduled'], ['/messages/thread', '/earnings'])
   check('/website/reviews/review', ['/website', '/website/reviews?location_id=venue'], ['/website/reviews/other', '/earnings'])
   check('/earnings/refunds/approve?id=approval', ['', '/earnings/transactions?months=3', '/bookings/booking'],
     ['/bookings/other', '/website'], [doc(root + '/bookings/booking')])
@@ -296,4 +296,27 @@ test('the calendar Fees list is an index level that opens each fee as a leaf', (
     ['calendar-stay-fees', true, settings('/fees')],
     ['calendar-stay-fee', false, settings('/fees/pet')],
   ])
+})
+
+test('a conversation keeps the list it was opened from, and opened by its address reads the list that holds it', () => {
+  const list = (url: string) => shownDashboardLevels(url).find(level => level.id === 'organization-messages')!
+  const messages = '/dashboard/fixture/messages'
+  const read = '/api/messages?view=screen&mailbox=current&org=fixture'
+  assert.equal(list(messages).documentPath, read)
+  openingFrom(list(messages), messages + '/one')
+  assert.equal(list(messages + '/one').documentPath, read)
+  assert.equal(list(messages + '/one/reservation/stay').documentPath, read)
+  assert.equal(list(messages + '/two').documentPath, read + '&conversation_id=two')
+  // Messaging settings opened over that list stands over it too.
+  openingFrom(list(messages + '/two'), messages + '/settings')
+  assert.equal(list(messages + '/settings').documentPath, read + '&conversation_id=two')
+  const unread = list(messages + '?unread=1')
+  openingFrom(unread, messages + '/one?unread=1')
+  assert.equal(list(messages + '/one/reservation/stay').documentPath, unread.documentPath)
+  // Opened by an address that names a filter, the list keeps the filter and holds the conversation; a search lists what it finds.
+  assert.equal(list(messages + '/three?kind=all').documentPath, '/api/messages?kind=all&view=screen&mailbox=current&org=fixture&conversation_id=three')
+  assert.equal(list(messages + '/three?q=omar').documentPath, '/api/messages?q=omar&view=screen&mailbox=current&org=fixture')
+  // Leaving Messages forgets it: the conversation's next address reads the list that holds it.
+  shownDashboardLevels('/dashboard/fixture')
+  assert.equal(list(messages + '/one').documentPath, read + '&conversation_id=one')
 })

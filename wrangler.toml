@@ -21,8 +21,8 @@ fallthrough = false
 
 # Every D1 batch is a round trip to the database's primary, so the Worker runs beside it.
 # Cloudflare moves a primary, so read `served_by_colo` before changing this. Production's
-# is in SJC (2026-12-24); aws:us-west-1 is Northern California. From gcp:us-south1 (Dallas)
-# a round trip cost a median 41 ms beyond its SQL.
+# is in SJC (2026-12-24); aws:us-west-1 is Northern California. From aws:us-west-2 (served
+# from SEA) a round trip cost a median 41 ms beyond its SQL.
 [placement]
 mode = "targeted"
 region = "aws:us-west-1"

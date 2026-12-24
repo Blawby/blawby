@@ -175,6 +175,14 @@ production checks stay read-only unless a canary is explicitly authorized.
 Create every D1 database with `--location wnam` and confirm Cloudflare reports
 WNAM before binding or loading it.
 
+WNAM is a region, not a site, and the Worker answers fastest beside its
+database. Create four candidates with `--location wnam`, run `SELECT 1` against
+each from a Worker and read `served_by_colo` in the result's `meta`. Keep one,
+delete the others, and set the Worker's `[placement]` region to match. A
+database in SJC pairs with `aws:us-west-1` (measured on staging2 on
+2026-12-24). After the deploy, check that the `cf-placement` response header and
+`served_by_colo` name the same site.
+
 Change `server/db/schema.ts`, then run `yarn db:generate` for a forward
 migration. Never edit a migration that a live database has applied. Deployment
 runs `wrangler d1 migrations apply` before the Worker deploy. Run
@@ -191,11 +199,27 @@ A replacement database gets a new generated baseline and moves the previous
 migrations to `migrations-history/<version>/`. Prepare it while the old Worker
 stays live with `scripts/pull-production-snapshot.ts`: run the read-only
 preflight against the live source (`--source`, `--out`) and keep its report,
-bulk-load the unbound database, repoint the binding, wait for old HTTP and cron
-invocations to finish, then load the final delta with `--delta-from`. The delta
-only inserts rows the initial copy did not hold, so it never overwrites a write
-already made on the replacement; it names every row that changed or was deleted
-on the source since the initial copy, and those are carried over by hand.
+bulk-load the unbound database, wait for the `blawby-events` and
+`blawby-reservation-webhooks` queues to empty, repoint the binding, wait for old
+HTTP and cron invocations to finish, then load the final delta with
+`--delta-from`. The delta only inserts rows the initial copy did not hold, so it
+never overwrites a write already made on the replacement; it names every row
+that changed or was deleted on the source since the initial copy, and those are
+carried over by hand.
+
+After the repoint the new Worker consumes both queues, and an event whose row
+the delta has not carried yet fails. To hold events that arrive during the
+switch, run `npx wrangler queues pause-delivery <queue>` before the repoint and
+`npx wrangler queues resume-delivery <queue>` after the delta. A paused queue
+still receives and stores messages, and they still expire at its retention
+period ([Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)).
+
+A production load refuses to clear the database the production Worker is
+already serving. A bulk load is sent as several files in order; if one fails,
+the load stops and names it. Run it again with a new `--out` path, and a new
+`--export` path if you gave one: the new load starts by clearing the database.
+A `--staging` load leaves out every business's webhook endpoints and the events
+still to be sent to them.
 
 A transfer carries each member's chosen Google busy calendars without a watch
 channel; the transfer report lists any selection whose Google account is no

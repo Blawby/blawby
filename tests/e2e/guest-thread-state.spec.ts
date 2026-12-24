@@ -159,7 +159,7 @@ test('guest thread state stays source-owned, per-user, tenant-isolated, and idem
     // server's word for a message the reading member wrote, so it is the owner's.
     const afterReplies = await loadThreadDetail(owner, threadId)
     const replyEntries = streamMessages(afterReplies).filter(item => item.body === replyBody)
-    expect(replyEntries).toMatchObject([{ side: 'business', author: 'You', receipt: 'Recorded locally' }])
+    expect(replyEntries).toMatchObject([{ side: 'business', author: 'You', receipt: null }])
     const deliveryResponse = await owner.get('/api/dev/notifications', {
       headers: devLoginHeaders(),
       params: { organization_id: organizationId(), since: startedAt },

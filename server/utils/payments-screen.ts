@@ -118,7 +118,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
     if (paid) rows.push({ id: 'returned', status: 'success', label: t('cms.payment_is_processing_your_plan_will_activate_after_stripe_confirms_the_subscription') })
-    if (account?.requirements.length && !reviewing) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
+    if (state === 'action_required') rows.push({ id: 'requirements', label: status.label, summary: status.description, status: 'error' })
     else if (account) rows.push({ id: 'status', label: status.label, summary: status.description, ...(ready ? { status: 'success' as const } : {}) })
     if (canManage && ready) rows.push({ ...stripeDashboardRow(locale, slug), summary: t('cms.manage_your_stripe_account_and_payouts') })
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })

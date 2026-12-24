@@ -3369,6 +3369,8 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     const gridReads = requests.filter(url => url.pathname === '/api/dashboard/bookings/calendar')
     expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[window.from, window.to]])
     expect(requests.filter(url => url.pathname !== '/api/dashboard/bookings/calendar' && url.pathname !== '/api/dashboard/stay-homes/nights').map(url => url.pathname)).toEqual([])
+    await expect(summary.getByTestId('catalog-night-price')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-selected-nights-after-save-wide.png') })
     await summary.getByTestId('catalog-custom').click()
     await setting.getByTestId('catalog-minimum').click()
     await setting.getByRole('radio', { name: '3 nights', exact: true }).click()

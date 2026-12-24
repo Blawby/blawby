@@ -953,13 +953,24 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await wholePicture(page, info, 'refund-form')
     // One refund sent, one on its way and one Stripe refused: each is a line of its own. Somebody other than the guest paid, so the page names them too.
     const payer = findE2eAuthFixture('user-e2e-lodging-invitee')
-    sql(`UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}' WHERE id = '${fixture}-stay'`)
+    sql(`UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}', stripe_payment_intent_id = 'pi_menu_parity' WHERE id = '${fixture}-stay'`)
     sql(`INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES
       ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}'), ('${fixture}-refused', '${fixture}-stay', '${fixture}-refused', 20000, 'business', 'failed', '${paidAt}', '${paidAt}')`)
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
     for (const label of ['Refund sent', 'Refund on its way', 'Refund failed', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
     await expect(page.getByText('Details', { exact: true }).filter({ visible: true })).toHaveCount(1)
     await wholePicture(page, info, 'payment-refunded')
+    const [{ guest_name: guest }] = readSql(baseURL!, `SELECT json_extract(payload_json, '$.guest.name') AS guest_name FROM conversations
+      WHERE organization_id = '${tenant.organizationId}' AND booking_id = '${booking}' AND kind = 'booking'`) as [{ guest_name: string }]
+    await refund.click()
+    await page.getByRole('textbox', { name: /^Amount\b/ }).fill('1')
+    await page.getByRole('button', { name: 'Review refund', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Approve and send refund', exact: true })).toBeVisible()
+    await expect(visibleRow(page, 'recipient')).toContainText(payer.name)
+    await expect(visibleRow(page, 'guest')).toContainText(guest)
+    await wholePicture(page, info, 'refund-approval')
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
     // Only the refund Stripe confirmed is taken away: the one on its way and the one it refused read as their amounts alone.
     await page.setViewportSize({ width: 1280, height: 900 })
     await expect(page.getByText('Refund failed', { exact: true }).filter({ visible: true })).toBeVisible()
@@ -976,6 +987,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await wholePicture(page, info, 'refunds')
   } finally {
     try {
+      sql(`DELETE FROM payment_authorizations WHERE payment_id = '${fixture}-stay'`)
       sql(`DELETE FROM payment_refunds WHERE payment_id = '${fixture}-stay'`)
       sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`)
     } finally { await release() }

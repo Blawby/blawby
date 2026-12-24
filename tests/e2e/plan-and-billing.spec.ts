@@ -353,6 +353,9 @@ test.describe('Plan and billing', () => {
         await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
         await expect(sheet.getByRole('button', { name: 'Continue Stripe setup', exact: true })).toBeEnabled()
         await picture(page, info, `unfinished-payout-${viewport.width}`)
+        await open(page, `${ember}/payments?tab=payouts&stripe_connect=returned&from=menu`)
+        await expect(sheet.getByText('Stripe needs more information', { exact: true })).toBeInViewport({ ratio: 1 })
+        await picture(page, info, `unfinished-return-${viewport.width}`)
       }
     } finally { stored('pending_review', []) }
 

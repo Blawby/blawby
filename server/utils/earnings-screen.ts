@@ -28,7 +28,7 @@ export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance',
 type Refund = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; created_at?: string; business_timezone: string } & PaidFor
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
-  title: string; buyer_name: string | null; paid_for: PaidFor
+  title: string; buyer_name: string | null; guest_name: string | null; paid_for: PaidFor
   fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
@@ -280,7 +280,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       // Who receives the money and what it paid for, as the refunds list names them, before the reason they will read.
       // A declined or cancelled booking refunds every payment it holds money on: each is named by the day it was paid, with what it gets back.
-      rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name }] : [], { id: 'subject', label: t('cms.for'), value: subject(approval.title, approval.paid_for, approval.action === 'refund' ? paidDays : bookedDays) },
+      rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name }] : [],
+        ...approval.guest_name && approval.guest_name !== approval.buyer_name ? [{ id: 'guest', label: t(organization.vertical === 'service' ? 'cms_metadata.stay.client' : 'cms.guest'), value: approval.guest_name }] : [],
+        { id: 'subject', label: t('cms.for'), value: subject(approval.title, approval.paid_for, approval.action === 'refund' ? paidDays : bookedDays) },
         ...approval.payments.length > 1 ? approval.payments.map(entry => ({ id: `payment-${entry.id}`, label: formatCalendarDate(bookingDay(entry.created_at, approval.paid_for.timezone!), locale, { dateStyle: 'medium' }), value: money(entry.amount, approval.currency) })) : [],
         ...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t(approval.fee_returns ? 'cms.refund_returns_blawby_fee_on_eligible_payments' : 'cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
       save_label: t(button), save_destructive: true, cancel_label: t('cms.cancel'), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }

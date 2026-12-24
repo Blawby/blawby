@@ -1543,6 +1543,14 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(sheet.getByText('/ 6', { exact: true })).toBeVisible()
   await expect(sheet.getByTestId('turnover-checklist-arrival')).toHaveText(/^3 guests arriving /)
   await page.screenshot({ path: info.outputPath('turnover-checklist-same-day-375.png') })
+  await sheet.getByRole('textbox', { name: 'Bath towels', exact: true }).fill('5')
+  await sheet.getByTestId('turnover-checklist-continue').click()
+  await sheet.getByRole('button', { name: 'Submit checklist', exact: true }).click()
+  await expect(sheet).toHaveCount(0)
+  await page.reload()
+  const submitted = page.getByTestId('turnover-checklist-card')
+  await expect(submitted).toContainText(/Bath towels.*5 of 6.*short by 1/)
+  await submitted.screenshot({ path: info.outputPath('turnover-checklist-shortage-375.png') })
 })
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {

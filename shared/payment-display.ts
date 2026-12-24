@@ -97,7 +97,7 @@ export function connectStatusPresentation(status: StripeConnectStatus | undefine
   const paid = platformText(locale, 'cms.how_you_get_paid'), proceed = platformText(locale, 'cms.continue_stripe_setup')
   switch (status) {
     case 'ready': return { label: platformText(locale, 'cms_metadata.stay.ready'), description: platformText(locale, 'cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business'), action: paid }
-    case 'action_required': return { label: platformText(locale, 'cms.action_required'), description: platformText(locale, 'cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled'), action: proceed }
+    case 'action_required': return { label: platformText(locale, 'cms.stripe_needs_more_information'), description: platformText(locale, 'cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled'), action: proceed }
     case 'restricted': return { label: platformText(locale, 'cms_metadata.stay.restricted'), description: platformText(locale, 'cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action'), action: proceed }
     case 'pending_review': return { label: platformText(locale, 'cms_metadata.stay.pending_review'), description: platformText(locale, 'cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information'), action: paid }
     case 'creation_failed': return { label: platformText(locale, 'cms_metadata.stay.setup_failed'), description: platformText(locale, 'cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue'), action: platformText(locale, 'cms.retry_stripe_setup') }

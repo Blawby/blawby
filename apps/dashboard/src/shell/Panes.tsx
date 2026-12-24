@@ -493,8 +493,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
 const overPlace = (at: ReturnType<typeof useAt>): ViewStyle => ({ top: 0, margin: at<ViewStyle['margin']>('lg', 0, 'auto'), width: '100%', maxWidth: at<ViewStyle['maxWidth']>('lg', '100%', 576),
   height: at<ViewStyle['height']>('lg', '100%', '88%'), maxHeight: at<ViewStyle['maxHeight']>('lg', '100%', 920), borderRadius: at('lg', 0, 16) })
 
-/** The step a sheet or panel goes back to before it closes, when its current document names a step distinct from the exit. */
-const stepOf = (head: Pick<Head, 'back_to' | 'stale'> | undefined, exit: string | null) => !head?.stale && head?.back_to && exit && head.back_to.split('?')[0] !== exit.split('?')[0] ? head.back_to : null
+/** The step a sheet or panel goes back to before it closes, when its document names a step distinct from the exit. */
+const stepOf = (head: Pick<Head, 'back_to'> | undefined, exit: string | null) => head?.back_to && exit && head.back_to.split('?')[0] !== exit.split('?')[0] ? head.back_to : null
 
 /**
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
@@ -638,6 +638,10 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
   </>
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const exit = lastLeaf ? exitOf(end) : null
+  const requestClose = () => {
+    const head = active && headFor(active)
+    leave(head?.stale ? exit : stepOf(head, exit) ?? exit)
+  }
   // A sheet on the web makes the panes under it and the bar inert while it is one, as a modal dialog does.
   useEffect(() => {
     if (!web || !dialog) return
@@ -650,7 +654,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: over ? 'flex' : at('lg', 'flex', 'none') }}>
       <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
     </View> : null}
-    {web ? null : <Modal visible={sheetLevel >= 0} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(stepOf(active && headFor(active), exit) ?? exit)}>
+    {web ? null : <Modal visible={sheetLevel >= 0} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={requestClose}>
       {sheetLevel >= 0 ? <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}

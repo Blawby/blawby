@@ -3,7 +3,7 @@ import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shar
 import { AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_CALENDAR_RULES_WRITE_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
 import type { McpToolDefinition } from './shared'
 import { HTTPError } from 'nitro'
-import type { AirbnbOnlyField } from '~/shared/catalog-screen'
+import type { AirbnbOnlyField } from '~/shared/catalog-routes'
 import { formQuestionsJsonSchema } from '~/shared/form-questions'
 import { currencyCodeSchema, pageInfoObject, paginationInputSchema, resolvedMediaAssetObject, organizationTool } from './shared'
 import { TENANT_PAGE_BLOCKS_SCHEMA, TENANT_PAGE_METADATA_SCHEMA } from './content'

@@ -1,16 +1,8 @@
 import { z } from 'zod/mini'
 import './zod'
+import { isDashboardPath } from './dashboard-route'
 import { dashboardDocumentReferenceSchema, dashboardPresentationSchema, dashboardReadAheadSchema } from './dashboard-presentation-contract'
 
-/** A dashboard path of one workspace: `/dashboard/` and segments, none empty, `.` or `..`, and an optional query. */
-const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*)?$/.test(path) && path.split('?')[0]!.split('/').slice(2).every(segment => segment !== '' && segment !== '.' && segment !== '..')
-
-/** A screen's Back to `path`, which must be in the workspace `slug`'s own dashboard: a document never sends its reader to another workspace. */
-export function dashboardBackTo(slug: string, path: string) {
-  const root = '/dashboard/' + encodeURIComponent(slug)
-  if (!isDashboardPath(path) || path !== root && !path.startsWith(root + '/') && !path.startsWith(root + '?')) throw new Error(`Back to ${path} is not in the workspace ${slug}`)
-  return path
-}
 
 const length = z.number().check(z.nonnegative())
 const ink = z.enum(['background', 'card', 'text', 'secondary', 'border', 'accent', 'success_accent', 'error'])

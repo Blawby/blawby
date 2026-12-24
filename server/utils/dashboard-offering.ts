@@ -1,6 +1,7 @@
 import { translationControl } from '~/server/utils/localization'
 import type { Product } from '~/server/types/products'
-import { catalogMenuLink, catalogProductDocument, contentScreenEndpoint, type CatalogListEdit, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogListEdit, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogMenuLink, catalogProductDocument, contentScreenEndpoint } from '~/shared/catalog-routes'
 import type { ProductEditorContext } from '~/server/utils/dashboard-editor-resources'
 import { prepareDashboardLocations } from '~/server/utils/dashboard-context'
 import { prepareCollectionList } from '~/server/utils/product-management'

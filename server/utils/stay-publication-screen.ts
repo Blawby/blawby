@@ -8,7 +8,8 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-setup'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 /** Whether a stay is listed and taking bookings: its publish checklist, visibility choice and bookings switch. */
 export function stayPublicationLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {

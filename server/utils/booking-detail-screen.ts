@@ -36,7 +36,8 @@ import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, formatTimestampWithZone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { guestGroup } from '~/shared/dashboard-today'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { bookingScreenEndpoint, purchaseScreenEndpoint, type CatalogItinerary, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogItinerary, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { bookingScreenEndpoint, purchaseScreenEndpoint } from '~/shared/catalog-routes'
 
 type NightBooking<T> = Omit<T, 'id'> & { booking_id: string; unit: 'nights' }
 type StayChange = Awaited<ReturnType<typeof pendingStayChanges>>[number]

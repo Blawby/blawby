@@ -1,4 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
+import { memoize } from '~/shared/memoize'
 import type { ProductKind } from '~/shared/product-details'
 import { todayIcon, type TodayIcon } from '~/shared/dashboard-today'
 import { isPlatformMessageAuthor, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
@@ -139,7 +140,7 @@ const cleanGuestSql = (thread: string) => `(SELECT json_extract(stay.payload_jso
         AND stay.booking_id = ${thread}.booking_id AND stay.kind = 'booking')`
 
 /** What the post of every clean says after the guest's first name, whoever leaves and whichever home (cleaner-jobs.ts posts it in English), as the index folds it. */
-const CLEAN_POST_WORDS = foldSearchText(platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim())
+const cleanPostWords = memoize(() => foldSearchText(platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim()), { getKey: () => 'en' })
 const [NAME, COUNT] = ['\uE000', '\uE001']
 /** A keyboard types ' where a title has ’. One character for one, so a position in the text holds. */
 const straightQuotes = (text: string) => text.replaceAll('’', "'")
@@ -200,7 +201,7 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const indexed = words.flatMap((_, word) => answers.some(answer => answer.word === word) ? [] : [word])
   const names = [...new Set(answers.flatMap(answer => answer.name ?? []))]
   const everyClean = !indexed.length && forms.some(form => words.every((_, word) => answers.some(answer => answer.word === word && answer.whole && answer.name === null && answer.named === form.named && answer.many === form.many)))
-  const terms = [...names.map(name => `${name} ${CLEAN_POST_WORDS}`), ...everyClean ? [CLEAN_POST_WORDS] : []]
+  const terms = [...names.map(name => `${name} ${cleanPostWords()}`), ...everyClean ? [cleanPostWords()] : []]
   const candidates = indexed.length ? `SELECT id FROM matched WHERE word IN (${indexed.join()}) GROUP BY id HAVING count(DISTINCT word) = ${indexed.length}` : `SELECT DISTINCT id FROM matched WHERE word >= ${words.length}`
   return { terms, params: [`[${[...new Set(answers.map(answer => JSON.stringify([answer.named, answer.many, answer.word, answer.party, answer.name === null ? null : words.length + names.indexOf(answer.name)])))].join()}]`], sql: `SELECT id, word FROM (
       WITH candidate AS MATERIALIZED (${candidates}), clean AS MATERIALIZED (

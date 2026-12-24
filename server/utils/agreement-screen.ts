@@ -9,7 +9,8 @@ import { AGREEMENT_TEMPLATE_FIELD_GROUPS, agreementTemplateFieldLabel, agreement
 import { agreementLabel, hasAgreement } from '~/shared/agreements'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 /** What guests sign for a listing: an uploaded PDF, or the business's own template filled from each booking. One agreement per listing; the server swaps one for the other in a single write. */
 export function agreementScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {

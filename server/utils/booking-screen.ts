@@ -16,7 +16,8 @@ import { formatMinorAmount } from '~/shared/prices'
 import { offerCard, offers } from '~/shared/offers'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 const BOOKING_CONCERNS = ['duration', 'seatings', 'capacity', 'notice', 'confirmation', 'assignment', 'payment', 'party', 'guest-terms', 'location'] as const
 /** Who books and runs the offering is the catalog's to decide: a role that edits only its assigned offerings has no such leaves. */

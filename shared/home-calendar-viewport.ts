@@ -1,8 +1,8 @@
 import { z } from 'zod/mini'
 import './zod'
 import { STAY_CHANNELS } from './stay-channels.ts'
-import { addLocalDays, isValidCalendarDate } from './calendar-date.ts'
-import { localDateAt } from '../utils/timezone.ts'
+import { hasHomeCalendarToday } from './business-calendar.ts'
+import { isValidCalendarDate } from './calendar-date.ts'
 import { calendarPresentationSchema } from './dashboard-presentation-contract.ts'
 import { calendarCapabilitiesSchema } from './calendar-capabilities.ts'
 
@@ -120,30 +120,11 @@ export const homeCalendarWindowSchema = z.extend(calendarWindow, {
   pagination: z.optional(z.object({ next_cursor: z.nullable(z.string()), total: z.optional(amount) })),
 })
 
-/** The upper bound is exclusive. */
 /** The All Homes scope: the grid's document, the workspace's calendar modes, its first dates and the session they were read for. */
-/** Days of the All Homes grid the calendar's document carries: a grid on a wide screen shows about five weeks. */
-export const ALL_HOMES_FIRST_WINDOW_DAYS = 42
-/** A phone draws about six days in portrait and uses the same range reader as it scrolls. */
-export const ALL_HOMES_PHONE_FIRST_WINDOW_DAYS = 18
-/** At 1440 × 900, the grid fits 16 visible or partially visible homes, with eight more in the opening page. */
-export const ALL_HOMES_PAGE_SIZE = 24
-export const ALL_HOMES_VISIBLE_DESKTOP_DAYS = 20
-export const ALL_HOMES_VISIBLE_PHONE_DAYS = 6
-
 export const homeCalendarScopeSchema = z.object({
   session_id: z.string().check(z.minLength(1)), all_homes: homeCalendarViewportSchema, all_homes_window: homeCalendarWindowSchema, calendar: calendarCapabilitiesSchema,
 }).check(z.refine(scope => scope.all_homes_window.homes.every(({ home }) =>
   hasHomeCalendarToday(scope.all_homes.today_by_timezone, home.timezone)), { message: 'Missing home-local calendar date' }))
-
-export function hasHomeCalendarToday(dates: HomeCalendarViewport['today_by_timezone'], timezone: string): boolean {
-  return Boolean(dates && Object.hasOwn(dates, timezone))
-}
-
-export function homeCalendarToday(dates: HomeCalendarViewport['today_by_timezone'], timezone: string): string {
-  if (!hasHomeCalendarToday(dates, timezone)) throw new Error('Missing home-local calendar date')
-  return dates[timezone]!
-}
 
 export type CalendarWindow = z.infer<typeof calendarWindow>
 export type HomeCalendarOperation = z.infer<typeof calendarOperation>
@@ -158,18 +139,6 @@ export type CalendarStaySegment = z.infer<typeof calendarStaySegment>
 export type CalendarPresentation = z.infer<typeof calendarPresentationSchema>
 export type NightEditor = z.infer<typeof nightEditor>
 
-// One atomic write takes at most eight statements per home, and a D1 batch holds 900.
-const editorHomeIds = z.array(z.string().check(z.minLength(1)).check(z.refine(id => id.trim() === id))).check(z.minLength(1)).check(z.maxLength(100)).check(z.refine(ids => new Set(ids).size === ids.length))
-
-/** The editor route transports the exact selected home IDs as a single query value. */
-export function parseCalendarEditorHomeIds(value: unknown): string[] | null {
-  if (typeof value !== 'string') return null
-  let raw: unknown
-  try { raw = JSON.parse(value) } catch { return null }
-  const result = editorHomeIds.safeParse(raw)
-  return result.success ? result.data : null
-}
-
 const placeDay = z.object({
   date: calendarDate, closed: z.boolean(), held: z.nullable(z.object({ kind: z.enum(['booked', 'hours', 'inactive', 'unscheduled']), text: z.string() })),
   booked: amount, free: z.nullable(amount), places_left: z.nullable(amount),
@@ -181,21 +150,3 @@ export const placesCalendarWindowSchema = z.looseObject((z.extend(calendarWindow
   places: z.array(z.object({ place: z.looseObject((calendarPlace).shape), days: z.array(placeDay) })), manage: z.boolean(),
 })).shape)
 export type PlacesCalendarWindow = z.infer<typeof placesCalendarWindowSchema>
-
-/**
- * The All Homes grid's first dates, including a day before the opening home-local date.
- * The batch that reads them runs before the homes' timezones are known, so it reads `allHomesFirstReadRange`: every date
- * that window can cover, since today in any timezone is within a day of UTC's.
- */
-export function allHomesFirstWindow(now: Date, timezone: string, days: number) {
-  const from = addLocalDays(localDateAt(now, timezone), -1)
-  return { from, to: addLocalDays(from, days) }
-}
-
-export function allHomesFirstReadRange(now: Date, days: number) {
-  const today = localDateAt(now, 'UTC')
-  return { from: addLocalDays(today, -2), to: addLocalDays(today, days) }
-}
-
-/** Where a link to a month opens the grid: another month at its first day, the business's current one at today, named by no date. */
-export const allHomesMonthStart = (month: string | undefined, today: string) => month && month !== today.slice(0, 7) ? month + '-01' : undefined

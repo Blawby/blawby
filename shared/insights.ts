@@ -1,6 +1,6 @@
 import { platformText } from './platform-locales'
 import { reviewCategoryLabel } from './review-questions'
-import { insightsPage } from './insights-contract'
+import { insightsPage, type InsightsKind, type InsightsKindFilter, type InsightsPageDefinition, type InsightsPageId } from './insights-pages'
 
 /**
  * Insights: Airbnb's Performance pages for every kind of business. Each page is
@@ -10,8 +10,7 @@ import { insightsPage } from './insights-contract'
  * Web, iOS and the MCP tool read the same pages.
  */
 
-export * from './insights-contract'
-import type { InsightsKind, InsightsKindFilter, InsightsPageDefinition, InsightsPageId } from './insights-contract'
+export * from './insights-pages'
 
 export const insightsKindLabels = (locale = 'en'): Record<InsightsKind, string> => ({
   stay: platformText(locale, 'site.footer.stays'), experience: platformText(locale, 'site.header.experiences'), service: platformText(locale, 'vertical.service.page_kicker'), table: platformText(locale, 'cms.insights_tables'),

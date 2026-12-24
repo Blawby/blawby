@@ -5,11 +5,12 @@ import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
 import type { BusinessToday, TodayCard, TodayGlyph, TodayItem } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
-import { TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
+import type { AgendaScreen, NotificationSheet } from '~/shared/today-screen'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
-import { dashboardBackTo, type DashboardLayout, type DashboardLayoutAction, type DashboardLayoutNode, type DashboardLayoutStyle, type LayoutScreen } from '~/shared/dashboard-layout'
+import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, LayoutScreen } from '~/shared/dashboard-layout'
+import { dashboardBackTo, TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
 
 type Node = DashboardLayoutNode
 type Route = Extract<DashboardLayoutAction, { kind: 'route' }>

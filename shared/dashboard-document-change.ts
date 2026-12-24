@@ -1,8 +1,7 @@
 import { listingScreenEndpoint } from './catalog-routes'
-import { businessCalendarLink } from './business-calendar'
+import { businessCalendarLink, parseCalendarEditorHomeIds } from './business-calendar'
 import { resolveDashboardLevels, type DashboardLevel } from './dashboard-route'
-import { parseCalendarEditorHomeIds } from './home-calendar-viewport'
-import { INSIGHTS_PAGES } from './insights-contract'
+import { INSIGHTS_PAGES } from './insights-pages'
 import { taskCollectionPath } from './task-form'
 
 /** A write names the documents it changes. The writer takes its response or reloads its own document. */

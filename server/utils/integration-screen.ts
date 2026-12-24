@@ -33,7 +33,8 @@ import type { NewSalePlanId } from '~/shared/billing-model'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { catalogFilterLink, googleMapsScreenEndpoint, type CatalogRow, type CatalogRowsFrom, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogRowsFrom, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogFilterLink, googleMapsScreenEndpoint } from '~/shared/catalog-routes'
 
 const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
 interface Choice { id: string; title: string; subtitle?: string | null; image?: string | null; unavailable?: string | null; name?: string }

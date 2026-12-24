@@ -8,7 +8,8 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, supportsInsightsListingFilters, type InsightsComparison, type InsightsListingFilter, type InsightsOverview } from '~/shared/insights-contract'
+import type { InsightsIndex, InsightsOverview, InsightsPage } from '~/shared/insights-contract'
+import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, supportsInsightsListingFilters, type InsightsComparison, type InsightsListingFilter } from '~/shared/insights-pages'
 import { firstName } from '~/server/domain/guest-threads/presentation'
 import { unnamedReviewerKey } from '~/utils/vertical-copy'
 import { isStayAmenity, stayAmenities } from '~/shared/stay-listing'
@@ -30,8 +31,8 @@ import { addLocalDays, formatCalendarDate, formatCalendarRange, localDateAt } fr
 import { paymentMoney } from '~/shared/payment-display'
 import { reviewCategoryLabel, type ReviewCategory } from '~/shared/review-questions'
 import {
-  INSIGHTS_CATEGORY_PAGES, INSIGHTS_CLICKS, INSIGHTS_KINDS, insightsKindLabels, INSIGHTS_PAGES, emptyChart, clickKey, insightsWording, mixedHeadlineLabels, insightsOverviewSchema, insightsPage, insightsPageSchema, offeringsWord, pageKinds, pageShown, pageTitle, sectionTitle,
-  type InsightsIndex, type InsightsKind, type InsightsKindFilter, type InsightsPage, type InsightsPageDefinition, type InsightsStoredPageId,
+  INSIGHTS_CATEGORY_PAGES, INSIGHTS_CLICKS, INSIGHTS_KINDS, insightsKindLabels, INSIGHTS_PAGES, emptyChart, clickKey, insightsWording, mixedHeadlineLabels, insightsPage, offeringsWord, pageKinds, pageShown, pageTitle, sectionTitle,
+  type InsightsKind, type InsightsKindFilter, type InsightsPageDefinition, type InsightsStoredPageId,
 } from '~/shared/insights'
 
 /**
@@ -220,7 +221,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       const agency = current.vertical === 'agency'
       const mixed = current.booked.includes('stay') && current.booked.some(kind => kind !== 'stay') ? mixedHeadlineLabels(current.booked, reader.locale) : undefined
       const quality = reads.find(result => result.definition.id === 'quality/overall-rating')!.read
-      return insightsOverviewSchema.parse({
+      return {
         presentation: dashboardPresentation, labels: insightsLabels(reader.locale), close_label: platformText(reader.locale, 'cms.close'),
         index: insightsIndex(reader, current, rows[1 + setup.length]!),
         range: { start_date: range.startDate, end_date: range.endDate, label: `${formatCalendarDate(range.startDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })} – ${formatCalendarDate(range.endDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })}` },
@@ -241,7 +242,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         })).filter(section => section.metrics.length),
         recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, image, rating, rating_label, content }) => ({ id, author, line, image: cfImageVariant(image, { width: 112, height: 112, fit: 'cover' }), rating, rating_label, content, page: 'quality/overall-rating' })) : [],
         opportunities: opportunities?.opportunities ?? [],
-      })
+      }
     }
   }
 }
@@ -591,7 +592,7 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
     heading: table.heading, columns: table.columns.map(column => ({ label: column.label })), empty: platformText(context.reader.locale, 'cms.insights_nothing_in_this_range_matches_these_filters'),
     rows: table.rows.map(row => ({ key: row.key, label: row.label, ...(table.offerings ? offeringRow(row, table.columns[0]!.format, earlierTable?.rows) : {}), cells: row.values.map((value, position) => value === null ? '—' : show(table.columns[position]!.format)(value)) })),
   })
-  return insightsPageSchema.parse({
+  return {
     labels: insightsLabels(context.reader.locale),
     index: insightsIndex(context.reader, context.business, categories),
     category_averages: read.categoryAverages,
@@ -638,7 +639,7 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
       : insightsWording(booked, kind, context.reader.locale).reviews_empty } : {
       kind: 'rows', ...rowsTable(list, prior?.list?.kind === 'rows' ? prior.list : undefined), also: (list.also ?? []).map(table => rowsTable(table)),
     },
-  })
+  }
 }
 
 /** A number's chart: five ticks from zero to a round top, the unit written on the bottom and top tick only, and each point as it reads. */

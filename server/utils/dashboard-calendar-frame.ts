@@ -1,4 +1,4 @@
-import { homeCalendarToday } from '~/shared/home-calendar-viewport'
+import { homeCalendarToday } from '~/shared/business-calendar'
 import { icons } from '@iconify-json/lucide'
 import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barStretches, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, stayLanes, staysInView, type BarStretch } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'

@@ -1,4 +1,4 @@
-import { catalogFilterLink } from '~/shared/catalog-routes'
+import { catalogFilterLink, websiteScreenEndpoint } from '~/shared/catalog-routes'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -20,7 +20,7 @@ import { SETTINGS_CURRENCIES, settingsCurrencySymbolKey } from '~/shared/currenc
 import { ORIGINAL_LOGO_PRESENTATION } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { websiteScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { formatTimestamp } from '~/utils/timezone'
 import { pageTasks, sectionCount } from '~/server/utils/page-screens'
 

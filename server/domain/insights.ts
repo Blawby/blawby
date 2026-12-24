@@ -515,11 +515,6 @@ async function readStoredPage(context: PageContext): Promise<PageRead> {
   return plan.read(rows)
 }
 
-/** A review's state when it is not published. */
-export const insightsReviewEligibility = "((r.booking_id IS NOT NULL AND r.status <> 'rejected') OR (r.booking_id IS NULL AND r.status = 'approved'))"
-
-const REVIEW_STATUS = { pending: 'cms.awaiting_review', rejected: 'cms.not_published', private: 'cms_metadata.today.private' } as const
-
 interface PageReadPlan { queries: BatchQuery[]; read: (rows: Row[][]) => PageRead }
 const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageReadPlan> = {
   'quality/overall-rating': (context) => {
@@ -528,7 +523,7 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
     const kinds = context.kind === 'all' ? null : pageKinds(context.definition, context.kind)
     const written = 'COALESCE(r.original_review_date, r.created_at)'
     const queries: BatchQuery[] = [{
-      query: `SELECT r.id, r.author_name, r.rating, r.status, r.title, r.content, r.private_feedback, ${written} AS written_at,
+      query: `SELECT r.id, r.author_name, r.rating, r.title, r.content, r.private_feedback, ${written} AS written_at,
           p.kind AS product_kind, COALESCE(p.name, bl.title) AS subject,
           (SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END FROM bookings b WHERE b.organization_id = r.organization_id AND b.id = r.booking_id) AS booking_type,
           (SELECT json_group_array(json_object('category', c.category, 'rating', c.rating)) FROM review_category_ratings c WHERE c.review_id = r.id) AS categories
@@ -536,7 +531,7 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
         LEFT JOIN products p ON p.organization_id = r.organization_id AND p.id = r.product_id
         LEFT JOIN business_locations bl ON bl.organization_id = r.organization_id AND bl.id = r.location_id
         WHERE r.organization_id = ${context.organization.sql} AND ${written} >= ? AND ${written} < ?
-          AND ${insightsReviewEligibility}
+          AND r.status = 'approved'
           ${kinds ? 'AND p.kind IN (SELECT value FROM json_each(?))' : ''}
           ${context.locationId ? 'AND r.location_id = ?' : ''}
           ${scope ? `AND ${scope.sql}` : ''}
@@ -560,7 +555,8 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
           return {
             date, rating: num(row.rating), review: {
               id: String(row.id), author: String(row.author_name), rating: num(row.rating),
-              status: Object.hasOwn(REVIEW_STATUS, String(row.status)) ? platformText(context.reader.locale, REVIEW_STATUS[row.status as keyof typeof REVIEW_STATUS]) : null, line: [text(row.subject), formatCalendarDate(date, context.reader.locale)].filter(Boolean).join(' · '),
+              // Released apps require the field; every review Insights lists is published, which the contract writes as null.
+              status: null, line: [text(row.subject), formatCalendarDate(date, context.reader.locale)].filter(Boolean).join(' · '),
               categories: categories.join(' · ') || null, title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback)
             }
           }

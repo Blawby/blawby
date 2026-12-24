@@ -460,7 +460,7 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
   await form.getByRole('textbox', { name: 'Email' }).fill('support-journey@playwright.example')
   await form.getByRole('checkbox', { name: /I consent/ }).check()
 
-  const submission = page.waitForResponse(response => new URL(response.url()).pathname === '/api/public/contact' && response.request().method() === 'POST')
+  const submission = page.waitForResponse(response => new URL(response.url()).pathname === '/api/public/help/contact' && response.request().method() === 'POST')
   await form.getByRole('button', { name: 'Send support request' }).click()
   const sent = await submission
   expect(sent.status(), await sent.text()).toBe(201)

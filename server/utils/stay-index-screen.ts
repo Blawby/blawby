@@ -12,7 +12,6 @@ import { STAY_ALARM_AMENITIES, stayAmenityAvailability, stayAmenities, stayCance
 import { stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
 import { stayPhotoTourTasks } from '~/shared/stay-photos'
-import { automaticMessagesLink } from '~/shared/inbox-screen'
 import { agreementLabel } from '~/shared/agreements'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -110,7 +109,6 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
       // Who cleans the home is its team's cleaning order, kept by the people who manage it.
       ...manages ? [{ id: 'cleaning', label: t('who_cleans'), summary: t('the_home_s_cleaners_and_who_gets_each_clean'), to: `${base}/team/cleaning`, document: listing('team/cleaning') }] : [],
       row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, 'value_1_item', 'value_1_items') : add, { placeholder: !home.turnover_checklist_items }),
-      { id: 'automatic-messages', label: t('automatic_messages'), summary: t('messages_every_guest_gets_on_their_own_such_as_check_in_details'), icon: 'i-lucide-message-square-text', ...automaticMessagesLink(slug, productId) },
     ]
     const { labels } = catalogPreview(locale, t('arrival_guide'), null, true)
     const detail = (id: string, label: string, summary: string | null): CatalogRow[] => summary ? [{ id, label, summary }] : []

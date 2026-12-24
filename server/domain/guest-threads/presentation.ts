@@ -7,6 +7,8 @@ import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { isRecord } from '~/server/utils/type-guards'
 import { messageRole, parseMessagePayload, REVIEW_REQUESTED_EVENT, type MessageRow } from '~/server/domain/conversations'
 import { platformText } from '~/shared/platform-locales'
+import { guestGroup } from '~/shared/dashboard-today'
+import type { TaskStatus } from '~/server/domain/tasks'
 /*
   How the inbox says a time, a date range and a person, formatted once here on
   the server for every surface: the web list and conversation, the iOS tab and
@@ -16,71 +18,19 @@ import { platformText } from '~/shared/platform-locales'
   "Yesterday", "Mon" within six days, "Nov 2" this year and "Nov 2, 2025"
   before it; a thread's day headers say Today, Yesterday, the weekday, then the
   date; a stay's dates are "Oct 16 – 23", naming the month once when it does not
-  change. Every one of them is read in the home's own timezone.
+  change. A stay's dates are the home's own; when a message was sent is said in
+  the reader's timezone, in the list and in the conversation alike.
 */
 
-import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp } from '~/utils/timezone'
+import type { MessageDayWords } from '~/shared/message-times'
+import { dateTimeFormat, localDateAt, formatCalendarDate, formatCalendarRange, formatTimestamp } from '~/utils/timezone'
 
-// Numeric date keys remain Gregorian ASCII independently of presentation language.
-const DATE_KEY_LOCALE = 'en-US'
-
-function dateParts(timeZone: string) {
-  const formatter = dateTimeFormat(DATE_KEY_LOCALE, { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
-  return (instant: Date) => {
-    const values = Object.fromEntries(formatter.formatToParts(instant).map(part => [part.type, part.value]))
-    return { year: Number(values.year), key: `${values.year}-${values.month}-${values.day}` }
-  }
-}
-
-/** Whole calendar days from `instant`'s date to `now`'s date, both in `timeZone`. */
-function daysBefore(instantDay: string, today: string): number {
-  return Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${instantDay}T00:00:00Z`)) / 86_400_000)
-}
-
-/** The local calendar date an instant falls on, as YYYY-MM-DD; what a run of messages is grouped under. */
-export function localDateKey(instant: string, timeZone: string): string {
-  return dateParts(timeZone)(new Date(instant)).key
-}
+/** The words message times are said with. */
+export const messageDayWords = (locale: string): MessageDayWords => ({ today: platformText(locale, 'cms.today'), yesterday: platformText(locale, 'cms_metadata.messages.yesterday') })
 
 /** "2:33 PM". */
 export function clockTime(instant: string, timeZone: string, locale: string = 'en'): string {
   return dateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(instant))
-}
-
-function monthDay(instant: Date, timeZone: string, withYear: boolean, locale: string): string {
-  return dateTimeFormat(locale, { timeZone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) }).format(instant)
-}
-
-/** The list row's time: "2:33 PM", "Yesterday", "Mon", "Nov 2", "Nov 2, 2025". */
-export function listTime(instant: string, timeZone: string, now: Date, locale: string = 'en'): string {
-  const at = new Date(instant)
-  const parts = dateParts(timeZone)
-  const date = parts(at)
-  const today = parts(now)
-  const days = daysBefore(date.key, today.key)
-  if (days <= 0) return clockTime(instant, timeZone, locale)
-  if (days === 1) return platformText(locale, 'cms_metadata.messages.yesterday')
-  if (days < 7) return dateTimeFormat(locale, { timeZone, weekday: 'short' }).format(at)
-  return monthDay(at, timeZone, date.year !== today.year, locale)
-}
-
-/** A transcript uses the same timezone and current day for every message. */
-export function transcriptDays(timeZone: string, now: Date, locale: string = 'en') {
-  const parts = dateParts(timeZone)
-  const today = parts(now)
-  const clock = dateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' })
-  const weekday = dateTimeFormat(locale, { timeZone, weekday: 'long' })
-  return {
-    date: parts,
-    time: (at: Date) => clock.format(at),
-    label(at: Date, date: ReturnType<typeof parts>) {
-      const days = daysBefore(date.key, today.key)
-      if (days <= 0) return platformText(locale, 'cms.today')
-      if (days === 1) return platformText(locale, 'cms_metadata.messages.yesterday')
-      if (days < 7) return weekday.format(at)
-      return monthDay(at, timeZone, date.year !== today.year, locale)
-    },
-  }
 }
 
 /** One calendar date: "Jul 20". */
@@ -89,12 +39,52 @@ export function calendarDate(date: string, locale: string = 'en'): string {
 }
 
 /**
+ * A job as its conversation was told of it, stored with each post of it and each notice that it left (messages.payload_json $.job): what
+ * someone who no longer has the job still reads about it.
+ */
+export interface JobFacts {
+  task_id: string; kind: 'turnover' | 'maintenance'; status: TaskStatus; product_id: string | null; home: string
+  /** A repair's own title; a clean is named by the guests who check out before it. */
+  title: string | null
+  /** Their first name, all a title says of them. */
+  guest: string | null
+  party: number | null
+  /** The day of the checkout, or the day a repair is due. */
+  date: string | null
+  /** On the notice that it left whoever had it: the first name of who has it now, null while it is offered to the home's cleaners. */
+  given_to?: string | null
+}
+
+/** A job named as Today's card names it: "Clean up after Nadia's group of 2", or a repair's title. */
+export function jobTitle(job: Pick<JobFacts, 'kind' | 'title' | 'guest' | 'party'>, locale: string): string {
+  if (job.kind === 'maintenance') {
+    if (job.title === null) throw new Error('A repair has no title')
+    return job.title
+  }
+  if (job.party === null) throw new Error('The stay of a clean could not be read')
+  const title = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: guestGroup(job.guest, job.party, locale) })
+  return title.charAt(0).toUpperCase() + title.slice(1)
+}
+
+/** What became of a job that left its conversation or changed hands in it. */
+export function jobHandover(job: Pick<JobFacts, 'status' | 'given_to'>, locale: string): string {
+  if (job.status !== 'open') return platformText(locale, `cms.${job.status}`)
+  return job.given_to ? platformText(locale, 'cms.value_1_has_this_job_now', { value_1: job.given_to }) : platformText(locale, 'cms.task_offered_to_the_home_s_cleaners')
+}
+
+/** The notice that a job left its conversation; under the job's own title and home it does not say them again. */
+export function jobNotice(job: JobFacts, titled: boolean, locale: string): string {
+  return [jobHandover(job, locale), ...titled ? [] : [jobTitle(job, locale), job.home],
+    job.date && formatCalendarDate(job.date, locale, { weekday: 'short', month: 'short', day: 'numeric' })].filter(Boolean).join(' · ')
+}
+
+/**
  * What a stay's row and header say about when: its dates, or, where Airbnb's
  * row would, "In 3 days" before an arrival this week and "Check out tomorrow"
  * on the last night.
  */
 export function stayWhen(checkIn: string, checkOut: string, now: Date, timeZone: string, locale: string = 'en'): string {
-  const today = dateParts(timeZone)(now).key
+  const today = localDateAt(now, timeZone)
   const until = (date: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
   const arrival = until(checkIn)
   if (arrival >= 2 && arrival <= 6) return platformText(locale, 'cms_metadata.messages.in_count_days', { count: arrival })

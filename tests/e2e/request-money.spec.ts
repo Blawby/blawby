@@ -91,7 +91,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       await sheet.getByTestId('dashboard-navbar-close').click()
       await expect(page).toHaveURL(url => url.pathname === `${dashboard}/menu`)
     }
-    localSql(baseURL!, `UPDATE stripe_connected_accounts SET status = 'ready', card_payments_status = 'active' WHERE id = '${fixture}'`)
+    await localSql(baseURL!, `UPDATE stripe_connected_accounts SET status = 'ready', card_payments_status = 'active' WHERE id = '${fixture}'`)
 
     // A guest the request could not reach: the card asks for their email, and saving it brings Request money.
     await page.goto(`/dashboard/${tenant.slug}`)

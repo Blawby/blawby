@@ -295,7 +295,7 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
   }catch(error){
     // Stripe refused it, so no refund was made: it failed, and it may be asked for again whenever. An account refusal after an unanswered attempt says nothing of that attempt.
     const refused=error instanceof stripe.errors.StripeInvalidRequestError||(!existing?.attempted_at&&(error instanceof stripe.errors.StripeAuthenticationError||error instanceof stripe.errors.StripePermissionError))
-    await execute(db,`UPDATE payment_refunds SET ${refused?"status='failed',attempted_at=NULL,":''}error=?,updated_at=? WHERE id=?`,[error instanceof Error?error.message:String(error),new Date().toISOString(),id])
+    await execute(db,`UPDATE payment_refunds SET ${refused?"status='failed',attempted_at=NULL,":''}error=?,updated_at=? WHERE id=? AND stripe_refund_id IS NULL`,[error instanceof Error?error.message:String(error),new Date().toISOString(),id])
     throw error
   }
   if (refund.currency.toUpperCase() !== payment.currency || (amount !== null && refund.amount !== amount)) throw new Error('Stripe refund financial scope mismatch')

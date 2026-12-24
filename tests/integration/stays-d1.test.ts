@@ -2676,7 +2676,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.equal(await approvalFor('cancel_booking'), `Villa · ${formatCalendarRange(first, first, 'en')}`)
     // Only a refund Stripe has confirmed is money returned: one it refused, one that failed and any number on their way leave what was received as it was, everywhere it is shown.
     const unconfirmed: Array<[string, string]> = []
-    for (const [id, amount, status, label, value] of [['refused', null, 'creating', 'Refund on its way', 'Everything still held for this payment'], ['failed', 45_000, 'failed', 'Refund failed', '$450.00'],
+    for (const [id, amount, status, label, value] of [['refused', null, 'failed', 'Refund failed', 'Everything still held for this payment'], ['failed', 45_000, 'failed', 'Refund failed', '$450.00'],
       ['part-back', 10_000, 'pending', 'Refund on its way', '$100.00'], ['rest-back', null, 'queued', 'Refund on its way', 'Everything still held for this payment']] as const) {
       await db.prepare("INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES (?, 'family-paid', ?, ?, 'business', ?, ?, ?)").bind(id, id, amount, status, NOW, NOW).run()
       unconfirmed.push([label, value])

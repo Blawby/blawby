@@ -142,8 +142,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   }
   if (row.checked !== undefined) return <ToggleRow compact={doc.compact_sheet} label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
   const to = editing ? row.remove?.to : row.to
-  // Airbnb's record of a request: its words are read, its state stands at the end, and one outlined button opens it.
-  const foot = Boolean(row.open_label && row.to && !card && !editing && !menu)
+  // Airbnb's record of a request to a person: its words are read, its state stands at the end, and one outlined button opens it.
+  const foot = Boolean(row.open_label && row.to && row.avatar && !card && !editing && !menu)
   const opens = !foot && Boolean(to && !row.action || !editing && row.external_url)
   // A row that leaves Blawby, to a link of its own or one its request answers with (Stripe's dashboard), ends in the outbound arrow, not the chevron.
   const leaves = !editing && Boolean(row.external_url && !to || row.action?.kind === 'request' && row.action.open_response_url)
@@ -182,7 +182,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   </View>
   // An amount sits on its row's first line when a second one follows, as Airbnb's payments; beside a picture it is centred with it.
   const topped = endValue !== undefined && !card && !row.image && !row.avatar && (shown || row.lines?.length) ? { alignSelf: 'flex-start' as const } : undefined
-  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label].filter(Boolean).join(' ')}
+  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label, !card && !foot && row.open_label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to && !foot || (!editing && row.external_url) || copying || row.jump)} {...(foot ? {} : nav)} {...(menu ? { role: 'menuitem' as const } : {})}
     style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : valueCard
@@ -226,7 +226,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
     {(row.avatar || valueCard && row.image === undefined) && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
-    {row.open_label && !card ? <View style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, backgroundColor: ink.border }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{row.open_label}</Text></View>
+    {row.open_label && !card && !foot ? <View style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, backgroundColor: ink.border }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{row.open_label}</Text></View>
       : leaves && (!card || row.status) ? <Picture name="i-lucide-arrow-up-right" size={20} color={ink.secondary} />
       : opens && (!card || row.status) && !valueCard && <View style={topped && { ...topped, marginTop: 3 }}><ChevronRight size={20} color={ink.secondary} /></View>}
   </Pressable>

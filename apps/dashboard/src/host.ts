@@ -9,6 +9,7 @@ import type { ExpoErrorReport } from '../../../shared/error-telemetry'
 import { responseRefusal } from './catalog/ink'
 
 export { isUnreachable, message, readRefused, Said } from './catalog/ink'
+export { networkFetch } from './network'
 export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
@@ -65,9 +66,11 @@ export interface DashboardHost {
   organizationId?: string | null
   apiBaseUrl: string
   embeddingOrigin?: string
-  /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
+  /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`, and a write that was made but whose answer was cut short with `written: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low'): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
+  /** Whether a navigation is on its way, as the router reports it. */
+  useNavigating(): boolean
   /**
    * Holds the reader on what is written here and not saved: `settle` is asked before anything takes them elsewhere, with the address where it is
    * known, and they stay when it resolves false.
@@ -214,7 +217,7 @@ export interface ShellProps {
   /** The workspace the reader is in: a business's, or their own. Absent until it is known. */
   workspace?: ShellWorkspace
   /** What a failed read or save says where no workspace supplies its own words, as in website setup. */
-  words: Pick<ReturnType<typeof dashboardAppWords>, 'unreachable' | 'write_failed' | 'failed' | 'retry'>
+  words: Pick<ReturnType<typeof dashboardAppWords>, 'unreachable' | 'write_failed' | 'write_unconfirmed' | 'failed' | 'retry'>
   /** The reader is in their own workspace, not a business's. */
   personal: boolean
   /** An app has pushed another screen over this one: a sheet this screen holds is not drawn over that screen. */

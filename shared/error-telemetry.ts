@@ -6,6 +6,8 @@ export interface ErrorTelemetryEntry {
   stack?: string
   request_id?: string
   ray_id?: string
+  /** The API path a failed request was for, without its query, so the report names what failed. */
+  request_path?: string
 }
 
 export function responseStatus(cause: unknown): number | undefined {
@@ -15,6 +17,7 @@ export function responseStatus(cause: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
+export const REQUEST_PATH = /^\/api\/[^?#\s]{0,300}$/
 export const ERROR_TELEMETRY_LIMITS = { depth: 4, name: 100, message: 1000, code: 100, stack: 4000 } as const
 export const BROWSER_ERROR_PATH = '/api/browser-errors'
 export const BROWSER_ERROR_LIMITS = { bodyBytes: 24 * 1024, pagePath: 2048, context: 200 } as const
@@ -132,6 +135,7 @@ export function errorChainForTelemetry(error: unknown, format?: 'expo'): ErrorTe
     const status = responseStatus(record)
     const stack = record ? Reflect.get(record, 'stack') : undefined
     const requestId = record ? Reflect.get(record, 'requestId') ?? Reflect.get(record, 'request_id') : undefined
+    const requestPath = record ? Reflect.get(record, 'requestPath') : undefined
     const response = record ? Reflect.get(record, 'response') : undefined
     const rayId = record ? Reflect.get(record, 'ray_id') ?? response?.headers?.get?.('cf-ray') : undefined
     const message = typeof statusMessage === 'string' && statusMessage.length > 0
@@ -166,6 +170,7 @@ export function errorChainForTelemetry(error: unknown, format?: 'expo'): ErrorTe
       entry.stack = redactErrorText(stack, ERROR_TELEMETRY_LIMITS.stack)
     }
     if (typeof requestId === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(requestId)) entry.request_id = requestId
+    if (typeof requestPath === 'string' && REQUEST_PATH.test(requestPath)) entry.request_path = requestPath
     if (typeof rayId === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(rayId)) entry.ray_id = rayId
     chain.push(entry)
     current = record ? Reflect.get(record, 'cause') : undefined

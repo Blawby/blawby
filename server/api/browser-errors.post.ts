@@ -2,7 +2,7 @@ import { HTTPError, defineHandler } from 'nitro'
 import { useNitroHooks } from 'nitro/app'
 import { assertBodySize, readValidatedBody } from 'nitro/h3'
 import { z } from 'zod'
-import { BROWSER_ERROR_LIMITS, BROWSER_ERROR_SOURCES, ERROR_TELEMETRY_LIMITS, EXPO_ERROR_CONTEXTS, EXPO_ERROR_NAMES, EXPO_ERROR_PATHS, EXPO_ERROR_PLATFORMS, EXPO_ERROR_STACK, errorFromTelemetry, redactErrorText } from '~/shared/error-telemetry'
+import { BROWSER_ERROR_LIMITS, BROWSER_ERROR_SOURCES, ERROR_TELEMETRY_LIMITS, REQUEST_PATH, EXPO_ERROR_CONTEXTS, EXPO_ERROR_NAMES, EXPO_ERROR_PATHS, EXPO_ERROR_PLATFORMS, EXPO_ERROR_STACK, errorFromTelemetry, redactErrorText } from '~/shared/error-telemetry'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 
@@ -14,6 +14,7 @@ const errorEntry = z.object({
   stack: z.string().max(ERROR_TELEMETRY_LIMITS.stack).optional(),
   request_id: z.string().regex(/^[A-Za-z0-9-]{1,128}$/).optional(),
   ray_id: z.string().regex(/^[A-Za-z0-9-]{1,128}$/).optional(),
+  request_path: z.string().regex(REQUEST_PATH).optional(),
 }).strict()
 const browserError = z.object({
   event_id: z.uuid(),

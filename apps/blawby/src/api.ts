@@ -38,8 +38,8 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   if (!response.ok) {
-    const failure: Error & { statusCode: number; requestId: string | null; worded: boolean; writeResponse: boolean; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), {
-      statusCode: response.status, requestId: response.headers.get('x-request-id'), worded: false, writeResponse: method !== 'GET',
+    const failure: Error & { statusCode: number; requestId: string | null; requestPath: string; worded: boolean; writeResponse: boolean; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), {
+      statusCode: response.status, requestId: response.headers.get('x-request-id'), requestPath: path.split('?')[0], worded: false, writeResponse: method !== 'GET',
     })
     if (isJson) {
       const value = await response.json().catch((cause: unknown) => { throw Object.assign(failure, { cause }) }) as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null

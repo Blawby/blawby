@@ -331,22 +331,43 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     booking(source, 'source-booking', 'shared-key', '2099-04-01')
     night(source, 'source-booking', '2099-04-01')
     booking(live, 'live-booking', 'shared-key', '2099-04-01')
+    booking(source, 'source-competing', 'source-competing-key', '2099-05-01')
+    night(source, 'source-competing', '2099-05-01')
+    night(source, 'source-competing', '2099-05-02')
+    source.exec(`INSERT INTO conversations (id, organization_id, kind, booking_id, last_message_at, payload_json)
+      VALUES ('competing-thread', 'org', 'booking', 'source-competing', '2026-01-03T00:00:00.000Z',
+        '{"guest":{"name":"Fixture Guest","email":null,"phone":null}}');`)
+    booking(live, 'live-competing', 'live-competing-key', '2099-05-01')
+    night(live, 'live-competing', '2099-05-01')
     const finalPath = join(directory, 'final-pending.sqlite')
     const delta = await transferDatabaseExport(sourcePath, finalPath, { payloadPath: join(directory, 'delta.sql'), deltaFrom: caughtUpPath })
     load(delta.payload!.files)
     assert.equal(live.prepare(`SELECT count(*) FROM ${TRANSFER_REVIEW} WHERE kind = 'applied'`).pluck().get(), 1)
     assert.throws(() => load(delta.payload!.files), /already exists/)
     live.exec('ROLLBACK')
-    const review = live.prepare(`SELECT table_name AS 'table', source_key AS key, kind, live_key, parent_table, parent_key, sql
-      FROM ${TRANSFER_REVIEW} ORDER BY sequence`).all() as Array<{ table: string; key: string; kind: string; live_key: string; parent_table: string; parent_key: string; sql: string }>
+    const review = live.prepare(`SELECT table_name AS 'table', source_key AS key, kind, live_key, parent_table, parent_key, night_date, sql
+      FROM ${TRANSFER_REVIEW} ORDER BY sequence`).all() as Array<{ table: string; key: string; kind: string; live_key: string; parent_table: string; parent_key: string; night_date: string; sql: string }>
     const conflicts = review.filter(row => row.kind === 'unique').map(row => [JSON.parse(row.key)[0], JSON.parse(row.live_key)[0]])
     assert.deepEqual(conflicts.map(pair => pair.join(' ')).sort(), [
       'hourly hourly', 'replacement-booking earlier-booking', 'source-booking live-booking', 'source-category live-category', 'source-event live-event', 'source-message live-message', 'source-session live-session',
     ])
-    assert.deepEqual(review.filter(row => row.kind === 'parent missing').map(row => [row.table, row.parent_table, JSON.parse(row.parent_key)]), [
-      ['stay_nights', 'bookings', ['org', 'replacement-booking']], ['stay_nights', 'bookings', ['org', 'source-booking']],
-      ['guest_thread_deliveries', 'messages', ['source-message']],
+    assert.deepEqual(review.filter(row => row.kind === 'night taken').map(row =>
+      [row.table, JSON.parse(row.key), JSON.parse(row.live_key), row.night_date]), [
+      ['bookings', ['replacement-booking'], ['earlier-booking'], '2099-03-01'],
+      ['stay_nights', ['replacement-booking', '2099-03-01'], ['earlier-booking'], '2099-03-01'],
+      ['bookings', ['source-competing'], ['live-competing'], '2099-05-01'],
+      ['stay_nights', ['source-competing', '2099-05-01'], ['live-competing'], '2099-05-01'],
     ])
+    assert.deepEqual(live.prepare("SELECT id FROM bookings WHERE id LIKE '%-competing'").pluck().all(), ['live-competing'])
+    assert.deepEqual(live.prepare("SELECT booking_id, date FROM stay_nights WHERE date LIKE '2099-05-%'").all(),
+      [{ booking_id: 'live-competing', date: '2099-05-01' }])
+    assert.equal(live.prepare("SELECT count(*) FROM conversations WHERE id = 'competing-thread'").pluck().get(), 0)
+    assert.deepEqual(review.filter(row => row.kind === 'parent missing').map(row => [row.table, row.parent_table, JSON.parse(row.parent_key)]).sort(), [
+      ['stay_nights', 'bookings', ['org', 'replacement-booking']], ['stay_nights', 'bookings', ['org', 'source-booking']],
+      ['stay_nights', 'bookings', ['org', 'source-competing']], ['stay_nights', 'bookings', ['org', 'source-competing']],
+      ['conversations', 'bookings', ['org', 'source-competing']],
+      ['guest_thread_deliveries', 'messages', ['source-message']],
+    ].sort())
     assert.deepEqual(live.prepare("SELECT id FROM messages WHERE dedupe_key = 'same-message'").pluck().all(), ['live-message'])
     assert.equal(live.prepare("SELECT count(*) FROM guest_thread_deliveries WHERE id = 'source-delivery'").pluck().get(), 0)
     assert.deepEqual(live.pragma('foreign_key_check'), [])

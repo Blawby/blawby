@@ -285,9 +285,11 @@ batch, parents first. It preserves a live row on a primary or unique key
 collision and records the source and live keys. It also records a withheld
 row's missing parent table and key. Resolve withheld parents before using
 their rows, including references the schema does not declare as foreign
-keys. Day counters add only the source increase. A stay-night claim for a
-different booking can still fail the batch with `STAY_NIGHT_OCCUPIED`. Check
-for competing claims on the live home and date before retrying.
+keys. Day counters add only the source increase. A `night taken` record names
+the source booking, live booking and date. Treat it as a double booking.
+Give both booking IDs and the date to the host to resolve, and reconcile the
+withheld source booking and its dependent rows after the host decides which
+reservation to honor.
 
 The batch stores its applied marker and review records in
 `__transfer_review` on the replacement. If the response gets lost or cannot
@@ -311,7 +313,7 @@ on the replacement. Withheld rows require an operator decision.
 umask 077
 REVIEW="$PRIVATE_DIR/final-review.jsonl"
 yarn wrangler d1 execute "$NEW_DB_ID" --env= --remote --json \
-  --command 'SELECT kind, table_name AS "table", source_key AS "key", live_key, parent_table, parent_key, sql FROM __transfer_review ORDER BY sequence' |
+  --command 'SELECT kind, table_name AS "table", source_key AS "key", live_key, parent_table, parent_key, night_date, sql FROM __transfer_review ORDER BY sequence' |
   jq -ec '.[0] | select(.success and any(.results[]; .kind == "applied")) | .results[]' > "$REVIEW"
 ```
 
@@ -324,6 +326,7 @@ while IFS= read -r row; do
   key=$(jq -r '[.table, .key] | @tsv' <<<"$row")
   if ! jq -e '.sql != null' <<<"$row" >/dev/null; then
     reason=$(jq -r 'if .kind == "unique" then "unique collision with \(.live_key)"
+      elif .kind == "night taken" then "night taken: source booking \(.key | fromjson | .[0]), live booking \(.live_key | fromjson | .[0]), date \(.night_date)"
       else "parent missing: \(.parent_table) \(.parent_key)" end' <<<"$row")
     printf '%s\t%s\n' "$key" "$reason"
     continue

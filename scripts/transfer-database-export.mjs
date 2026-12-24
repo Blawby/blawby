@@ -518,9 +518,15 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   const order = childFirstOrder(target, tables)
   const fks = foreignKeys(target, tables)
   const final = Boolean(earlier && !beforeSwitch)
-  // Events and accepted invitation grants are already present in the source
-  // rows. Keep the live night-occupancy constraint in force after the switch.
-  const triggers = businessTriggers(target).filter(({ name }) => !final || name !== 'stay_nights_app_occupancy_insert')
+  // Events and accepted invitation grants are already present in the source rows.
+  const triggers = businessTriggers(target)
+  // Migration 0005 dropped the trigger for live writes. The final catch-up uses
+  // its baseline predicate to withhold conflicting claims for host review.
+  const occupancy = final && schemaSql
+    .match(/CREATE TRIGGER stay_nights_app_occupancy_insert\s+BEFORE INSERT ON stay_nights\s+WHEN (EXISTS \(SELECT 1 FROM bookings [^\n]+\))\s+AND EXISTS \(\s*(SELECT 1 FROM occupied_stay_nights n[\s\S]+?)\s*\)\s*BEGIN\s+SELECT RAISE\(ABORT, 'STAY_NIGHT_OCCUPIED'\);\s*END;/u)
+  assert(!final || occupancy, 'Cannot reuse the stay-night occupancy trigger predicate')
+  const stayNightKey = final && primaryKey(target, 'stay_nights')
+  const bookingNights = final && target.prepare('SELECT organization_id, product_id, date, booking_id FROM stay_nights WHERE booking_id = ?')
   const selfKeys = table => fks.filter(fk => fk.child === table && fk.parent === table)
   const files = []
   let lines = []
@@ -600,13 +606,30 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
     write(table, { command }, sql => `INSERT INTO ${TRANSFER_REVIEW} (table_name, source_key, kind, sql) VALUES (${sqlLiteral(table)}, ${sqlLiteral(rowKey)}, '${row ? 'changed' : 'deleted'}', ${sql.command});`)
   }
   if (final) {
-    push(`CREATE TABLE ${TRANSFER_REVIEW} (sequence INTEGER PRIMARY KEY, kind TEXT NOT NULL, table_name TEXT, source_key TEXT, live_key TEXT, parent_table TEXT, parent_key TEXT, sql TEXT);
+    push(`CREATE TABLE ${TRANSFER_REVIEW} (sequence INTEGER PRIMARY KEY, kind TEXT NOT NULL, table_name TEXT, source_key TEXT, live_key TEXT, parent_table TEXT, parent_key TEXT, night_date TEXT, sql TEXT);
       CREATE INDEX __transfer_review_source ON ${TRANSFER_REVIEW} (table_name, source_key, kind);
       INSERT INTO ${TRANSFER_REVIEW} (kind) VALUES ('applied');`)
   }
+  const reviewTakenNight = (table, key, row, night) => {
+    const substitute = sql => sql.replace(/NEW\.(\w+)/gu, (_, name) => sqlLiteral(night[name]))
+    const [, owner, occupied] = occupancy
+    // At booking insert time the trigger's owner lookup sees the incoming booking.
+    const bookings = table === 'bookings'
+      ? `(SELECT ${sqlLiteral(row.id)} AS id, ${sqlLiteral(row.owner)} AS owner)`
+      : 'bookings'
+    const records = [[table, rowKey(row, key)]]
+    if (table === 'bookings') records.push(['stay_nights', rowKey(night, stayNightKey)])
+    for (const [recordTable, recordKey] of records) {
+      push(`INSERT INTO ${TRANSFER_REVIEW} (kind, table_name, source_key, live_key, night_date)
+        SELECT 'night taken', ${sqlLiteral(recordTable)}, ${sqlLiteral(recordKey)}, json_array(n.booking_id), ${sqlLiteral(night.date)}
+        ${substitute(occupied.replace(/^SELECT 1 /u, ''))}
+        AND ${substitute(owner.replace('FROM bookings ', `FROM ${bookings} `))}
+        GROUP BY n.booking_id;`)
+    }
+  }
   const finalInsert = (table, names, key, indexes, row, day) => {
     const sourceKey = sqlLiteral(rowKey(row, key))
-    const identity = `table_name = ${sqlLiteral(table)} AND source_key = ${sourceKey} AND kind IN ('unique', 'parent missing')`
+    const identity = `table_name = ${sqlLiteral(table)} AND source_key = ${sourceKey} AND kind IN ('unique', 'parent missing', 'night taken')`
     const unblocked = `NOT EXISTS (SELECT 1 FROM ${TRANSFER_REVIEW} WHERE ${identity})`
     for (const { parent, from, to } of fks.filter(fk => fk.child === table)) {
       if (from.some(name => row[name] === null) || (parent === table && rowKey(row, from) === rowKey(row, to))) continue
@@ -615,6 +638,10 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
         SELECT 'parent missing', ${sqlLiteral(table)}, ${sourceKey}, ${sqlLiteral(parent)}, json_array(${values.join(', ')})
         WHERE NOT EXISTS (SELECT 1 FROM ${qi(parent)} WHERE ${to.map((name, i) => `${qi(name)} = ${values[i]}`).join(' AND ')});`)
     }
+    if (table === 'bookings') {
+      for (const night of bookingNights.all(row.id)) reviewTakenNight(table, key, row, night)
+    }
+    if (table === 'stay_nights') reviewTakenNight(table, key, row, row)
     const grain = ['organization_id', 'kind', 'date', 'key']
     const checked = indexes.filter(({ parts }) => !day || parts.length !== grain.length || !parts.every(part => grain.includes(part.name)))
     write(table, row, (sql) => {

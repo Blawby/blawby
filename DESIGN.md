@@ -154,8 +154,9 @@ with a booking, the booking can carry its status, such as “Casey accepted.”
 Setup suggestions belong in Opportunities.
 
 The heading counts the work in the list using the business's terms. Each card
-shows its time if one applies, a photo or illustration, a headline, context,
-and its available action. The server includes payment amounts for owners and
+shows its time if one applies, a 96px photo or illustration of what was booked, a
+headline, context, and its available action, with a message glyph where it opens a
+conversation. The server includes payment amounts for owners and
 admins. On wide screens the cards form a grid with columns up to 380 px wide.
 On phones they form a single column. Booking cards open the guest conversation
 when the viewer can read it, or the booking record. A job can open its team
@@ -752,8 +753,10 @@ overlapping its lower edge. An absent photo stays absent; organization artwork
 never stands in. A group's primary avatar is 84px on mobile and 112px on
 desktop, beside a raised circle with the remaining guest count; a single guest
 is 108/144px. Use the Better Auth portrait, otherwise the first initial; never
-invent portraits. The 32px title is the first name, or "Ana's group of 2", then
-dates, nights and the resource name.
+invent portraits. The title, 28px on mobile and 32px on
+desktop, is the first name, or "Ana's group of 2", then
+dates, nights and the resource name. Under the name, a stay
+says where it stands ("Currently hosting · 2 days left").
 
 Arrival facts come first, then private team notes (the ledger composer inline),
 guests and cancellation, total, payment and booking metadata. A stay's request
@@ -781,7 +784,8 @@ state.
 
 Read the Airbnb page before drawing anything: open the real screen in the
 owner's logged-in browser and mirror its sections, headings, rows, labels and
-card shapes. Earnings is Performance, Upcoming, Paid, Reports. Payouts is How
+card shapes. Earnings is the Performance month card, Payments to collect, one
+Payouts row and Reports; Stripe's dashboard lists the payouts. Payouts is How
 you get paid, Add payout method and Need help?. When Airbnb has no equivalent,
 say so in a comment and build the smallest honest screen.
 

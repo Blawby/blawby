@@ -1891,8 +1891,8 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const conversationId = thread?.id
   if ((note !== null || photos.length > 0 || checked !== null || skippedChecklist) && !conversationId) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
   const assetIds = await uploadMessagePhotos(db, input.env, organizationId, photos, { source: 'uploaded', userId: viewer.principal.userId },
-    MAX_MESSAGE_PHOTOS + itemOrder.length, { normalizeToAvif: true }).catch((error: unknown) => {
-    if (error instanceof MessagePhotoRejection) fail(422, 'INVALID_PHOTO', error.message, 'photos')
+    MAX_MESSAGE_PHOTOS + itemOrder.length, 'cloudflare_r2').catch((error: unknown) => {
+    if (error instanceof MessagePhotoRejection) throw new HTTPError({ statusCode: 422, message: error.message, data: { code: 'INVALID_PHOTO', field: 'photos' }, cause: error })
     throw error
   })
   // The submission names each item's photo by the asset it became.

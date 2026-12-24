@@ -1,9 +1,8 @@
-import { HTTPError } from 'nitro'
 import { platformText } from '~/shared/platform-locales'
 import { d1JsonStringSet, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { buildMediaPlacementInsertQuery, deleteMediaAsset } from '~/server/utils/media-asset-manager'
-import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, readBoundedStream, sniffMediaMimeType } from '~/server/utils/media-mime'
-import { sanitizeFilename, uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
+import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
+import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { mediaLinks, privatePhotoPreviewLink, type MediaLinkEnv as PhotoLinkEnv } from '~/server/utils/private-media'
 import type { InboxFile } from '~/shared/messages-contract'
 import type { GuestThreadEntryAttachmentViewModel } from './types'
@@ -35,35 +34,12 @@ export function assertMessagePhotos(photos: MessagePhoto[], max = MAX_MESSAGE_PH
 }
 // Photos, not drawings: an SVG is a document, and nobody sends one as a photo.
 const MESSAGE_PHOTO_TYPES = new Set([...RESOLVED_MEDIA_IMAGE_TYPES].filter(type => type !== 'image/svg+xml'))
-const TASK_PHOTO_CONVERSION_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
-// Cloudflare Images limits AVIF dimensions to 1,200 pixels.
-const TASK_PHOTO_AVIF_MAX_EDGE = 1200
-
 /** A photo a message cannot carry. The message is the one the sender reads. */
 export class MessagePhotoRejection extends Error {}
 
 export interface MessagePhoto {
   bytes: Uint8Array<ArrayBuffer>
   filename: string
-}
-
-async function toAvif(images: ImagesBinding | undefined, photo: MessagePhoto) {
-  if (!images) throw new HTTPError({ statusCode: 503, message: 'Photo uploads are unavailable in this environment.', data: { code: 'IMAGE_UPLOAD_UNAVAILABLE' } })
-  let bytes: Uint8Array<ArrayBuffer> | null
-  try {
-    const result = await images.input(new Blob([photo.bytes]).stream())
-      .transform({ width: TASK_PHOTO_AVIF_MAX_EDGE, height: TASK_PHOTO_AVIF_MAX_EDGE, fit: 'scale-down' })
-      .output({ format: 'image/avif' })
-    bytes = await readBoundedStream(result.image(), MAX_IMAGE_BYTES)
-  } catch (cause) {
-    throw new HTTPError({ statusCode: 502, message: `${photo.filename} could not be prepared for upload.`, data: { code: 'PHOTO_CONVERSION_FAILED' }, cause })
-  }
-  if (!bytes) throw new MessagePhotoRejection(`${photo.filename} could not be converted to an AVIF photo within 10 MB.`)
-  if (sniffMediaMimeType(bytes) !== 'image/avif') {
-    throw new HTTPError({ statusCode: 502, message: `${photo.filename} could not be converted to an AVIF photo.`, data: { code: 'PHOTO_CONVERSION_FAILED' } })
-  }
-  const stem = sanitizeFilename(photo.filename).replace(/\.[^.]+$/, '').slice(0, 115)
-  return { bytes, contentType: 'image/avif', filename: `${stem}.avif` }
 }
 
 /** Host file identities keep a replay independent of an expiring download URL. */
@@ -152,16 +128,15 @@ export async function uploadMessagePhotos(
   uploader: Uploader,
   /** A turnover checklist's message carries one photo per item besides its note's. */
   max = MAX_MESSAGE_PHOTOS,
-  options?: { normalizeToAvif?: boolean },
+  provider?: UploadResolvedMediaInput['provider'],
 ): Promise<string[]> {
   const checked = assertMessagePhotos(photos, max)
 
   const assetIds: string[] = []
+  let filename: string | undefined
   try {
-    for (const input of checked) {
-      const photo = options?.normalizeToAvif && TASK_PHOTO_CONVERSION_TYPES.has(input.contentType)
-        ? await toAvif(env.IMAGES, input)
-        : input
+    for (const photo of checked) {
+      filename = photo.filename
       const uploaded = await uploadResolvedMediaToAssetStore({
         db, env, organizationId,
         ...uploader,
@@ -169,6 +144,7 @@ export async function uploadMessagePhotos(
         contentType: photo.contentType,
         filename: photo.filename,
         kind: 'image',
+        provider,
         fileSize: photo.bytes.byteLength,
         placement: MESSAGE_PHOTOS,
       })
@@ -176,6 +152,7 @@ export async function uploadMessagePhotos(
     }
   } catch (error) {
     await discardMessagePhotos(db, env, organizationId, assetIds, uploader.userId, error)
+    if (provider === 'cloudflare_r2' && filename) throw new MessagePhotoRejection(`${filename} could not be saved. Try again.`, { cause: error })
     throw error
   }
   return assetIds

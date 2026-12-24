@@ -4,6 +4,7 @@ import { SeedClient } from './seed/client'
 import { subscribe } from './seed/seed'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
+import sharp from 'sharp'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { captureWholePage, cutNextAnswer } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
@@ -1508,7 +1509,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const empty = await call<{ checklist: { revision: string } }>('get_home_turnover_checklist', { product_id: productId })
   expect(empty.error).toBeNull()
   const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,
-    items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 4, photo_required: false }] })
+    items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 4, photo_required: true }] })
   expect(saved.error).toBeNull()
   const leaving = await call<{ booking_id: string }>('create_product_booking', {
     product_id: productId, idempotency_key: `${slug}-leaving`, check_in_date: localDay(2), check_out_date: localDay(3), adults: 1, guest_name: 'Lena Fischer', total_minor: 10000,
@@ -1549,6 +1550,32 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(sheet.getByText('/ 6', { exact: true })).toBeVisible()
   await expect(sheet.getByTestId('turnover-checklist-arrival')).toHaveText(/^3 guests arriving /)
   await page.screenshot({ path: info.outputPath('turnover-checklist-same-day-375.png') })
+  const selectPhoto = async (button: string, name: string, buffer: Buffer) => {
+    const chooser = page.waitForEvent('filechooser')
+    await sheet.getByRole('button', { name: button, exact: true }).click()
+    await (await chooser).setFiles({ name, mimeType: 'image/jpeg', buffer })
+  }
+  await sheet.getByRole('textbox', { name: 'Bath towels' }).fill('6')
+  await selectPhoto('Add photo', 'unreadable.jpg', Buffer.from('Not a JPEG'))
+  const advance = sheet.getByTestId('turnover-checklist-continue')
+  await advance.click()
+  await advance.click()
+  await expect(sheet.getByRole('alert')).toHaveText('unreadable.jpg is not a JPEG, PNG, WebP, GIF or AVIF photo.')
+  await sheet.getByRole('button', { name: 'Edit Bath towels' }).click()
+  const photo = await sharp({ create: { width: 2700, height: 1800, channels: 3, background: '#dbeafe' } })
+    .withMetadata({ orientation: 6 }).jpeg().toBuffer()
+  await selectPhoto('Replace photo', 'checklist.jpg', photo)
+  await advance.click()
+  await advance.click()
+  await expect(sheet).toBeHidden()
+  await page.getByTestId('turnover-checklist-view').click()
+  const detail = page.getByTestId('turnover-checklist-detail')
+  const receiptPhoto = detail.locator('img[src*="/api/media/"]')
+  await expect.poll(() => receiptPhoto.evaluate(image => {
+    const photo = image as HTMLImageElement
+    return [photo.naturalWidth, photo.naturalHeight]
+  })).toEqual([1800, 2700])
+  await page.screenshot({ path: info.outputPath('turnover-checklist-photo-submitted-375.png') })
 })
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {

@@ -59,9 +59,11 @@ function paymentMessage(event: PaymentNotificationEvent, audience: 'owner' | 'gu
   const organizationName = event.organizationName === null ? null : event.organizationName.trim()
   if (organizationName === '') throw new Error('Payments notification requires its merchant name')
   if (audience === 'owner' && !organizationName) throw new Error('Merchant Payments notification requires its merchant name')
-  const amount = `${paymentMoney(event.amount, event.currency)} ${event.currency}`
+  // Stripe states an amount with its currency code once: "$2,030.00 USD", "THB 4,200.00".
+  const money = paymentMoney(event.amount, event.currency)
+  const amount = money.includes(event.currency) ? money : `${money} ${event.currency}`
   const guest = audience === 'guest'
-  let subject: string | undefined
+  let subject: string
   let title: string
   let preheader: string | undefined
   let intro: string | undefined
@@ -340,7 +342,7 @@ function paymentMessage(event: PaymentNotificationEvent, audience: 'owner' | 'gu
     }
     case 'payout_paid': {
       const orgSuffix = organizationName ? ` for ${organizationName}` : ''
-      subject = `Your ${amount} payout${orgSuffix} is on the way`
+      subject = `Your ${amount} payout${orgSuffix} is on the way${event.arrivalDate?.trim() ? ` - arrives ${event.arrivalDate.trim()}` : ''}`
       title = `${amount} is on the way`
       amountLabel = 'Amount'
       if (event.arrivalDate?.trim()) {
@@ -371,7 +373,7 @@ function paymentMessage(event: PaymentNotificationEvent, audience: 'owner' | 'gu
     }
     case 'payout_failed': {
       const orgSuffix = organizationName ? ` for ${organizationName}` : ''
-      subject = `Your ${amount} payout${orgSuffix} failed`
+      subject = `Your ${amount} payout${orgSuffix} failed${event.failureMessage?.trim() ? `: ${event.failureMessage.trim()}` : ''}`
       title = `${amount} payout failed`
       amountLabel = 'Payout amount'
       intro = event.failureMessage?.trim()
@@ -394,6 +396,10 @@ function paymentMessage(event: PaymentNotificationEvent, audience: 'owner' | 'gu
       throw new Error('Unsupported Payments notification event')
   }
 
+  // A guest's subject names the amount and what it was for; the owner's names the amount already.
+  const product = event.productTitle?.trim()
+  if (guest && !subject.includes(amount)) subject = `${subject} · ${amount}`
+  if (product && !subject.includes(product)) subject = `${subject} · ${product}`
   const ownerCaptured = !guest && event.kind === 'payment_captured'
   const amountValue = ownerCaptured && event.productTitle?.trim()
     ? `${amount} — ${event.productTitle.trim()}`
@@ -466,7 +472,13 @@ export function subscriptionPlanMessage(input: {
     intro = `${input.plan} stays on until ${input.date}. After that, ${input.organizationName} is on Basic.`
     facts.push({ key: 'endsOn', label: 'Ends on', value: input.date, lead: true })
   }
+  const subject = {
+    started: `Plan started: ${input.plan} for ${input.organizationName}${input.date ? ` · free trial ends ${input.date}` : ''}`,
+    changed: `Plan changed: ${input.previousPlan} → ${input.plan} for ${input.organizationName}`,
+    ending: `Plan ending: ${input.plan} for ${input.organizationName} on ${input.date} · then Basic`,
+  }[input.kind]
   return {
+    subject,
     title,
     preheader: `${input.plan} · ${input.organizationName}`,
     hero: null,

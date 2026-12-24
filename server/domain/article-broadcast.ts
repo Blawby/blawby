@@ -127,7 +127,7 @@ export async function sendArticleBroadcast(
       ? (await resendData('broadcasts.create', () => resend.broadcasts.create({
         name: broadcastName(article.title), segmentId: segmentId!, topicId: topicId!,
         from: newsletter && organization ? `${organization.name.replace(/[<>\r\n]/g, '')} <${newsletter.from_email}>` : emailSender(env),
-        subject: article.title, ...(article.summary ? { previewText: article.summary } : {}),
+        subject: rendered.subject, ...(article.summary ? { previewText: article.summary } : {}),
         html: rendered.html, text: rendered.text,
       }))).id
       : logOnlyEmailProviderId('broadcast')

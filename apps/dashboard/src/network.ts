@@ -12,7 +12,8 @@ export const networkFetch: typeof fetch = async (input, init) => {
     if (init?.signal?.aborted) throw cause
     throw Object.assign(new Error('The request did not reach the server', { cause }), { unreachable: true })
   })
-  if (process.env.EXPO_OS !== 'web' || !response.body) return response
+  // Chrome gives an answer without content (204) an empty stream all the same, and a Response of such a status takes no body.
+  if (process.env.EXPO_OS !== 'web' || !response.body || [204, 205, 304].includes(response.status)) return response
   const body = await response.arrayBuffer().catch(async (cause: unknown) => {
     await stillOpen()
     return new ReadableStream({ start: controller => controller.error(cause) })

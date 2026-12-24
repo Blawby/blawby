@@ -1,6 +1,6 @@
 import { enDashboardApp as en } from '../i18n/locales/en-dashboard-app'
 
-/** The catalog wording needed before a workspace has arrived. */
+/** The catalog wording needed before a workspace has arrived, or by a person who has none yet. */
 export function dashboardAppWords(word: (key: string, english: string) => string) {
   return {
     offline: {
@@ -18,6 +18,7 @@ export function dashboardAppWords(word: (key: string, english: string) => string
     businessUnavailable: {
       action: word('your_businesses', en.your_businesses),
     },
+    write_failed: word('dashboard_write_failed', en.dashboard_write_failed),
     updateRequired: {
       title: word('update_required_title', en.update_required_title),
       detail: word('update_required_detail', en.update_required_detail),

@@ -115,7 +115,7 @@ test('location weekday switch draws both pieces in light and dark mode', async (
   }
 })
 
-test('agreement chips insert at the selection and update the character count', async ({ page, baseURL }, info) => {
+test('agreement details insert at the selection and update the character count', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-64']!
   const index = `/dashboard/${tenant.slug}/products/${home.id}/agreement`
@@ -149,8 +149,11 @@ async function writeTemplate(page: Page, info: TestInfo, index: string, template
     await editor.press('Home')
     await editor.press('ArrowRight')
     await editor.press('ArrowRight')
-    const chip = page.getByRole('button', { name: 'Tenant name', exact: true })
-    await chip.click()
+    await page.getByRole('button', { name: 'Add details', exact: true }).click()
+    const details = page.getByRole('dialog', { name: 'Add details', exact: true })
+    await expect(details.getByRole('heading', { level: 3 })).toHaveText(['Tenant information', 'Booking information', 'Home information'])
+    await details.getByRole('button', { name: 'Tenant name', exact: true }).click()
+    await details.getByRole('button', { name: 'Done', exact: true }).click()
     // The variable is a chip named by its label inside the text, where the caret was; the template stores its token.
     const wording = 'Hi{{client_name}} there'
     await expect(editor).toHaveText('HiTenant name there')
@@ -176,7 +179,9 @@ async function writeTemplate(page: Page, info: TestInfo, index: string, template
     await expect(page.getByText(`${'Hi{{client_name}} there {{client_name}}'.length} / 20,000`, { exact: true })).toBeVisible()
     await editor.fill('x'.repeat(20_000))
     await editor.press('End')
-    await expect(chip).toBeDisabled()
+    await page.getByRole('button', { name: 'Add details', exact: true }).click()
+    await expect(details.getByRole('button', { name: 'Tenant name', exact: true })).toBeDisabled()
+    await details.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
     await picture(page, info, 'agreement-limit')
     // A paste longer than the room left is cut to that room: the field holds the limit, not the paste refused.
@@ -470,7 +475,8 @@ test('legal agreement shows a short retainer field label', async ({ page, baseUR
   const tenant = seededTenant('legal')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.goto(`/dashboard/${tenant.slug}/products/${tenant.products['family-law']!.id}/agreement/template`)
-  await expect(page.getByRole('button', { name: 'Retainer in trust', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Add details', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Add details', exact: true }).getByRole('button', { name: 'Retainer in trust', exact: true })).toBeEnabled()
   await picture(page, info, 'agreement-service')
 })
 

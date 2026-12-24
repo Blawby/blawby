@@ -4,9 +4,9 @@ import type {
   InboxRow,
 } from '../../server/domain/guest-threads/types'
 import { authRequestHeaders, loginAs } from './helpers/auth'
-import { seededTenant } from './seed/manifest'
+import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, seededSiteHeaders, testBaseUrl } from './test-env'
-import type { ConversationEntry, ConversationHeader, ConversationPage } from '../../shared/messages-contract'
+import { HELP_FORM_SOURCE, type ConversationEntry, type ConversationHeader, type ConversationPage } from '../../shared/messages-contract'
 
 interface DeliveryView {
   id: string
@@ -189,6 +189,54 @@ test('guest thread state stays source-owned, per-user, tenant-isolated, and idem
 })
 
 
+test('a case sent from the help page is under Support, and its sender reads the reply in their own Messages', async ({ playwright }) => {
+  test.skip(!writable, 'Guest-thread writes require disposable local or preview data')
+  const owner = await playwright.request.newContext({ baseURL })
+  const guest = await playwright.request.newContext({ baseURL })
+  // The host of another business, asking for help while signed in.
+  const host = await playwright.request.newContext({ baseURL })
+  try {
+    await Promise.all([loginAs(owner, baseURL), loginAs(host, baseURL, foreignOwnerId)])
+    const nonce = crypto.randomUUID().slice(0, 8)
+    const send = async (from: APIRequestContext, name: string, path: string) => {
+      const sent = await from.post(path, { data: { name, email: `support-${nonce}@playwright.example`, topic: 'Calendar', message: `Support filter proof ${nonce}`, source: HELP_FORM_SOURCE } })
+      await expectStatus(sent, 201)
+      return (await sent.json() as { conversation_id: string }).conversation_id
+    }
+    const helped = await send(host, `Hana ${nonce}`, '/api/public/help/contact')
+    // The website's contact form is the guests', whatever source its sender names.
+    const asked = await send(guest, `Gus ${nonce}`, '/api/public/contact')
+    const listed = async (request: APIRequestContext, params: Record<string, string>) => {
+      const response = await request.get('/api/messages', { params })
+      await expectStatus(response, 200)
+      return (await response.json() as { threads: InboxRow[] }).threads.filter(thread => [helped, asked].includes(thread.id)).map(thread => [thread.id, thread.title, thread.kind])
+    }
+    const inbox = (kind: string) => listed(owner, { organization_id: seed().platformOrganizationId, kind, q: nonce })
+    // This is the installed apps' list and conversation, which title every support case Airbnb Support: there it is its sender's, named as Blawby's own workspace names a person. The web's own conversation says Support.
+    expect(await inbox('support')).toEqual([[helped, `Hana ${nonce}`, 'guest']])
+    const heading = async (query: string) => {
+      const read = await owner.get(`/api/messages/${helped}${query}`)
+      await expectStatus(read, 200)
+      const { conversation } = await read.json() as ConversationPage
+      return [conversation.kind, conversation.title, conversation.composer.channel, conversation.participants.filter(person => person.role === 'guest').map(person => [person.name, person.title])]
+    }
+    expect(await heading('')).toEqual(['guest', `Hana ${nonce}`, 'email', [[`Hana ${nonce}`, 'Person']]])
+    expect(await heading('?view=thread')).toEqual(['support', `Hana ${nonce}`, 'email', [[`Hana ${nonce}`, 'Support']]])
+    expect(await inbox('guests')).toEqual([[asked, `Gus ${nonce}`, 'guest']])
+    // A person sent it, who can be blocked as any contact can.
+    const details = await owner.get(`/api/messages/${helped}/details`)
+    await expectStatus(details, 200)
+    expect((await details.json()).actions).toMatchObject({ report: true, block: true })
+
+    const body = `Your calendar is connected again ${nonce}`
+    await expectStatus(await owner.post(`/api/messages/${helped}`, { headers: authRequestHeaders(baseURL), data: { body, idempotency_key: crypto.randomUUID() } }), 200)
+    expect((await listed(host, { limit: '100' })).map(([id]) => id)).toEqual([helped])
+    expect(streamMessages(await loadThreadDetail(host, helped, seed().platformOrganizationId)).map(entry => [entry.side, entry.body])).toEqual([['guest', `Support filter proof ${nonce}`], ['business', body]])
+  } finally {
+    await Promise.all([owner.dispose(), guest.dispose(), host.dispose()])
+  }
+})
+
 test('an older-messages read can fail and retry without losing the draft reply', async ({ page, request }, testInfo) => {
   test.skip(!writable, 'Message history writes require disposable local or preview data')
   const tenant = seededTenant('experience')
@@ -240,21 +288,21 @@ test('an older-messages read can fail and retry without losing the draft reply',
   await expect(page.getByText(firstMessage, { exact: true })).toBeVisible()
   await expect(composer).toHaveValue('Keep my unsent reply')
 
-  // Starring from In this conversation flips the row in place: the thread keeps its header and title, and the sheet does not move.
+  // Muting from In this conversation flips the row in place: the thread keeps its header and title, and the sheet does not move.
   await page.getByRole('button', { name: 'Details', exact: true }).click()
   const sheet = page.getByTestId('conversation-sheet')
   await expect(sheet.getByRole('button', { name: 'Mark as unread', exact: true })).toBeVisible()
   await expect(page).toHaveTitle(new RegExp(name))
   const before = (await sheet.boundingBox())!
-  await sheet.getByRole('button', { name: 'Star', exact: true }).click()
-  await expect(sheet.getByRole('button', { name: 'Unstar', exact: true })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Mute this conversation', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Unmute this conversation', exact: true })).toBeVisible()
   await expect(page).toHaveTitle(new RegExp(name))
   expect((await sheet.boundingBox())!.y).toBe(before.y)
-  // Read back through the list: the conversation is in Starred.
-  const starred = await page.request.get('/api/messages', { params: { organization_id: tenant.organizationId, starred: '1', q: name } })
-  await expectStatus(starred, 200)
-  expect((await starred.json() as { threads: Array<{ id: string; starred_at: string | null }> }).threads.map(thread => thread.id)).toEqual([conversation])
-  await sheet.getByRole('button', { name: 'Unstar', exact: true }).click()
-  await expect(sheet.getByRole('button', { name: 'Star', exact: true })).toBeVisible()
+  // Read back through the list: the conversation is muted.
+  const listed = await page.request.get('/api/messages', { params: { organization_id: tenant.organizationId, q: name } })
+  await expectStatus(listed, 200)
+  expect((await listed.json() as { threads: Array<{ id: string; muted_at: string | null }> }).threads.map(({ id, muted_at }) => ({ id, muted_at }))).toEqual([{ id: conversation, muted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/) }])
+  await sheet.getByRole('button', { name: 'Unmute this conversation', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Mute this conversation', exact: true })).toBeVisible()
   await expect(page).toHaveTitle(new RegExp(name))
 })

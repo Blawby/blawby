@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:62e574de7d1e167ccc03f4f5e0991dd880fe3f0e64ad05792ef8acd63bff9ac9",
-  "documentationFingerprint": "sha256:51c59775ee84c963652501dfd3b3d37cb106733c9e30d3df46fcf1d0a6edde04",
+  "fingerprint": "sha256:02b65bd55e18d871fae14423921238c123b76f96b6371a34db36bf0a79aeab75",
+  "documentationFingerprint": "sha256:de90cfd4794d41149b1f0fc070b68e48e68dd09fa1534e9159750cdec7a13715",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -23785,7 +23785,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{attorney_name}}, {{party_size}}.",
+            "description": "Plain text; may use these details, written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name not given is left out. A schedule needs its home details set on every home.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -23805,7 +23805,7 @@
                     "description": "On receipt of a new booking or 1 or 5 minutes later.",
                     "properties": {
                       "channels": {
-                        "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                        "description": "Omit to keep (new: all); null is all.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -23831,7 +23831,6 @@
                         "type": "integer"
                       },
                       "product_ids": {
-                        "description": "Offerings it is for.",
                         "items": {
                           "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                           "minLength": 1,
@@ -23874,7 +23873,7 @@
                     "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
-                        "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                        "description": "Omit to keep (new: all); null is all.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -23901,7 +23900,6 @@
                         "type": "integer"
                       },
                       "product_ids": {
-                        "description": "Offerings it is for.",
                         "items": {
                           "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                           "minLength": 1,
@@ -23913,11 +23911,11 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                        "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                         "type": "boolean"
                       },
                       "trigger": {
-                        "description": "check_in is the booking’s start, check_out its end.",
+                        "description": "The booking’s start or end.",
                         "enum": [
                           "check_in",
                           "check_out"
@@ -23953,7 +23951,7 @@
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
-                        "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                        "description": "Omit to keep (new: all); null is all.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -23976,7 +23974,6 @@
                         "type": "integer"
                       },
                       "product_ids": {
-                        "description": "Offerings it is for.",
                         "items": {
                           "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                           "minLength": 1,
@@ -23988,11 +23985,11 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                        "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                         "type": "boolean"
                       },
                       "trigger": {
-                        "description": "check_in is the booking’s start, check_out its end.",
+                        "description": "The booking’s start or end.",
                         "enum": [
                           "check_in",
                           "check_out"
@@ -24066,7 +24063,7 @@
                         "description": "On receipt of a new booking or 1 or 5 minutes later.",
                         "properties": {
                           "channels": {
-                            "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                            "description": "Omit to keep (new: all); null is all.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -24092,7 +24089,6 @@
                             "type": "integer"
                           },
                           "product_ids": {
-                            "description": "Offerings it is for.",
                             "items": {
                               "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                               "minLength": 1,
@@ -24135,7 +24131,7 @@
                         "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                         "properties": {
                           "channels": {
-                            "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                            "description": "Omit to keep (new: all); null is all.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -24162,7 +24158,6 @@
                             "type": "integer"
                           },
                           "product_ids": {
-                            "description": "Offerings it is for.",
                             "items": {
                               "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                               "minLength": 1,
@@ -24174,11 +24169,11 @@
                             "uniqueItems": true
                           },
                           "send_if_booked_late": {
-                            "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                            "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                             "type": "boolean"
                           },
                           "trigger": {
-                            "description": "check_in is the booking’s start, check_out its end.",
+                            "description": "The booking’s start or end.",
                             "enum": [
                               "check_in",
                               "check_out"
@@ -24214,7 +24209,7 @@
                         "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                         "properties": {
                           "channels": {
-                            "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                            "description": "Omit to keep (new: all); null is all.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -24237,7 +24232,6 @@
                             "type": "integer"
                           },
                           "product_ids": {
-                            "description": "Offerings it is for.",
                             "items": {
                               "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                               "minLength": 1,
@@ -24249,11 +24243,11 @@
                             "uniqueItems": true
                           },
                           "send_if_booked_late": {
-                            "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                            "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                             "type": "boolean"
                           },
                           "trigger": {
-                            "description": "check_in is the booking’s start, check_out its end.",
+                            "description": "The booking’s start or end.",
                             "enum": [
                               "check_in",
                               "check_out"
@@ -81940,7 +81934,7 @@
     {
       "name": "list_conversations",
       "title": "List conversations",
-      "description": "List your conversations, newest first: guests, Airbnb Support and team. Read one with get_conversation.",
+      "description": "List your conversations, newest first: guests, support, team and jobs. Read one with get_conversation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -81949,11 +81943,13 @@
             "type": "string"
           },
           "kind": {
+            "description": "jobs: a clean or repair was posted in it; team: the rest.",
             "enum": [
               "all",
               "guests",
               "support",
-              "team"
+              "team",
+              "jobs"
             ],
             "type": "string"
           },
@@ -81986,10 +81982,6 @@
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
-          },
-          "starred": {
-            "description": "Only conversations you starred.",
-            "type": "boolean"
           },
           "type": {
             "description": "Guest conversations of this kind only.",
@@ -82032,7 +82024,7 @@
                   ]
                 },
                 "kind": {
-                  "description": "guest: a contact or a booking’s guest; support: Airbnb Support; team: members of this business.",
+                  "description": "guest: a contact or a booking’s guest; support: an Airbnb Support case, or one sent from Blawby’s help page; team: members of this business, a job’s conversation included.",
                   "enum": [
                     "guest",
                     "support",
@@ -82056,18 +82048,11 @@
                     "null"
                   ]
                 },
-                "starred_at": {
-                  "description": "When you starred it: it is in your Starred filter. Null when it is not starred.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "time": {
                   "type": "string"
                 },
                 "title": {
-                  "description": "Who the conversation is with: the guest, Airbnb Support, or the team conversation’s name or people.",
+                  "description": "The guest, Airbnb Support, the team conversation’s name or people, or, for a job’s conversation, the job: a clean by its guest, a repair by its title.",
                   "type": "string"
                 },
                 "unread": {
@@ -82092,8 +82077,7 @@
                 "preview_from",
                 "time",
                 "unread",
-                "muted_at",
-                "starred_at"
+                "muted_at"
               ],
               "type": "object"
             },
@@ -83520,7 +83504,6 @@
             "type": "string"
           },
           "kind": {
-            "description": "automatic: scheduled; quick_reply: not. Omit for all.",
             "enum": [
               "automatic",
               "quick_reply"
@@ -83601,7 +83584,7 @@
                           "description": "On receipt of a new booking or 1 or 5 minutes later.",
                           "properties": {
                             "channels": {
-                              "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                              "description": "Omit to keep (new: all); null is all.",
                               "items": {
                                 "enum": [
                                   "airbnb",
@@ -83627,7 +83610,6 @@
                               "type": "integer"
                             },
                             "product_ids": {
-                              "description": "Offerings it is for.",
                               "items": {
                                 "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                                 "minLength": 1,
@@ -83670,7 +83652,7 @@
                           "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                           "properties": {
                             "channels": {
-                              "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                              "description": "Omit to keep (new: all); null is all.",
                               "items": {
                                 "enum": [
                                   "airbnb",
@@ -83697,7 +83679,6 @@
                               "type": "integer"
                             },
                             "product_ids": {
-                              "description": "Offerings it is for.",
                               "items": {
                                 "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                                 "minLength": 1,
@@ -83709,11 +83690,11 @@
                               "uniqueItems": true
                             },
                             "send_if_booked_late": {
-                              "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                              "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                               "type": "boolean"
                             },
                             "trigger": {
-                              "description": "check_in is the booking’s start, check_out its end.",
+                              "description": "The booking’s start or end.",
                               "enum": [
                                 "check_in",
                                 "check_out"
@@ -83749,7 +83730,7 @@
                           "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                           "properties": {
                             "channels": {
-                              "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                              "description": "Omit to keep (new: all); null is all.",
                               "items": {
                                 "enum": [
                                   "airbnb",
@@ -83772,7 +83753,6 @@
                               "type": "integer"
                             },
                             "product_ids": {
-                              "description": "Offerings it is for.",
                               "items": {
                                 "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                                 "minLength": 1,
@@ -83784,11 +83764,11 @@
                               "uniqueItems": true
                             },
                             "send_if_booked_late": {
-                              "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                              "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                               "type": "boolean"
                             },
                             "trigger": {
-                              "description": "check_in is the booking’s start, check_out its end.",
+                              "description": "The booking’s start or end.",
                               "enum": [
                                 "check_in",
                                 "check_out"
@@ -115235,7 +115215,7 @@
     {
       "name": "set_conversation_state",
       "title": "Set conversation state",
-      "description": "Mark a conversation read or unread, archive or restore it, mute or star it, for yourself only: nothing is sent, no booking changes and everyone else’s Messages stay the same. Archived moves it to Past until someone else writes. Muted stops your email, WhatsApp and push alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).",
+      "description": "Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).",
       "inputSchema": {
         "additionalProperties": false,
         "allOf": [
@@ -115278,9 +115258,7 @@
               "archived",
               "restored",
               "muted",
-              "unmuted",
-              "starred",
-              "unstarred"
+              "unmuted"
             ],
             "type": "string"
           }
@@ -115310,13 +115288,6 @@
           },
           "muted_at": {
             "description": "When you muted it; null when it is not muted.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "starred_at": {
-            "description": "When you starred it; null when it is not starred.",
             "type": [
               "string",
               "null"
@@ -117337,7 +117308,7 @@
     {
       "name": "set_product_agreement_template",
       "title": "Set product agreement template",
-      "description": "Save a listing’s own agreement text, or null to remove it. Placeholders: {{business_name}}, {{client_name}}, {{client_email}}, {{host_name}}, {{offering}}, {{address}}, {{start_date}}, {{end_date}}, {{price}}, {{payment_schedule}}, {{deposit}}, {{cancellation_policy}}, {{today}}. A line starting \"# \" is a heading. Send it with send_booking_agreement.",
+      "description": "Save a listing’s own agreement text, or null to remove it. Placeholders, written as {{price}}: client_name, client_email, start_date, end_date, price, payment_schedule, deposit, cancellation_policy, today, business_name, host_name, offering, address. A line starting \"# \" is a heading. Send it with send_booking_agreement.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -131209,7 +131180,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text; may use {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{attorney_name}}, {{party_size}}.",
+            "description": "Plain text; may use these details, written as {{guest_name}}: guest_first_name, guest_last_name, guest_name, checkin_date, checkin_time, checkout_date, checkout_time, nights, party_size, confirmation_code, attorney_name, product_name, locality, address, wifi_network, wifi_password, bedrooms, beds, bathrooms, host_first_name, host_last_name, contact_phone, directions, getting_around, neighborhood_description, check_in_method, checkout_instructions, house_rules, house_manual, guest_access, interaction_with_guests. A name not given is left out. A schedule needs its home details set on every home.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -131229,7 +131200,7 @@
                     "description": "On receipt of a new booking or 1 or 5 minutes later.",
                     "properties": {
                       "channels": {
-                        "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                        "description": "Omit to keep (new: all); null is all.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -131255,7 +131226,6 @@
                         "type": "integer"
                       },
                       "product_ids": {
-                        "description": "Offerings it is for.",
                         "items": {
                           "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                           "minLength": 1,
@@ -131298,7 +131268,7 @@
                     "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
-                        "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                        "description": "Omit to keep (new: all); null is all.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -131325,7 +131295,6 @@
                         "type": "integer"
                       },
                       "product_ids": {
-                        "description": "Offerings it is for.",
                         "items": {
                           "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                           "minLength": 1,
@@ -131337,11 +131306,11 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                        "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                         "type": "boolean"
                       },
                       "trigger": {
-                        "description": "check_in is the booking’s start, check_out its end.",
+                        "description": "The booking’s start or end.",
                         "enum": [
                           "check_in",
                           "check_out"
@@ -131377,7 +131346,7 @@
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
-                        "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                        "description": "Omit to keep (new: all); null is all.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -131400,7 +131369,6 @@
                         "type": "integer"
                       },
                       "product_ids": {
-                        "description": "Offerings it is for.",
                         "items": {
                           "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                           "minLength": 1,
@@ -131412,11 +131380,11 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                        "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                         "type": "boolean"
                       },
                       "trigger": {
-                        "description": "check_in is the booking’s start, check_out its end.",
+                        "description": "The booking’s start or end.",
                         "enum": [
                           "check_in",
                           "check_out"
@@ -131500,7 +131468,7 @@
                         "description": "On receipt of a new booking or 1 or 5 minutes later.",
                         "properties": {
                           "channels": {
-                            "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                            "description": "Omit to keep (new: all); null is all.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -131526,7 +131494,6 @@
                             "type": "integer"
                           },
                           "product_ids": {
-                            "description": "Offerings it is for.",
                             "items": {
                               "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                               "minLength": 1,
@@ -131569,7 +131536,7 @@
                         "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                         "properties": {
                           "channels": {
-                            "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                            "description": "Omit to keep (new: all); null is all.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -131596,7 +131563,6 @@
                             "type": "integer"
                           },
                           "product_ids": {
-                            "description": "Offerings it is for.",
                             "items": {
                               "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                               "minLength": 1,
@@ -131608,11 +131574,11 @@
                             "uniqueItems": true
                           },
                           "send_if_booked_late": {
-                            "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                            "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                             "type": "boolean"
                           },
                           "trigger": {
-                            "description": "check_in is the booking’s start, check_out its end.",
+                            "description": "The booking’s start or end.",
                             "enum": [
                               "check_in",
                               "check_out"
@@ -131648,7 +131614,7 @@
                         "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                         "properties": {
                           "channels": {
-                            "description": "Channels it is for. Omit to keep (new: all); null is all.",
+                            "description": "Omit to keep (new: all); null is all.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -131671,7 +131637,6 @@
                             "type": "integer"
                           },
                           "product_ids": {
-                            "description": "Offerings it is for.",
                             "items": {
                               "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
                               "minLength": 1,
@@ -131683,11 +131648,11 @@
                             "uniqueItems": true
                           },
                           "send_if_booked_late": {
-                            "description": "Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).",
+                            "description": "Homes, check_in only: still send if booked after that time. Omit to keep (new: false).",
                             "type": "boolean"
                           },
                           "trigger": {
-                            "description": "check_in is the booking’s start, check_out its end.",
+                            "description": "The booking’s start or end.",
                             "enum": [
                               "check_in",
                               "check_out"
@@ -149633,8 +149598,8 @@
       "description": "Summarize guest and team conversations, pending bookings and reviews awaiting a reply.",
       "arguments": [],
       "rendered": {
-        "description": "Summarize guest and team conversations, pending bookings, and unreplied reviews",
-        "text": "Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, Airbnb Support and team conversations, with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts. Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; set_conversation_state changes it for the caller only. Summarize unanswered messages and pending bookings. Use send_message with a stable idempotency_key only for the message or photo the user requests, then read it back. Use get_product_booking before confirm_product_booking, reject_product_booking, cancel_product_booking or request_product_booking_change for table reservations, classes, consultations and stays. A proposal emails the guest and keeps the existing allocation until accepted. Consultations always require client acceptance. An allowed move with apply: true changes the allocation immediately; use the returned change_status and read back the booking before reporting the outcome. Financial actions requiring the dashboard remain incomplete; report the returned handoff. Use list_locations and list_reviews with location_id to read reviews separately; provider reviews and imported Google Q&A remain managed in Google. Report failed deliveries and actions awaiting guest acceptance accurately."
+        "description": "Summarize guest, team and job conversations, pending bookings, and unreplied reviews",
+        "text": "Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, support, team conversations and jobs — cleans and repairs, under kind jobs and not team — with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts. Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; set_conversation_state changes it for the caller only. Summarize unanswered messages and pending bookings. Use send_message with a stable idempotency_key only for the message or photo the user requests, then read it back. Use get_product_booking before confirm_product_booking, reject_product_booking, cancel_product_booking or request_product_booking_change for table reservations, classes, consultations and stays. A proposal emails the guest and keeps the existing allocation until accepted. Consultations always require client acceptance. An allowed move with apply: true changes the allocation immediately; use the returned change_status and read back the booking before reporting the outcome. Financial actions requiring the dashboard remain incomplete; report the returned handoff. Use list_locations and list_reviews with location_id to read reviews separately; provider reviews and imported Google Q&A remain managed in Google. Report failed deliveries and actions awaiting guest acceptance accurately."
       },
       "toolContracts": {
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
@@ -149643,13 +149608,13 @@
         "get_product_booking": "sha256:8edf8f7c6bd7bbb5f01506af1b1d4e6dd907f74a40d2ddda4a14ed0ddd2fb822",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
-        "list_conversations": "sha256:539c385904400f7a8bf213a6e2b04d541f83321e4fd8102c462337d610b9cd1d",
+        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_reviews": "sha256:2f8996b00765391d32370ff67f08f76a36917c62a367ded15b65f545936c7b85",
         "reject_product_booking": "sha256:584d82924e0b2ac33e36a97d98234c5e7405dc8cb4ea1e206deb2d43dce1d669",
         "request_product_booking_change": "sha256:e094a1893968aeaab4389f954757805310b88b6ce35316e6688cbbb4adeba0eb",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "set_conversation_state": "sha256:ce086b71845302bef64f021e229006f117c4985d935cccaedd39620ba661ca89",
+        "set_conversation_state": "sha256:a65569fddcf8f5d1807a78c706c843fa28a4b7fd12fbb34a94168cab14f71117",
         "start_conversation": "sha256:ae4c3e18b7e3bd0cc24d2beae81e276bbf9ad6ddf2a17a54e1ad9532750a1b62",
         "update_conversation_group": "sha256:981d20a49217600e4c8b164a7a6df1eacfe951d2cbfecb23f6674e8b3eb86f05"
       }
@@ -149772,7 +149737,7 @@
         "get_organization_analytics": "sha256:d52733e17ebae4f59339397db2167aa1d13b0036b593656bcc45c9f3a8c8b8ec",
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_conversations": "sha256:539c385904400f7a8bf213a6e2b04d541f83321e4fd8102c462337d610b9cd1d",
+        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:8b947f861d229457cadeef0fdd09bef163946173556e8e3d2e31049602002afb",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",

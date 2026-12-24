@@ -341,6 +341,10 @@ export function isChannelManagedStay(stay: { owner: 'app' | 'channel'; channel: 
 export function stayGuestFirstName(name: string | null): string | null {
   return name?.trim().split(/\s+/)[0] || null
 }
+/** The rest of the name after its first word; null for a guest known by one name. */
+export function stayGuestLastName(name: string | null): string | null {
+  return name?.trim().split(/\s+/).slice(1).join(' ') || null
+}
 export const STAY_PAYMENT_METHODS = ['cash', 'bank_transfer', 'card_external', 'other'] as const
 export type StayPaymentMethod = typeof STAY_PAYMENT_METHODS[number]
 export function stayPaymentMethodLabels(locale = 'en'): Record<StayPaymentMethod, string> {

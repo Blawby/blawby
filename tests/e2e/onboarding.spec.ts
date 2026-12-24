@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { dismissPreviewToolbar, captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
-import { readLocalTenant } from './test-env'
+import { localSql, readLocalTenant } from './test-env'
 import { formatMinorAmount } from '../../shared/prices'
 import { PLATFORM_THEME_STORAGE_KEY } from '../../shared/platform-theme'
 import { starterPalette } from '../../shared/site-palette'
@@ -24,6 +24,9 @@ import type { Product } from '../../server/types/products'
 const otherTenantId = () => seededTenant('restaurant').organizationId
 let otherTenant: { owner: APIRequestContext; collectionId: string } | null = null
 
+/** What the owner reads when their draft was saved elsewhere while the form was open. */
+const DRAFT_CHANGED = 'This form changed while you were filling it in. Check your answers below, then send it again.'
+
 test.afterEach(async () => {
   if (!otherTenant) return
   const { owner, collectionId } = otherTenant
@@ -32,6 +35,9 @@ test.afterEach(async () => {
   expect(removed.status(), await removed.text()).toBe(200)
   await owner.dispose()
 })
+
+// These set up websites on one account, whose single draft each of them replaces, so they take turns.
+test.describe.configure({ mode: 'default' })
 
 test('Android lists the agency workspace from its first release', async ({ request, baseURL }) => {
   await loginAs(request, baseURL!)
@@ -50,6 +56,12 @@ async function publishWebsite(page: Page, slug: string) {
   await page.getByTestId('catalog-website-status-banner').click()
   await page.getByTestId('catalog-confirm').click()
   await expect(page.getByTestId('catalog-website-status-banner')).toContainText('Published')
+}
+
+/** A setup step as a person sees it once it has arrived: its buttons are off while it slides in and while its answers are checked. */
+async function captureStep(page: Page, path: string) {
+  await expect(page.getByRole('button', { name: /^(Exit|Save & exit)$/ })).toBeEnabled()
+  await captureWholePage(page, path)
 }
 
 test('a new owner builds a draft and creates a site through the routed flow', async ({ page, request, baseURL, browser, playwright }, info) => {
@@ -93,19 +105,24 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   await expect(step(1)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Exit', exact: true })).toBeEnabled()
-  const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
-  await expect(continueButton).toBeDisabled()
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await expect(next).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(1)).toBeVisible()
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
   const viewport = page.viewportSize()!
-  await page.setViewportSize({ width: 375, height: 900 })
-  await page.screenshot({ path: info.outputPath('menu-parity-website-setup-pristine-375.png'), animations: 'disabled' })
-  await page.setViewportSize(viewport)
+  const capture = async (name: string) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await captureStep(page, info.outputPath(`account-setup-website-${name}-375.png`))
+    await page.setViewportSize(viewport)
+  }
+  await capture('type')
   await choice('Restaurant, café or bar').click()
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)
-  await expect(continueButton).toBeEnabled()
+  // The type cards are words only: the one drawing is the check on the chosen card.
+  await expect(page.getByRole('radio', { checked: false }).locator('svg, img')).toHaveCount(0)
+  await expect(next).toBeEnabled()
 
   const exitSetup = async () => {
     await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
@@ -135,10 +152,10 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.goto(personalMenu)
   await continueSetup(1)
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
-  await advance('Continue', 2)
+  await advance('Next', 2)
   await page.reload()
   await expect(step(1)).toBeVisible()
-  await advance('Continue', 2)
+  await advance('Next', 2)
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(`${baseURL}${personalMenu}`)
   await page.goto(WEBSITE_ONBOARDING_EXIT_PATH)
@@ -148,8 +165,19 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   page.on('request', (sent) => {
     if (sent.url().includes('/api/dashboard/google-places/')) placesRequests.push(sent.url())
   })
+  // The address follows the name as it is typed; one another website has becomes the next free one, and neither can be edited.
+  const address = page.getByTestId('website-address')
+  const siteHost = new URL(baseURL!).host
+  const taken = seededTenant('restaurant').slug
+  await page.getByRole('textbox', { name: 'Business name' }).fill(taken.replaceAll('-', ' '))
+  await expect(address).toHaveText(`${taken}-2.${siteHost}`)
+  await capture('name-taken')
+  await expect(page.getByRole('textbox', { name: 'Website address' })).toHaveCount(0)
   await page.getByRole('textbox', { name: 'Business name' }).fill(name)
-  await expect(page.getByRole('searchbox', { name: 'Import from Google Maps', exact: true })).toHaveAttribute('placeholder', 'Search for your business')
+  const derived = name.toLowerCase().replaceAll(' ', '-')
+  await expect(address).toHaveText(`${derived}.${siteHost}`)
+  // The step asks one thing.
+  await expect(page.getByRole('textbox')).toHaveCount(1)
   await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue(name)
   await exitSetup()
   await continueSetup(2)
@@ -157,7 +185,6 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await advance('Next', 3)
 
   // A country is required, while the street and city can stay empty.
-  const next = page.getByRole('button', { name: 'Next', exact: true })
   await expect(next).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(3)).toBeVisible()
@@ -165,7 +192,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByRole('heading', { name: 'Confirm your address', exact: true })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Street address' })).toHaveCount(0)
   await page.setViewportSize({ width: 375, height: 900 })
-  await captureWholePage(page, info.outputPath('account-setup-business-address-new-375.png'))
+  await captureStep(page, info.outputPath('account-setup-business-address-new-375.png'))
   await page.setViewportSize(viewport)
   await page.getByRole('searchbox', { name: 'Enter your address', exact: true }).fill('Ao')
   await page.getByRole('button', { name: 'Enter address manually', exact: true }).click()
@@ -176,7 +203,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(next).toBeEnabled()
   await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
   await page.setViewportSize({ width: 375, height: 900 })
-  await captureWholePage(page, info.outputPath('account-setup-business-address-thailand-375.png'))
+  await captureStep(page, info.outputPath('account-setup-business-address-thailand-375.png'))
   await page.setViewportSize(viewport)
   await exitSetup()
   await continueSetup(3, 5)
@@ -184,17 +211,14 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Ao Nang')
   await advance('Next', 4, 5)
   await expect(choice('English')).toBeVisible()
+  await expect(page.getByRole('radio', { checked: false }).locator('svg, img')).toHaveCount(0)
   await expect(select('Time zone')).toHaveCount(0)
   await advance('Back', 3, 5)
   // A business picked from Google Maps fills the address. Edited by hand, the address is no longer that listing's, so the draft saved below imports nothing from it.
-  await advance('Back', 2, 5)
   await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'mall', name: 'Harbour Mall', address_label: 'Krabi', business: true }] } }))
   await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'TH', addressLines: [], locality: 'Krabi' }, timezone: 'Asia/Bangkok' } }))
-  await page.getByRole('searchbox', { name: 'Import from Google Maps', exact: true }).fill('Harbour Mall')
+  await page.getByRole('searchbox', { name: 'Enter your address', exact: true }).fill('Harbour Mall')
   await page.getByRole('button', { name: 'Harbour Mall Krabi', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue('Harbour Mall')
-  await page.getByRole('textbox', { name: 'Business name' }).fill(name)
-  await advance('Next', 3, 5)
   await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Krabi')
   await page.getByRole('textbox', { name: 'City or town' }).clear()
   await pick('Country / region', 'United States')
@@ -202,6 +226,9 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(next).toBeDisabled()
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(4)).toBeVisible()
+  // A country with several time zones proposes none, and never the device's.
+  await expect(select('Time zone')).not.toHaveText(/GMT/)
+  await capture('timezone')
   await pick('Time zone', /Los Angeles/)
   await expect(next).toBeEnabled()
   await advance('Next', 5)
@@ -220,6 +247,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(saved.status(), await saved.text()).toBe(200)
   const initialDraft = (await saved.json() as { draft: { draft_id: string; organization_id: string; updated_at: string; subdomain_candidate: string } }).draft
   const subdomain = initialDraft.subdomain_candidate
+  expect(subdomain).toBe(derived)
   expect(initialDraft).toMatchObject({
     source_type: 'manual', google_place_id: null,
     details: { name, currency: 'THB', timezone: 'America/Los_Angeles', country: 'US', street_address: null },
@@ -255,7 +283,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   const failedExit = await failedExitResponse
   expect(failedExit.status(), await failedExit.text()).toBe(409)
-  await expect(page.getByText('Website draft changed; read it before saving', { exact: true })).toBeVisible()
+  await expect(page.getByText(DRAFT_CHANGED, { exact: true })).toBeVisible()
   await expect(step(6)).toBeVisible()
   const newerDraft = await page.request.get('/api/dashboard/onboarding/drafts/active')
   expect(newerDraft.status(), await newerDraft.text()).toBe(200)
@@ -266,8 +294,25 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   await page.reload()
   await expect(step(6)).toBeVisible()
+  // The connection drops once the business exists: pressing Finish again opens that business, and so does reopening the page.
+  const setup = page.url()
+  let finished: () => void
+  const answered = new Promise<void>((resolve) => { finished = resolve })
+  await page.route('**/api/dashboard/onboarding/step', async (route) => {
+    const response = await route.fetch()
+    expect(response.status(), await response.text()).toBe(200)
+    await route.abort('connectionreset')
+    finished()
+  }, { times: 1 })
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await answered
+  await expect(page.getByText('Blawby couldn’t be reached. Check your connection, then try again.', { exact: true })).toBeVisible()
+  await capture('unreachable')
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(page).not.toHaveURL(/\/dashboard\/onboarding/)
+  const opened = page.url()
+  await page.goto(setup)
+  await expect(page).toHaveURL(opened)
 
   const session = await (await page.request.get('/api/auth/get-session')).json() as { session: { activeOrganizationId: string | null } }
   const organizationId = session.session.activeOrganizationId
@@ -518,6 +563,96 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   } finally {
     await owner.dispose()
   }
+})
+
+test('lodging setup starts on Instant Book and Finish opens the first home', async ({ page, baseURL }, info) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Requires isolated CI data')
+  await loginAs(page.request, baseURL!, 'user-e2e-onboarding-wizard')
+  const discarded = await page.request.delete('/api/dashboard/onboarding/drafts/active')
+  expect(discarded.status(), await discarded.text()).toBe(200)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/dashboard/onboarding')
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  const capture = (name: string) => captureStep(page, info.outputPath(`account-setup-website-${name}-375.png`))
+  const title = (name: string) => page.getByRole('heading', { name, exact: true })
+  await page.getByRole('radio', { name: 'Lodging or vacation rentals' }).click()
+  await capture('type-chosen')
+  await next.click()
+  await expect(title('What’s your business called?')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Business name' }).fill('Lodging setup')
+  await expect(page.getByTestId('website-address')).toContainText('lodging-setup')
+  await capture('business')
+  await next.click()
+  await expect(title('Where is your business based?')).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Enter your address', exact: true }).fill('Ao')
+  await page.getByRole('button', { name: 'Enter address manually', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Country / region', exact: true }).click()
+  await page.getByRole('option', { name: 'Thailand', exact: true }).click()
+  await next.click()
+  await page.getByRole('radio', { name: 'English', exact: true }).click()
+  await capture('language')
+  await next.click()
+  await expect(page.getByRole('combobox', { name: 'Pricing currency', exact: true })).toHaveText('Thai Baht (THB)')
+  await capture('currency')
+  await next.click()
+  const options = page.getByRole('radio')
+  await expect(options).toHaveCount(2)
+  await expect(options.nth(0)).toHaveAccessibleName(/^Instant Book/)
+  await expect(options.nth(0)).toHaveAttribute('aria-checked', 'true')
+  await expect(options.nth(1)).toHaveAccessibleName(/^Approve all reservations/)
+  await expect(options.nth(1)).toHaveAttribute('aria-checked', 'false')
+  await expect(options.nth(1).locator('svg, img')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Finish', exact: true })).toBeEnabled()
+  await capture('booking')
+
+  // Another window saves the draft first: Finish says so in the owner's words, keeps the answers, and the next Finish creates the business.
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(`${baseURL}${WEBSITE_ONBOARDING_EXIT_PATH}`)
+  await page.goto('/dashboard/onboarding')
+  const finish = page.getByRole('button', { name: 'Finish', exact: true })
+  await options.nth(1).click()
+  const { draft } = await (await page.request.get('/api/dashboard/onboarding/drafts/active')).json() as { draft: { draft_id: string; updated_at: string } }
+  const competing = await page.request.post('/api/dashboard/onboarding/drafts/active', { data: { draft_id: draft.draft_id, updated_at: draft.updated_at, details: { phone: '+66821234567' } } })
+  expect(competing.status(), await competing.text()).toBe(200)
+  await finish.click()
+  await expect(page.getByText(DRAFT_CHANGED, { exact: true })).toBeVisible()
+  await expect(options.nth(1)).toHaveAttribute('aria-checked', 'true')
+  await capture('changed')
+  await finish.click()
+  // A lodging business with no homes opens on its first one, not on Today.
+  await expect(page).toHaveURL(url => /^\/dashboard\/[^/]+\/products$/.test(url.pathname) && url.searchParams.get('kind') === 'stay')
+  const slug = new URL(page.url()).pathname.split('/')[2]!
+  await expect(page.getByText('How would you like to add a home?', { exact: true })).toBeVisible()
+  await captureWholePage(page, info.outputPath('account-setup-website-finished-lodging-375.png'))
+  const settings = async () => (await (await page.request.get('/api/dashboard/settings', { params: { org: slug } })).json() as { settings: { id: string; name: string; confirmation_mode?: string; social_card_refresh: { status: string } } }).settings
+  expect((await settings()).name).toBe('Lodging setup')
+
+  // A social card that could not be drawn after a rename keeps its retry in view; the name is saved either way.
+  const outcomes = ['failed', 'complete']
+  await page.route('**/social-cards/regenerate', route => route.fulfill({ json: { refresh: { status: outcomes.shift() }, results: [], next_cursor: null } }), { times: 2 })
+  await page.goto(`/dashboard/${slug}/website/brand/name`)
+  await page.getByRole('textbox', { name: 'Brand name' }).fill('Lodging by the sea')
+  await page.getByTestId('catalog-save').click()
+  const unfinished = page.getByText('The name was saved. Social cards still need updating.', { exact: true })
+  await expect(unfinished).toBeVisible()
+  await captureWholePage(page, info.outputPath('website-social-cards-after-rename-375.png'))
+  expect((await settings()).name).toBe('Lodging by the sea')
+  await page.getByRole('button', { name: 'Retry social cards', exact: true }).click()
+  await expect(unfinished).toHaveCount(0)
+
+  // A card that failed in the background, as a new business's first one can, is said where its image is set, with the same retry.
+  const { id } = await settings()
+  localSql(baseURL!, `UPDATE public_resource_cache_invalidations SET status = 'failed', last_error = 'organization/${id}: Images refused the card' WHERE organization_id = '${id}' AND reason LIKE 'social-card-refresh:%'`)
+  await page.goto(`/dashboard/${slug}/website/brand`)
+  await expect(page.getByTestId('catalog-sharing-image')).toContainText('Social cards still need updating.')
+  await page.getByTestId('catalog-sharing-image').click()
+  const failed = page.getByTestId('catalog-social-cards')
+  await expect(failed).toContainText('Social cards still need updating.')
+  await expect(page.getByText('Images refused the card')).toHaveCount(0)
+  await captureWholePage(page, info.outputPath('website-social-cards-failed-375.png'))
+  await failed.click()
+  await expect(failed).toHaveCount(0)
+  await expect.poll(async () => (await settings()).social_card_refresh.status).toBe('complete')
 })
 
 test('a guided consultation duration stays visible when empty and filled at 375 px', async ({ page, baseURL }, info) => {

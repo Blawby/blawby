@@ -46,7 +46,7 @@ window.addEventListener('${id}',()=>{if(failed)fail()},options)})()`
 const aligned = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between' } as const
 const ink = (key: string | undefined) => {
   if (key === undefined) return undefined
-  if (!['background', 'card', 'text', 'secondary', 'border', 'accent', 'error'].includes(key)) throw new Error('Invalid agenda ink')
+  if (!['background', 'card', 'text', 'secondary', 'border', 'accent', 'success_accent', 'error'].includes(key)) throw new Error('Invalid agenda ink')
   return `var(--ink-${key})`
 }
 

@@ -4,6 +4,7 @@ import { runWorkersAiText } from '~/server/utils/workers-ai'
 import { recordUsageEvent } from '~/server/utils/usage-metering'
 import { queryFirst, type DbClient } from '~/server/db'
 import { loadConversationPage } from './conversation-history'
+import { isAirbnbSupport } from '~/shared/messages-contract'
 import { guestThreadMessagingContext } from './guest-messaging'
 import { messagingError } from './guest-message-schedule'
 
@@ -19,7 +20,7 @@ export async function suggestGuestReplies(db: DbClient, env: Record<string, unkn
   const context = await guestThreadMessagingContext(db, principal, threadId)
   // The conversation as it is shown: a contact form's words are the guest's opening message too.
   const { conversation: thread, entries } = await loadConversationPage(db, env, { conversationId: threadId, userId: principal.userId, organizationId: principal.organizationId }, { before: null, limit: 40 })
-  if (thread.kind !== 'guest') messagingError(409, 'SUGGESTION_NEEDS_GUEST_MESSAGE', 'Airbnb Support cases have no suggested replies', 'conversation_id')
+  if (thread.kind === 'team' || isAirbnbSupport(thread)) messagingError(409, 'SUGGESTION_NEEDS_GUEST_MESSAGE', 'Airbnb Support cases have no suggested replies', 'conversation_id')
   const messages = entries
     .flatMap(item => item.type === 'message' && item.body?.trim() ? [{ from: item.side, at: item.sent_at, text: item.body }] : [])
   if (messages.at(-1)?.from !== 'guest') messagingError(409, 'SUGGESTION_NEEDS_GUEST_MESSAGE', 'A reply is suggested only when the guest wrote last', 'conversation_id')

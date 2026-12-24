@@ -2,6 +2,7 @@ import type { DocumentChange } from '../../../shared/dashboard-document-change'
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
+import type { dashboardAppWords } from '../../../shared/dashboard-app-words'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
@@ -15,6 +16,8 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compac
   /** The screen's content opens with this title as its heading, so the header around it holds only its controls. */
   heading_in_content?: boolean
   step_heading?: boolean
+  /** The screen is drawing its two steps beside each other, each under its own heading and the first with Back, over the whole frame. */
+  steps_beside?: boolean
   /** A form in steps: its header closes it at every width, since its footer's Back only returns to the step before. */
   in_steps?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
@@ -207,6 +210,8 @@ export interface ShellProps {
   levels: readonly DashboardLevel[]
   /** The workspace the reader is in: a business's, or their own. Absent until it is known. */
   workspace?: ShellWorkspace
+  /** What a failed read or save says where no workspace supplies its own words, as in website setup. */
+  words: Pick<ReturnType<typeof dashboardAppWords>, 'unreachable' | 'write_failed' | 'failed' | 'retry'>
   /** The reader is in their own workspace, not a business's. */
   personal: boolean
   /** An app has pushed another screen over this one: a sheet this screen holds is not drawn over that screen. */

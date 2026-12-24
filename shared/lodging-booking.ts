@@ -13,8 +13,8 @@ export interface LodgingBookingChoice {
 }
 
 export const lodgingBookingChoices = memoize((locale: string = 'en'): LodgingBookingChoice[] => ([
-  { value: 'review', label: platformText(locale, 'cms.approve_all_reservations'), description: platformText(locale, 'cms_metadata.registry.guests_pay_online_after_you_approve_their_request_2fed15'), icon: 'i-lucide-calendar-check' },
   { value: 'instant', label: platformText(locale, 'cms_metadata.registry.instant_book_50722a'), description: platformText(locale, 'cms_metadata.registry.guests_pay_online_and_book_automatically_f9cb1b'), icon: 'i-lucide-zap' },
+  { value: 'review', label: platformText(locale, 'cms.approve_all_reservations'), description: platformText(locale, 'cms_metadata.registry.guests_pay_online_after_you_approve_their_request_2fed15'), icon: 'i-lucide-calendar-check' },
 ]), { getKey: (locale: string = 'en') => locale })
 
 const requestExceptions = {

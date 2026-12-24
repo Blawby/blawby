@@ -12,6 +12,7 @@ import { BusinessCalendarControls, calendarMain, useDateSelection } from './Busi
 import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
 import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
 import { CatalogForm } from './CatalogForm'
+import { useBreakpoints } from '../shell/breakpoints'
 import { Artwork, Cards, FooterLinks, Gallery, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
 import { EditableList, TargetPicker, writeListEdit } from './Lists'
 import { AirbnbSync } from './AirbnbSync'
@@ -84,6 +85,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const [failure, setFailure] = useState('')
   // What a request said once it succeeded, until the next action.
   const [succeeded, setSucceeded] = useState('')
+  const { lg } = useBreakpoints()
   const [retitled, setRetitled] = useState<string | undefined>()
   const [unsaved, setUnsaved] = useState(false)
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
@@ -195,8 +197,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   onTitle.current = host.titled
   useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.artwork_style ? undefined : doc.lead, artwork_style: doc.artwork_style, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
     in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
-    step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
-    owns_header: Boolean(doc.thread), heading_in_content: doc.intro?.title === (retitled ?? doc.title), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
+    step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label), steps_beside: Boolean(doc.steps_beside) && lg,
+    owns_header: Boolean(doc.thread), heading_in_content: doc.intro?.title === (retitled ?? doc.title), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc, lg])
   async function act<T>(run: () => Promise<T>): Promise<boolean> {
     if (activeAction.current) return false
     const action = Symbol()

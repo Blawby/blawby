@@ -1,5 +1,7 @@
 /** The words the conversation thread shows, by catalog key: the server sends each in the reader's language and the renderer fills its `{name}` placeholders. */
 export const THREAD_LABEL_KEYS = [
+  'cms.today',
+  'cms_metadata.messages.yesterday',
   'booking.change_request_help',
   'booking.change_request_sent',
   'booking.request_change',
@@ -86,9 +88,8 @@ export const THREAD_LABEL_KEYS = [
   'cms.open_checklist',
   'cms.photo_required',
   'cms.review_checklist',
-  'cms.star',
+  'cms.search_teammates',
   'cms.submit_checklist',
-  'cms.unstar',
   'cms.mute_this_conversation',
   'cms.unmute_this_conversation',
   'cms.message_read_state_could_not_be_saved',

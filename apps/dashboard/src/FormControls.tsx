@@ -360,7 +360,7 @@ export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testI
   icon?: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string; pill?: boolean
 }) {
   return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} hitSlop={2}
-    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: pill ? 16 : 12,
+    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingVertical: 9, paddingHorizontal: pill ? 16 : 12,
       borderRadius: pill ? 999 : 8, borderWidth: 1, borderColor: disabled ? ink.disabled_fill : pill ? ink.border : ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined })}>
     {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
     <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20, fontWeight: '500' as const }}>{label}</Text>
@@ -413,7 +413,7 @@ export function InsertionText({ text, insertions, ink }: { text: string; inserti
     const next = insertions.map(item => ({ ...item, at: text.indexOf(item.value, offset) })).filter(item => item.at >= 0).sort((a, b) => a.at - b.at)[0]
     if (!next) { parts.push(text.slice(offset)); break }
     parts.push(text.slice(offset, next.at))
-    parts.push(<Text key={next.at} style={{ backgroundColor: ink.muted, color: ink.text, borderRadius: 4, fontWeight: '500' }}>{next.label}</Text>)
+    parts.push(<Text key={next.at} style={{ backgroundColor: ink.today_fill, color: ink.text, borderRadius: 4, fontWeight: '500' }}>{next.label}</Text>)
     offset = next.at + next.value.length
   }
   return <>{parts}</>

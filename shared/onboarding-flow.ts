@@ -1,3 +1,10 @@
+import { slugifyTitle } from './slug'
+
+/** The website address a business name makes. A name with no Latin letters or digits makes `website`; one nobody has typed yet makes none. */
+export function onboardingSubdomainCandidate(name: string) {
+  return slugifyTitle(name.normalize('NFKD').replace(/\p{M}/gu, '')).slice(0, 40).replace(/-+$/, '') || (name.trim() ? 'website' : '')
+}
+
 export function hasCompletedWebsiteSetup(organization: { onboarding_status: string }) {
   return organization.onboarding_status === 'active'
 }

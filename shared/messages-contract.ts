@@ -4,6 +4,10 @@ import type { ChecklistSubmissionView } from './turnover-checklist-types'
 export type GuestThreadDeliveryChannel = 'email' | 'whatsapp' | 'airbnb' | 'instagram' | 'facebook' | 'push'
 export type GuestThreadDeliveryStatus = 'pending' | 'sending' | 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'skipped'
 export type InboxThreadKind = 'guest' | 'support' | 'team'
+/** What Blawby's help page names itself as when it sends a support case. */
+export const HELP_FORM_SOURCE = 'help_agent'
+/** A `support` conversation with Airbnb's agents, whom nobody can be named behind; any other is a person who wrote from the help page. */
+export const isAirbnbSupport = (conversation: Pick<ConversationHeader, 'kind' | 'composer'>) => conversation.kind === 'support' && conversation.composer.channel === 'airbnb'
 export interface InboxPhoto {
   id: string
   url: string
@@ -190,8 +194,7 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
 
 export interface ConversationDetails {
   photos: Array<InboxPhoto & { sent_at: string }>
-  /** The viewer's own Mute (no message alerts) and Star (the Starred filter). */
+  /** The viewer's own Mute: no message alerts. */
   muted_at: string | null
-  starred_at: string | null
-  actions: { mark_unread: boolean; mute: boolean; star: boolean; archive: boolean; unarchive: boolean; report: boolean; block: boolean; unblock: boolean }
+  actions: { mark_unread: boolean; mute: boolean; archive: boolean; unarchive: boolean; report: boolean; block: boolean; unblock: boolean }
 }

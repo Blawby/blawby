@@ -13,6 +13,8 @@ import { isRecord } from '~/server/utils/type-guards'
 */
 export type DomainEvent =
   | { type: 'booking.created'; organization_id: string; conversation_id: string }
+  /** A business finished setup. `visitor` is the analytics identity of the request that finished it. */
+  | { type: 'business.created'; organization_id: string; visitor: Record<string, string> | null }
   | { type: 'booking.status_changed'; organization_id: string; conversation_id: string; message_id: string; delivery_id: string }
   | { type: 'booking.change'; organization_id: string; conversation_id: string; entry_id: string; proposal_id: string }
   | { type: 'business.wake'; organization_id: string; kind: 'outbox' | 'reviews' | 'retention' | 'checkout' | 'ad_spend' | 'channex_ari' | 'busy_calendars'; due_at: number }
@@ -131,6 +133,11 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'booking.created') {
     const { notifyProductBookingCreated } = await import('~/server/domain/product-bookings')
     await notifyProductBookingCreated(env, env.DB, event.organization_id, event.conversation_id)
+    return
+  }
+  if (event.type === 'business.created') {
+    const { completeOnboarding } = await import('~/server/utils/organization-provisioning')
+    await completeOnboarding(env, env.DB, event)
     return
   }
   if (event.type === 'calendar.changed' || event.type === 'calendar.cleanup') {

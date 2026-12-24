@@ -17,7 +17,7 @@ import { isLodgingConfirmationMode, type LodgingConfirmationMode } from '~/share
 import { STARTER_PALETTES } from '~/shared/site-palette'
 import { isOrganizationFontPreset } from '~/shared/organization-fonts'
 import { LOGO_SHAPES } from '~/shared/media-placement-contract'
-import type { OnboardingStepId } from '~/shared/onboarding-flow'
+import { onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { slugifyTitle } from '~/utils/post-slugs'
 
 type DraftSourceType = 'google_places' | 'manual'
@@ -203,6 +203,8 @@ export interface OnboardingDraftPayload {
     }>>
   }
   request?: { key: string; fingerprint: string }
+  /** The address was made from the name, so Finish may number it when another website has it. One somebody supplied is refused instead. */
+  address_derived?: true
   source: {
     type: DraftSourceType
     /** The Google place the owner picked; null on a manual draft. */
@@ -329,10 +331,6 @@ export interface PlaceDetailsSnapshot {
   openingHours: OpeningHours
   timezone: string | null
   reviews: PlaceReview[]
-}
-
-export function onboardingSubdomainCandidate(name: string) {
-  return slugifyTitle(name.normalize('NFKD').replace(/\p{M}/gu, '')).slice(0, 40).replace(/-+$/, '')
 }
 
 export function isOnboardingSubdomain(value: string) {
@@ -605,12 +603,13 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
   const openingHours = savedPlaceDetails ? savedPlaceDetails.opening_hours : place?.openingHours ?? null
   const phoneE164 = phone ? toE164(phone) : null
   if (phone && !phoneE164) throw new HTTPError({ statusCode: 400, statusMessage: 'Enter a valid phone number with its country calling code' })
+  const address = Object.fromEntries((['street_address', 'address_line_2', 'city', 'region', 'postal_code'] as const).map(field => [field, answer(raw, field, previous?.[field])])) as Pick<DraftDetailsInput, 'street_address' | 'address_line_2' | 'city' | 'region' | 'postal_code'>
+  // The released apps send no neighbourhood, so one saved with another address goes with it.
+  const moved = country !== (previous?.country ?? null) || Object.entries(address).some(([field, value]) => value !== (previous?.[field as keyof typeof address] ?? null))
   const details: DraftDetailsInput = {
     name, source_locale, country, currency: currency as CurrencyCode | null, timezone, phone: phoneE164,
     ...(vertical === 'lodging' ? { confirmation_mode: confirmationMode } : {}),
-    street_address: answer(raw, 'street_address', previous?.street_address), address_line_2: answer(raw, 'address_line_2', previous?.address_line_2),
-    sublocality: answer(raw, 'sublocality', previous?.sublocality),
-    city: answer(raw, 'city', previous?.city), region: answer(raw, 'region', previous?.region), postal_code: answer(raw, 'postal_code', previous?.postal_code),
+    ...address, sublocality: answer(raw, 'sublocality', moved ? null : previous?.sublocality),
     website_url: answer(raw, 'website_url', savedPlaceDetails ? savedPlaceDetails.website_url : place?.websiteUrl ?? null),
     opening_hours: parseOpeningHours(raw?.opening_hours === undefined ? openingHours : raw.opening_hours),
     special_hours: parseSpecialHours(raw?.special_hours === undefined ? savedPlaceDetails?.special_hours ?? null : raw.special_hours),
@@ -621,12 +620,15 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
     : existingRow?.subdomain_candidate ?? null
   const typedSubdomain = input.subdomain === undefined ? savedSubdomain : input.subdomain
   if (typedSubdomain !== null && typeof typedSubdomain !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'subdomain must be text', data: { code: 'INVALID_SUBDOMAIN' } })
+  const chosen = (input.partial ? typedSubdomain : typedSubdomain ?? savedSubdomain)?.trim().toLowerCase()
+  const addressDerived = !chosen || (input.subdomain === undefined || input.subdomain === null) && existing?.address_derived === true
   if (input.partial) {
     if (input.brand_draft !== undefined || input.products !== undefined || input.idempotency_key !== undefined) throw new HTTPError({ statusCode: 400, statusMessage: 'Save website content after completing setup', data: { code: 'ONBOARDING_INCOMPLETE' } })
     const payload: StoredOnboardingDraftPayload = {
       version: 3,
       partial: true,
       paused_step: input.paused_step,
+      ...(addressDerived ? { address_derived: true } : {}),
       source: {
         type: sourceType, placeId, details,
         place: place ? asPlaceSnapshot(place) : null,
@@ -634,7 +636,7 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
       preview: previousPreview ?? null,
       ...(previousPreview && !existingRow?.organization_id ? { subdomain_answer: typedSubdomain } : {}),
     }
-    return { name, vertical, payload, subdomain: previousPreview ? existingRow?.subdomain_candidate ?? null : typedSubdomain }
+    return { name, vertical, payload, subdomain: previousPreview ? existingRow?.subdomain_candidate ?? null : typedSubdomain, derived: false }
   }
   const products: DraftProductInput[] = input.products === undefined
     ? (previousPreview?.vertical === vertical ? previousPreview.products : []).map(product => ({ name: product.name, category: product.collection, unit_amount: product.price?.unit_amount ?? null }))
@@ -661,10 +663,11 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
     hero_image: draftImage(brand?.hero_image, existing ? getDraftMedia(existing, 'hero') : null),
   }
   const payload = buildOnboardingDraftPayload({ name, vertical, place, details, brandDraft, products })
-  const subdomain = (typedSubdomain ?? savedSubdomain)?.trim().toLowerCase() || payload.preview.subdomainCandidate
+  if (addressDerived) payload.address_derived = true
+  const subdomain = chosen || payload.preview.subdomainCandidate
   if (!isOnboardingSubdomain(subdomain)) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a website address using Latin letters, digits or hyphens', data: { missing_fields: ['subdomain'] } })
   payload.preview.subdomainCandidate = subdomain
-  return { name, vertical, payload, subdomain }
+  return { name, vertical, payload, subdomain, derived: !chosen }
 }
 
 export function onboardingPublicationMissingFields(draft: Pick<SavedOnboardingDraft, 'subdomain_candidate'>, payload: StoredOnboardingDraftPayload) {
@@ -698,14 +701,15 @@ export async function upsertActiveOnboardingDraft(db: D1Database, input: {
   updated_at: string | null
   draftId?: string
   idempotencyKey?: string
+  newDraftId?: string
 }): Promise<OnboardingDraftUpsertResult> {
   const existing = await readActiveOnboardingDraft(db, input.userId)
   const key = input.idempotencyKey?.trim()
   if (input.idempotencyKey !== undefined && (!key || key.length > 200)) throw new HTTPError({ statusCode: 400, statusMessage: 'idempotency_key must contain 1 to 200 characters' })
-  const id = input.draftId ?? (key ? `mcp-website-${await creationRequestHash({ userId: input.userId, key })}` : crypto.randomUUID())
+  const id = input.draftId ?? (key ? `mcp-website-${await creationRequestHash({ userId: input.userId, key })}` : input.newDraftId ?? crypto.randomUUID())
   const keyed = key ? await queryFirst<SavedOnboardingDraft>(db, 'SELECT * FROM onboarding_drafts WHERE id = ? AND user_id = ?', [id, input.userId]) : null
   const preview = input.payload.preview
-  const fingerprint = await creationRequestHash({ ...input.payload, request: undefined, preview: preview ? { ...preview, content: preview.content.map(content => ({ ...content, updated_at: undefined })) } : null })
+  const fingerprint = await creationRequestHash({ ...input.payload, request: undefined, preview: preview ? { ...preview, subdomainCandidate: input.payload.address_derived ? undefined : preview.subdomainCandidate, content: preview.content.map(content => ({ ...content, updated_at: undefined })) } : null })
   if (keyed && input.updated_at === null) {
     const saved = parseStoredOnboardingDraftPayload(keyed.payload_json)
     if (!saved.request || saved.request.key !== key || saved.request.fingerprint !== fingerprint) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency key was already used for different website answers', data: { code: 'IDEMPOTENCY_KEY_CONFLICT', draft_id: keyed.id } })

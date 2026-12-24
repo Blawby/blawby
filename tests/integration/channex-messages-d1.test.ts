@@ -208,7 +208,7 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     // An unbooked Airbnb conversation with no guest name reads as the title Airbnb gave it, on the home it was asked about, with no dates invented.
     // The guest's mirrored words are from someone else, so the conversation is unread until the owner opens it.
     assert.deepEqual({ ...rows[0]!, time: undefined }, { id: rows[0]!.id, kind: 'guest', title: 'Conversation supplied by Airbnb', avatar_initial: 'C', image_url: null, channel: 'airbnb', home: 'Cabin', when: null,
-      preview: 'Sent a photo', preview_from: 'Airbnb Support', preview_notice: false, time: undefined, unread: true, muted_at: null, starred_at: null })
+      preview: 'Sent a photo', preview_from: 'Airbnb Support', preview_notice: false, time: undefined, unread: true, muted_at: null })
     assert.deepEqual(await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'past' }), [])
     assert.equal(await db.prepare('SELECT product_id FROM channel_threads WHERE conversation_id = ?').bind(rows[0]!.id).first('product_id'), productId)
     const thread = (await getGuestRequest(db, rows[0]!.id, ORG))!
@@ -293,6 +293,9 @@ test('a guest who wrote before booking keeps one conversation: the reservation\'
     assert(request.kind === 'booking')
     assert(detail.kind === 'guest')
     assert.deepEqual([request.payload.guest.name, request.payload.participant?.title, detail.booking_id], ['Actual Guest', 'Conversation supplied by Airbnb', stay.id])
+    // The guest has no account here and is listed all the same, under the name the conversation gives them.
+    assert.deepEqual(detail.participants.filter(person => person.role === 'guest'), [{ id: null, name: detail.customer_name, image: null, role: 'guest', title: 'Booker', can_remove: false }])
+    assert.deepEqual(detail.participants.filter(person => person.id === OWNER).map(person => person.title), ['Host'])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

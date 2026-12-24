@@ -11,6 +11,7 @@ import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { ChannexConnection, type ImportContentReport } from '../../server/integrations/channex/channel-connection.ts'
 import { airbnbFinish, createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
 import { getMediaAsset } from '../../server/utils/media-asset-manager.ts'
+import { deleteMessageTemplate, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { getProduct, updateProduct } from '../../server/utils/product-management.ts'
 import { handleProductsTools, PRODUCTS_TOOLS } from '../../server/utils/mcp-tools/products.ts'
 import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
@@ -916,6 +917,23 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
     const completed = (await call('GET')).body.listings as Array<Record<string, unknown>>
     const productId = completed[0]?.product_id
     assert.ok(typeof productId === 'string')
+    // A scheduled reply sends the home's times. Airbnb then says its check-in is flexible, gives no checkout and asks for 6 nights: the sync keeps both times and still delivers the calendar.
+    const reply = await saveMessageTemplate(db, env, manager, null, { title: 'Times', body: 'From {{checkin_time}} to {{checkout_time}}', schedule: { trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [productId] } })
+    const booking = channex.booking
+    channex.booking = { ...booking, check_in_time_start: 'FLEXIBLE', check_out_time: null }
+    channex.availabilityRules.default_min_nights = 6
+    const minimum = () => channex.ratePlans.get(channex.ratePlan)!.min_stay_arrival
+    assert.equal(minimum(), 5)
+    assert.equal((await call('POST', { sync: [{ listing_id: LISTING }] })).status, 202)
+    await runSyncs()
+    assert.deepEqual(await job(), { action: 'sync', state: 'done', product_id: null, last_error_code: null })
+    const kept = await readStayHome(db, manager, productId)
+    assert.deepEqual([kept.check_in_time, kept.check_out_time], ['16:00', '10:00'])
+    const report = JSON.parse((await db.prepare('SELECT import_content FROM product_airbnb_listings WHERE listing_id = ?').bind(LISTING).first<string>('import_content'))!) as ImportContentReport
+    assert.deepEqual(report.kept_host_edits, ['check_in_time', 'check_out_time'])
+    assert.equal(minimum(), 6)
+    channex.booking = booking
+    await deleteMessageTemplate(db, env, manager, reply.id, reply.version)
     assert.deepEqual(await db.prepare('SELECT import_stage, enabled FROM product_airbnb_listings WHERE product_id = ?').bind(productId).first(), { import_stage: 'complete', enabled: 1 })
     assert.deepEqual(completed.map(listing => [listing.product_id, listing.action, listing.status, listing.stage, listing.error]), [[productId, 'sync', 'done', 'complete', null]])
     assert.equal(channex.photoFetches, 11)

@@ -66,7 +66,7 @@ async function notifyInquiry(env: CloudflareEnv, db: DbClient, organization: { i
  * Without inquiry questions a message is what the visitor has to say. With
  * them, the answers are the substance and a message is optional.
  */
-export async function createInquiry(event: H3Event, input: { organizationId: string; body: Record<string, unknown>; operator?: InquiryOperator; files?: MessagePhoto[] }): Promise<InquiryResult> {
+export async function createInquiry(event: H3Event, input: { organizationId: string; body: Record<string, unknown>; /** The form a visitor sent it from, named by the route that received it. */ source?: string; operator?: InquiryOperator; files?: MessagePhoto[] }): Promise<InquiryResult> {
   const { organizationId, body, operator, files = [] } = input
   const env = cloudflareEnv(event)
   const db = env.db
@@ -88,7 +88,7 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   const careerJobSlug = cleanString(careerJobSlugInput, CAREER_JOB_SLUG_MAX_LENGTH)
   // Free-text context the Blawby contact form and support escalations attach.
   const topic = cleanString(body.topic, 200)
-  const source = operator?.source ?? cleanString(body.source, 100)
+  const source = operator?.source ?? input.source
   const routeContext = cleanString(body.route_context, 500)
   const suggestedSummary = cleanString(body.suggested_summary, 1000)
   // Metadata the caller sent but that cannot round-trip is the caller's error,

@@ -343,8 +343,12 @@ async function saveQuickReplies(home: Home, q: string) {
     await call('POST', `/api/dashboard/message-templates?${q}`, { title: reply.title, body: reply.body, schedule: reply.schedule && { ...reply.schedule, product_ids: [home.product_id] } }, [201])
   }
   const path = `/dashboard/${DEMO.slug}/messages/settings/quick-replies`
-  const page = JSON.stringify((await call('GET', `/api/dashboard/message-templates?${new URLSearchParams({ path })}`)).data)
-  if (!QUICK_REPLIES.every(reply => page.includes(reply.title)) || !page.includes('Scheduled for 1 day before check-in at 10:00 AM')) {
+  // A card's schedule is one line in two inks: its node's text, then its child's.
+  type Line = { text?: string; children?: Line[] }
+  const said = (line: Line): string => (line.text ?? '') + (line.children ?? []).map(said).join('')
+  const { screen } = (await call<{ screen: { layout: { body: Line } } }>('GET', `/api/dashboard/message-templates?${new URLSearchParams({ path })}`)).data
+  const page = said(screen.layout.body)
+  if (!QUICK_REPLIES.every(reply => page.includes(reply.title)) || !page.includes('1 home · Scheduled · 1 day before check-in at 10:00 AM')) {
     throw new StepError('Manage quick replies did not list both quick replies with the scheduled one\'s time')
   }
   console.log(`Verified ${BASE}${path}: ${QUICK_REPLIES.length} quick replies, one scheduled the day before check-in at 10:00 AM`)
@@ -609,11 +613,13 @@ async function saveFirstMenuWorkspace() {
     console.log(`${FIRST_MENU.name} exists with ${locations.length} location(s) and ${products.length} product(s); left as it is`)
     return
   }
-  const answers = { vertical: 'restaurant', name: FIRST_MENU.name, place_id: '', subdomain: FIRST_MENU.subdomain, country: 'US', street_address: '214 NW Juniper Street', address_line_2: '',
+  const answers = { vertical: 'restaurant', name: FIRST_MENU.name, place_id: '', country: 'US', street_address: '214 NW Juniper Street', address_line_2: '',
     city: 'Portland', region: 'OR', postal_code: '97209', timezone: 'America/Los_Angeles', source_locale: 'en', currency: 'USD', confirmation_mode: '' }
+  // Setup's screen makes the address from the name; this workspace's own address is chosen on its draft.
+  const draft = (await call<{ draft_id: string; updated_at: string }>('POST', '/api/dashboard/onboarding/drafts/active', { partial: true, paused_step: 'business', ...FIRST_MENU, vertical: answers.vertical })).data
   let step: string | undefined = 'type'
   for (let guard = 0; step && guard < 8; guard++) {
-    step = (await call<{ next?: string }>('POST', '/api/dashboard/onboarding/step', { step, answers })).data.next
+    step = (await call<{ next?: string }>('POST', '/api/dashboard/onboarding/step', { step, answers, draft_id: draft.draft_id, revision: draft.updated_at })).data.next
   }
   if (step) throw new StepError(`Website setup for ${FIRST_MENU.name} stopped at step "${step}" after 8 steps without finishing`)
   const found = await find()

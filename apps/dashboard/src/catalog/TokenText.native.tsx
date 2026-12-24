@@ -13,7 +13,8 @@ function Message({ canvas, value, variables, placeholder, ink }: Props) {
     <Text style={{ color: value ? ink.text : ink.secondary, fontSize: 16, lineHeight: 24 }}>
       {value ? (variables.length ? value.split(tokens) : [value]).map((part, at) => {
         const variable = variables.find(item => item.value === part)
-        return variable ? <Text key={at} style={{ backgroundColor: ink.tint }}>{`  ${variable.label}  `.replaceAll(' ', '\u00a0')}</Text> : part
+        // A chip never breaks over two lines.
+        return variable ? <Text key={at} style={{ backgroundColor: ink.tint }}>{`  ${variable.label}  `.replaceAll(' ', '\u00a0').replaceAll('-', '-\u2060')}</Text> : part
       }) : placeholder}
     </Text>
   </View>

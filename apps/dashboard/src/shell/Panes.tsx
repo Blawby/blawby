@@ -397,12 +397,12 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {stepBack ?? close}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate(true)}{headerActions(false)}{commit}</View>
       </View>
-      {head?.artwork_style ? <Text {...titleProps} aria-hidden style={hidden}>{head.title}</Text>
+      {head?.artwork_style || head?.heading_in_content ? <Text {...titleProps} aria-hidden style={hidden}>{head.title}</Text>
         : <Text {...titleProps} style={[heading, { fontSize: 28, lineHeight: 34 }]}>{head?.title ?? ''}</Text>}
     </View>
     : leaf ? <View style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8, paddingHorizontal: gutter, ...(head?.compact_sheet
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
-      <SheetTitle ink={ink} title={head?.title ?? ''} leave={stepBack ?? close} compact={head?.compact_sheet} heading={titleProps} />
+      <SheetTitle ink={ink} title={head?.heading_in_content ? '' : head?.title ?? ''} leave={stepBack ?? close} compact={head?.compact_sheet} heading={{ ...titleProps, 'aria-hidden': head?.heading_in_content }} />
       {head?.header_actions?.length || commit
         // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
         ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>{translate(true)}{headerActions(false)}{commit}{stepBack ? close : null}</View>

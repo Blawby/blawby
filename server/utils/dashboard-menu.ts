@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, accountScreenReference, accountSignOutRow } from '~/shared/account-screen'
-import { canOpenPlatformAccounts, canOpenPlatformReports, hasPlatformAdminPermission } from '~/utils/platform-admin-access'
+import { canOpenPlatformAccounts, canOpenPlatformReports } from '~/utils/platform-admin-access'
 import { organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
@@ -11,7 +11,8 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 import { locationIndexTitle } from '~/utils/workspace-description'
 import type { DashboardOrganizationRow } from '~/server/utils/dashboard-context'
-import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
+import { prepareInsightsIndex, insightsReader } from '~/server/domain/insights'
+import { publicReviewAggregateQuery, readPublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -60,12 +61,11 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const scope = { sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }
   const insights = prepareInsightsIndex()
   const billing = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
-  const queries: BatchQuery[] = [...earningsYearQueries(scope, year), ...insights.queries, {
-    query: `SELECT COUNT(*) AS count, ROUND(AVG(r.rating), 2) AS rating FROM reviews r WHERE r.organization_id = CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END AND ${insightsReviewEligibility}`, params: [],
-  }, mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
+  const queries: BatchQuery[] = [...earningsYearQueries(scope, year), ...insights.queries,
+  publicReviewAggregateQuery(`organization_id = CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END`, []), mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
     owners: { sql: `SELECT p.id FROM products p WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id AND m.owner_type = 'product' AND m.owner_id = p.id AND m.status = 'active' AND m.slot IN ('image', 'gallery')) ORDER BY p.created_at, p.id LIMIT 3` },
   }), { query: `SELECT role, name, image FROM user WHERE id = ${BATCH_VIEWER.user}`, params: [] }, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }), billing.query]
-  return { queries, async read(organization: DashboardOrganizationRow, userId: string, rows: D1Result[], options: { help_url: string; impersonated: boolean }) {
+  return { queries, async read(organization: DashboardOrganizationRow, userId: string, rows: D1Result[], options: { help_url: string }) {
   const principal = { organizationId: organization.id, role: organization.role }
   const earningsAllowed = await roleAllows({ ...principal, permissions: { payments: ['read'] } })
   const insightsAllowed = await roleAllows({ ...principal, permissions: { analytics: ['read'] } })
@@ -76,7 +76,7 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const monthly = earningsAllowed ? (currencies.length ? currencies : [organization.default_currency]).map(currency => ({
     currency, ...earningsYear([inCurrency(paymentResult, currency), inCurrency(channelResult, currency)], year),
   })) : []
-  const reviews = rows[2 + insights.queries.length]!.results[0] as { count: number; rating: number | null }
+  const reviews = readPublicReviewAggregate(rows[2 + insights.queries.length]!.results as Record<string, unknown>[])
   const totals = monthly.map(({ currency, months }) => {
     const total = months.find(row => row.month === month)!
     return { currency, amount: total.total }
@@ -113,15 +113,13 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const help: CatalogRow = { id: 'help', label: text('help'), icon: 'i-lucide-circle-help', symbol: 'questionmark.circle', native: 'help', external_url: options.help_url }
   const payments = await roleAllows({ ...principal, permissions: { payments: ['integration'] } })
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null
-  const support = hasPlatformAdminPermission(user.role, { user: ['impersonate'] }) && !options.impersonated
-    ? { id: 'support-access', label: text('support_access'), icon: 'i-lucide-shield', symbol: 'person.badge.key', native: 'support-access' } : null
   const personal: CatalogRow = { id: 'switch-personal', label: text('switch_personal'), icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
     native: 'switch-personal', action: { kind: 'switch_workspace', label: text('switch_personal'), organization_id: null, to: '/dashboard/account' } }
   const navigation = [
     ...groups,
     ...native ? [
       { id: workspaces.id, label: workspaces.label, subtitle: workspaces.summary, icon: workspaces.icon, native: workspaces.native, action: {} },
-      help, ...(payments ? [payments] : []), ...(support ? [{ ...support, action: {} }] : []),
+      help, ...(payments ? [payments] : []), 
     ] : [{ ...personal, action: {} }],
     { ...accountSignOutRow(locale), action: {} },
   ]
@@ -129,12 +127,12 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
     ? { ...destination('add-listing', text('create_listing'), 'i-lucide-plus', 'plus', 'create-stay', `${base}/products/new?kind=stay&setup=guided`), detail: text('host_home') } : null
   const cards = [
     ...(totals.length ? [{ id: 'earnings', photos: [], title: text('earnings'), value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency, locale)}`).join(' · '), detail: text('total_for', { month: new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)) }), symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(row => row.total) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
-    ...(index ? [{ id: 'insights', photos, title: text('insights'), value: reviews.rating === null ? text('no_ratings') : `★ ${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(reviews.rating)}`, detail: text('review_count', { count: reviews.count }), symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
+    ...(index ? [{ id: 'insights', photos, title: text('insights'), value: reviews ? `★ ${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(reviews.rating)}` : text('no_ratings'), detail: text('review_count', { count: reviews?.review_count ?? 0 }), symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
   ]
   const profileTo = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
   const screen: CatalogScreenDocument = {
     title: text('menu'), presentation: dashboardPresentation, fields: [], card_image_size: 48, insights: index, permissions,
-    rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), ...(support ? [support] : []), accountSignOutRow(locale)],
+    rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), accountSignOutRow(locale)],
     cards: [
       ...cards.map((card): CatalogRow => ({
         id: card.id, label: card.title, value: card.value, summary: card.detail, symbol: card.symbol,

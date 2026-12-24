@@ -1393,7 +1393,9 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(page).toHaveURL(url => calendarKept(url, `${overAllHomes}/dates`))
     await page.locator('#dashboard-panel-booking-dates').getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page).toHaveURL(url => calendarKept(url, overAllHomes) && [...url.searchParams.keys()].every(key => key === 'view' || key === 'month'))
-    await expect(page.locator('#dashboard-panel-booking-details')).toBeVisible()
+    // Closing the reservation returns to that same calendar.
+    await page.locator('#dashboard-panel-booking-details').getByTestId('dashboard-record-close').click()
+    await expect(page).toHaveURL(url => calendarKept(url, `${root}/calendar`))
     await page.goto(reservationPath)
     if (width === 375) {
       await record.getByText(left, { exact: true }).scrollIntoViewIfNeeded()
@@ -1880,7 +1882,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
   }
 })
 
-test('Insights compares the current and previous periods on a phone', async ({ page, baseURL }) => {
+test('Insights compares the current and previous periods on a phone', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -1940,6 +1942,20 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(charted).toHaveText('Nights blocked')
   await page.goBack()
   await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/insights`)
+
+  // A page opened by its own link goes Back to Insights over the same days, and Insights to the Menu.
+  for (const viewport of [EVIDENCE_PHONE, { ...WIDE, width: 1280 }]) {
+    await page.setViewportSize(viewport)
+    await open(page, `/dashboard/${tenant.slug}/insights/quality/overall-rating?days=30`)
+    const back = page.getByTestId('dashboard-navbar-back').filter({ visible: true })
+    await back.click()
+    await expect(page).toHaveURL(`/dashboard/${tenant.slug}/insights?days=30`)
+    await expect(page.getByRole('tab', { name: '30 days' })).toHaveAttribute('aria-selected', 'true')
+    await page.screenshot({ path: testInfo.outputPath(`insights-back-${viewport.width}.png`) })
+    await back.click()
+    await expect(page).toHaveURL(`/dashboard/${tenant.slug}/menu`)
+  }
+  await page.setViewportSize(EVIDENCE_PHONE)
 
   await open(page, `/dashboard/${tenant.slug}/insights/quality/overall-rating`)
   await averages.getByRole('link', { name: /Cleanliness/ }).click()
@@ -4441,6 +4457,11 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(`${conversation}/quick-replies/manage`)
       await page.getByText(title, { exact: true }).click()
       await expect(page).toHaveURL(`${conversation}/quick-replies/manage/${created.id}`)
+      for (const viewport of [{ ...WIDE, width: 1280 }, EVIDENCE_PHONE]) {
+        await page.setViewportSize(viewport)
+        await expect(page.locator('#dashboard-panel-conversation-quick-reply').getByRole('textbox', { name: 'Message', exact: true })).toContainText('Your')
+        await page.screenshot({ path: testInfo.outputPath(`quick-reply-message-${viewport.width}.png`) })
+      }
       const renamed = `${title} at the door`
       await page.getByRole('textbox', { name: 'Name', exact: true }).fill(renamed)
       await page.getByRole('button', { name: 'Next', exact: true }).click()

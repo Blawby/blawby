@@ -28,6 +28,8 @@ import { isCurrencyCode } from '../../../../shared/currencies'
 import { useAt, useBreakpoints } from '../shell/breakpoints'
 import { ChoiceCards } from './ChoiceCards'
 import { GroupedFields } from './GroupedFields'
+import RichText from './RichText'
+import TokenText from './TokenText'
 import { ColorField } from '../ColorField'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 import { PhotosControl } from './Photos'
@@ -54,10 +56,7 @@ import { useImage, useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
 import { articleBlocksRequest, articleOf, blockProblem, parseArticleBlocks, reconcileBlocks, withTrailingText, type ArticleBlock, type ArticleBlockProblem } from '../../../../shared/article-blocks'
 
-// TipTap is its own chunk: only a screen with a rich text field loads it.
-const RichText = lazy(() => import('./RichText'))
 const ArticleCanvas = lazy(() => import('./ArticleCanvas'))
-const TokenText = lazy(() => import('./TokenText'))
 const PhoneControl = lazy(() => import('./Phone'))
 
 const sectionDraftSchema = z.object({ before: z.string(), after: z.string(), revision: z.string() })
@@ -1183,8 +1182,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
                 await host.openRoute({ to, presentation: 'page', draft: JSON.stringify({ before, after, revision }) })
               } catch (cause) { setFailure(say(cause)) }
             }}
-            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
-            dom={{ matchContents: true, scrollEnabled: false }} />
+            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))} />
         </Suspense></EditorBoundary>
         : field.article_blocks && field.upload ? <EditorBoundary failed={cause => editorFailed(field.key, cause)}><Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <ArticleCanvas during={during} controls={setWriting} refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
@@ -1197,8 +1195,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
             <TokenField insertions={field.insertions} chrome={ink} canvas={field.canvas === 'body'} open={addingTo === field.key} setOpen={open => setAddingTo(open ? field.key : undefined)} onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
               placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} maxLength={field.max_length}
               ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, tint: ink.today_fill, card: ink.card, disabled: ink.disabled }}
-              echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
-              dom={{ matchContents: true, scrollEnabled: false }} />
+              echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))} />
           </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />

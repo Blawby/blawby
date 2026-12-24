@@ -35,7 +35,7 @@ import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { stayReadinessPhase, turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
 import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
-import { offerPath, paymentsOffer } from '~/shared/offers'
+import { offerPath, offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/today-screen'
 
@@ -457,7 +457,7 @@ async function presentToday(
   const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
   const takesPayments = Boolean(paymentsEnv && seller && (await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller)).missing.length === 0)
   // Setting payments up starts at their introduction, for a kind of business that is offered them.
-  const setUpPayments = takesPayments || !payments.size ? null : paymentsOffer(normalizeVertical(viewer.vertical) as OrganizationVertical, null, locale)
+  const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
   const owing = new Map((unpaidResult!.results as UnpaidRow[]).map(row => [row.id, row]))
   for (const [bookingId, tasks] of payments) {
     const work = tasks[0]!
@@ -492,7 +492,7 @@ async function presentToday(
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to })
     const askFor = ask && rentPeriod ? toCollect(shown(ask.due_minor)) : ''
     const collect = !ask || !takesPayments && !setUpPayments ? null
-      : setUpPayments ? pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, offerPath(setUpPayments, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
+      : setUpPayments ? pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, offerPath({ path: 'billing/payments' }, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
         : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), rentScreen)
           : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,

@@ -95,7 +95,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
 
   /** A request on the wire is finished when its callers leave: its answer is held as if they were still there, so a screen that closes or
    * re-subscribes does not cost the next reader a second request, and its failure is reported. Only an invalidation discards it, and each screen still waiting then asks again. */
-  async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading) {
+  async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading): Promise<unknown> {
     flight.waiting++
     let abort: (() => void) | undefined
     const waiting = signal ? new Promise<unknown>((resolve, reject) => {
@@ -108,7 +108,9 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       if (value === discarded) {
         if (low) return undefined
         if (signal?.aborted) throw aborted(signal)
-        return join(path, signal, false, flightFor(path, false))
+        // The change dropped what was held: an answer held now was read after it.
+        const newer = held.get(path)
+        return newer ? newer.value : join(path, signal, false, flightFor(path, false))
       }
       if (!low && !held.get(path)?.opened) remember(path, value, true, flight.navigation)
       return value

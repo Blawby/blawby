@@ -37,10 +37,7 @@ const expoError = browserError.extend({
 })
 
 export default defineHandler(async (event) => {
-  const origin = event.req.headers.get('origin')
-  if (origin !== null && origin !== event.url.origin) {
-    throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
-  }
+  // A JSON body is what keeps another site's page from posting here: it needs a CORS preflight, which this route never answers.
   if (!event.req.headers.get('content-type')?.startsWith('application/json')) {
     throw new HTTPError({ statusCode: 415, statusMessage: 'Browser error reporting requires JSON' })
   }
@@ -53,8 +50,6 @@ export default defineHandler(async (event) => {
     if (!session?.user.id || session.user.isAnonymous) {
       throw new HTTPError({ statusCode: 401, statusMessage: 'Expo error reporting requires a signed-in user' })
     }
-  } else if (origin !== event.url.origin) {
-    throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
   }
   // The apps report through their own requests, which carry their version; the web dashboard states its own.
   const hostVersion = native ? event.req.headers.get('x-blawby-app-version') : null

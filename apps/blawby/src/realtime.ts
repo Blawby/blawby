@@ -73,6 +73,8 @@ export function createRealtime(organizationId: () => string | null, device: Real
   let healthTimer: ReturnType<typeof setTimeout> | null = null
   let reconnectAttempt = 0
   let stopped = false
+  // The server closed with 1008: this reader may not have this scope. Only another reader or path connects again.
+  let refused = false
 
   function setStatus(next: RealtimeStatus, cause?: unknown) {
     if (next === status) return
@@ -121,7 +123,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
   }
 
   function connect() {
-    if (stopped || opening || !path || !device.online()) return
+    if (stopped || refused || opening || !path || !device.online()) return
     if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return
 
     clearReconnectTimer()
@@ -196,7 +198,8 @@ export function createRealtime(organizationId: () => string | null, device: Real
           emit({ kind: 'event', event: { type: 'access.changed', organization_id: organization, event_id: uuid.v4(), occurred_at: new Date().toISOString() } })
         } else emit({ kind: 'access_ended' })
       }
-      if (stopped || !path) return
+      if (closed.code === 1008) refused = true
+      if (stopped || refused || !path) return
       scheduleReconnect()
     })
 
@@ -213,6 +216,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
     socket = null
     activeSocket?.close(1000, 'Dashboard scope changed')
     reconnectAttempt = 0
+    refused = false
     seenEventIds.clear()
     setStatus(path ? 'connecting' : 'closed')
     if (path) connect()

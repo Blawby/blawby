@@ -1,4 +1,5 @@
 import { INSIGHTS_QUERY_KEYS } from '~/shared/insights-pages'
+import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
@@ -21,5 +22,18 @@ export default defineHandler(async (event) => {
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const pane = insightsPane(slug, env.DB, applicationLocale(event), `/api/dashboard/insights/${pageId}`, event.url.searchParams, providerValues)!
-  return jsonResponse(await readMemberPane(event, pane), { headers: { 'cache-control': 'private, no-store' } })
+  const page = await readMemberPane(event, pane)
+  // The released app's filter knows only kinds and locations, and refuses a page with any other: it reads the page's own currency, which the note names.
+  if (releasedApp(event) && 'filters' in page) {
+    const { offering } = page.filters
+    const currency = offering?.choices.find(choice => choice.param === 'currency')
+    if (offering && currency) {
+      const choices = offering.choices.filter(choice => choice !== currency)
+      page.filters.offering = choices.length ? { ...offering, choices } : null
+      page.note = [page.note, `${currency.legend}: ${currency.selected}`].filter(Boolean).join(' ')
+    }
+    // It requires each review's status; every review Insights lists is published, which it reads as null.
+    if (page.list?.kind === 'reviews') return jsonResponse({ ...page, list: { ...page.list, reviews: page.list.reviews.map(review => ({ ...review, status: null })) } }, { headers: { 'cache-control': 'private, no-store' } })
+  }
+  return jsonResponse(page, { headers: { 'cache-control': 'private, no-store' } })
 })

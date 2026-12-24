@@ -22,9 +22,6 @@ export default defineHandler(async (event) => {
   }
 
   const managedAds = body?.service === 'managed-ads'
-  if (managedAds && body?.revision === undefined) {
-    return jsonResponse({ error: 'Reload the Google Ads account before selecting it.', code: 'GOOGLE_ADS_REVISION_REQUIRED' }, { status: 400 })
-  }
   if (body?.revision !== undefined && body.revision !== null && typeof body.revision !== 'string') {
     return jsonResponse({ error: 'Invalid account revision' }, { status: 400 })
   }
@@ -37,7 +34,8 @@ export default defineHandler(async (event) => {
 
   try {
     await selectGoogleAdsCustomer(env, organization.id, accountId, customerId, customerName, managedAds,
-      body?.revision === undefined ? undefined : { revision: body.revision })
+      // A managed selection that names no revision was made where nothing was connected.
+      managedAds || body?.revision !== undefined ? { revision: body?.revision ?? null } : undefined)
     return jsonResponse({ success: true, customer_id: customerId, customer_name: customerName })
   } catch (error) {
     rethrowHttpError(error)

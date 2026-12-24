@@ -324,7 +324,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       assert.deepEqual(rates.index, index)
       assert.deepEqual(overall.index, index)
       assert.deepEqual(empty.index, index)
-      assert.equal(prepareDashboardMenu(false, 'en', new Date('2026-06-15T00:00:00.000Z')).queries.length, 11)
+      assert.equal(prepareDashboardMenu(false, 'en', new Date('2026-06-15T00:00:00.000Z')).queries.length, 10)
 
       await db.prepare("UPDATE organization SET vertical = 'agency' WHERE id = 'org-tables'").run()
       const agencyIndex = await request('')

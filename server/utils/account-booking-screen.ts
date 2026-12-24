@@ -23,7 +23,7 @@ import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { formatCalendarDate, formatTime, formatTimestamp } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { bookingColumns, stayItinerary, timedItinerary } from '~/server/utils/booking-detail-screen'
+import { bookingColumns, paidInPart, PAYMENT_STATUS_KEYS, stayItinerary, timedItinerary } from '~/server/utils/booking-detail-screen'
 import { agreementSignScreen } from '~/server/utils/booking-agreement-screen'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 
@@ -186,11 +186,12 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     for (const coHost of home.co_hosts) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
     const channel = stay.channel
     const nights = (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000
-    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor) })
+    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor), ...(channel === 'direct' && stay.payment_status ? { lines: [t(PAYMENT_STATUS_KEYS[stay.payment_status])] } : {}) })
     if (channel === 'direct') {
-      add({ id: 'paid', group: 'payments', label: t('paid'), value: money(stay.paid_minor) })
+      const split = stay.ongoing_rent || paidInPart(stay)
+      if (split) add({ id: 'paid', group: 'payments', label: t('paid'), value: money(stay.paid_minor) })
       if (stay.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(stay.refunded_minor) })
-      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(stay.balance_minor) })
+      if (split) add({ id: 'balance', group: 'payments', label: t('balance'), value: money(stay.balance_minor) })
     }
     for (const period of stay.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
       lines: [`${t('due_value_1', { value_1: day(period.due_on) })} · ${t(period.status)}`], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor) })

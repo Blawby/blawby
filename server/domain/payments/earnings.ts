@@ -4,7 +4,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { channelReservationLabelKey, paidEarnings, type EarningsPerformance, type PaidFor, type PayoutDetail, type PayoutItem, type BookingValueReport, type TransactionRow } from '~/shared/earnings-display'
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, MERGED_SET, mergeStatements, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsJsonSql, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
@@ -63,13 +63,13 @@ function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {
 }
 
 /** The payment's immutable title, its subject's picture and dates, and who paid when the list presents them. */
-function preparePaymentPictures(organizationId: string | { sql: string }, selection: { sql: string; params: unknown[] }, includeBuyer: boolean) {
+function preparePaymentPictures(organizationId: string | { sql: string }, selection: { from?: string; sql: string; params: unknown[] }, includeBuyer: boolean) {
+  const from = `${selection.from ?? 'payments p'} ${paymentBookingJoin}`
   const subjects: BatchQuery = {
     query: `
     SELECT p.id, b.id AS booking_id, ${paymentProductSql} AS product_id, pr.name, b.starts_at, b.ends_at, b.timezone,
       ${includeBuyer ? PAYER_NAME_SQL : 'NULL'} AS buyer_name, ${includeBuyer ? `CASE WHEN b.id IS NOT NULL THEN ${PAYMENT_GUEST_SQL('name')} END` : 'NULL'} AS guest_name
-      FROM payments p
-      ${paymentBookingJoin}
+      FROM ${from}
       LEFT JOIN products pr ON pr.id = ${paymentProductSql} AND pr.organization_id = p.organization_id
      WHERE ${selection.sql}`, params: selection.params
   }
@@ -77,8 +77,8 @@ function preparePaymentPictures(organizationId: string | { sql: string }, select
     organizationId, ownerType, includeOrganizationFallback: false,
     owners: { sql, params: selection.params }
   })
-  const products = media('product', `SELECT ${paymentProductSql} FROM payments p ${paymentBookingJoin} WHERE ${selection.sql}`)
-  const locations = media('business_location', `SELECT p.location_id FROM payments p ${paymentBookingJoin} WHERE ${selection.sql} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`)
+  const products = media('product', `SELECT ${paymentProductSql} FROM ${from} WHERE ${selection.sql}`)
+  const locations = media('business_location', `SELECT p.location_id FROM ${from} WHERE ${selection.sql} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`)
   return {
     queries: [subjects, products, locations], read(payments: readonly Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json'>[], [subjectRows, productMedia, locationMedia]: D1Result[], resolvedId?: string) {
       const id = resolvedId ?? (typeof organizationId === 'string' ? organizationId : null)
@@ -453,8 +453,12 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const shown = [...newer ? [newer] : [], rest]
   const ids = (source: 'payment' | 'offline') => ({ sql: shown.map(query => `SELECT id FROM (${query.query}) WHERE source = '${source}'`).join(' UNION ALL '), params: shown.flatMap(query => query.params ?? []) })
   const cards = ids('payment'), recorded = ids('offline')
-  const pictures = preparePaymentPictures(organization, { sql: `p.id IN (${cards.sql})`, params: cards.params }, true)
-  const offline = prepareOfflinePictures(organization, recorded)
+  // A page's entries are chosen once for everything drawn of them, and each read starts from them; an export's have no bound, so they are not put in one row.
+  const chosen = (table: string) => `${MERGED_SET} shown CROSS JOIN ${table}.id = shown.id`
+  const pictures = preparePaymentPictures(organization, input.all ? { sql: `p.id IN (${cards.sql})`, params: cards.params } : { from: chosen('payments p ON p'), sql: '1', params: [] }, true)
+  const offline = prepareOfflinePictures(organization, input.all ? { sql: `op.id IN (${recorded.sql})`, params: recorded.params } : { from: chosen('offline_payments op ON op'), sql: '1', params: [] })
+  const drawn = [...pictures.queries, ...offline.queries]
+  const merged = input.all ? null : mergeStatements({ query: shown.map(query => `SELECT id FROM (${query.query})`).join(' UNION ALL '), params: shown.flatMap(query => query.params ?? []) }, drawn)
   // Totals: the payments inside the period in any clock summed in SQL, those in the edge bands by quarter hour for the read to place.
   const totals: BatchQuery = { query: `SELECT currency, at, SUM(paid) AS paid, SUM(refunded) AS refunded, SUM(net) AS net FROM (SELECT currency, paid, refunded, net,
       CASE WHEN source = 'payment' AND (sort_at < ? OR sort_at >= ?) THEN ${quarterHourSql('sort_at')} END AS at FROM (${entries.query})) GROUP BY 1, 2`,
@@ -462,7 +466,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   // What was billed apart from a payment is a column of the export; a listed payment says it on its own screen.
   const costs = !input.all ? null : { query: `SELECT payment_id,currency,SUM(amount) AS amount FROM payment_cost_snapshots
     WHERE payment_id IN (${cards.sql}) AND billing_basis_json IS NOT NULL GROUP BY payment_id,currency`, params: cards.params }
-  const queries = [...shown, ...pictures.queries, ...offline.queries, ...costs ? [costs] : [], totals]
+  const queries = [...shown, ...merged ? [merged.query] : drawn, ...costs ? [costs] : [], totals]
   return { queries, read(rows: D1Result[], organizationId: string, organizationSlug: string, days: { timezone: string; from: string; through: string }) {
     const { timezone } = days
     if (days.from < input.from || days.from > fromLatest || days.through < throughEarliest || days.through > input.through) throw new Error('The days read are not a period the statements cover')
@@ -474,10 +478,10 @@ export function preparePaymentTransactions(organization: string | { sql: string 
     const listed = [...newerRows, ...page].filter(within)
     const last = page.at(-1)
     const next_cursor = following && last && within(following) ? `${last.sort_at}~${last.id}` : null
-    const at = shown.length
+    const drawnRows = merged ? merged.read(rows[shown.length]!) : rows.slice(shown.length, shown.length + drawn.length)
     const cardEntries = listed.filter(entry => entry.source === 'payment') as Array<TransactionEntry & { price_snapshot_json: string }>
-    const cardPictures = pictures.read(cardEntries.map(entry => ({ id: entry.id, location_id: entry.location_id, price_snapshot_json: entry.price_snapshot_json })), rows.slice(at, at + pictures.queries.length), organizationId)
-    const offlinePictures = offline.read(listed.filter(entry => entry.source === 'offline').map(entry => entry.id), rows.slice(at + pictures.queries.length, at + pictures.queries.length + offline.queries.length), organizationId)
+    const cardPictures = pictures.read(cardEntries.map(entry => ({ id: entry.id, location_id: entry.location_id, price_snapshot_json: entry.price_snapshot_json })), drawnRows.slice(0, pictures.queries.length), organizationId)
+    const offlinePictures = offline.read(listed.filter(entry => entry.source === 'offline').map(entry => entry.id), drawnRows.slice(pictures.queries.length), organizationId)
     // What the period's rows add up to per currency: paid, refunded, and what the business receives of it.
     const sums = new Map<string, { paid: number; refunded: number; net: number }>()
     for (const row of rows.at(-1)!.results as Array<{ currency: string; at: string | null; paid: number; refunded: number; net: number }>) {
@@ -506,11 +510,11 @@ export function preparePaymentTransactions(organization: string | { sql: string 
 }
 
 /** What a recorded payment paid for: its booking's offering, picture, dates and guest. */
-function prepareOfflinePictures(organization: string | { sql: string }, selection: { sql: string; params: unknown[] }) {
+function prepareOfflinePictures(organization: string | { sql: string }, selection: { from?: string; sql: string; params: unknown[] }) {
   const org = typeof organization === 'string' ? '?' : organization.sql
   const orgParams = typeof organization === 'string' ? [organization] : []
-  const selected = `FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
-    WHERE op.organization_id = ${org} AND op.id IN (${selection.sql})`
+  const selected = `FROM ${selection.from ?? 'offline_payments op'} JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
+    WHERE op.organization_id = ${org} AND ${selection.sql}`
   const subjects: BatchQuery = { query: `SELECT op.id, b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, b.starts_at, b.ends_at, b.timezone, ${BOOKED_NAME_SQL},
       (SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking') AS buyer_name
       ${selected}`, params: [...orgParams, ...selection.params] }

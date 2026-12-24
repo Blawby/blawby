@@ -2320,9 +2320,12 @@ const NIGHT_FIELDS = ['date', 'closed', 'min_stay_arrival', 'max_stay', 'closed_
   'price_minor', 'sibling_product_id', 'sibling_name', 'source_readable', 'connected_calendar'] as const
 const PUSH_FIELDS = ['date', 'state', 'detail', 'sent_minimum'] as const
 
-/** A home's nights as one row, each night an array of its fields: a row per night repeats the home and every name, five times the bytes to build and read. */
+/**
+ * A home's nights as one row, each night an array of its fields: a row per night repeats the home and every name, five times the bytes to build and read.
+ * What each other listing of its unit takes is a row of its own, so a row never holds more than one listing's nights.
+ */
 const nightsByHome = (fields: readonly string[], query: string, home = '') =>
-  `SELECT product_id, ${home}json_group_array(json_array(${fields.join(', ')})) AS nights FROM (${query}) GROUP BY product_id`
+  `SELECT product_id, ${home}json_group_array(json_array(${fields.join(', ')})) AS nights FROM (${query}) GROUP BY product_id${fields.includes('sibling_product_id') ? ', sibling_product_id' : ''}`
 function nightsOfHomes(fields: readonly string[], rows: unknown[]) {
   return (rows as Array<{ product_id: string; nights: string }>).flatMap(({ product_id, nights }) => (JSON.parse(nights) as unknown[][]).map((values) => {
     const night: Record<string, unknown> = { product_id }

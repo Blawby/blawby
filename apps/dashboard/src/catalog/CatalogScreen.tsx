@@ -4,7 +4,7 @@ import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { type ScrollView, ActivityIndicator, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
-import { approvalRoute, type DashboardHost } from '../host'
+import { approvalRoute, type CatalogHead, type DashboardHost } from '../host'
 import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'
 import { useCatalogDocument, type CatalogDocumentProps } from './useCatalogDocument'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -199,7 +199,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, title_in_body: doc.title_in_body, lead: doc.artwork_style ? undefined : doc.lead, artwork_style: doc.artwork_style, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
     in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label), steps_beside: Boolean(doc.steps_beside) && lg,
-    owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc, lg])
+    owns_header: Boolean(doc.thread), heading_in_content: doc.intro?.title === (retitled ?? doc.title), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc, lg])
   async function act<T>(run: () => Promise<T>): Promise<boolean> {
     if (activeAction.current) return false
     const action = Symbol()
@@ -536,20 +536,20 @@ export function FormSheet({ host, endpoint, colorScheme, close, refresh }: {
 }) {
   const systemScheme = useColorScheme()
   const ink = inkOf(dashboardPresentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
-  const [title, setTitle] = useState<string>()
+  const [head, setHead] = useState<CatalogHead>()
   // The open form's own dismissal, for the device's back and the sheet's swipe.
   const dismiss = useRef<() => void>(undefined)
-  return <PageSheet visible={Boolean(endpoint)} title={title} ink={ink} close={() => dismiss.current?.()}>
-    {() => endpoint ? <FormSheetBody key={endpoint} host={host} endpoint={endpoint} colorScheme={colorScheme} close={close} refresh={refresh} ink={ink} titled={setTitle} dismiss={dismiss} /> : null}
+  return <PageSheet visible={Boolean(endpoint)} title={head?.title} headingInContent={head?.heading_in_content} ink={ink} close={() => dismiss.current?.()}>
+    {() => endpoint ? <FormSheetBody key={endpoint} host={host} endpoint={endpoint} colorScheme={colorScheme} close={close} refresh={refresh} ink={ink} titled={setHead} dismiss={dismiss} /> : null}
   </PageSheet>
 }
 
 function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, titled, dismiss: dismissal }: {
   host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void>; refresh(): Promise<void>
-  ink: ReturnType<typeof inkOf>; titled(title: string | undefined): void; dismiss: React.RefObject<(() => void) | undefined>
+  ink: ReturnType<typeof inkOf>; titled(head: CatalogHead | undefined): void; dismiss: React.RefObject<(() => void) | undefined>
 }) {
   const say = useMessage()
-  const [title, setTitle] = useState<string>()
+  const [head, setHead] = useState<CatalogHead>()
   const [failure, setFailure] = useState('')
   const returnTo = useRef<string | undefined>(undefined)
   // The writes in flight, and whether the sheet has closed: a save that lands after its sheet closed must not close the screen opened since.
@@ -570,9 +570,9 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
   }, [close, refresh])
   const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
   useLayoutEffect(() => { dismissal.current = dismiss }, [dismiss])
-  useLayoutEffect(() => { titled(title) }, [title])
+  useLayoutEffect(() => { titled(head) }, [head])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined }, [])
-  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => { setTitle(head.title); host.titled?.(head) }, closed: dismiss,
+  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: next => { setHead(next); host.titled?.(next) }, closed: dismiss,
     request: async (path, method, body, signal) => {
       if (!method || method === 'GET') return host.request(path, method, body, signal)
       sending.current++

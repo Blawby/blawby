@@ -684,7 +684,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     await events.drain(env, 'stay.changed')
     const owing = async () => (await today('inn', 'today')).cards.find(item => item.id === `unpaid:${noah.id}`)
     const owed = await owing()
-    assert.deepEqual([owed?.headline, owed?.guest, owed?.action.title], ['Noah’s stay balance is unpaid', { image_url: null, initial: 'N' }, 'Message Noah'])
+    assert.deepEqual([owed?.headline, owed?.guest, owed?.action.title], ['Noah’s stay balance is unpaid', { image_url: null, initial: 'N' }, 'Set up payments'])
     assert.deepEqual(await dot('inn'), on)
     await recordStayPayment(db, env, manager, noah.id, { amount_minor: 15_000, method: 'cash', paid_on: arrives, idempotency_key: 'noah-cash' })
     assert.equal(await owing(), undefined)

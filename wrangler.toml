@@ -6,7 +6,8 @@ compatibility_flags = ["nodejs_compat_v2", "nodejs_compat_populate_process_env",
 # character once any character is outside ASCII. Unminified, the 41M-character
 # bundle held 78.5 MB of a 122 MB idle heap, so a few page renders pushed the
 # isolate over its limit and killed whatever was still streaming (MCP listen
-# streams). Minified it is 23.8M characters and the idle heap 78 MB.
+# streams). Minified it was 23.8M characters and the idle heap 78 MB.
+# Nitro minifies discovered chunks. Wrangler minifies the entry it bundles.
 minify = true
 # Cloudflare refuses source maps over 60 MiB. The bundled translation catalogs
 # took the generated map to 70 MB (43 MB of it embedded sources), so deploys

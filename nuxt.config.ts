@@ -286,6 +286,9 @@ export default defineNuxtConfig({
       if (typeof nitroConfig.errorHandler !== 'string') throw new Error('Nuxt must provide one native error handler')
       nitroConfig.alias = { ...nitroConfig.alias, '#nuxt-native-error-handler': nitroConfig.errorHandler }
       nitroConfig.errorHandler = resolve(import.meta.dirname, 'server/error-handler.ts')
+      if (!nitroConfig.dev) {
+        nitroConfig.replace = { ...nitroConfig.replace, 'process.env.NODE_ENV': JSON.stringify('production') }
+      }
       // A route's handler loads with its first request, as the app's own do: the modules' (robots.txt, the sitemaps) were evaluated at every
       // isolate's startup, so a dashboard request paid for public-site setup on a cold isolate. Middleware runs on every request and stays.
       nitroConfig.handlers = nitroConfig.handlers?.filter(
@@ -468,11 +471,13 @@ export default defineNuxtConfig({
   // Nitro configuration for Cloudflare deployment
   nitro: {
     preset: 'cloudflare-module',
+    minify: true,
     cloudflare: {
       deployConfig: false,
     },
     rolldownConfig: {
       output: {
+        keepNames: true,
         strictExecutionOrder: true,
       },
     },
@@ -482,6 +487,19 @@ export default defineNuxtConfig({
     // The Worker's catalogs (shared/platform-catalogs.workerd.ts) stay outside its script too: Wrangler uploads each as a Data module
     // (wrangler.toml rules). Node's copy imports them as JSON and is bundled with them.
     rollupConfig: {
+      plugins: [{
+        name: 'public-surface-resource-hints',
+        transform(code: string, id: string) {
+          if (!id.endsWith('/vue-bundle-renderer/dist/runtime.mjs')) return
+          // These stylesheets already load through explicit SSR links.
+          for (const kind of ['preload', 'prefetch']) {
+            const marker = `for (const key in ${kind}) {\n\t\tconst resource = ${kind}[key];\n\t\tresult.push({`
+            if (!code.includes(marker)) throw new Error(`Unable to locate Nuxt's ${kind} resource hints`)
+            code = code.replace(marker, marker.replace('result.push', `if (${JSON.stringify(Object.values(publicSurfaceCssPaths))}.includes(resource.file)) continue;\n\t\tresult.push`))
+          }
+          return code
+        },
+      }],
       external: (id: string, importer: string | undefined) => workerWasmExternal.test(id)
         || /\/i18n\/catalogs\/[^/]+\.json$/.test(id) && Boolean(importer?.endsWith('/shared/platform-catalogs.workerd.ts')),
     },

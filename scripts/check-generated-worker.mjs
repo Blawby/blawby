@@ -51,6 +51,9 @@ function scanDirectory(directory) {
     }
 
     const contents = fs.readFileSync(entryPath, 'utf8')
+    if (/\bprocess\s*\.\s*env(?:\s*\.\s*NODE_ENV\b|\s*\[\s*['"]NODE_ENV['"]\s*\])/.test(contents)) {
+      matches.push(`${path.relative(process.cwd(), entryPath)} reads process.env.NODE_ENV`)
+    }
     for (const specifier of forbiddenSpecifiers) {
       if (importPattern(specifier).test(contents)) {
         matches.push(`${path.relative(process.cwd(), entryPath)} contains ${specifier}`)
@@ -62,7 +65,7 @@ function scanDirectory(directory) {
 scanDirectory(serverRoot)
 
 if (matches.length > 0) {
-  throw new Error(`Generated Worker contains unsupported imports:\n${matches.join('\n')}`)
+  throw new Error(`Generated Worker failed validation:\n${matches.join('\n')}`)
 }
 
-console.log(`Generated Worker contains no unsupported imports: ${serverRoot}`)
+console.log(`Generated Worker contains no unsupported imports or NODE_ENV reads: ${serverRoot}`)

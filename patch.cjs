@@ -1,5 +1,6 @@
 const fs = require('fs');
-const { basename, dirname, resolve } = require('node:path');
+const { basename, dirname, isAbsolute, relative, resolve, sep } = require('node:path');
+const { initSync, parse } = require('es-module-lexer');
 
 // Shared with nuxt.config.ts so a surface cannot be registered in one place and
 // missed in the other.
@@ -38,29 +39,6 @@ if (staleSurfaceCss.length > 0) {
 fs.writeFileSync(precomputedManifestPath, precomputedManifest);
 console.log(`Patched successfully: ${precomputedManifestPath}`);
 
-// Nuxt's precomputed dependency maps contain inline asset declarations for
-// dynamic layouts, so removing flags from those declarations cannot suppress
-// their resource-hint links. The explicit SSR stylesheet links above are the
-// canonical loads; skip only these stable surface files when rendering preload or
-// prefetch hints.
-const rendererPath = '.output/server/_libs/@nuxt/nitro-server.mjs';
-if (!fs.existsSync(rendererPath)) {
-  throw new Error(`Unable to find Nuxt renderer: ${rendererPath}`);
-}
-let renderer = fs.readFileSync(rendererPath, 'utf8');
-const hintFunctions = [
-  'function getPreloadLinks(ssrContext, rendererContext, options) {\n\tconst { preload } = getRequestDependencies(ssrContext, rendererContext, options);\n\tconst result = [];\n\tfor (const key in preload) {\n\t\tconst resource = preload[key];',
-  'function getPrefetchLinks(ssrContext, rendererContext, options) {\n\tconst { prefetch } = getRequestDependencies(ssrContext, rendererContext, options);\n\tconst result = [];\n\tfor (const key in prefetch) {\n\t\tconst resource = prefetch[key];',
-];
-for (const marker of hintFunctions) {
-  if (!renderer.includes(marker)) {
-    throw new Error(`Unable to locate generated resource-hint renderer: ${marker.slice(0, 32)}`);
-  }
-  renderer = renderer.replace(marker, `${marker}\n\t\tif (${Object.values(publicSurfaceCssPaths).map(targetPath => `resource.file === ${JSON.stringify(targetPath)}`).join(' || ')}) continue;`);
-}
-fs.writeFileSync(rendererPath, renderer);
-console.log(`Patched successfully: ${rendererPath}`);
-
 // V8 stores the Worker's source at two bytes a character when any character is outside ASCII. esbuild escapes strings but
 // leaves regular expressions and comments as written, so a few dozen characters there doubled the source's memory.
 const escapeNonAscii = source => source.replace(/(\\*)([\u0080-\uffff])/g, (_match, slashes, character) =>
@@ -75,23 +53,53 @@ for (const file of fs.readdirSync('.output/server', { recursive: true })) {
 
 // Wrangler discovers files under the module root without traversing the imports
 // in the uploaded chunks. Put Nitro's external data and WASM imports there.
-const moduleRoot = '.output/server';
-fs.cpSync('i18n/catalogs', `${moduleRoot}/i18n/catalogs`, { recursive: true });
-fs.mkdirSync(`${moduleRoot}/wasm`, { recursive: true });
+const moduleRoot = fs.realpathSync('.output/server');
+fs.cpSync('i18n/catalogs', resolve(moduleRoot, 'i18n/catalogs'), { recursive: true });
+fs.mkdirSync(resolve(moduleRoot, 'wasm'), { recursive: true });
+const wasmSources = new Map();
+
+initSync();
 for (const file of fs.readdirSync(moduleRoot, { recursive: true })) {
   if (!file.endsWith('.mjs')) continue;
-  const path = `${moduleRoot}/${file}`;
+  const path = resolve(moduleRoot, file);
+  const directory = dirname(path);
   const source = fs.readFileSync(path, 'utf8');
-  const root = '../'.repeat(file.split(/[\\/]/).length - 1) || './';
-  const moved = source
-    .replace(/(\bfrom ?["'])(?:\.\.\/)+(i18n\/catalogs\/[^"']+\.json["'])/g, `$1${root}$2`)
-    .replace(/(\b(?:from\s+|import\(\s*)["'])([^"'\s]+\.wasm)(?=["'])/g, (_match, prefix, specifier) => {
-      const binary = specifier.startsWith('.') || specifier.startsWith('/')
-        ? resolve(dirname(path), specifier)
-        : require.resolve(specifier, { paths: [resolve(dirname(path))] });
+  const [imports] = parse(source, file);
+  let moved = source;
+  for (const { n: specifier, s: start, e: end, d: dynamic } of imports.reverse()) {
+    let target;
+    if (specifier?.endsWith('.wasm')) {
+      const sourcePath = specifier.startsWith('.') || isAbsolute(specifier)
+        ? resolve(directory, specifier)
+        : require.resolve(specifier, { paths: [directory] });
+      const binary = fs.realpathSync(sourcePath);
       const name = basename(binary);
-      fs.copyFileSync(binary, `${moduleRoot}/wasm/${name}`);
-      return `${prefix}${root}wasm/${name}`;
-    });
+      const previous = wasmSources.get(name);
+      if (previous && previous !== binary) {
+        throw new Error(`Conflicting WASM modules named ${name}: ${previous} and ${binary}`);
+      }
+      target = resolve(moduleRoot, 'wasm', name);
+      if (!previous) {
+        fs.copyFileSync(binary, target, fs.constants.COPYFILE_EXCL);
+        wasmSources.set(name, binary);
+      }
+    } else if (/^(?:\.\.\/)+i18n\/catalogs\/[^/]+\.json$/.test(specifier ?? '')) {
+      target = resolve(moduleRoot, 'i18n/catalogs', basename(specifier));
+    }
+    if (!target) continue;
+    const relativePath = relative(directory, target).split(sep).join('/');
+    const rewritten = relativePath.startsWith('../') ? relativePath : `./${relativePath}`;
+    moved = moved.slice(0, start) + (dynamic === -1 ? rewritten : JSON.stringify(rewritten)) + moved.slice(end);
+  }
+  const [rewrittenImports] = parse(moved, file);
+  for (const { n: specifier } of rewrittenImports) {
+    if (!specifier || !/\.(?:wasm|json)$/.test(specifier)) continue;
+    const asset = resolve(directory, specifier);
+    if (!/^\.\.?\//.test(specifier) || !asset.startsWith(moduleRoot + sep)
+      || !fs.statSync(asset, { throwIfNoEntry: false })?.isFile()
+      || !fs.realpathSync(asset).startsWith(moduleRoot + sep)) {
+      throw new Error(`Invalid Worker asset import ${specifier} in ${file}`);
+    }
+  }
   if (moved !== source) fs.writeFileSync(path, moved);
 }

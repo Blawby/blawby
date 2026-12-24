@@ -132,6 +132,7 @@
     "better-sqlite3": "^12.11.1",
     "cross-env": "^10.1.0",
     "drizzle-kit": "patch:drizzle-kit@npm%3A0.31.10#~/patches/drizzle-kit-npm-0.31.10.patch",
+    "es-module-lexer": "2.3.2",
     "eslint": "^10.13.0",
     "lighthouse": "^13.5.0",
     "nuxt": "npm:nuxt-nightly@5.0.0-29778575.262cc544",

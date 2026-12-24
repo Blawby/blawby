@@ -11368,17 +11368,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"es-module-lexer@npm:2.3.2, es-module-lexer@npm:^2.1.0, es-module-lexer@npm:^2.2.0":
+  version: 2.3.2
+  resolution: "es-module-lexer@npm:2.3.2"
+  checksum: 10c0/5e7389424c43478439f12f9a6aca1750f6f99afa384fc3de329f4a45f152ab156671055008adaafc74960877abf8cc338aeebf6bed8c21297b146fd6eb7a22f8
+  languageName: node
+  linkType: hard
+
 "es-module-lexer@npm:^2.0.0":
   version: 2.1.0
   resolution: "es-module-lexer@npm:2.1.0"
   checksum: 10c0/93bcf2454fa72d67fe3ccd0abef8ce7933f5840a319513418a643dd8e9c6aa8f49709cecfae02ded722805dd327232d30723a807cc52e6809d6ac697c62c29fb
-  languageName: node
-  linkType: hard
-
-"es-module-lexer@npm:^2.1.0, es-module-lexer@npm:^2.2.0":
-  version: 2.3.2
-  resolution: "es-module-lexer@npm:2.3.2"
-  checksum: 10c0/5e7389424c43478439f12f9a6aca1750f6f99afa384fc3de329f4a45f152ab156671055008adaafc74960877abf8cc338aeebf6bed8c21297b146fd6eb7a22f8
   languageName: node
   linkType: hard
 
@@ -16375,6 +16375,7 @@ __metadata:
     drizzle-kit: "patch:drizzle-kit@npm%3A0.31.10#~/patches/drizzle-kit-npm-0.31.10.patch"
     drizzle-orm: "npm:^0.45.4"
     email-reply-parser: "npm:2.3.9"
+    es-module-lexer: "npm:2.3.2"
     eslint: "npm:^10.13.0"
     eventsource-parser: "npm:^4.1.2"
     google-auth-library: "npm:^11.3.2"

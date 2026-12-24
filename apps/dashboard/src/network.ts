@@ -12,7 +12,8 @@ export const networkFetch: typeof fetch = async (input, init) => {
     if (init?.signal?.aborted) throw cause
     throw Object.assign(new Error('The request did not reach the server', { cause }), { unreachable: true })
   })
-  if (process.env.EXPO_OS !== 'web' || !response.body) return response
+  // 204, 205 and 304 answers carry no body, and a Response with one of them refuses one.
+  if (process.env.EXPO_OS !== 'web' || !response.body || [204, 205, 304].includes(response.status)) return response
   const body = await response.arrayBuffer().catch(async (cause: unknown) => {
     await stillOpen()
     return new ReadableStream({ start: controller => controller.error(cause) })

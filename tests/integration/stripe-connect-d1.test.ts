@@ -242,7 +242,7 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.equal(unpublished.status, 409)
       assert.equal(created, false)
       await db.batch([
-        db.prepare("INSERT INTO organization (id,name,slug,theme_id,status,onboarding_status,vertical,default_currency,timezone) VALUES ('platform','Blawby','platform','blawby-theme-v1','active','active','service','USD','UTC')"),
+        db.prepare("INSERT INTO organization (id,name,slug,theme_id,status,onboarding_status,vertical,default_currency,timezone) VALUES ('platform','Blawby','platform','blawby-theme-v1','active','active','agency','USD','UTC')"),
         db.prepare("INSERT INTO organization_locales (id,organization_id,locale,is_source,status) VALUES ('platform-en','platform','en',1,'published')"),
       ])
       await createTenantPage(db, { organizationId: 'platform', userId: null, env,

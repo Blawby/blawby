@@ -360,23 +360,27 @@ const catalogFieldSchema = z.object({
    * by Save. The localized `counter` names `{remaining}` and `{limit}`; `over_limit` names `{over}` and `{limit}`.
    */
   text_editor: z.optional(z.object({ counted: z.optional(z.literal(true)), counter_limit: z.optional(z.int().check(z.positive())), counter: z.optional(z.string()), over_limit: z.optional(z.string()) })),
-  /** Part of a writing canvas, drawn without a frame or label: the heading, or the lead paragraph under it. */
-  canvas: z.optional(z.enum(['heading', 'lead'])),
+  /** Part of a writing canvas, drawn without a frame or label: the heading, the lead paragraph under it, or the body. */
+  canvas: z.optional(z.enum(['heading', 'lead', 'body'])),
   section_heading: z.optional(z.string()),
   choices_by_field: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.array(z.string())) })),
   add_choice: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), label: z.string(), name_label: z.string(), response_key: z.string(), max_length: z.int() })),
   selected_limits: z.optional(z.object({ field: z.string(), choices: z.optional(z.array(z.string())), values: z.record(z.string(), z.number()), call_to_action: z.optional(z.object({ label: z.string(), url: z.string() })) })),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
+  /** A list chosen all at once: the one control says `all` until everything is chosen, then `none`. */
+  select_every: z.optional(z.object({ all: z.string(), none: z.string() })),
   slug_preview: z.optional(z.object({ prefix: z.string(), unchanged: z.string() })),
+  /** The website address a business name gets, read-only under it: a website's own, or the one `path` answers with while the name is typed. */
+  website_address: z.optional(z.union([z.object({ address: z.string() }), z.object({ path: z.string().check(z.startsWith('/api/')), suffix: z.string() })])),
   video_url: z.optional(z.literal(true)),
   initial_group: z.optional(z.string().check(z.minLength(1))),
   choice_style: z.optional(z.enum(['person', 'chips'])),
   hide_label: z.optional(z.literal(true)),
   rows: z.optional(z.int().check(z.positive())),
   character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
-  /** A plain-text field with variables: each `value` token is shown as a chip named `label` and stored as the token. `unavailable` is said when its editor cannot open. */
-  insertions: z.optional(z.object({ choices: z.array(z.object({ label: z.string(), value: z.string() })).check(z.minLength(1)), unavailable: z.string() })),
+  /** A plain-text field with variables: each `value` token is shown as a chip named `label` and stored as the token. `add_label` opens the list to add one from. `unavailable` is said when its editor cannot open. */
+  insertions: z.optional(z.object({ groups: z.array(z.object({ label: z.string(), choices: z.array(z.object({ label: z.string(), value: z.string(), note: z.optional(z.string()) })).check(z.minLength(1)) })).check(z.minLength(1)), add_label: z.string(), help: z.string(), done_label: z.string(), cancel_label: z.string(), close_label: z.string(), unavailable: z.string() })),
   inline_toggle: z.optional(z.literal(true)),
   percent_card: z.optional(z.object({ field: z.string() })),
   selection_group: z.optional(z.object({ id: z.string(), max: z.int().check(z.positive()), icon: z.string() })),
@@ -395,10 +399,9 @@ const catalogFieldSchema = z.object({
     timezone: z.optional(z.string()), link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
   })) })),
   display_value: z.optional(z.string()), empty_label: z.optional(z.string()), badge: z.optional(catalogBadgeSchema),
-  /** The example each choice stands for, with an optional picture to draw while none is selected. */
+  /** The example each choice stands for, drawn once it is chosen. */
   choice_preview: z.optional(z.object({
     previews: z.record(z.string(), z.union([z.object({ image: z.string(), caption: z.string() }), z.object({ document: z.string().check(z.startsWith('/api/')), caption: z.string() })])),
-    empty: z.optional(z.object({ image: z.string(), caption: z.string() })),
   })),
   /** An options field's value is the body the product save takes: its options, the variants they multiply into and the stock counts changed, one request. */
   goods_options: z.optional(z.object({
@@ -508,7 +511,7 @@ const catalogFieldSchema = z.object({
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
     /** Finds the address where the reader is. */
     current_location: z.optional(z.object({ label: z.string(), denied: z.string(), failed: z.string() })),
-    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'sublocality', 'language_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
+    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'sublocality', 'language_code', 'timezone', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
     /** The last suggestion: it opens the fields the search fills, to type the address in. */
     manual_label: z.optional(z.string()),
     /** The fields kept back until a result is chosen, the address is entered manually or one of them holds a value. */
@@ -606,6 +609,25 @@ const threadSchema = z.object({
 })
 export type ThreadScreen = z.infer<typeof threadSchema>
 
+const fieldRulesSchema = z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }))
+/**
+ * What a form in steps holds, one row an answer: its value, and Edit, which returns to a step or opens a sheet of the answer's fields, applied together.
+ * The value is a field's text, a list's `count` or its chosen names (`empty` when none is), or a sentence made of fields. While `fixed` holds, the
+ * answer follows from another: it says that value and has no Edit.
+ */
+const catalogReviewSchema = z.object({
+  edit_label: z.string(), apply_label: z.string(), cancel_label: z.string(), close_label: z.string(),
+  rows: z.array(z.object({
+    id: z.string(), label: z.string(),
+    step: z.optional(z.string()),
+    sheet: z.optional(z.object({ title: z.string(), note: z.optional(z.string()), fields: z.array(z.string()).check(z.minLength(1)) })),
+    value: z.object({ field: z.optional(z.string()), count: z.optional(z.string()), empty: z.optional(z.string()),
+      sentence: z.optional(z.object({ fields: z.array(z.string()), template: z.string(), locale: z.string(),
+        templates: z.array(z.object({ field: z.string(), values: z.array(z.string()), template: z.string() })) })) }),
+    fixed: z.optional(z.object({ when: fieldRulesSchema, value: z.string() })),
+  })),
+})
+
 const catalogStepSchema = z.object({
   id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
   introduction: z.optional(z.object({ title: z.string(), detail: z.string(), image: z.string(), progress: z.optional(z.object({ label: z.string(), position: z.int().check(z.gte(0)), total: z.int().check(z.positive()), segmented: z.optional(z.boolean()) })) })),
@@ -613,7 +635,8 @@ const catalogStepSchema = z.object({
   base: z.optional(formBodySchema),
   instructions: z.optional(z.array(z.string())),
   rows: z.optional(z.array(catalogRowSchema)),
-  finish: z.optional(z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) })).check(z.minLength(1)) })),
+  review: z.optional(catalogReviewSchema), footer_action: z.optional(catalogRowSchema),
+  finish: z.optional(z.object({ label: z.string(), when: fieldRulesSchema.check(z.minLength(1)) })),
   apply: z.optional(z.object({ response_key: z.string(), field: z.string() })),
 })
 /** The ordered steps and their display text, used in the first document and when an answer changes the rest of the plan. */
@@ -739,9 +762,10 @@ const catalogScreenSchema = z.object({
     date_cancellation_policy_label: z.optional(z.string()), date_cancellation_policy_prompt: z.optional(z.string()),
     prompt: z.string(), review: z.string(), assistants: z.array(z.object({ label: z.string(), chat: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() })),
-  /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
-  /** With a commit that names a `step_key` each step is sent to be checked before the next; without one the form keeps its steps itself and sends everything once, from the last. */
+  /** A form in steps: each step shows the named fields. With the commit's `step_key` it is sent before the next opens; without one the last step sends them all. `apply` copies a response value into an empty field. */
   steps: z.optional(catalogStepsSchema),
+  /** From the pane width the first step stands beside the last, its review, and one Save sends them. */
+  steps_beside: z.optional(z.literal(true)),
   setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
   setup_progress_label: z.optional(z.string()),
   active_step: z.optional(z.string()),
@@ -879,19 +903,6 @@ const catalogScreenSchema = z.object({
     required_field: z.optional(z.string()),
     any_content: z.optional(z.array(z.string())),
     targets: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.record(z.string(), z.string())) })),
-  })),
-  /** Edit related fields together before applying them to the current form draft. */
-  field_sheet: z.optional(z.object({
-    title: z.string(), fields: z.array(z.string()).check(z.minLength(1)),
-    detail: z.optional(z.object({ field: z.string(), value: z.string(), title: z.string() })),
-    summary_field: z.string(), apply_label: z.string(), cancel_label: z.string(), close_label: z.string(),
-  })),
-  field_summary: z.optional(z.object({
-    label: z.string(), fields: z.array(z.string()), before: z.string(), separator: z.string(),
-    suffix: z.optional(z.object({ field: z.string(), value: z.string(), text: z.string() })),
-    note: z.optional(z.string()), template: z.optional(z.string()), locale: z.optional(z.string()),
-    visible_when: z.optional(z.array(z.object({ field: z.string(), values: z.array(z.string()) }))),
-    templates: z.optional(z.array(z.object({ field: z.string(), values: z.array(z.string()), template: z.string() }))),
   })),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: z.optional(catalogScreenActionSchema),

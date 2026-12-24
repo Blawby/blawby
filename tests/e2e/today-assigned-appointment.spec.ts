@@ -189,7 +189,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const calendarDocument = await memberPage.goto(`${DASHBOARD}/calendar/${day}`)
     expect(calendarDocument?.status()).toBe(200)
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
-    const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), `${DASHBOARD}/calendar/${day}`, 'calendar-day', ORGANIZATION)
+    const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), `${DASHBOARD}/calendar/${day}`, 'calendar-day')
     expect(calendarDay.rows.filter(row => row.to === conversationPath)).toHaveLength(1)
     await memberPage.locator(`#dashboard-panel-calendar-day a[href="${conversationPath}"]`).click()
     await expect(memberPage).toHaveURL(new URL(reservationPath, baseURL!).toString())
@@ -235,7 +235,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const documentResponse = await page.goto(new URL(bookingPath, baseURL!).toString())
     expect(documentResponse?.status()).toBe(200)
     expect(documentResponse?.headers()['cache-control']).toContain('no-store')
-    const reservation = await embeddedDashboardDocument(page, await documentResponse?.text(), bookingPath, 'booking-details', ORGANIZATION)
+    const reservation = await embeddedDashboardDocument(page, await documentResponse?.text(), bookingPath, 'booking-details')
     expect(reservation.title).toBe('Consultation')
     await expect(page).toHaveURL(new URL(bookingPath, baseURL!).toString())
     // The attorney is the practice area's: the owner reads who handles it and changes it on the practice area.
@@ -257,12 +257,12 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(change.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled()
     const changeUrl = new URL(memberPage.url())
     const changePath = changeUrl.pathname + changeUrl.search
-    const changeLevel = resolveDashboardLevels(changePath, ORGANIZATION).find(level => level.id === 'booking-change')
+    const changeLevel = resolveDashboardLevels(changePath).find(level => level.id === 'booking-change')
     if (!changeLevel) throw new Error('The Change route has no booking-change pane')
     const changeDocumentPath = changeLevel.documentPath
     const changePage = await memberContext.request.get(changeUrl.href)
     expect(changePage.status()).toBe(200)
-    const paintedChange = await embeddedDashboardDocument(memberPage, await changePage.text(), changePath, 'booking-change', ORGANIZATION)
+    const paintedChange = await embeddedDashboardDocument(memberPage, await changePage.text(), changePath, 'booking-change')
     const changeDocument = await memberContext.request.get(changeDocumentPath)
     expect(changeDocument.headers()['x-d1-batch-count']).toBe('1')
     expect(catalogScreenDocumentSchema.parse(await body(changeDocument, 200))).toEqual(paintedChange)

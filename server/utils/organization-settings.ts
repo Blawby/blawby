@@ -9,7 +9,7 @@ import { isLodgingConfirmationMode, lodgingBookingChoices } from '~/shared/lodgi
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
 import { publicConsultationChoices, publicConsultationFromJson } from '~/server/utils/professional-services'
 import { CONFIG_COLUMNS, getConfig, parseConfig, type ConfigRow } from '~/server/utils/organization-config'
-import { createSystemSubdomain, isSystemSubdomainSpent } from '~/server/utils/domains'
+import { createSystemSubdomain, isReservedSubdomain, isSystemSubdomainSpent } from '~/server/utils/domains'
 import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
@@ -850,7 +850,7 @@ export async function updateOrganizationSettingsFields(
         LIMIT 1
       `, [subdomain, organizationId])
       if (existing) continue
-      if (await isSystemSubdomainSpent(env, db, subdomain)) continue
+      if (subdomain !== organization.subdomain && (isReservedSubdomain(env, subdomain) || await isSystemSubdomainSpent(env, db, subdomain))) continue
 
       try {
         return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead, locale)

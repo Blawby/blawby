@@ -1,3 +1,4 @@
+import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import type { DbClient } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
@@ -6,7 +7,7 @@ import type {
   GuestThreadSubmissionType,
   InboxListPage,
   InboxRow,
-  InboxThreadKind,
+  InboxFilterKind,
 } from '~/server/domain/guest-threads/types'
 import type { GuestThreadMailbox } from '~/server/domain/guest-threads/mailbox'
 import { organizationSession, requireOrganizationPrincipal } from '~/server/utils/location-access'
@@ -22,12 +23,16 @@ export interface DashboardGuestThreadListQuery {
   offset?: number
   locationId?: string | null
   type?: GuestThreadSubmissionType | null
-  kind?: InboxThreadKind | null
+  kind?: InboxFilterKind | null
   q?: string | null
   unreadOnly?: boolean
-  starredOnly?: boolean
   mailbox?: GuestThreadMailbox | null
 }
+
+export const INBOX_FILTERS = ['all', 'guests', 'support', 'team', 'jobs'] as const
+/** A filter as the list reads it: All is no filter. */
+export const inboxFilterKind = (filter: typeof INBOX_FILTERS[number] | null): InboxFilterKind | null =>
+  filter === null || filter === 'all' ? null : filter === 'guests' ? 'guest' : filter === 'jobs' ? 'job' : filter
 
 /**
  * The keys a caller may send are the keys read here: a parameter the list
@@ -65,11 +70,9 @@ export function parseGuestThreadListQuery(query: Record<string, unknown>): Dashb
   }
   const includeSortKey = filter('sort_key', ['1'])
   const unread = filter('unread', ['1', 'true', '0', 'false'])
-  const starred = filter('starred', ['1', 'true', '0', 'false'])
   const q = id('q')
   if (q !== null && q.length > 200) throw invalid('q', 'q must be at most 200 characters')
-  // The menu's kinds: All is no filter.
-  const kind = filter('kind', ['all', 'guests', 'support', 'team'])
+  const kind = filter('kind', INBOX_FILTERS)
   return {
     ...ids && { conversationIds: ids },
     ...includeSortKey && { includeSortKey: true },
@@ -77,17 +80,16 @@ export function parseGuestThreadListQuery(query: Record<string, unknown>): Dashb
     offset: query.offset === undefined ? 0 : Number(query.offset),
     locationId: id('location_id'),
     type: filter<GuestThreadSubmissionType>('type', ['contact', 'booking', 'stay']),
-    kind: kind === 'guests' ? 'guest' : kind === 'support' ? 'support' : kind === 'team' ? 'team' : null,
+    kind: inboxFilterKind(kind),
     q,
     unreadOnly: unread === '1' || unread === 'true',
-    starredOnly: starred === '1' || starred === 'true',
     mailbox: filter<GuestThreadMailbox>('mailbox', ['current', 'past', 'blocked']),
   }
 }
 
 // `org` is the dashboard's route scope, not a filter, and is read elsewhere.
 const GUEST_THREAD_LIST_PARAMS = new Set([
-  'location_id', 'type', 'kind', 'q', 'unread', 'starred', 'mailbox', 'org', 'limit', 'offset', 'ids', 'sort_key', 'locale',
+  'location_id', 'type', 'kind', 'q', 'unread', 'mailbox', 'org', 'limit', 'offset', 'ids', 'sort_key', 'locale',
 ])
 
 /** The extra row proves whether another page exists; no total is inferred. */
@@ -96,10 +98,12 @@ export function guestThreadListPage(inbox: { threads: InboxRow[]; has_unread: bo
   return { threads, pagination, has_unread: inbox.has_unread }
 }
 
-/** The list response the dashboard and the app read. */
-export async function memberInbox(db: DbClient, organizationId: string, userId: string, query: DashboardGuestThreadListQuery, locale = 'en'): Promise<InboxListPage> {
+/** The list response the installed apps read. */
+export async function memberInbox(db: DbClient, organizationId: string, userId: string, query: DashboardGuestThreadListQuery, locale = 'en', native = false): Promise<InboxListPage> {
   const options = {
     locale,
+    releasedApp: native,
+    installedApp: true,
     conversationIds: query.conversationIds,
     includeSortKey: query.includeSortKey,
     limit: (query.limit ?? 100) + 1,
@@ -111,7 +115,6 @@ export async function memberInbox(db: DbClient, organizationId: string, userId: 
     q: query.q ?? null,
     mailbox: query.mailbox ?? null,
     unreadOnly: query.unreadOnly ?? false,
-    starredOnly: query.starredOnly ?? false,
   }
   return guestThreadListPage(await readWorkspaceInbox(db, organizationId, options), query)
 }
@@ -119,7 +122,9 @@ export async function memberInbox(db: DbClient, organizationId: string, userId: 
 /** Every conversation the member sees through their current workspace membership and conversation seats. */
 export async function loadOrganizationConversations(event: H3Event, organizationId: string, query: DashboardGuestThreadListQuery) {
   const { db, session } = await organizationSession(event)
-  return memberInbox(db, organizationId, session.user.id, query, applicationLocale(event))
+  // The installed iPhone and Android apps read this list and have no Jobs filter, so their Team holds the job conversations too. The web reads the inbox screen.
+  const kind = query.kind === 'team' ? 'staff' : query.kind
+  return memberInbox(db, organizationId, session.user.id, { ...query, kind }, applicationLocale(event), releasedApp(event))
 }
 
 

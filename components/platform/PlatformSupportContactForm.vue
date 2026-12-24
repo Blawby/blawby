@@ -53,13 +53,12 @@ const props = withDefaults(defineProps<{
   title?: string | null
   description?: string | null
   submitLabel?: string
-  source?: string
   routeContext?: string | null
   initialTopic?: string | null
   initialMessage?: string | null
   suggestedSummary?: string | null
   agentMetadata?: ApiValue
-}>(), {title: null, description: null, source: 'contact_page', routeContext: '/contact', initialTopic: null, initialMessage: null, suggestedSummary: null, agentMetadata: null})
+}>(), {title: null, description: null, routeContext: '/contact', initialTopic: null, initialMessage: null, suggestedSummary: null, agentMetadata: null})
 const submitLabel = computed(() => props.submitLabel === undefined ? t('cms.default_send_message') : props.submitLabel)
 
 
@@ -68,8 +67,6 @@ const emit = defineEmits<{
 }>()
 
 const inputClass = FORM_INPUT_CLASS
-// The help form is the Blawby site's contact form: it files into that site's inbox like every tenant's.
-const { id: organizationId } = useTenantOrganization().organization
 const { locale } = useI18n()
 const form = ref({
   name: '',
@@ -114,8 +111,7 @@ async function handleSubmit() {
 
   submitting.value = true
   try {
-    if (!organizationId) throw new Error(t('cms.this_form_is_only_available_on_the_blawby_site'))
-    await $fetch<unknown>(`/api/public/contact`, {
+    await $fetch<unknown>('/api/public/help/contact', {
       method: 'POST',
       body: {
         locale: locale.value,
@@ -124,7 +120,6 @@ async function handleSubmit() {
         topic: form.value.topic.trim(),
         message: form.value.message.trim(),
         consent: form.value.consent,
-        source: props.source,
         route_context: props.routeContext,
         suggested_summary: props.suggestedSummary,
         agent_metadata_json: props.agentMetadata,

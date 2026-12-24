@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import domainWebhook from '../../server/api/integrations/cloudflare/custom-hostnames/webhook.post.ts'
-import { createSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain, validateCustomDomain } from '../../server/utils/domains.ts'
+import { createSystemSubdomain, freeSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain, validateCustomDomain } from '../../server/utils/domains.ts'
 import { checkDashboardDomainGroup, connectDashboardDomain } from '../../server/utils/domain-dashboard-actions.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DomainRecord } from '../../server/utils/domains.ts'
@@ -21,6 +21,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     await db.prepare("INSERT INTO user(id,name,email) VALUES('operator','Operator','operator@example.test')").run()
     await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('audit-owner','audit','operator','owner')").run()
     const env = { NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'example.test', CF_ZONE_ID: 'zone', CF_CUSTOM_HOSTNAMES_ZONE_ID: 'zone', CF_CUSTOM_HOSTNAMES_API_TOKEN: 'test', CF_SAAS_CNAME_TARGET: 'target.example.test' }
+    assert.equal(await freeSystemSubdomain({ NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://blawby.com' }, db, 'yoga-staging'), 'yoga-staging-2')
     await createSystemSubdomain(env, db, 'org', 'first')
     await createSystemSubdomain(env, db, 'org', 'second')
     assert.equal(await isSystemSubdomainSpent(env, db, 'first'), true)

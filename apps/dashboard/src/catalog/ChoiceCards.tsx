@@ -18,6 +18,8 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
   // A card is hovered only once the pointer moves over the group: the pointer resting where the host tapped to open this editor is not a
   // hover, and its border would read as a choice where none is made.
   const [pointing, setPointing] = useState(false)
+  // The card the keyboard is on. A sheet moves focus through its first card as it opens, and a border there would read as a second choice.
+  const [keyed, setKeyed] = useState<number>()
   const choices = field.choices ?? []
   const selected = Math.max(0, choices.findIndex(choice => choice.value === value))
   const tiles = field.choice_layout === 'tiles'
@@ -51,6 +53,7 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
           accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityHint={description || undefined}
           aria-describedby={describedBy || undefined}
           aria-checked={checked} aria-disabled={off} disabled={off} onPress={press}
+          onFocus={event => setKeyed(Platform.OS === 'web' && (event.target as unknown as HTMLElement).matches(':focus-visible') ? index : undefined)} onBlur={() => setKeyed(undefined)}
           {...(Platform.OS === 'web' ? { tabIndex: off || selected !== index ? -1 : 0, onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
             const key = event.nativeEvent.key
             if (key === ' ') { spacePresses(press, off).onKeyDown?.(event); return }
@@ -63,11 +66,11 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
             choose(choices[next]!.value)
             ;(cards.current.get(next) as unknown as HTMLElement | undefined)?.focus()
           } } : {})}
-          style={({ hovered, focused }: { pressed: boolean; hovered?: boolean; focused?: boolean }) => ({ flexDirection: tiles ? 'column' : 'row', alignItems: 'flex-start', gap: 12, padding: photo ? 0 : compact ? 8 : 14,
+          style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({ flexDirection: tiles ? 'column' : 'row', alignItems: 'flex-start', gap: 12, padding: photo ? 0 : compact ? 8 : 14,
             ...(compact ? { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' } : {}),
             ...(tiles ? { flexBasis: '29%', flexGrow: 1, maxWidth: '32%', minHeight: 92 } : {}),
             ...(photo ? { aspectRatio: 1, overflow: 'hidden' as const } : {}),
-            borderRadius: 12, borderWidth: 2, borderColor: checked || focused ? ink.text : problem ? ink.accent : hovered && pointing && !off ? ink.secondary : ink.border,
+            borderRadius: 12, borderWidth: 2, borderColor: checked || keyed === index ? ink.text : problem ? ink.accent : hovered && pointing && !off ? ink.secondary : ink.border,
             backgroundColor: checked ? ink.muted : ink.background, opacity: disabled ? 0.65 : 1 })}>
           {photo ? <Image aria-hidden source={{ uri: new URL(photo, origin).href }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
             : <>{choice.icon || (choice.image && !choice.price) ? <View aria-hidden style={{ width: 28, height: 28 }}>
@@ -87,7 +90,6 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
               {choice.image ? <Image aria-hidden source={{ uri: new URL(choice.image, origin).href }} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}
             </View> : null}
           </View></>}
-          {!tiles && !compact && checked ? <View aria-hidden><Check size={18} color={ink.text} /></View> : null}
         </Pressable>
         {consequence?.note || choiceLink ? <View style={{ width: '100%', gap: 4 }}>
           {consequence?.note ? <Text nativeID={noteId} style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{consequence.note}</Text> : null}

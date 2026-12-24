@@ -2,6 +2,7 @@ import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import type { TodayScreenResponse } from '../../../shared/today-screen'
@@ -14,8 +15,9 @@ import { FieldScroll } from './KeyboardSpace'
 import { usePull } from './pull'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet } from './screens'
-import { SurfaceBack } from './SaveBar'
+import { SurfaceBack, SurfaceFit } from './SaveBar'
 import { inkOf } from './ink'
+import { useBreakpoints } from './shell/breakpoints'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
 type LayoutReader = typeof import('./layout-reader')
@@ -44,6 +46,10 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
 export function Screen({ host, screen: kind, documentPath, route, initialDocument, served, revalidate, colorScheme }: DashboardProps) {
   const say = useMessage(undefined, host)
   const paneDismiss = useContext(SurfaceBack)
+  const fitted = useContext(SurfaceFit)
+  const { lg } = useBreakpoints()
+  // The height of what floats over the content, which scrolls clear of it.
+  const [floatingHeight, setFloatingHeight] = useState(0)
   const [path, setPath] = useState(documentPath)
   // The inline document arrives with the page. API documents use the decoder when the browser first has one to read.
   const seedReader = initialDocument !== undefined && !served
@@ -238,8 +244,6 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         setDocument(appendLayoutPage(first, next, action))
         pages.current++
         if (interrupted) await current.current.refresh()
-      } else if (action.kind === 'refresh') {
-        await current.current.refresh()
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }
@@ -274,10 +278,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     dismissFailure: (item: string) => setFailures(current => { const next = new Map(current); next.delete(item); return next }),
   }), [])
   const deviceView = useMemo(() => ({ device, states: sheet?.states }), [device, sheet?.states])
-  const header = screen?.layout.header
-  const refreshControl = screen?.refresh_control
-  // The header with its refresh control is one node across the screen's renders, so a device reading or a running action does not redraw it.
-  const head = useMemo(() => header && (refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header), [header, refreshControl])
+  const head = screen?.layout.header
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !layoutInk) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
@@ -301,16 +302,24 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {deviceReadFailure && <ReadFailure message={deviceReadFailure.detail} color={ink?.text} retry={() => void readDevice(true)} label={deviceReadFailure.actions[0]?.label} />}
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
-  return <DeviceView.Provider value={deviceView}><View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
-    {!showSheet && alerts}
-    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
-      {head && (screen.header_dismiss ? <View style={{ width: '100%', paddingLeft: 16, alignItems: 'center', flexDirection: 'row' }}>
-        {paneDismiss}
-        <View style={{ flex: 1, minWidth: 0 }}>{renderNode(head)}</View>
+  const column = <>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+      {head && (screen.header_dismiss ? <View style={{ width: '100%', ...screen.beside ? { paddingTop: 16 } : { paddingLeft: 16, alignItems: 'center', flexDirection: 'row' } }}>
+        {screen.beside ? <View style={{ paddingHorizontal: 16, alignItems: 'flex-start' }}>{paneDismiss}</View> : paneDismiss}
+        <View style={screen.beside ? null : { flex: 1, minWidth: 0 }}>{renderNode(head)}</View>
       </View> : renderNode(head))}
       {renderNode(screen.layout.body)}
       {pageError && <ReadFailure message={pageError} color={ink.accent} retry={() => { const next = nextLayoutPage(screen.layout.body); if (next) void perform(next) }} />}
     </FieldScroll> : documentError === null && <ActivityIndicator />}
+    {screen?.floating && <SafeAreaView edges={['bottom']} pointerEvents="box-none" onLayout={event => setFloatingHeight(event.nativeEvent.layout.height)}
+      style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}><View pointerEvents="box-none" style={{ alignItems: 'center', paddingTop: 12, paddingBottom: 24 }}>{renderNode(screen.floating)}</View></SafeAreaView>}
+  </>
+  return <DeviceView.Provider value={deviceView}><View style={{ ...fitted?.column ?? { flex: 1 }, backgroundColor: ink?.background, minHeight: 0 }}>
+    {!showSheet && alerts}
+    {screen?.beside ? <View style={{ flex: 1, minHeight: 0, flexDirection: 'row' }}>
+      <View style={{ minHeight: 0, ...lg ? { width: 480, borderRightWidth: 1, borderRightColor: ink?.border } : { flex: 1 } }}>{column}</View>
+      {lg ? <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>{renderNode(screen.beside)}</View> : null}
+    </View> : column}
     <DocumentSheet visible={Boolean(showSheet)} sheet={sheet} ink={ink} surface="card" busy={acting.size > 0}
       dismiss={() => { if (sheet) void perform(sheet.dismiss_action) }}>
       {/* The installed iPhone builds draw the title from the content; here the sheet's header says it. */}

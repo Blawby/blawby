@@ -66,7 +66,6 @@ export interface CmsCapabilityDefinition {
 interface CmsSiteCatalog {
   pages: readonly CmsPageCapability[]
   managers: readonly CmsManagerCapability[]
-  locationVocabularyDefault: 'location' | 'office/service area'
 }
 
 // One customer catalog; domain features select the applicable editors.
@@ -93,7 +92,6 @@ const customerSiteCatalog: CmsSiteCatalog = {
     { key: 'location.settings', id: 'settings', label: 'Location settings', section: 'organization', route: ':location/settings', scope: 'location' },
     { key: 'location.products', id: 'products', label: 'Products', section: 'collections', route: ':location/products', scope: 'location' },
   ],
-  locationVocabularyDefault: 'location',
 }
 
 // Blawby's own site. Its documentation is ordinary page documents under /docs,
@@ -108,7 +106,6 @@ const platformSiteCatalog: CmsSiteCatalog = {
   managers: [
     { key: 'organization.settings', id: 'settings', label: 'Brand', section: 'organization', route: 'settings', scope: 'organization' },
   ],
-  locationVocabularyDefault: 'office/service area',
 }
 
 // A customer site's editors are its vertical's: a legal practice edits its
@@ -117,13 +114,13 @@ function catalogFor(site: SiteSurface): CmsSiteCatalog {
   return site === 'platform' ? platformSiteCatalog : customerSiteCatalog
 }
 
-// Which (vertical, site) pairs are real products today: Blawby's own site is a service site.
+// Which (vertical, site) pairs are real products today: Blawby's own site is an agency's.
 const supportedCombinations: Record<OrganizationVertical, readonly SiteSurface[]> = {
   restaurant: ['tenant'],
   experience: ['tenant'],
-  service: ['tenant', 'platform'],
+  service: ['tenant'],
   lodging: ['tenant'],
-  agency: ['tenant'],
+  agency: ['tenant', 'platform'],
 }
 
 // Always-on features: 'contact'/'locations'/'settings' are infra; 'blog'/'qa'/
@@ -208,7 +205,7 @@ export function resolveCmsCapabilities(
   return {
     vertical,
     site,
-    locationVocabulary: isLegalPractice(vertical) ? 'office/service area' : catalog.locationVocabularyDefault,
+    locationVocabulary: isLegalPractice(vertical) ? 'office/service area' : 'location',
     pages,
     managers: [...websiteContentEditors, ...managers],
     features: [...features],

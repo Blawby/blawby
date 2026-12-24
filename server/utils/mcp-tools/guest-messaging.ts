@@ -13,11 +13,10 @@ import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
 import { AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_ARRIVAL_SCHEMA } from './stays'
 
 const text = { type: 'string', minLength: 1 }, nullableText = { type: ['string', 'null'] }
-const scope = { product_ids: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { ...text, description: 'A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.' },
-  description: 'Offerings it is for.' },
-  channels: { type: ['array', 'null'], minItems: 1, uniqueItems: true, items: { type: 'string', enum: STAY_CHANNELS }, description: 'Channels it is for. Omit to keep (new: all); null is all.' } }
-const event = { type: 'string', enum: ['check_in', 'check_out'], description: 'check_in is the booking’s start, check_out its end.' }
-const sendIfBookedLate = { type: 'boolean', description: 'Homes, check_in only: still send when booked after the scheduled time. Omit to keep (new: false).' }
+const scope = { product_ids: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { ...text, description: 'A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.' } },
+  channels: { type: ['array', 'null'], minItems: 1, uniqueItems: true, items: { type: 'string', enum: STAY_CHANNELS }, description: 'Omit to keep (new: all); null is all.' } }
+const event = { type: 'string', enum: ['check_in', 'check_out'], description: 'The booking’s start or end.' }
+const sendIfBookedLate = { type: 'boolean', description: 'Homes, check_in only: still send if booked after that time. Omit to keep (new: false).' }
 const checkInOnly = [{ if: { required: ['send_if_booked_late'] }, then: { properties: { trigger: { const: 'check_in' } } } }]
 const schedule = { oneOf: [
   { type: 'object', description: 'On receipt of a new booking or 1 or 5 minutes later.', properties: { trigger: { const: 'booking_received' }, delay_minutes: { type: 'integer', enum: BOOKING_RECEIVED_DELAYS }, ...scope }, required: ['trigger', 'delay_minutes', 'product_ids'], additionalProperties: false },
@@ -28,7 +27,7 @@ const nullableSchedule = { anyOf: [schedule, { type: 'null' }] }
 const templateFields = { id: text, organization_id: text, title: text, body: text, kind: { type: 'string', enum: ['quick_reply', 'automatic'], description: 'Derived from whether schedule is stored.' }, schedule: nullableSchedule, version: { type: 'integer', minimum: 1 }, created_at: text, updated_at: text }
 const templateObject = { type: 'object', properties: templateFields, required: Object.keys(templateFields) }
 const templateResult = { type: 'object', properties: { template: templateObject }, required: ['template'] }
-const templateInput = { title: { ...text, maxLength: 100 }, body: { ...text, maxLength: 5000, description: `Plain text; may use ${GUEST_MESSAGE_VARIABLES.map(key => '{{' + key + '}}').join(', ')}.` }, schedule: nullableSchedule }
+const templateInput = { title: { ...text, maxLength: 100 }, body: { ...text, maxLength: 5000, description: `Plain text; may use these details, written as {{guest_name}}: ${GUEST_MESSAGE_VARIABLES.join(', ')}. A name not given is left out. A schedule needs its home details set on every home.` }, schedule: nullableSchedule }
 const messageFields = { id: text, organization_id: text, product_id: nullableText, booking_id: { ...nullableText, description: 'The booking an automatic message is about, a stay’s included; null for a send-later reply.' }, conversation_id: nullableText,
   author_user_id: { ...nullableText, description: 'The member whose own send-later reply this is; null for an automatic message the business sends.' }, template_id: nullableText, template_title: { ...nullableText, description: 'The automatic message’s title; null for a send-later reply.' },
   template_version: { type: ['integer', 'null'], minimum: 1 }, body: text, due_at: nullableText, timezone: { ...nullableText, description: 'The booking’s timezone for an automatic message; null for a send-later reply.' },
@@ -55,7 +54,7 @@ const messagingStay = { type: ['object', 'null'], properties: { id: text, produc
 
 export const GUEST_MESSAGING_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'list_message_templates', domain: 'guest_messaging', minimumRole: 'member', description: 'List saved messages: automatic ones have a schedule, quick replies don’t.',
-    inputSchema: { ...paginationInputSchema, kind: { type: 'string', enum: ['automatic', 'quick_reply'], description: 'automatic: scheduled; quick_reply: not. Omit for all.' } }, outputSchema: { type: 'object', properties: { templates: { type: 'array', items: templateObject }, page_info: pageInfoObject }, required: ['templates', 'page_info'] } }),
+    inputSchema: { ...paginationInputSchema, kind: { type: 'string', enum: ['automatic', 'quick_reply'] } }, outputSchema: { type: 'object', properties: { templates: { type: 'array', items: templateObject }, page_info: pageInfoObject }, required: ['templates', 'page_info'] } }),
   organizationTool({ name: 'create_message_template', domain: 'guest_messaging', minimumRole: 'admin', description: 'Create a saved message. With a schedule it is sent automatically for every booking of the chosen offerings, in each booking’s timezone; schedule null makes a quick reply. Guests already get their home’s check-in instructions at 10:00 the day before arrival.',
     inputSchema: templateInput, required: ['title', 'body', 'schedule'], outputSchema: templateResult }),
   organizationTool({ name: 'update_message_template', domain: 'guest_messaging', minimumRole: 'admin', description: 'Edit a saved message. schedule null cancels its pending sends. Messages already sent or failed don’t go out again.',

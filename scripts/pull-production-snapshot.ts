@@ -45,7 +45,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { unstable_readConfig as readWranglerConfig } from 'wrangler'
-import { MIGRATED_ROW_QUERIES, printTransferReport, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
+import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, printTransferReport, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
 
 // Staging is a release gate, so it has to hold what production holds. It had no
 // target here, so it was never refreshed and drifted to whatever an older
@@ -322,6 +322,8 @@ try {
       }
       const mismatches = restoredTables.filter(table => loaded?.[table.table] !== table.target_rows)
       if (mismatches.length) throw new Error(`${target} import row counts differ: ${mismatches.map(table => table.table).join(', ')}`)
+      const pending = query<{ n: number }>(PENDING_RESERVATION_WEBHOOKS_QUERY)[0]?.n
+      if (pending === undefined || pending > manifest.pending_reservation_webhooks) throw new Error(`${target} would send ${pending} reservation events; the source has ${manifest.pending_reservation_webhooks} to send`)
     }
     const [unmigrated] = query<Record<string, number>>(`SELECT ${Object.entries(MIGRATED_ROW_QUERIES).map(([name, sql]) => `(SELECT count(*) FROM (${sql})) AS ${identifier(name)}`).join(', ')}`)
     if (!unmigrated || Object.values(unmigrated).some(rows => rows !== 0)) throw new Error(`${target} holds rows the data-changing migrations did not reach: ${JSON.stringify(unmigrated)}`)

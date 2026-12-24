@@ -169,6 +169,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       INSERT INTO prices (id, organization_id, product_variant_id, weekend, currency, unit_amount, created_by, updated_by) VALUES
         ('a-base', 'org', 'night-a', 0, 'USD', 10000, 'fixture', 'fixture'), ('a-weekend', 'org', 'night-a', 1, 'USD', 12500, 'fixture', 'fixture'),
         ('b-base', 'org', 'night-b', 0, 'USD', 20000, 'fixture', 'fixture');
+      INSERT INTO webhook_endpoints (id, organization_id, url, signing_secret_ciphertext) VALUES ('endpoint', 'org', 'https://example.test/hook', 'fixture');
       INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
         VALUES ('stay', 'org', 'a', 'night-a', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD');
       INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_title, template_version, body, due_at, timezone, status, reason, created_at, updated_at)
@@ -177,11 +178,16 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order) VALUES
         ('first', 'org', 'product', 'a', 'gallery', 'one', 0), ('second', 'org', 'product', 'a', 'gallery', 'two', 1), ('third', 'org', 'product', 'a', 'gallery', 'three', 2);
     `)
+    // The booking fired production's trigger once, and production sent it.
+    source.exec("UPDATE activity_entries SET webhook_enqueued_at = '2026-01-01T00:00:00.000Z'")
+    const events = (database: InstanceType<typeof Database>) => database.prepare('SELECT * FROM activity_entries ORDER BY id').all()
+    assert.equal(events(source).length, 1)
     const initialPath = join(directory, 'initial.sqlite')
     const initial = await transferDatabaseExport(sourcePath, initialPath, { payloadPath: join(directory, 'initial.sql') })
     printTransferReport(initial)
     for (const file of list('migrations')) live.exec(readFileSync(file, 'utf8'))
     for (const file of initial.payload!.files) live.exec(readFileSync(file, 'utf8'))
+    assert.deepEqual(events(live), events(source), 'copying a booking records no event')
     assert.deepEqual(initial.weekend_price_homes, ['a'])
     assert.deepEqual(live.prepare('SELECT product_id, weekend_adjustment_percent, confirmation_mode FROM product_booking_configs ORDER BY product_id').all(), [
       { product_id: 'a', weekend_adjustment_percent: 25, confirmation_mode: 'instant' }, { product_id: 'b', weekend_adjustment_percent: null, confirmation_mode: 'instant' }])
@@ -202,6 +208,8 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       UPDATE media_placements SET sort_order = 0 WHERE id = 'third';
       UPDATE media_placements SET sort_order = 2 WHERE id = 'second';
       INSERT INTO user (id, name, email) VALUES ('new', 'New', 'new@example.test');
+      INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
+        VALUES ('late', 'org', 'b', 'night-b', 'location', '2099-02-05', '2099-02-06', 'UTC', 1, '{}', 1000, 'USD');
     `)
     // The replacement has already renamed the same home itself.
     live.exec("UPDATE products SET name = 'Renamed on the replacement' WHERE id = 'b'")
@@ -209,6 +217,8 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     printTransferReport(delta)
     live.exec(readFileSync(delta.payload!.files[0]!, 'utf8'))
     assert.deepEqual(Object.fromEntries(Object.entries(delta.payload!.delta!).filter(([, rows]) => rows.inserted + rows.updated + rows.deleted > 0)), {
+      activity_entries: { inserted: 1, updated: 0, deleted: 0 },
+      bookings: { inserted: 1, updated: 0, deleted: 0 },
       media_placements: { inserted: 0, updated: 2, deleted: 1 },
       prices: { inserted: 0, updated: 1, deleted: 0 },
       product_booking_configs: { inserted: 0, updated: 1, deleted: 0 },
@@ -219,6 +229,9 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.equal(live.prepare("SELECT unit_amount FROM prices WHERE id = 'b-base'").pluck().get(), 21000)
     assert.equal(live.prepare("SELECT weekend_adjustment_percent FROM product_booking_configs WHERE product_id = 'a'").pluck().get(), 50)
     assert.equal(live.prepare("SELECT name FROM products WHERE id = 'b'").pluck().get(), 'Renamed on the replacement')
+    assert.deepEqual(events(live), events(source), 'a booking made on the source since then brings the one event the source recorded')
+    live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'late'")
+    assert.equal(events(live).length, 3, 'the triggers are back for the replacement’s own changes')
     assert.deepEqual(addresses(), given, 'a calendar address already given out stays')
 
     source.exec('CREATE TABLE only_in_production (id TEXT PRIMARY KEY)')

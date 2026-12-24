@@ -93,6 +93,16 @@ const columns = (db, table) => db.prepare(`PRAGMA table_info(${qi(table)})`).all
 /** The v31 columns whose values the transfer itself moves; any other column the current schema lacks stops the copy. */
 const MOVED_COLUMNS = { bookings: ['nights_held_at'], member_scheduling: ['calendar_account_id', 'calendar_ids_json'] }
 
+/**
+ * Copying a row is not the event that created it: a booking's trigger would
+ * announce every past reservation again. Only the search index's derived
+ * writes run while rows are copied; the other triggers return after them.
+ */
+const businessTriggers = db => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' AND name NOT LIKE 'search\\_index\\_%' ESCAPE '\\' ORDER BY name").all()
+
+/** Reservation events the reservation-webhooks task has still to send. */
+export const PENDING_RESERVATION_WEBHOOKS_QUERY = "SELECT count(*) AS n FROM activity_entries WHERE webhook_enqueued_at IS NULL AND event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')"
+
 /** Copy every row by column name. A column new in `to` takes its declared default. */
 function copyRows(from, to) {
   const held = new Set(tableNames(to))
@@ -101,6 +111,8 @@ function copyRows(from, to) {
   to.pragma('foreign_keys = OFF')
   let addressed = 0
   to.transaction(() => {
+    const triggers = businessTriggers(to)
+    for (const { name } of triggers) to.exec(`DROP TRIGGER ${qi(name)}`)
     for (const table of tableNames(from)) {
       const accepted = columns(to, table)
       const names = columns(from, table).filter(name => accepted.includes(name))
@@ -117,6 +129,7 @@ function copyRows(from, to) {
       for (const row of rows) insert.run(...names.map(name => row[name]))
       assert(digest(rows, names) === digest(to.prepare(`SELECT * FROM ${qi(table)}`).all(), names), `${table}: copy differs`)
     }
+    for (const { sql } of triggers) to.exec(sql)
   })()
   return addressed
 }
@@ -333,14 +346,7 @@ function primaryKey(db, table) {
   return db.prepare(`PRAGMA table_info(${qi(table)})`).all().filter(column => column.pk > 0).sort((a, b) => a.pk - b.pk).map(column => column.name)
 }
 
-// Restore local claims before channel claims. A channel may have sold a night
-// that was already occupied by a local booking.
-function transferRows(db, table, projection = '*') {
-  const order = table === 'stay_nights'
-    ? " ORDER BY (SELECT owner FROM bookings WHERE id = stay_nights.booking_id) = 'channel'"
-    : ''
-  return db.prepare(`SELECT ${projection} FROM ${qi(table)}${order}`).all()
-}
+const transferRows = (db, table, projection = '*') => db.prepare(`SELECT ${projection} FROM ${qi(table)}`).all()
 
 /** Foreign keys as { child, from, parent, to }, one entry per key. */
 function foreignKeys(db, tables) {
@@ -402,6 +408,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   const tables = tableNames(target).filter(table => !(preserveDestinationAuth && table === 'jwks'))
   const order = childFirstOrder(target, tables)
   const fks = foreignKeys(target, tables)
+  const triggers = businessTriggers(target)
   const selfKeys = table => fks.filter(fk => fk.child === table && fk.parent === table)
   const files = []
   let lines = []
@@ -415,9 +422,10 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
       lines.push('DROP TABLE __transfer_payload_text;')
     }
     const path = earlier ? payloadPath : `${payloadPath.replace(/\.sql$/u, '')}.${String(files.length + 1).padStart(3, '0')}.sql`
-    writeFileSync(path, ['PRAGMA foreign_keys = OFF;', 'PRAGMA defer_foreign_keys = ON;', ...lines, 'PRAGMA foreign_keys = ON;'].join('\n') + '\n', { mode: 0o600 })
+    writeFileSync(path, ['PRAGMA foreign_keys = OFF;', 'PRAGMA defer_foreign_keys = ON;', ...triggers.map(({ name }) => `DROP TRIGGER ${qi(name)};`),
+      ...lines, ...triggers.map(({ sql }) => `${sql};`), 'PRAGMA foreign_keys = ON;'].join('\n') + '\n', { mode: 0o600 })
     files.push(path)
-    statements += lines.length + 3
+    statements += lines.length + 3 + 2 * triggers.length
     lines = []
     bytes = 0
     usesPayloadText = false
@@ -548,6 +556,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
       }
       assert(digest(expected, names) === digest(replay.prepare(`SELECT * FROM ${qi(table)}`).all(), names), `Payload replay differs: ${table}`)
     }
+    assert(sameSchema(replay, target), 'Payload replay leaves another schema')
     assert(replay.pragma('foreign_key_check').length === 0, 'Payload replay has foreign key violations')
   } finally {
     replay.close()
@@ -562,7 +571,7 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
  * @typedef {{ table: string, source_rows: number, target_rows: number }} TableTransfer
  * @typedef {{ table: string, key: string, operation: 'update' | 'delete' }} DeltaChange
  * @typedef {{ baseline_sha256: string, source_migrations: string[], target_migrations: string[], tables: TableTransfer[], transforms: Array<{ name: string, changes: number, dropped?: Array<{ member_id: string, calendars: number }> }>,
- *   weekend_price_homes: string[], invariants: Array<{ name: string, violations: number, sql_sha256?: string }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, { inserted: number, updated: number, deleted: number }>, changes?: DeltaChange[] },
+ *   weekend_price_homes: string[], pending_reservation_webhooks: number, invariants: Array<{ name: string, violations: number, sql_sha256?: string }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, { inserted: number, updated: number, deleted: number }>, changes?: DeltaChange[] },
  *   schema?: Array<{ type: string, name: string, sql: string }> }} TransferManifest
  */
 
@@ -592,7 +601,7 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
   const target = new Database(targetPath)
   /** @type {TransferManifest} */
   const manifest = {
-    baseline_sha256: hash(baseSql), source_migrations: [], target_migrations: files, tables: [], transforms: [], weekend_price_homes: [], invariants: [],
+    baseline_sha256: hash(baseSql), source_migrations: [], target_migrations: files, tables: [], transforms: [], weekend_price_homes: [], pending_reservation_webhooks: 0, invariants: [],
   }
   try {
     const hasLedger = source.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'").get().n === 1
@@ -679,6 +688,11 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
         for (const row of earlier.prepare('SELECT organization_id, product_id, calendar_export_token FROM product_stay_configs').all()) keep.run(row.calendar_export_token, row.organization_id, row.product_id)
       }
     }
+    const activity = columns(source, 'activity_entries')
+    assert(digest(transferRows(source, 'activity_entries'), activity) === digest(transferRows(target, 'activity_entries'), activity), 'activity_entries differ from the source: the transfer recorded or changed an event')
+    const sourcePending = activity.includes('webhook_enqueued_at') ? source.prepare(PENDING_RESERVATION_WEBHOOKS_QUERY).get().n : 0
+    manifest.pending_reservation_webhooks = target.prepare(PENDING_RESERVATION_WEBHOOKS_QUERY).get().n
+    assert(manifest.pending_reservation_webhooks === sourcePending, `The target would send ${manifest.pending_reservation_webhooks} reservation events; the source has ${sourcePending} to send`)
     const sourceTables = tableNames(source)
     const count = (db, table) => db.prepare(`SELECT count(*) AS n FROM ${qi(table)}`).get().n
     manifest.tables = tableNames(target).map(table => ({ table, source_rows: sourceTables.includes(table) ? count(source, table) : 0, target_rows: count(target, table) }))
@@ -718,6 +732,7 @@ export function printTransferReport(manifest) {
     console.log(`Not carried, chosen busy calendars whose Google account is not the member's: member ${member_id}, ${calendars} calendar(s)`)
   }
   if (manifest.weekend_price_homes.length) console.log(`Weekend prices: ${manifest.weekend_price_homes.length} home(s) now hold a weekend adjustment.`)
+  console.log(`Reservation events still to send: ${manifest.pending_reservation_webhooks}.`)
   if (manifest.payload?.delta) {
     const carried = Object.entries(manifest.payload.delta).filter(([, rows]) => rows.inserted + rows.updated + rows.deleted > 0)
     console.log(carried.length ? 'Delta:' : 'Delta: nothing changed')

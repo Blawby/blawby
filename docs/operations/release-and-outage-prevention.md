@@ -197,6 +197,11 @@ carries every row inserted, changed or deleted on the source since the initial
 copy and reports the counts per table. A row the replacement has itself changed
 keeps the replacement's value, and the load names it.
 
+Copying a booking records no reservation event. An event the old database sent
+arrives marked as sent; one it had not sent is sent by the replacement after the
+delta. Take the initial copy again if its report says any event is still to
+send: both databases would send that one.
+
 A bulk load is sent as several files in order. If one fails, the load stops and
 names it; run the same command again, which starts by clearing the database.
 

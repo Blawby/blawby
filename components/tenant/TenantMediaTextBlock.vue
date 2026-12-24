@@ -17,8 +17,8 @@
           <div v-else-if="body" class="mt-6 text-base leading-relaxed text-muted">
             <p>{{ body }}</p>
           </div>
-          <div v-if="linkUrl && linkLabel" class="mt-8">
-            <TenantButton :to="linkUrl">{{ linkLabel }}</TenantButton>
+          <div v-if="actions.length" class="mt-8 flex flex-wrap gap-4">
+            <TenantButton v-for="(action, index) in actions" :key="action.url" :to="action.url" :variant="index ? 'outline' : undefined">{{ action.label }}</TenantButton>
           </div>
         </div>
         <div>
@@ -75,15 +75,10 @@ const accent = computed(() => blockTextOrNull(props.block.data.accent))
 const kicker = computed(() => blockText(props.block.data.eyebrow) || blockText(props.block.data.kicker) || '')
 const body = computed(() => blockText(props.block.data.body) || blockText(props.block.data.description))
 const videoTitle = computed(() => blockTextOrNull(props.block.data.video_title))
-const linkLabel = computed(() => blockText(props.block.data.label))
-const linkUrl = computed(() => {
-  const url = blockText(props.block.data.url)
-  return url && isInternalRoute(url) ? localePath(url) : siteHref(url)
-})
 const actions = computed(() => [[props.block.data.label, props.block.data.url], [props.block.data.secondary_label, props.block.data.secondary_url]]
   .map(([label, url]) => ({ label: blockText(label), url: blockText(url) }))
   .filter(action => action.label && action.url)
-  .map(action => ({ ...action, url: isInternalRoute(action.url) ? localePath(action.url) : action.url })))
+  .map(action => ({ ...action, url: isInternalRoute(action.url) ? localePath(action.url) : siteHref(action.url) })))
 // The page's first block carries its headline.
 const opensPage = computed(() => props.page.blocks[0]?.id === props.block.id)
 

@@ -2,8 +2,8 @@
 -- Three slots were stored but drawn by no block, or by one block's own code:
 --   featured    one picture beside a hero or contact CTA's words: a gallery of one.
 --   decoration  line art the FAQ and services blocks each drew in their own
---               corner, which no editor could set: now the block background
---               every block draws, with its position, size and opacity saved
+--               corner, which no editor could set: now the background of the
+--               sections that draw one, with its position, size and opacity saved
 --               as the place it had.
 --   images.N    the two pictures beside a video feature, which nothing drew:
 --               the video feature's gallery.
@@ -30,10 +30,12 @@ UPDATE media_placements SET slot = 'gallery', sort_order = 0, updated_at = strft
 WHERE owner_type = 'content_block' AND slot = 'featured'
   AND NOT EXISTS (SELECT 1 FROM media_placements g WHERE g.owner_type = 'content_block' AND g.owner_id = media_placements.owner_id AND g.slot = 'gallery');--> statement-breakpoint
 UPDATE media_placements SET slot = 'gallery', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-  sort_order = (SELECT MIN(g.sort_order) - 1 FROM media_placements g WHERE g.owner_type = 'content_block' AND g.owner_id = media_placements.owner_id AND g.slot = 'gallery')
+  sort_order = (SELECT MAX(g.sort_order) + 1 FROM media_placements g WHERE g.owner_type = 'content_block' AND g.owner_id = media_placements.owner_id AND g.slot = 'gallery')
 WHERE owner_type = 'content_block' AND slot = 'featured'
   AND NOT EXISTS (SELECT 1 FROM media_placements g WHERE g.owner_type = 'content_block' AND g.owner_id = media_placements.owner_id AND g.slot = 'gallery' AND g.asset_id = media_placements.asset_id);--> statement-breakpoint
 DELETE FROM media_placements WHERE owner_type = 'content_block' AND slot = 'featured';--> statement-breakpoint
+DELETE FROM media_placements WHERE owner_type = 'content_block' AND slot = 'decoration'
+  AND owner_id NOT IN (SELECT id FROM content_blocks WHERE type IN ('faq', 'page_grid', 'feature_grid', 'stat_grid', 'contact_form', 'social_posts'));--> statement-breakpoint
 UPDATE content_blocks SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
   data_json = json_set(COALESCE(data_json, '{}'), '$.background', CASE type
     WHEN 'faq' THEN json('{"position":"top_right","size":"third","opacity":20}')

@@ -46,12 +46,19 @@ function enumLine(values: unknown[]): string {
 /** Long values and shapes already written out, by where they were, so each is written once. */
 type Written = { tool: string; near?: boolean; first: Map<string, { name: string; tool: string }> }
 const nowhere = (): Written => ({ tool: '', first: new Map() })
-function once(line: string, where: string, written: Written): string {
-  if (line.length < 60) return line
-  const first = written.first.get(line)
+/** Where `key` was written already, as a reference, or null. */
+function earlier(key: string, where: string, written: Written): string | null {
+  if (key.length < 60) return null
+  const first = written.first.get(key)
   if (first?.tool === written.tool) return first.name === where ? 'as above' : `as ${first.name}`
-  if (first && (line.length >= 100 || written.near)) return `as ${first.name} in ${first.tool}`
-  written.first.set(line, { name: where, tool: written.tool })
+  if (first && (key.length >= 100 || written.near)) return `as ${first.name} in ${first.tool}`
+  return null
+}
+/** `line`, or a reference to where it was written. A shape is known by `key`, its text written out whole, so its parts' own references do not hide a repeat. */
+function once(line: string, where: string, written: Written, key = line): string {
+  const reference = earlier(key, where, written)
+  if (reference) return reference
+  if (key.length >= 60) written.first.set(key, { name: where, tool: written.tool })
   return line
 }
 
@@ -59,7 +66,12 @@ function once(line: string, where: string, written: Written): string {
 function schemaLine(value: JsonSchema, root: JsonSchema, written: Written = nowhere(), where = ''): string {
   const schema = resolveSchema(value, root)
   if ('const' in schema) return JSON.stringify(schema.const)
-  if (schema.enum) return once(enumLine(schema.enum as unknown[]), where, written)
+  // A null choice stays outside the shortened list, so a field that also takes null reads the same each time it is written.
+  if (schema.enum) {
+    const values = (schema.enum as unknown[]).filter(value => value !== null)
+    const line = once(enumLine(values), where, written)
+    return values.length < (schema.enum as unknown[]).length ? `${line}|null` : line
+  }
   const branches = (schema.anyOf ?? schema.oneOf) as JsonSchema[] | undefined
   if (branches && !schema.properties) return [...new Set(branches.map(branch => schemaLine(branch, root, written, where)))].join(' or ')
   return [schema.type ?? 'any'].flat().map(type => {
@@ -67,13 +79,15 @@ function schemaLine(value: JsonSchema, root: JsonSchema, written: Written = nowh
     if (type === 'array') return `[${schemaLine((schema.items ?? {}) as JsonSchema, root, written, where)}]`
     if (type === 'object' && schema.properties) {
       const required = new Set(schema.required as string[] | undefined)
-      return once(`{${Object.entries(schema.properties as Record<string, JsonSchema>).map(([name, field]) => {
-        const full = schemaLine(field, root, written, name)
+      const shape = (into: Written) => `{${Object.entries(schema.properties as Record<string, JsonSchema>).map(([name, field]) => {
+        const full = schemaLine(field, root, into, name)
         const line = required.has(name) ? full : full.replace(/(?: or |\|)null$/, '')
         const described = field.description ?? resolveSchema(field, root).description
         const note = described === `${name[0]!.toUpperCase()}${name.slice(1)}.` ? undefined : described
-        return `${name}${required.has(name) ? '' : line === full ? '?' : '??'}${line === 'string' ? '' : `: ${line}`}${note ? ` (${once(note as string, name, written)})` : ''}`
-      }).join(', ')}}`, where, written)
+        return `${name}${required.has(name) ? '' : line === full ? '?' : '??'}${line === 'string' ? '' : `: ${line}`}${note ? ` (${once(note as string, name, into)})` : ''}`
+      }).join(', ')}}`
+      const key = shape(nowhere())
+      return earlier(key, where, written) ?? once(shape(written), where, written, key)
     }
     const range = [schema.minimum, schema.maximum === Number.MAX_SAFE_INTEGER ? undefined : schema.maximum]
     const limits = [

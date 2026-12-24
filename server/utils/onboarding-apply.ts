@@ -434,6 +434,7 @@ export async function applyOnboardingDraft(
         summary: null, seoTitle: null, seoDescription: null, canonicalUrl: null, robots: null, sortOrder: null, }
     }), })
 
+  const slots = new Map<string, { placement: { owner_type: string; owner_id: string; slot: string }; media: Array<{ asset_id: string }> }>()
   for (const [pageName, rows] of contentByPage) {
     for (const row of rows) {
       const assetId = pageName === 'home' && row.field === 'hero' ? heroAssetId : row.asset_id
@@ -446,11 +447,15 @@ export async function applyOnboardingDraft(
         ORDER BY cb.position LIMIT 1
       `, [organizationId, onboardingPagePath(pageName), row.field, row.field])
       if (block) {
+        // A gallery keeps every picture onboarding chose for it, in order; a one-picture slot keeps the last.
         const slot = row.field === 'hero' ? 'media' : row.field.endsWith('.image') ? row.field : 'gallery'
-        await executeBatch(db, [writeGuard, ...buildMediaPlacementReplacementQueries({ organizationId, placement: { owner_type: 'content_block', owner_id: block.id, slot }, media: [{ asset_id: assetId }] })])
+        const key = `${block.id}:${slot}`
+        const chosen = slot === 'gallery' ? slots.get(key)?.media.filter(item => item.asset_id !== assetId) ?? [] : []
+        slots.set(key, { placement: { owner_type: 'content_block', owner_id: block.id, slot }, media: [...chosen, { asset_id: assetId }] })
       }
     }
   }
+  if (slots.size) await executeBatch(db, [writeGuard, ...[...slots.values()].flatMap(entry => buildMediaPlacementReplacementQueries({ organizationId, ...entry }))])
 
   // The catalogue rebuild (Products/qa/reviews delete+insert) runs as a
   // guarded atomic D1 batch, so a failure partway through

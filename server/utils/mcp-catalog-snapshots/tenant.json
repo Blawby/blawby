@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:64db9e9e9b63e7ea5aeb1cb12192a27ec4df11d836afbeefb602623b39c333e2",
-  "documentationFingerprint": "sha256:b6c46d4958334dbb59459b385a9647a41c749ecf6514ccd478b48fc056a9b05b",
+  "fingerprint": "sha256:8a57af6ac9a88861322ca9061661ff8c0d7f7b0f6054e7af271159ec95233a26",
+  "documentationFingerprint": "sha256:92c9ef7b9a5dc1f617d42463f8ac26546148e20aba64cb3308948b4bdfba1b64",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -321,9 +321,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -609,9 +606,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -651,9 +645,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -766,9 +757,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -1042,20 +1030,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -1341,9 +1322,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -1357,9 +1335,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -1454,9 +1429,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -1537,9 +1509,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -1603,9 +1572,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -1634,9 +1600,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -1854,9 +1817,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -1902,9 +1862,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -2061,9 +2018,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -2110,9 +2064,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -2145,9 +2096,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -2223,9 +2171,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -2257,9 +2202,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -2279,9 +2221,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -2341,9 +2280,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -2410,9 +2346,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -4249,9 +4182,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -4537,9 +4467,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -4579,9 +4506,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -4694,9 +4618,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -4970,20 +4891,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -5269,9 +5183,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -5285,9 +5196,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -5382,9 +5290,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -5465,9 +5370,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -5531,9 +5433,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -5562,9 +5461,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -5782,9 +5678,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -5830,9 +5723,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -5989,9 +5879,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -6038,9 +5925,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -6073,9 +5957,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -6151,9 +6032,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -6185,9 +6063,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -6207,9 +6082,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -6269,9 +6141,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -6338,9 +6207,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -15988,9 +15854,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -16192,9 +16055,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -16389,11 +16249,7 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
@@ -16457,9 +16313,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -16473,9 +16326,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -16488,9 +16338,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -16571,9 +16418,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -16604,9 +16448,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -16639,9 +16480,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -16661,9 +16499,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -17617,9 +17452,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -17905,9 +17737,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -17947,9 +17776,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -18062,9 +17888,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -18338,20 +18161,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -18637,9 +18453,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -18653,9 +18466,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -18750,9 +18560,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -18833,9 +18640,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -18899,9 +18703,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -18930,9 +18731,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -19150,9 +18948,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -19198,9 +18993,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -19357,9 +19149,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -19406,9 +19195,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -19441,9 +19227,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -19519,9 +19302,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -19553,9 +19333,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -19575,9 +19352,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -19637,9 +19411,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -19706,9 +19477,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -24845,9 +24613,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -24887,9 +24652,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -25002,9 +24764,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -25278,20 +25037,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -25577,9 +25329,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -25593,9 +25342,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -25690,9 +25436,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -25773,9 +25516,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -25839,9 +25579,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -25870,9 +25607,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -26090,9 +25824,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -26138,9 +25869,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -26297,9 +26025,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -26346,9 +26071,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -26381,9 +26103,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -26459,9 +26178,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -26493,9 +26209,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -26555,9 +26268,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -26624,9 +26334,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -34471,9 +34178,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -34513,9 +34217,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -34628,9 +34329,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -34904,20 +34602,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -35203,9 +34894,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -35219,9 +34907,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -35316,9 +35001,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -35399,9 +35081,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -35465,9 +35144,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -35496,9 +35172,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -35716,9 +35389,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -35764,9 +35434,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -35923,9 +35590,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -35972,9 +35636,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -36007,9 +35668,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -36085,9 +35743,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -36119,9 +35774,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -36181,9 +35833,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -36250,9 +35899,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -38361,9 +38007,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -38649,9 +38292,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -38691,9 +38331,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -38806,9 +38443,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -39082,20 +38716,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -39381,9 +39008,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -39397,9 +39021,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -39494,9 +39115,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -39577,9 +39195,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -39643,9 +39258,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -39674,9 +39286,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -39894,9 +39503,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -39942,9 +39548,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -40101,9 +39704,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -40150,9 +39750,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -40185,9 +39782,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -40263,9 +39857,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -40297,9 +39888,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -40319,9 +39907,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -40381,9 +39966,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -40450,9 +40032,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -43775,9 +43354,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -44063,9 +43639,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -44105,9 +43678,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -44220,9 +43790,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -44496,20 +44063,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -44795,9 +44355,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -44811,9 +44368,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -44908,9 +44462,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -44991,9 +44542,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -45057,9 +44605,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -45088,9 +44633,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -45308,9 +44850,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -45356,9 +44895,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -45515,9 +45051,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -45564,9 +45097,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -45599,9 +45129,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -45677,9 +45204,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -45711,9 +45235,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -45733,9 +45254,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -45795,9 +45313,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -45864,9 +45379,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -49712,9 +49224,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -50000,9 +49509,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -50042,9 +49548,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -50157,9 +49660,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -50433,20 +49933,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -50732,9 +50225,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -50748,9 +50238,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -50845,9 +50332,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -50928,9 +50412,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -50994,9 +50475,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -51025,9 +50503,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -51245,9 +50720,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -51293,9 +50765,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -51452,9 +50921,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -51501,9 +50967,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -51536,9 +50999,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -51614,9 +51074,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -51648,9 +51105,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -51670,9 +51124,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -51732,9 +51183,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -51801,9 +51249,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -69017,9 +68462,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -69305,9 +68747,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -69347,9 +68786,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -69462,9 +68898,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -69738,20 +69171,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -70037,9 +69463,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -70053,9 +69476,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -70150,9 +69570,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -70233,9 +69650,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -70299,9 +69713,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -70330,9 +69741,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -70550,9 +69958,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -70598,9 +70003,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -70757,9 +70159,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -70806,9 +70205,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -70841,9 +70237,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -70919,9 +70312,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -70953,9 +70343,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -70975,9 +70362,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -71037,9 +70421,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -71106,9 +70487,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -73930,9 +73308,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -74218,9 +73593,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -74260,9 +73632,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -74375,9 +73744,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -74651,20 +74017,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -74950,9 +74309,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -74966,9 +74322,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -75063,9 +74416,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -75146,9 +74496,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -75212,9 +74559,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -75243,9 +74587,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -75463,9 +74804,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -75511,9 +74849,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -75670,9 +75005,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -75719,9 +75051,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -75754,9 +75083,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -75832,9 +75158,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -75866,9 +75189,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -75888,9 +75208,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -75950,9 +75267,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -76019,9 +75333,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -90563,9 +89874,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -90851,9 +90159,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -90893,9 +90198,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -91008,9 +90310,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -91284,20 +90583,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -91583,9 +90875,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -91599,9 +90888,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -91696,9 +90982,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -91779,9 +91062,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -91845,9 +91125,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -91876,9 +91153,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -92096,9 +91370,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -92144,9 +91415,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -92303,9 +91571,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -92352,9 +91617,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -92387,9 +91649,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -92465,9 +91724,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -92499,9 +91755,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -92521,9 +91774,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -92583,9 +91833,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -92652,9 +91899,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -96001,9 +95245,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -96289,9 +95530,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -96331,9 +95569,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -96446,9 +95681,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -96722,20 +95954,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -97021,9 +96246,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -97037,9 +96259,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -97134,9 +96353,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -97217,9 +96433,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -97283,9 +96496,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -97314,9 +96524,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -97534,9 +96741,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -97582,9 +96786,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -97741,9 +96942,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -97790,9 +96988,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -97825,9 +97020,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -97903,9 +97095,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -97937,9 +97126,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -97959,9 +97145,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -98021,9 +97204,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -98090,9 +97270,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -103362,9 +102539,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -103650,9 +102824,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -103692,9 +102863,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -103807,9 +102975,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -104083,20 +103248,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -104382,9 +103540,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -104398,9 +103553,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -104495,9 +103647,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -104578,9 +103727,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -104644,9 +103790,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -104675,9 +103818,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -104895,9 +104035,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -104943,9 +104080,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -105102,9 +104236,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -105151,9 +104282,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -105186,9 +104314,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -105264,9 +104389,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -105298,9 +104420,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -105320,9 +104439,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -105382,9 +104498,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -105451,9 +104564,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -105704,9 +104814,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -105992,9 +105099,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -106034,9 +105138,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -106149,9 +105250,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -106425,20 +105523,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -106724,9 +105815,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -106740,9 +105828,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -106837,9 +105922,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -106920,9 +106002,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -106986,9 +106065,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -107017,9 +106093,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -107237,9 +106310,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -107285,9 +106355,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -107444,9 +106511,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -107493,9 +106557,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -107528,9 +106589,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -107606,9 +106664,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -107640,9 +106695,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -107662,9 +106714,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -107724,9 +106773,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -107793,9 +106839,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -120104,9 +119147,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -120308,9 +119348,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -120505,11 +119542,7 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
@@ -120573,9 +119606,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -120589,9 +119619,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -120604,9 +119631,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -120687,9 +119711,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -120720,9 +119741,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -120755,9 +119773,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -120777,9 +119792,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -121796,9 +120808,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -122084,9 +121093,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -122126,9 +121132,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -122241,9 +121244,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -122517,20 +121517,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -122816,9 +121809,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -122832,9 +121822,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -122929,9 +121916,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -123012,9 +121996,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -123078,9 +122059,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -123109,9 +122087,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -123329,9 +122304,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -123377,9 +122349,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -123536,9 +122505,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -123585,9 +122551,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -123620,9 +122583,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -123698,9 +122658,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -123732,9 +122689,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -123754,9 +122708,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -123816,9 +122767,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -123885,9 +122833,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -139797,9 +138742,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -139839,9 +138781,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -139954,9 +138893,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -140230,20 +139166,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -140529,9 +139458,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -140545,9 +139471,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -140642,9 +139565,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -140725,9 +139645,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -140791,9 +139708,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -140822,9 +139736,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -141042,9 +139953,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -141090,9 +139998,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -141249,9 +140154,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -141298,9 +140200,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -141333,9 +140232,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -141411,9 +140307,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -141445,9 +140338,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -141507,9 +140397,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -141576,9 +140463,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -143691,9 +142575,6 @@
           "content_ai_assistance": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "intro": {
                 "type": [
                   "string",
@@ -143979,9 +142860,6 @@
           "content_button_group": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "buttons": {
                 "items": {
                   "additionalProperties": false,
@@ -144021,9 +142899,6 @@
           "content_callout": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "badge": {
                 "type": [
                   "string",
@@ -144136,9 +143011,6 @@
           "content_comparison": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -144412,20 +143284,13 @@
           },
           "content_divider": {
             "additionalProperties": false,
-            "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              }
-            },
+            "properties": {},
             "required": [],
             "type": "object"
           },
           "content_donation_choices": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -144711,9 +143576,6 @@
           "content_gallery": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -144727,9 +143589,6 @@
           "content_heading": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "text": {
                 "type": "string"
               }
@@ -144824,9 +143683,6 @@
           "content_how_to": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -144907,9 +143763,6 @@
           "content_language_reach": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -144973,9 +143826,6 @@
           "content_location_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -145004,9 +143854,6 @@
           "content_markdown": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "editor_mode": {
                 "enum": [
                   "rich",
@@ -145224,9 +144071,6 @@
           "content_product_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "collection_id": {
                 "type": [
                   "string",
@@ -145272,9 +144116,6 @@
           "content_showcase": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -145431,9 +144272,6 @@
           "content_steps": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -145480,9 +144318,6 @@
           "content_subscribe": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "confirmation": {
                 "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
                 "type": "string"
@@ -145515,9 +144350,6 @@
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -145593,9 +144425,6 @@
           "content_testimonial_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -145627,9 +144456,6 @@
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "label": {
                 "type": [
                   "string",
@@ -145649,9 +144475,6 @@
           "content_video": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "caption": {
                 "type": [
                   "string",
@@ -145711,9 +144534,6 @@
           "content_video_feature": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "description": {
                 "type": [
                   "string",
@@ -145780,9 +144600,6 @@
           "content_workflow_grid": {
             "additionalProperties": false,
             "properties": {
-              "background": {
-                "$ref": "#/$defs/content_background"
-              },
               "cta_label": {
                 "type": [
                   "string",
@@ -149241,7 +148058,7 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:0d29c47fbba6db6693acc573be623fcfd971978a190c7d38d3dd007e4903ae67",
+        "create_product": "sha256:e0a8276a7b7991927325d022a85028e8325e73d20aa51925870030343ef7fc8c",
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
@@ -149294,7 +148111,7 @@
         "text": "Create a bookable offering from: <description> Use get_workspace_context, list_locations and list_products to resolve the business, existing offerings and explicit location or online scope. Ask for missing price, duration, capacity, actual start times, confirmation and payment choices. Use create_product with booking setup and one idempotency key. Preserve the supplied facts and attach supplied media to the returned product ID. Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or set_media for existing assets. Open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:0d29c47fbba6db6693acc573be623fcfd971978a190c7d38d3dd007e4903ae67",
+        "create_product": "sha256:e0a8276a7b7991927325d022a85028e8325e73d20aa51925870030343ef7fc8c",
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
@@ -149339,12 +148156,12 @@
         "text": "Use get_workspace_context, list_site_pages and get_site_page to read the selected business's homepage, and list_media_assets for its media. Open its public preview and recommend the most useful improvements in plain language. Check if hero media, brand logo, favicon, and bookable offerings (such as places to stay or menu items via product_grid) are present, and ask the user for any missing brand assets. Apply requested copy changes with update_site_page; use set_media with the slot's whole list of asset_ids, in order. Read back the page and public result."
       },
       "toolContracts": {
-        "get_site_page": "sha256:f19691f913687645ff61c0d99004aace633e94319287afce5d8c1614ea0899d0",
+        "get_site_page": "sha256:33112a4efe9c6a4f95ef69160dea4d43a2c4a34ad54c5d981923e07a991eee71",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a",
-        "update_site_page": "sha256:97e3c590432e8c5069e1ba4657b61b650eaaf39df15402aa0dd33fac6c2ecd2a"
+        "update_site_page": "sha256:0a022be6a3b8b6ed48321cd83dd681a2558bd0e685721bef334e70cd8b21336f"
       }
     },
     {
@@ -149359,7 +148176,7 @@
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
-        "get_site_page": "sha256:f19691f913687645ff61c0d99004aace633e94319287afce5d8c1614ea0899d0",
+        "get_site_page": "sha256:33112a4efe9c6a4f95ef69160dea4d43a2c4a34ad54c5d981923e07a991eee71",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:d8ed1d2bcf80d80be8da46615626432be3d464128a2498ef504b598cea992908",
         "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a"
@@ -149374,9 +148191,9 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:0d29c47fbba6db6693acc573be623fcfd971978a190c7d38d3dd007e4903ae67",
+        "create_product": "sha256:e0a8276a7b7991927325d022a85028e8325e73d20aa51925870030343ef7fc8c",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
-        "get_site_page": "sha256:f19691f913687645ff61c0d99004aace633e94319287afce5d8c1614ea0899d0",
+        "get_site_page": "sha256:33112a4efe9c6a4f95ef69160dea4d43a2c4a34ad54c5d981923e07a991eee71",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
@@ -149387,7 +148204,7 @@
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
         "update_organization_settings": "sha256:c72695d5d6ec2bfc578e3ffe2475726b4b9ecb7e563aa6f23c8259dd0937d29d",
-        "update_site_page": "sha256:97e3c590432e8c5069e1ba4657b61b650eaaf39df15402aa0dd33fac6c2ecd2a"
+        "update_site_page": "sha256:0a022be6a3b8b6ed48321cd83dd681a2558bd0e685721bef334e70cd8b21336f"
       }
     },
     {
@@ -149419,14 +148236,14 @@
         "text": "Use get_workspace_context, list_site_pages, get_site_page, list_media_assets and list_products to read the actual public pages, media and catalog. Recommend specific improvements in plain language: high-impact hero image or video, logo and favicon, brand colors, offerings showcase on the homepage, and host story with portrait on the about page. Apply the requested copy with update_site_page or update_product, and media with set_media. Read back the changed record and verify the public result."
       },
       "toolContracts": {
-        "get_site_page": "sha256:f19691f913687645ff61c0d99004aace633e94319287afce5d8c1614ea0899d0",
+        "get_site_page": "sha256:33112a4efe9c6a4f95ef69160dea4d43a2c4a34ad54c5d981923e07a991eee71",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
         "list_products": "sha256:8b947f861d229457cadeef0fdd09bef163946173556e8e3d2e31049602002afb",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a",
         "update_product": "sha256:d74f463c47824336fb72aa2ee8b21b63f3880b170a216aae5365613691d12cc1",
-        "update_site_page": "sha256:97e3c590432e8c5069e1ba4657b61b650eaaf39df15402aa0dd33fac6c2ecd2a"
+        "update_site_page": "sha256:0a022be6a3b8b6ed48321cd83dd681a2558bd0e685721bef334e70cd8b21336f"
       }
     },
     {

@@ -8,7 +8,6 @@ import { PLATFORM_SITE } from '../../utils/site-routing.ts'
 import { originatingOwnerId, recordAndDeliverConversion, recordOrganizationConversionEvent as recordAt, type OrganizationConversionInput } from '../../server/utils/organization-conversions.ts'
 import { recordTenantPageview, type TenantPageviewInput } from '../../server/utils/pageview-tracking.ts'
 import { completeOnboarding } from '../../server/utils/organization-provisioning.ts'
-import { hashEmail } from '../../server/utils/email-delivery.ts'
 import { applySchema } from './support/schema.ts'
 
 const SESSION = '11111111-1111-4111-8111-111111111111'
@@ -354,8 +353,10 @@ test('Stripe payments keep exact line totals, checkout attribution after expiry,
 test('completed onboarding records the conversion and only emails the business owner', { timeout: 60_000 }, async (t) => {
   const { runtime, db } = await openDb()
   const sent: Array<{ idempotencyKey: string | null; body: { to: string[]; from: string; reply_to?: string; subject: string; html: string; text: string } }> = []
+  let refuse = false
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, 'https://api.resend.com/emails')
+    if (refuse) return Response.json({ message: 'Domain is not verified' }, { status: 403 })
     sent.push({ idempotencyKey: new Headers(init.headers).get('Idempotency-Key'), body: JSON.parse(String(init.body)) })
     return Response.json({ id: `email-${sent.length}` })
   })
@@ -367,18 +368,30 @@ test('completed onboarding records the conversion and only emails the business o
     await db.prepare(`INSERT INTO member (id, "organizationId", "userId", role) VALUES ('m-owner', 'org-customer', 'user-owner', 'owner')`).run()
     const env = { DB: db, EMAIL_DELIVERY_MODE: 'provider', RESEND_API_KEY: 're_test_operator', EMAIL_FROM: 'Blawby <hello@blawby.com>', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.com', PLATFORM_OWNER_EMAILS: 'ops@blawby.com, OPS@Blawby.com ' } as unknown as Parameters<typeof completeOnboarding>[0]
 
-    const completion = await completeOnboarding(env, db, 'org-customer', null)
-    assert.deepEqual(completion.owner_welcome_email, { status: 'sent' })
+    const created = (organization_id: string) => ({ type: 'business.created' as const, organization_id, visitor: null })
+    const receipt = () => db.prepare("SELECT d.id, d.purpose, d.status, d.error FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id WHERE a.organization_id = 'org-customer'").all()
+    // A refused welcome is recorded where the owner's notification settings read it, and thrown for the queue to deliver again.
+    refuse = true
+    await assert.rejects(completeOnboarding(env, db, created('org-customer')), /was created, but: Email delivery failed/)
+    assert.partialDeepStrictEqual((await receipt()).results, [{ purpose: 'owner_alert', status: 'failed' }])
+    refuse = false
+    await completeOnboarding(env, db, created('org-customer'))
+    const { results: [delivery] } = await receipt()
+    assert.partialDeepStrictEqual(delivery, { purpose: 'owner_alert', error: null })
+    assert.equal(sent.length, 1)
+    await completeOnboarding(env, db, created('org-customer'))
     assert.equal(sent.length, 1)
     const [ownerMail] = sent
     assert.ok(ownerMail)
     assert.deepEqual(ownerMail!.body.to, ['mina@clay-corner.com'])
-    assert.equal(ownerMail!.idempotencyKey, `onboarding-welcome:org-customer:${hashEmail('mina@clay-corner.com')}`)
-    // The conversion is recorded on its own path, once per organization.
+    assert.equal(ownerMail!.idempotencyKey, delivery!.id)
+    assert.equal(ownerMail!.body.from, 'Paul at Blawby <hello@blawby.com>')
+    // The conversion is recorded on its own path, once per organization, with what became of its Google send.
+    assert.equal(await db.prepare("SELECT payload_json ->> '$.ga4_delivery.status' AS status FROM analytics_events WHERE json_extract(payload_json, '$.entity_id') = 'org-customer'").first('status'), 'no_consent_context')
     assert.equal(await db.prepare("SELECT count(*) FROM analytics_events WHERE json_extract(payload_json, '$.event_name') = 'onboarding_complete' AND json_extract(payload_json, '$.entity_id') = 'org-customer'").first('count(*)'), 1)
 
     // The platform activating itself is not a customer: no email.
-    assert.deepEqual((await completeOnboarding(env, db, 'org-platform', null)).owner_welcome_email, { status: 'sent' })
+    await completeOnboarding(env, db, created('org-platform'))
     assert.equal(sent.length, 1)
 
   } finally {

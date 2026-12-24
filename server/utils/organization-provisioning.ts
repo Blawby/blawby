@@ -5,25 +5,24 @@ import { platformLocale } from '~/shared/platform-locales'
 // picks one from the user's memberships. Handles the same-organization retry,
 // subdomain uniqueness, and seeding.
 import { seedNewOrganization } from '~/server/utils/organization-seed'
-import { createSystemSubdomain, isSystemSubdomainSpent, organizationPublicUrl } from '~/server/utils/domains'
+import { createSystemSubdomain, isSystemSubdomainSpent } from '~/server/utils/domains'
 import { executeBatch, queryFirst, type BatchQuery } from '~/server/db'
+import type { DomainEvent } from '~/server/events'
+import { queueOrganizationSocialCardRefresh } from '~/server/utils/social-card'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import type { CurrencyCode } from '~/shared/currencies'
-import { PLATFORM_CONTACT_EMAIL, TENANT_THEME_ID } from '~/utils/site-routing'
+import { TENANT_THEME_ID } from '~/utils/site-routing'
 import { isOrganizationWideRole, organizationAdapter } from '~/server/utils/member-access'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
-import { measurementOutcome, originatingOwnerId, recordAndDeliverConversion } from '~/server/utils/organization-conversions'
+import { originatingOwnerId, recordAndDeliverConversion, visitorHeaders } from '~/server/utils/organization-conversions'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
-import { getPlatformDomain } from '~/server/utils/dashboard-notification-links'
-import { hashEmail, sendEmail } from '~/server/utils/email-delivery'
-import { ownerWelcomeMessage } from '~/server/notifications/events'
 import { HTTPError } from 'nitro'
 import { isAPIError } from 'better-auth/api'
 import { isRecord } from '~/utils/api-clients'
 import { ONBOARDING_ORGANIZATION_MARKER, onboardingDraftWriteGuard, type SavedOnboardingDraft } from '~/server/utils/onboarding-drafts'
 
 // Modules only some paths use, loaded by the path that needs one.
-const loadEmailRender = () => import('~/server/emails/render')
+const loadNotifications = () => import('~/server/utils/notifications')
 
 type SetupEnv = CloudflareEnv
 
@@ -172,13 +171,18 @@ export async function provisionOrganization(
   }
 }
 
-/** Completes workspace setup and sets its initial website visibility. */
-export async function activateOrganization(db: D1Database, organizationId: string, writeGuard: BatchQuery, draft?: Pick<SavedOnboardingDraft, 'id' | 'user_id' | 'updated_at'> | null, status?: 'active' | 'inactive'): Promise<void> {
+/**
+ * Completes workspace setup and sets its initial website visibility. The same batch queues the website's social card,
+ * whose row is also the site's new cache revision, and announces the business with the visitor who created it.
+ */
+export async function activateOrganization(db: D1Database, organizationId: string, writeGuard: BatchQuery, origin: { headers: Headers } | null, draft?: Pick<SavedOnboardingDraft, 'id' | 'user_id' | 'updated_at'> | null, status?: 'active' | 'inactive'): Promise<void> {
   const now = new Date(Math.max(Date.now(), draft ? Date.parse(draft.updated_at) + 1 : 0)).toISOString()
   const queries: BatchQuery[] = [writeGuard, {
+    event: { type: 'business.created', organization_id: organizationId, visitor: visitorHeaders(origin) },
     query: "UPDATE organization SET onboarding_status = 'active', status = COALESCE(?, status), updated_at = ? WHERE id = ? AND onboarding_status = 'pending' AND NOT EXISTS (SELECT 1 FROM onboarding_drafts WHERE organization_id = organization.id AND status = 'abandoned')",
     params: [status ?? null, now, organizationId],
-  }, { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('Website activation is no longer available') END" }]
+  }, { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('Website activation is no longer available') END" },
+  ...queueOrganizationSocialCardRefresh(organizationId).queries]
   if (draft) queries.push({
     query: "UPDATE onboarding_drafts SET status = 'committed', committed_at = COALESCE(committed_at, ?), updated_at = ? WHERE id = ? AND user_id = ? AND organization_id = ? AND status = 'active' AND updated_at = ?",
     params: [now, now, draft.id, draft.user_id, organizationId, draft.updated_at],
@@ -186,75 +190,24 @@ export async function activateOrganization(db: D1Database, organizationId: strin
   await executeBatch(db, queries)
 }
 
-/**
- * Record the onboarding conversion and send the business owner a welcome.
- * Return both outcomes to the caller after activation has committed.
- */
-export async function completeOnboarding(env: SetupEnv, db: D1Database, organizationId: string, origin: { headers: Headers } | null) {
-  const [measurement, ownerWelcomeEmail] = await Promise.allSettled([
-    recordOnboardingComplete(env, db, organizationId, origin),
-    emailOwnerWelcome(env, db, organizationId),
-  ])
-  return {
-    measurement: measurementOutcome(measurement),
-    owner_welcome_email: ownerWelcomeEmail.status === 'fulfilled'
-      ? { status: 'sent' as const }
-      : { status: 'failed' as const, reason: ownerWelcomeEmail.reason instanceof Error ? ownerWelcomeEmail.reason.message : String(ownerWelcomeEmail.reason) },
-  }
-}
-
-/** Records completion after the caller has committed its setup work. */
-async function recordOnboardingComplete(env: SetupEnv, db: D1Database, organizationId: string, origin: { headers: Headers } | null): Promise<void> {
-  // The event is unique per organization, so replaying a completed setup request (or
-  // retrying after a failed record) never counts a second onboarding. Blawby
-  // activating itself is not an acquisition.
+/** What follows a business's creation: its onboarding conversion and its owner's welcome. Each runs whatever the other did, and a throw is redelivered by the queue. */
+export async function completeOnboarding(env: SetupEnv, db: D1Database, event: Extract<DomainEvent, { type: 'business.created' }>) {
+  const organizationId = event.organization_id
   const platformOrganizationId = (await getPlatformOrganization(db)).id
+  // Blawby activating itself is not an acquisition.
   if (organizationId === platformOrganizationId) return
-  await recordAndDeliverConversion(env, db, origin, {
-    organizationId: platformOrganizationId, eventName: 'onboarding_complete', stage: 'completed', surface: 'dashboard',
-    entityType: 'organization', entityId: organizationId,
-    metadata: { originating_user_id: await originatingOwnerId(db, platformOrganizationId, organizationId) },
-  })
-}
-
-/** Email a personal founder welcome to the business owner; the provider suppresses retries within its key retention window. */
-async function emailOwnerWelcome(env: SetupEnv, db: D1Database, organizationId: string): Promise<void> {
-  const platformOrganizationId = (await getPlatformOrganization(db)).id
-  if (organizationId === platformOrganizationId) return
-
   const ownerId = await originatingOwnerId(db, platformOrganizationId, organizationId)
-  if (!ownerId) throw new Error(`Organization ${organizationId} has no owner`)
-  const [business, owner, siteUrl] = await Promise.all([
-    queryFirst<{ name: string; slug: string; vertical: string | null; status: string }>(db, 'SELECT name, slug, vertical, status FROM organization WHERE id = ?', [organizationId]),
-    queryFirst<{ name: string; email: string }>(db, 'SELECT name, email FROM user WHERE id = ?', [ownerId]),
-    organizationPublicUrl(env, db, organizationId),
+  const { notifyBusinessCreated } = await loadNotifications()
+  const results = await Promise.allSettled([
+    // The event is unique per organization, so a redelivery never counts a second onboarding.
+    recordAndDeliverConversion(env, db, event.visitor && { headers: new Headers(event.visitor) }, {
+      organizationId: platformOrganizationId, eventName: 'onboarding_complete', stage: 'completed', surface: 'dashboard',
+      entityType: 'organization', entityId: organizationId, metadata: { originating_user_id: ownerId },
+    }),
+    notifyBusinessCreated(env, db, { organizationId, ownerId }),
   ])
-  if (!business || !owner) throw new Error(`Welcome email for ${organizationId} is missing its business or owner`)
-  if (!siteUrl) throw new Error(`Organization ${organizationId} has no active site address`)
-
-  const platformDomain = getPlatformDomain(env)
-  const dashboardUrl = `https://${platformDomain}/dashboard/${business.slug}`
-  const message = ownerWelcomeMessage({
-    organizationName: business.name,
-    ownerName: owner.name,
-    siteUrl,
-    dashboardUrl,
-    vertical: business.vertical,
-    privateSite: business.status === 'inactive',
-  })
-  const email = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain })
-
-  const result = await sendEmail(env, {
-    to: owner.email,
-    fromName: 'Paul at Blawby',
-    replyTo: PLATFORM_CONTACT_EMAIL,
-    subject: message.title,
-    ...email,
-    idempotencyKey: `onboarding-welcome:${organizationId}:${hashEmail(owner.email)}`,
-  })
-  if (result.status !== 'sent') {
-    throw new Error(`Owner welcome email failed: ${result.error}`)
-  }
+  const failures = results.flatMap(result => result.status === 'rejected' ? [asError(result.reason)] : [])
+  if (failures.length) throw new AggregateError(failures, `Business ${organizationId} was created, but: ${failures.map(failure => failure.message).join('; ')}`)
 }
 
 // The draft identifies one native organization across interrupted requests.
@@ -324,8 +277,7 @@ async function performSeeding(
 
   await createSystemSubdomain(env, db, organizationId, subdomain, { writeGuard })
 
-  if (activate) await activateOrganization(db, organizationId, writeGuard, draft)
-  const completion = activate ? await completeOnboarding(env, db, organizationId, origin) : undefined
+  if (activate) await activateOrganization(db, organizationId, writeGuard, origin, draft)
 
   return {
     status: 200,
@@ -334,7 +286,6 @@ async function performSeeding(
       subdomain,
       location_id: locationId,
       message: 'Organization provisioned successfully',
-      ...completion,
     }
   }
 }

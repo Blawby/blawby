@@ -78,7 +78,7 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
       if (t.country) fill[t.country] = typeof address.regionCode === 'string' ? address.regionCode : ''
       if (t.address) fill[t.address] = t.address_line_2 ? lines[0] ?? '' : lines.join(', ')
       if (t.address_line_2) fill[t.address_line_2] = lines.slice(1).join(', ')
-      if (t.name && !here) fill[t.name] = name
+      // Only a business is a place to import from; an address, or the reader's position, leaves none behind.
       if (t.place_id) fill[t.place_id] = listing && 'business' in suggestion && suggestion.business ? suggestion.google_place_id : ''
       if (t.city) fill[t.city] = typeof address.locality === 'string' ? address.locality : ''
       if (t.state) fill[t.state] = typeof address.administrativeArea === 'string' ? address.administrativeArea : ''

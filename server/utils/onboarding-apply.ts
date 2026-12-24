@@ -19,12 +19,10 @@ import { getProduct, planProductCreateWrites, publishStayProducts, slugCandidate
 import { updateLocation } from '~/server/utils/location-management'
 import { firstMenuSetupApplies, getDraftMedia, normalizeOnboardingDraftInput, onboardingPublicationMissingFields, readOnboardingDraft, upsertActiveOnboardingDraft, type OnboardingDraftInput, onboardingDraftWriteGuard, onboardingPageBlocks, onboardingPagePath, onboardingPageType, parseStoredOnboardingDraftPayload, readActiveOnboardingDraft, type OnboardingDraftPayload, type SavedOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { createMediaAsset, deleteProductMediaPlacementsQuery, insertInitialMediaPlacements, type CreateInput } from '~/server/utils/media-asset-manager'
-import { applyOnboardingTenantPages, getPublishedTenantPage, prepareTenantPageDelete, refreshTenantPageCard } from '~/server/utils/content/pages'
-import { activateOrganization, completeOnboarding, createOrganization, provisionOrganization, type OrganizationProvisioningResult } from '~/server/utils/organization-provisioning'
+import { applyOnboardingTenantPages, prepareTenantPageDelete, refreshTenantPageCard } from '~/server/utils/content/pages'
+import { activateOrganization, createOrganization, provisionOrganization, type OrganizationProvisioningResult } from '~/server/utils/organization-provisioning'
 import { isOrganizationWideRole, resolveUserOrganization } from '~/server/utils/member-access'
-import { organizationPublicUrl } from '~/server/utils/domains'
-import { refreshSocialCard } from '~/server/utils/social-card'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { freeSystemSubdomain, organizationPublicUrl } from '~/server/utils/domains'
 import { BUSINESS_CURRENCY_FIXED, businessCurrencyFixed, type CloudflareEnv } from '~/server/utils/auth'
 import type { OrganizationVertical } from '~/utils/vertical-copy'
 import type { CurrencyCode } from '~/shared/currencies'
@@ -33,7 +31,7 @@ import { starterPalette } from '~/shared/site-palette'
 import { resolveOrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseLogoPresentation } from '~/shared/media-placement-contract'
 import { creationRequestHash } from '~/server/utils/organization-events'
-import { ONBOARDING_STEP_IDS } from '~/shared/onboarding-flow'
+import { ONBOARDING_STEP_IDS, onboardingSubdomainCandidate } from '~/shared/onboarding-flow'
 
 type ProvisioningEnv = Parameters<typeof provisionOrganization>[0]
 
@@ -56,12 +54,14 @@ export interface OnboardingDraftRow {
   name: string
   vertical: OrganizationVertical
   subdomain_candidate: string
+  address_derived: boolean
   source_locale: string | null
   default_currency: CurrencyCode | null
   timezone: string | null
 }
 
-export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, userId: string, input: OnboardingDraftInput) {
+/** `newDraftId` is the id a first save gives its draft, when the form that sends it is already addressed by one. */
+export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, userId: string, input: OnboardingDraftInput, newDraftId?: string) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HTTPError({ statusCode: 400, statusMessage: 'Website answers must be an object' })
   if (input.idempotency_key !== undefined && typeof input.idempotency_key !== 'string' || input.draft_id !== undefined && typeof input.draft_id !== 'string' || input.updated_at !== undefined && input.updated_at !== null && typeof input.updated_at !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'Draft identity, revision and creation key must be text' })
   if (input.partial !== undefined && typeof input.partial !== 'boolean'
@@ -90,10 +90,14 @@ export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, us
       place = await getPlaceDetails(env.GOOGLE_PLACES_API_KEY, placeId)
     }
   }
-  const normalized = normalizeOnboardingDraftInput(input, existingRow, existing, sourceType, placeId, place)
+  const { derived, ...normalized } = normalizeOnboardingDraftInput(input, existingRow, existing, sourceType, placeId, place)
+  // An address made from the name is the owner's only when no other website has it; otherwise the next free one is.
+  if (derived && !existingRow?.organization_id && normalized.subdomain && normalized.payload.preview) {
+    normalized.subdomain = normalized.payload.preview.subdomainCandidate = await freeSystemSubdomain(env, db, normalized.subdomain, existingRow?.id)
+  }
   const draft = await upsertActiveOnboardingDraft(db, {
     userId, sourceType, ...normalized,
-    updated_at: input.updated_at ?? null, draftId: input.draft_id, idempotencyKey: key,
+    updated_at: input.updated_at ?? null, draftId: input.draft_id, idempotencyKey: key, newDraftId,
   })
   const saved = await readOnboardingDraft(db, userId, draft.id)
   const { row, payload } = saved
@@ -105,7 +109,7 @@ export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, us
   const target = await ensureOnboardingTarget(env, db, userId, {
     id: row.id, updated_at: row.updated_at, organization_id: row.organization_id,
     name: row.name, vertical: row.vertical,
-    subdomain_candidate: row.subdomain_candidate, source_locale: payload.source.details.source_locale,
+    subdomain_candidate: row.subdomain_candidate, address_derived: payload.address_derived === true, source_locale: payload.source.details.source_locale,
     default_currency: payload.source.details.currency, timezone: payload.source.details.timezone,
   })
   if ('error' in target) throw new HTTPError({ statusCode: target.status, statusMessage: target.error, data: { ...target.data, draft_id: draft.id } })
@@ -154,41 +158,35 @@ export async function activateOnboardingDraft(env: CloudflareEnv, db: D1Database
     draft.updated_at = revision
   }
   try {
+    let target: OnboardingTarget | null = null
     if (!activated) {
-      const target = await ensureOnboardingTarget(env, db, input.userId, { ...draft, subdomain_candidate: draft.subdomain_candidate, source_locale: sourceLocale, default_currency: currency, timezone })
-      if ('error' in target) throw new HTTPError({ statusCode: target.status, statusMessage: target.error, data: target.data })
-      organizationId = target.target.organizationId
-      const applied = await applyOnboardingDraft(env, db, { userId: input.userId, target: target.target, payload, draft, activate: input.initialVisibility ?? 'active' })
-      if ('error' in applied) throw new HTTPError({ statusCode: applied.status, statusMessage: applied.error })
+      const provisioned = await ensureOnboardingTarget(env, db, input.userId, { ...draft, subdomain_candidate: draft.subdomain_candidate, address_derived: payload.address_derived === true, source_locale: sourceLocale, default_currency: currency, timezone })
+      if ('error' in provisioned) throw new HTTPError({ statusCode: provisioned.status, statusMessage: provisioned.error, data: provisioned.data })
+      target = provisioned.target
+      organizationId = target.organizationId
     }
     if (!organizationId) throw new Error('Activated website has no organization')
-    const now = new Date().toISOString()
-    if (activated) await execute(db, "UPDATE onboarding_drafts SET status = 'committed', committed_at = COALESCE(committed_at, ?), updated_at = ? WHERE id = ? AND user_id = ? AND organization_id = ? AND EXISTS (SELECT 1 FROM organization WHERE id = ? AND onboarding_status = 'active')", [now, now, draft.id, input.userId, organizationId, organizationId])
-    const completion = await completeOnboarding(env, db, organizationId, input.origin)
-    try {
-      if (input.activateSession) await input.activateSession(organizationId)
-      await refreshSocialCard({ db, env, owner: { owner_type: 'organization', owner_id: organizationId }, actorId: input.userId })
-    } finally {
-      await purgePublicResourceCacheNow(env, organizationId)
-    }
-    const organization = await resolveUserOrganization(env, { userId: input.userId, organizationId })
-    const locations = await queryAll<{ id: string; slug: string | null }>(db, "SELECT id, slug FROM business_locations WHERE organization_id = ? AND status = 'active' ORDER BY created_at, id LIMIT 1", [organizationId])
-    const publicUrl = await organizationPublicUrl(env, db, organizationId)
-    const site = await queryFirst<{ onboarding_status: string }>(db, 'SELECT onboarding_status FROM organization WHERE id = ?', [organizationId])
-    const homepage = await getPublishedTenantPage(db, organizationId, '/', sourceLocale)
-    if (!organization || site?.onboarding_status !== 'active' || !homepage?.blocks.length || !locations.length || !publicUrl) throw new Error('Activated website could not be read back')
-    if (completion.measurement.status === 'failed' || completion.owner_welcome_email?.status === 'failed') {
-      throw new Error([
-        completion.measurement.status === 'failed' ? completion.measurement.reason : null,
-        completion.owner_welcome_email?.status === 'failed' ? completion.owner_welcome_email.reason : null,
-      ].filter(Boolean).join('; '))
+    // Everything the owner is sent on with is ready before the website is activated, which is this request's last write: once the business exists, its creation has succeeded.
+    const [organization, [location], publicUrl] = await Promise.all([
+      resolveUserOrganization(env, { userId: input.userId, organizationId }),
+      queryAll<{ id: string; slug: string | null }>(db, "SELECT id, slug FROM business_locations WHERE organization_id = ? AND status = 'active' ORDER BY created_at, id LIMIT 1", [organizationId]),
+      organizationPublicUrl(env, db, organizationId),
+    ])
+    if (!organization || !location || !publicUrl) throw new Error('Website could not be read back')
+    if (input.activateSession) await input.activateSession(organizationId)
+    if (target) {
+      const applied = await applyOnboardingDraft(env, db, { userId: input.userId, target, payload, draft, activate: { visibility: input.initialVisibility ?? 'active', origin: input.origin } })
+      if ('error' in applied) throw new HTTPError({ statusCode: applied.status, statusMessage: applied.error })
+    } else {
+      const now = new Date().toISOString()
+      await execute(db, "UPDATE onboarding_drafts SET status = 'committed', committed_at = COALESCE(committed_at, ?), updated_at = ? WHERE id = ? AND user_id = ? AND organization_id = ? AND EXISTS (SELECT 1 FROM organization WHERE id = ? AND onboarding_status = 'active')", [now, now, draft.id, input.userId, organizationId, organizationId])
     }
     return {
-      organization_id: organizationId, organization_slug: organization.slug, subdomain: draft.subdomain_candidate,
+      organization_id: organizationId, organization_slug: organization.slug, subdomain: target?.subdomain ?? draft.subdomain_candidate,
       vertical: payload.preview.vertical, source_type: draft.source_type,
       first_menu_setup: firstMenuSetupApplies(payload),
       has_draft_products: payload.preview.products.length > 0,
-      location_id: locations[0]!.id, location_slug: locations[0]!.slug, public_url: publicUrl, ...completion,
+      location_id: location.id, location_slug: location.slug, public_url: publicUrl,
     }
   } catch (error) {
     const recorded = await queryFirst<{ organization_id: string | null; onboarding_status: string | null }>(db,
@@ -235,8 +233,25 @@ export async function ensureOnboardingTarget(
   const writeGuard = onboardingDraftWriteGuard(revision)
   await executeBatch(db, [writeGuard])
   let organizationId = draft.organization_id
+  let address = draft.subdomain_candidate
+  // Another website may have taken an address made from the name since the draft was saved; the next free one replaces it. An address somebody supplied is refused instead.
+  const moveAddress = async () => {
+    if (await freeSystemSubdomain(env, db, address, draft.id) === address) return false
+    if (!draft.address_derived) throw new HTTPError({ statusCode: 409, statusMessage: 'This website address is already taken. Choose another address.', data: { code: 'SUBDOMAIN_TAKEN', missing_fields: ['subdomain'], draft_id: draft.id } })
+    address = await freeSystemSubdomain(env, db, onboardingSubdomainCandidate(draft.name), draft.id)
+    await executeBatch(db, [writeGuard, { query: "UPDATE onboarding_drafts SET subdomain_candidate = ?, payload_json = json_set(payload_json, '$.preview.subdomainCandidate', ?) WHERE id = ?", params: [address, address, draft.id] }])
+    return true
+  }
   if (!organizationId) {
-    const created = await createOrganization(env, userId, draft.name, { draftId: draft.id, slug: draft.subdomain_candidate }, { defaultCurrency: draft.default_currency, timezone: draft.timezone })
+    await moveAddress()
+    let created: Awaited<ReturnType<typeof createOrganization>> | undefined
+    while (!created) {
+      try {
+        created = await createOrganization(env, userId, draft.name, { draftId: draft.id, slug: address }, { defaultCurrency: draft.default_currency, timezone: draft.timezone })
+      } catch (error) {
+        if (!await moveAddress()) throw error
+      }
+    }
     await executeBatch(db, [writeGuard, {
       query: 'UPDATE onboarding_drafts SET organization_id = ? WHERE id = ? AND user_id = ? AND organization_id IS NULL',
       params: [created.organizationId, draft.id, userId],
@@ -245,7 +260,7 @@ export async function ensureOnboardingTarget(
       SELECT organization_id FROM onboarding_drafts WHERE id = ? LIMIT 1
     `, [draft.id])
     if (!claimed?.organization_id) return { status: 500, error: 'Could not record the new organization.' }
-    if (claimed.organization_id !== created.organizationId) return { status: 409, error: 'Website draft organization changed; retry the same request.' }
+    if (claimed.organization_id !== created.organizationId) return { status: 409, error: 'Website draft organization changed; retry the same request.', data: { code: 'ONBOARDING_DRAFT_CHANGED' } }
     organizationId = claimed.organization_id
   }
 
@@ -257,11 +272,12 @@ export async function ensureOnboardingTarget(
     FROM organization o LEFT JOIN organization_locales l ON l.organization_id = o.id AND l.is_source = 1 WHERE o.id = ?
   `, [organizationId])
   if (existing?.locale && existing.locale !== draft.source_locale) return { status: 409, error: 'Existing website content cannot be relabelled into another language.' }
-  const complete = existing?.onboarding_status === 'pending' && existing.subdomain === draft.subdomain_candidate && existing.vertical === draft.vertical && existing.locale === draft.source_locale && existing.has_domain
+  if (draft.organization_id && !existing?.subdomain) await moveAddress()
+  const complete = existing?.onboarding_status === 'pending' && existing.subdomain === address && existing.vertical === draft.vertical && existing.locale === draft.source_locale && existing.has_domain
   const result: OrganizationProvisioningResult = complete ? { status: 200, data: { subdomain: existing!.subdomain } } : await provisionOrganization(env as ProvisioningEnv, db, userId, {
     organizationId,
     name: draft.name,
-    subdomain: draft.subdomain_candidate,
+    subdomain: address,
     vertical: draft.vertical,
     sourceLocale: draft.source_locale,
     activate: false,
@@ -317,7 +333,7 @@ export async function applyOnboardingDraft(
     target: OnboardingTarget
     payload: OnboardingDraftPayload
     draft: Pick<SavedOnboardingDraft, 'id' | 'user_id' | 'updated_at'>
-    activate?: 'active' | 'inactive'
+    activate?: { visibility: 'active' | 'inactive'; origin: { headers: Headers } | null }
   },
 ): Promise<{ locationSlug: string | null } | { error: string; status: number }> {
   const { userId, payload } = input
@@ -594,6 +610,6 @@ export async function applyOnboardingDraft(
   }
   await publishStayProducts(env, deletedHomes)
   for (const page of productPages) await refreshTenantPageCard(db, env, page, userId)
-  if (input.activate) await activateOrganization(db, organizationId, writeGuard, input.draft, input.activate)
+  if (input.activate) await activateOrganization(db, organizationId, writeGuard, input.activate.origin, input.draft, input.activate.visibility)
   return { locationSlug }
 }

@@ -31,7 +31,7 @@ import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { assertRoleAllows, roleAllows } from '~/server/utils/member-access'
 import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
-import { onboardingReturnTarget, readOnboardingScreen } from '~/server/utils/onboarding-screen'
+import { prepareOnboardingScreen } from '~/server/utils/onboarding-screen'
 import { WEBSITE_ONBOARDING_CREATE_ACTION, WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
 import { formatPhone } from '~/utils/phone'
 import { validatedInternalPath } from '~/shared/auth/return-target'
@@ -597,9 +597,8 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     } }
   }
   if (view === 'onboarding') {
-    const draft = prepareActiveOnboardingDraft(user, true)
-    const returnTo = onboardingReturnTarget(params.get('returnTo'))
-    return { queries: [draft.query], read: (session: AccountSession, [result]: D1Result[]) => readOnboardingScreen(env, locale, session.user.id, draft.read(result!), returnTo) }
+    const setup = prepareOnboardingScreen(env, locale, user, params)
+    return { queries: setup.queries, read: (session: AccountSession, results: D1Result[]) => setup.read(session.user.id, results) }
   }
   if (view.startsWith('workspace-delete:')) {
     const organizationId = view.slice('workspace-delete:'.length)

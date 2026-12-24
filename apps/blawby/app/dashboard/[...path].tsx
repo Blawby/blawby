@@ -108,6 +108,7 @@ function DashboardRoute({ top }: { top: string }) {
     if (routed && typeof document.has_today_work === 'boolean') readTodayWork(routed.id, document.has_today_work)
   } }), [org, routed?.id, user?.id, writing])
   const insets = useSafeAreaInsets()
+  const words = useMemo(appWords, [])
   const account = useMemo(() => user ? { name: user.name || user.email, image: user.image ?? null } : undefined, [user?.name, user?.email, user?.image])
   // A covered screen of another workspace stops drawing once its own sheet has left: taken away while up, iOS would still be dismissing it as
   // the next screen's opens.
@@ -119,7 +120,7 @@ function DashboardRoute({ top }: { top: string }) {
   if (org && ready && !business) return <BusinessUnavailableScreen />
   const transportFailure = isUnreachable(failure?.cause)
   if (transportFailure && !chrome) return <OfflineScreen retry={load} />
-  const unreachable = chrome?.unreachable_label ?? appWords().unreachable
+  const unreachable = chrome?.unreachable_label ?? words.unreachable
   const problem = failure && message(failure.cause, unreachable)
   const card = transportFailure && chrome ? {
     title: chrome.page_failure_label, message: unreachable, image: chrome.load_failure_image, retry_label: chrome.retry_label, retry: load,
@@ -129,7 +130,7 @@ function DashboardRoute({ top }: { top: string }) {
     {web ? null : <HeldWriting writing={writing} />}
     {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
-      {card || ready && !problem ? <ModalScope.Provider value={modalScope}><DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread} todayWork={business?.has_today_work}
+      {card || ready && !problem ? <ModalScope.Provider value={modalScope}><DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} words={words} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread} todayWork={business?.has_today_work}
         initialDocuments={shell.initialDocuments} account={account} impersonating={impersonated ? user?.email : undefined} /></ModalScope.Provider>
         : problem ? <Text accessibilityRole="alert">{problem}</Text> : <ActivityIndicator />}
     </SafeAreaInsetsContext.Provider></SafeAreaView>

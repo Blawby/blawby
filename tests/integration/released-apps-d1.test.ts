@@ -24,7 +24,10 @@ import templatesRoute from '../../server/api/dashboard/message-templates/index.g
 import templateCreateRoute from '../../server/api/dashboard/message-templates/index.post.ts'
 import templateOfferingsRoute from '../../server/api/dashboard/message-templates/offerings.get.ts'
 import activeDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.get.ts'
+import saveDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.post.ts'
+import onboardingAddressRoute from '../../server/api/dashboard/onboarding/address.get.ts'
 import onboardingFlowRoute from '../../server/api/dashboard/onboarding/flow.post.ts'
+import onboardingStepRoute from '../../server/api/dashboard/onboarding/step.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
 import menuRoute from '../../server/api/dashboard/menu.get.ts'
 import settingsRoute from '../../server/api/dashboard/settings.get.ts'
@@ -49,6 +52,7 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { INTEGRATION_SCOPES } from '../../shared/organization-settings.ts'
 import { captureEvents } from './support/events.ts'
+import { loadOrganizationSocialCardRefresh } from '../../server/utils/social-card.ts'
 import { applySchema } from './support/schema.ts'
 
 /**
@@ -70,6 +74,7 @@ const providers: Record<string, unknown> = {
   'graph.facebook.com/v25.0/debug_token': { data: { is_valid: true, scopes: ['ads_read'], granular_scopes: [{ scope: 'ads_read', target_ids: ['55'] }] } },
   'graph.facebook.com/v25.0/': { act_55: { id: 'act_55', account_id: '55', name: 'Inn social ads', currency: 'USD', timezone_name: 'America/Denver', account_status: 1 } },
   'graph.facebook.com/v25.0/me/assigned_pages': { data: [{ id: 'page-1', name: 'Inn page', access_token: 'page-token', picture: { data: { url: 'https://fb.example/inn.jpg' } } }] },
+  'places.googleapis.com/v1/places/corner-cafe': { id: 'corner-cafe', displayName: { text: 'The Corner Café' }, internationalPhoneNumber: '+1 303-555-0142', websiteUri: 'https://corner.example/', rating: 4.6, userRatingCount: 31, timeZone: { id: 'America/Denver' } },
   'discord.com/api/v10/users/@me/guilds': [{ id: '900', name: 'Inn server', icon: null, owner: true }],
   'discord.com/api/v10/guilds/900/channels': [{ id: '901', guild_id: '900', name: 'news', type: 0 }],
   'api.stripe.com/v1/subscriptions/sub_member': { id: 'sub_member', object: 'subscription', status: 'active', cancel_at_period_end: false, cancel_at: null, start_date: 1_793_000_000, ended_at: null, metadata: { blawby_guest_name: 'Sam Guest', blawby_guest_email: 'sam@proof.example' },
@@ -85,9 +90,10 @@ async function boot(t: TestContext) {
   } }] })
   t.after(() => runtime.dispose())
   const db = await runtime.getD1Database('DB')
-  const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
+  const queue = captureEvents()
+  const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: queue.binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_released_apps', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help',
-    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
+    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', GOOGLE_PLACES_API_KEY: 'places-proof-key', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
   await applySchema(db)
   const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
   await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)", OWNER)
@@ -132,7 +138,10 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/message-templates/:template_id', templateRoute)
   app.put('/api/dashboard/message-templates/:template_id', templateSaveRoute)
   app.get('/api/dashboard/onboarding/drafts/active', activeDraftRoute)
+  app.post('/api/dashboard/onboarding/drafts/active', saveDraftRoute)
   app.post('/api/dashboard/onboarding/flow', onboardingFlowRoute)
+  app.post('/api/dashboard/onboarding/step', onboardingStepRoute)
+  app.get('/api/dashboard/onboarding/address', onboardingAddressRoute)
   app.get('/api/dashboard/payments', paymentsRoute)
   app.get('/api/dashboard/settings', settingsRoute)
   app.get('/api/dashboard/stay-homes', homesRoute)
@@ -152,7 +161,7 @@ async function boot(t: TestContext) {
   app.get('/api/organizations/:organization_id/integrations/google-search-console/sites', sitesRoute)
   app.get('/api/organizations/:organization_id/integrations/youtube/channels', youtubeRoute)
   const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), { method, headers: { 'content-type': 'application/json', ...headers },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } }, waitUntil: () => {} }))
   /** A request as the released app sends it, a bearer token and its version, which names no platform; the dashboard names no version. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each response is asserted field by field
   const call = async (method: string, path: string, body?: unknown, status = 200, from: 'app' | 'dashboard' = 'app'): Promise<any> => {
@@ -162,7 +171,7 @@ async function boot(t: TestContext) {
   }
   const home = (name: string) => createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: { kind: 'stay', name, variants: [{ name, prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
     stay: { location_id: 'cabin', check_in_time: '16:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-owner' } } })
-  return { db, env, run, call, send, home }
+  return { db, env, run, call, send, home, queue }
 }
 
 test('Swift ChoicesRead: a linked Google account’s properties, sites and channels', { timeout: 120_000 }, async (t) => {
@@ -201,7 +210,7 @@ test('Kotlin PurchasedMembership: one member’s terms, state and recorded payme
 })
 
 test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next questions', { timeout: 120_000 }, async (t) => {
-  const { call } = await boot(t)
+  const { call, db, env, run, queue } = await boot(t)
   const check = (flow: { steps: Array<Record<string, unknown>>; [key: string]: unknown }) => {
     for (const step of flow.steps) for (const key of ['id', 'title', 'fields', 'nextLabel', 'canAdvance']) assert.ok(step[key] !== undefined, `steps.${String(step.id)}.${key}`)
     for (const key of ['resumeStep', 'canSave', 'canFinish', 'exitLabel', 'backLabel']) assert.ok(flow[key] !== undefined, key)
@@ -219,6 +228,85 @@ test('Swift WebsiteOnboardingPlan: website setup’s first screen and its next q
   check(next)
   assert.equal(next.steps.find((step: { id: string }) => step.id === 'business').canAdvance, true)
   assert.deepEqual(next.steps.find((step: { id: string }) => step.id === 'business').fields.map((field: { key: string }) => field.key), ['name'])
+  // A released app never asks for an address: a name another website has, or one with no Latin letters, still moves on and saves the next free one.
+  for (const [name, address] of [['Inn', 'inn-2'], ['ร้านมุม', 'website'], ['Account', 'account-2'], ['Billing', 'billing-2']]) {
+    const flow = await call('POST', '/api/dashboard/onboarding/flow', { ...answers, name })
+    const business = flow.steps.find((step: { id: string }) => step.id === 'business')
+    assert.equal(business.canAdvance, true)
+    assert.deepEqual(business.fields.map((field: { key: string }) => field.key), ['name'])
+    assert.equal(flow.subdomain_validation, 'available')
+    assert.deepEqual(await call('GET', `/api/dashboard/onboarding/address?${new URLSearchParams({ name: name! })}`, undefined, 200, 'dashboard'), { address: `${address}.proof.example` })
+  }
+  // An address the owner typed is still refused when another website has it.
+  const typed = await call('POST', '/api/dashboard/onboarding/flow', { ...answers, subdomain: 'inn' })
+  assert.equal(typed.subdomain_validation, 'taken')
+  assert.equal(typed.subdomainError, 'That website address is taken. Choose another.')
+  assert.equal(typed.steps.find((step: { id: string }) => step.id === 'business').canAdvance, false)
+  // A business chosen in the web's address search brings its phone and website from Google Maps under the name the owner typed; a plain address chosen after it leaves none of them.
+  const leave = async (place_id: string) => {
+    const saved = (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft
+    await call('POST', '/api/dashboard/onboarding/step', { step: 'location', action: 'exit', ...(saved ? { draft_id: saved.draft_id, revision: saved.updated_at } : {}),
+      answers: { vertical: 'restaurant', name: 'Corner cafe', place_id, country: 'US', street_address: '1 Main St', address_line_2: '', city: 'Denver', region: 'CO', postal_code: '80202', timezone: 'America/Denver', source_locale: '', currency: '', confirmation_mode: '' } }, 200, 'dashboard')
+    return (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft
+  }
+  assert.partialDeepStrictEqual(await leave('corner-cafe'), { name: 'Corner cafe', source_type: 'google_places', google_place_id: 'corner-cafe', details: { phone: '+13035550142', website_url: 'https://corner.example/', street_address: '1 Main St' } })
+  assert.partialDeepStrictEqual(await leave(''), { name: 'Corner cafe', source_type: 'manual', google_place_id: null, details: { phone: null, website_url: null, street_address: '1 Main St' } })
+  // An address an app changes without naming a neighbourhood leaves the old one behind.
+  const neighbourhood = async (details: Record<string, string>) => {
+    const saved = (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft
+    await call('POST', '/api/dashboard/onboarding/drafts/active', { draft_id: saved.draft_id, updated_at: saved.updated_at, partial: true, paused_step: 'location', details })
+    return (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft.details.sublocality
+  }
+  assert.equal(await neighbourhood({ sublocality: 'Ao Nang' }), 'Ao Nang')
+  assert.equal(await neighbourhood({ city: 'Denver' }), 'Ao Nang')
+  assert.equal(await neighbourhood({ city: 'Boulder' }), null)
+  // Another owner takes the address between the draft's save and the website's creation, and the welcome email and conversion have no Blawby organization to go through: the business is created once, on the next free address, and what follows it is the queue's to deliver again.
+  await run(`CREATE TRIGGER claimed AFTER UPDATE OF subdomain_candidate ON onboarding_drafts WHEN new.subdomain_candidate = 'corner-cafe' AND NOT EXISTS (SELECT 1 FROM organization WHERE slug = 'corner-cafe')
+    BEGIN INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('claimant', 'Corner cafe', 'corner-cafe', 'USD', 'UTC'); END`)
+  const saved = (await call('GET', '/api/dashboard/onboarding/drafts/active')).draft
+  const finish = () => call('POST', '/api/dashboard/onboarding/step', { step: 'currency', draft_id: saved.draft_id, revision: saved.updated_at,
+    answers: { vertical: 'restaurant', name: 'Corner cafe', place_id: '', country: 'US', street_address: '1 Main St', address_line_2: '', city: 'Denver', region: 'CO', postal_code: '80202', timezone: 'America/Denver', source_locale: 'en', currency: 'USD', confirmation_mode: '' } }, 200, 'dashboard')
+  const finished = await finish()
+  assert.match(finished.to, /^\/dashboard\/corner-cafe-2\//)
+  const created = await db.prepare("SELECT id, slug, subdomain, onboarding_status FROM organization WHERE name = 'Corner cafe' AND id <> 'claimant'").all()
+  assert.deepEqual(created.results, [{ id: finished.organization_id, slug: 'corner-cafe-2', subdomain: 'corner-cafe-2', onboarding_status: 'active' }])
+  await assert.rejects(queue.runNext(env, 'business.created'), /No active organization runs the platform site/)
+  assert.partialDeepStrictEqual(await loadOrganizationSocialCardRefresh(db, finished.organization_id), { status: 'pending' })
+  // The website has a picture to draw, and nothing here can store a card: the delivery is over, and the refresh stays failed, which keeps the owner's retry.
+  await run("INSERT INTO media_assets (id, organization_id, kind, provider, source, public_url) VALUES ('share', ?, 'image', 'cloudflare_images', 'uploaded', 'https://media.proof.example/share.png')", finished.organization_id)
+  await run("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id) VALUES ('share', ?1, 'organization', ?1, 'social_share', 'share')", finished.organization_id)
+  await queue.drain(env, 'site.cache_changed')
+  const refresh = await loadOrganizationSocialCardRefresh(db, finished.organization_id)
+  assert.equal(refresh?.status, 'failed')
+  assert.match(refresh.error!, /^business_location\/.+: image storage is unavailable$/)
+  // Its answer never arrived: Finish again, or the setup page reopened, opens the same business.
+  assert.deepEqual(await finish(), finished)
+  const screen = (draft: string) => call('GET', `/api/account/screen?${new URLSearchParams({ path: '/dashboard/account/onboarding', draft })}`, undefined, 200, 'dashboard')
+  assert.equal((await screen(saved.draft_id)).redirect_to, '/dashboard/corner-cafe-2')
+  assert.equal((await db.prepare("SELECT COUNT(*) AS businesses FROM organization WHERE name = 'Corner cafe' AND id <> 'claimant'").first('businesses')), 1)
+  // A setup nobody has saved yet is addressed by the draft its first save makes.
+  const address = new URL((await screen('new')).redirect_to, 'https://proof.example').searchParams.get('draft')!
+  assert.equal((await screen(address)).commit.base.draft_id, address)
+  const answered = { vertical: 'agency', name: '', place_id: '', country: '', street_address: '', address_line_2: '', city: '', region: '', postal_code: '', timezone: '', source_locale: '', currency: '', confirmation_mode: '' }
+  for (let count = 0; count < 2; count++) await call('POST', '/api/dashboard/onboarding/step', { step: 'type', action: 'exit', draft_id: address, answers: answered }, 200, 'dashboard')
+  assert.equal((await call('GET', '/api/dashboard/onboarding/drafts/active')).draft.draft_id, address)
+})
+
+test('a supplied website address is refused when taken, and one made from the name takes the next free one', { timeout: 120_000 }, async (t) => {
+  const { call, db } = await boot(t)
+  const path = '/api/dashboard/onboarding/drafts/active'
+  const answers = { name: 'Inn', vertical: 'restaurant', details: { source_locale: 'en', currency: 'USD', timezone: 'America/Denver', country: 'US' } }
+  const businesses = () => db.prepare("SELECT subdomain FROM organization WHERE id <> ? ORDER BY subdomain").bind(ORG).all()
+  // `inn` is what the name makes too: it was supplied, so it is not renumbered.
+  assert.equal((await call('POST', path, { ...answers, subdomain: 'inn' }, 409)).data.code, 'SUBDOMAIN_TAKEN')
+  assert.deepEqual((await businesses()).results, [])
+  const { draft } = await call('GET', path)
+  assert.equal(draft.subdomain_candidate, 'inn')
+  const saved = await call('POST', path, { ...answers, draft_id: draft.draft_id, updated_at: draft.updated_at, subdomain: '' })
+  assert.equal(saved.subdomain_candidate, 'inn-2')
+  assert.deepEqual((await businesses()).results, [{ subdomain: 'inn-2' }])
+  // The unfinished website holds `inn-2` for this draft, so the name still offers it.
+  assert.deepEqual(await call('GET', '/api/dashboard/onboarding/address?name=Inn', undefined, 200, 'dashboard'), { address: 'inn-2.proof.example' })
 })
 
 test('Swift HostawayMigrationContext, Preview, Receipt and Verification: a reviewed export moves once', { timeout: 120_000 }, async (t) => {

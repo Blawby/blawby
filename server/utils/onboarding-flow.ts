@@ -1,15 +1,14 @@
-import { isAPIError } from 'better-auth/api'
-import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
-import { isSystemSubdomainSpent, platformHostname } from '~/server/utils/domains'
+import type { CloudflareEnv } from '~/server/utils/auth'
+import { freeSystemSubdomain, platformHostname } from '~/server/utils/domains'
 import { z } from 'zod'
 import { LODGING_CONFIRMATION_MODES } from '~/shared/lodging-booking'
-import { ONBOARDING_STEP_IDS, type OnboardingStepId } from '~/shared/onboarding-flow'
+import { ONBOARDING_STEP_IDS, onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { platformLocale } from '~/shared/platform-locales'
 import { currencyForCountry, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone, singleTimezoneForCountry } from '~/utils/timezone'
 import { getPhoneCountry } from '~/utils/phone'
 import { ALL_VERTICALS } from '~/utils/vertical-copy'
-import { isOnboardingSubdomain, onboardingSubdomainCandidate } from '~/server/utils/onboarding-drafts'
+import { isOnboardingSubdomain } from '~/server/utils/onboarding-drafts'
 
 export interface OnboardingStep {
   id: OnboardingStepId
@@ -45,7 +44,7 @@ export const onboardingAnswers = z.object({
 })
 
 export function proposedOnboardingSubdomain(answers: z.infer<typeof onboardingAnswers>) {
-  return answers.savedSubdomain ?? (answers.subdomain ?? onboardingSubdomainCandidate(answers.name.trim())).trim().toLowerCase()
+  return answers.savedSubdomain ?? (answers.subdomain?.trim().toLowerCase() || onboardingSubdomainCandidate(answers.name))
 }
 
 export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, options: { includedDomain?: string; subdomainTaken?: boolean } = {}): OnboardingFlow {
@@ -87,18 +86,12 @@ export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, optio
   }
 }
 
-/** The first read and later answers evaluate the same flow and organization slug rules. */
+/** The first read and later answers evaluate the same flow. An address the owner typed is refused when another website has it; one made from the name is numbered when the draft is saved. */
 export async function readOnboardingFlow(env: CloudflareEnv, answers: z.infer<typeof onboardingAnswers>, options: { validateSubdomain: boolean } = { validateSubdomain: true }) {
   const slug = proposedOnboardingSubdomain(answers)
   let subdomainTaken: boolean | undefined
   if (options.validateSubdomain && answers.name.trim() && !answers.savedSubdomain && isOnboardingSubdomain(slug)) {
-    try {
-      await createAuth(env).api.checkOrganizationSlug({ body: { slug } })
-      subdomainTaken = await isSystemSubdomainSpent(env, env.DB, slug)
-    } catch (error) {
-      if (!isAPIError(error) || error.body?.code !== 'ORGANIZATION_SLUG_ALREADY_TAKEN') throw error
-      subdomainTaken = true
-    }
+    subdomainTaken = Boolean(answers.subdomain?.trim()) && await freeSystemSubdomain(env, env.DB, slug) !== slug
   }
   const domain = platformHostname(env)
   return onboardingFlow(answers, { includedDomain: domain.includes('.') && !domain.includes(':') ? domain : undefined, subdomainTaken })

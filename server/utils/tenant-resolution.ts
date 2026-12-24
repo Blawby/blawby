@@ -5,7 +5,7 @@ import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from "~/server/db";
 import { TENANT_TYPES, normalizedPath } from "~/utils/tenant-routing";
 import { cloudflareEnv, readRequiredBody } from "../utils/api-response";
-import { platformHostname } from "../utils/domains";
+import { DASHBOARD_SEGMENTS, platformHostname } from "../utils/domains";
 import {
   environmentTenantAliasSlug,
   hostnameOf,
@@ -639,7 +639,7 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const isPlatformRequest = requestedSlug === null && isPlatformHost(host, env)
   const workspaceSlug = isPlatformRequest && event.method === 'GET'
     ? /^\/dashboard\/([^/]+)(?:\/|$)/.exec(tenantPath)?.[1] : undefined
-  const workspaceDocument = workspaceSlug && !['account', 'app', 'onboarding', 'select-organization'].includes(workspaceSlug)
+  const workspaceDocument = workspaceSlug && !DASHBOARD_SEGMENTS.includes(workspaceSlug)
   const workspaceTenant = workspaceDocument
     ? await resolveDashboardTenant(event, workspaceSlug, tenantPath.slice(`/dashboard/${workspaceSlug}`.length)) : undefined
   const accountDocument = isPlatformRequest && event.method === 'GET' && dashboard && !workspaceDocument

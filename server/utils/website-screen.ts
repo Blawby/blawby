@@ -62,6 +62,10 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     const announcementBase = { announcement: { headline: announcement.headline, description: announcement.description, cta_label: announcement.cta_label, cta_url: announcement.cta_url,
       dismissible: announcement.dismissible, enabled: announcement.enabled, format: announcement.format === 'banner' ? 'banner' : 'modal' } }
     const brand = `${website}/brand`
+    // A card that could not be drawn is said where the owner sets its image, whichever change asked for it, and drawn again from there.
+    const cards = settings.social_card_refresh
+    const socialCardsPath = `/api/editor/organizations/${encodeURIComponent(settings.id)}/social-cards/regenerate`
+    const cardsFailed = cards?.status === 'failed' ? t('social_cards_still_need_updating') : undefined
     const image = (title: string, back: string, slot: 'favicon' | 'social_share' | 'announcement', upload: string): CatalogScreenDocument => {
       const item = settings.media.find(entry => entry.slot === slot)
       const photo = { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, MAX_IMAGE_BYTES),
@@ -159,7 +163,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         link('font', t('website_font'), `${brand}/font`, display.font_label, 'i-lucide-type'),
         link('navigation', t('navigation'), `${brand}/navigation`, navigationSummary, 'i-lucide-menu'),
         link('favicon', t('favicon'), `${brand}/favicon`, settings.media.some(item => item.slot === 'favicon') ? t('icon_selected') : t('not_set'), 'i-lucide-globe'),
-        link('sharing-image', t('social_sharing_image'), `${brand}/sharing-image`, settings.media.some(item => item.slot === 'social_share') ? t('image_selected') : t('not_set'), 'i-lucide-share-2'),
+        { ...link('sharing-image', t('social_sharing_image'), `${brand}/sharing-image`, cardsFailed ?? (settings.media.some(item => item.slot === 'social_share') ? t('image_selected') : t('not_set')), 'i-lucide-share-2'), ...(cardsFailed && { status: 'error' as const }) },
         { id: 'translations', label: t('translations'), summary: t('translate_the_brand_name_description_and_navigation'), icon: 'i-lucide-languages', to: `${brand}?editMode=translations` }] }
     }
     if (screen === 'preferences') {
@@ -178,7 +182,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         back_to: brand }
     }
     switch (screen) {
-      case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50, text_editor: {} })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/social-cards/regenerate`, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
+      case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50, text_editor: {} })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: socialCardsPath, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
       case 'brand/description': return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
       case 'brand/contact': return form(t('contact_details'), brand, [field('contact_email', t('contact_email'), settings.contact_email, 'email', { optional: true, trim: true })])
       case 'brand/color': {
@@ -203,7 +207,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         { lead: t('the_links_in_your_website_s_header_and_footer_anything_left_automatic'), commit: { ...settingsCommit, base: { expected_navigation_revision: settings.navigation_revision }, return_to: brand } })
       }
       case 'brand/favicon': return image(t('favicon'), brand, 'favicon', t('select_favicon'))
-      case 'brand/sharing-image': return image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image'))
+      case 'brand/sharing-image': return { ...image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image')),
+        ...(cards && cardsFailed && { rows: [{ id: 'social-cards', label: cardsFailed, status: 'error',
+          action: { kind: 'request', label: t('retry_social_cards'), requests: [{ path: socialCardsPath, method: 'POST', body: { refresh_id: cards.id } }] } }] }) }
       case 'brand/announcement/image': return image(t('image_optional'), announcementPath, 'announcement', t('select_announcement_image'))
       case 'brand/logo': {
         const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel', 'remove_photo'].map(key => [key, t(key)])

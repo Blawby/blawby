@@ -46,7 +46,7 @@ const PaneSpace = ({ children }: { children: React.ReactNode }) => <KeyboardSpac
  * description and the documents the panes read. It draws again only for props of its own: the router and the session refreshing above it do not
  * redraw it.
  */
-export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, todayWork, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, words, personal, covered, scopeKnown, account, unread, todayWork, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
   useLayoutEffect(finishDashboardFrame, [])
   const at = useAt()
   const systemScheme = useColorScheme()
@@ -66,8 +66,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useEffect(() => settleRouteDraft(url), [url])
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
-  const unreachable = chrome?.unreachable_label ?? ''
-  const failureWords = useMemo(() => ({ unreachable, write: chrome?.write_failure_label, read: chrome?.page_failure_label, retry: chrome?.retry_label, report: host.reportError }), [unreachable, chrome?.write_failure_label, chrome?.page_failure_label, chrome?.retry_label, host.reportError])
+  const failureWords = useMemo(() => ({ unreachable: chrome?.unreachable_label ?? words.unreachable, write: chrome?.write_failure_label ?? words.write_failed,
+    read: chrome?.page_failure_label ?? words.failed, retry: chrome?.retry_label ?? words.retry, report: host.reportError }), [chrome, words, host.reportError])
   const say = useMessage(failureWords)
   const hideContent = offline && Boolean(chrome)
   // The tabs' documents, read ahead so opening a tab draws its content at once.

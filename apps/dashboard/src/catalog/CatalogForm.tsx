@@ -35,6 +35,7 @@ import { EditorBoundary } from './EditorBoundary'
 import { pinFrame } from './pinShared'
 import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
+import { WebsiteAddress } from './WebsiteAddress'
 import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Plus, Search, X } from '../Glyphs'
@@ -668,13 +669,15 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
       if (activePhotoPath.current === photoPath) setFailure(say(cause))
     } finally { setBusy(false) }
   }
-  /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
-  async function finishSocialCards(path: string, refreshId: string) {
-    let next: unknown
-    do {
+  /**
+   * A saved name leaves the social cards to regenerate; they are run to their end. Resolves false when one failed, which keeps the retry in view.
+   * One still pending with no cursor is being drawn by the server's own run of the same refresh, which finishes it.
+   */
+  async function finishSocialCards(path: string, refreshId: string): Promise<boolean> {
+    for (;;) {
       const batch = await host.request(path, 'POST', { refresh_id: refreshId }) as { refresh: { status: string }; next_cursor?: unknown }
-      next = batch.refresh.status === 'pending' ? batch.next_cursor : null
-    } while (next)
+      if (batch.refresh.status !== 'pending' || !batch.next_cursor) return batch.refresh.status !== 'failed'
+    }
   }
   async function resetPalette() {
     const control = doc.fields.find(field => field.kind === 'palette')?.palette?.reset
@@ -847,7 +850,12 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           setStepId(next.id)
           return true
         }
-        await savedForm(commit.refresh_documents && { documents: commit.refresh_documents })
+        // The last step completes what its document sets up, and the response names where to go: read again, that document would send its reader elsewhere.
+        if (commit.step_key && commit.return_key && !leaving) {
+          touched.current.clear()
+          setChecked(new Set())
+          host.changed?.(commit.refresh_documents && { documents: commit.refresh_documents })
+        } else await savedForm(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
@@ -875,7 +883,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
         const refresh = settings.social_card_refresh
         if (commit.social_cards && isRecord(refresh) && refresh.status !== 'complete' && typeof refresh.id === 'string') {
           setUnfinishedRefresh(refresh.id)
-          await finishSocialCards(commit.social_cards.path, refresh.id)
+          if (!await finishSocialCards(commit.social_cards.path, refresh.id)) {
+            await savedForm()
+            return false
+          }
           setUnfinishedRefresh('')
         }
         await savedForm()
@@ -1043,7 +1054,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     // A choice added here is the document's own once it has been read again.
     const choices = [...(field.choices ?? []), ...(addedChoices[field.key] ?? []).filter(added => !field.choices?.some(choice => choice.value === added.value))].filter(choice => !filter || !choice.value || filter.values[draft[filter.field] ?? '']?.includes(choice.value))
     const { length, limit } = countField(field)
-    const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
+    const problem = problemOf(field); const example = field.choice_preview?.previews[draft[field.key] ?? '']
       const plainSelect = field.kind === 'select' && !field.choice_layout
       const boxedLine = field.boxed === 'alone' ? field.hint ?? field.choices?.find(choice => choice.value === draft[field.key])?.description : undefined
       const groupedChoices = !field.choices?.length || field.choices.some(choice => choice.group)
@@ -1077,15 +1088,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
         <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text>
         {doc.field_summary.note ? <Text style={{ color: ink.secondary }}>{doc.field_summary.note}</Text> : null}
       </View> : null}
-      {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}
+      {/* The sample page a choice makes, above the choices. */}
       {example && 'document' in example ? <View style={{ height: 235, overflow: 'hidden', borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
         <WebsitePreview staticDocument interactive testID="choice-document-preview" url={new URL(example.document, host.apiBaseUrl).href}
           embeddingOrigin={host.embeddingOrigin ?? host.apiBaseUrl} label={example.caption} />
-      </View> : example ? <View style={{ alignItems: 'center', backgroundColor: ink.muted, paddingHorizontal: 32, paddingVertical: 24, marginBottom: 20 }}>
-        <View style={{ width: '100%', maxWidth: 432, padding: 8, borderRadius: 16, backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.15, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }}>
-          <Image source={{ uri: new URL(example.image, host.apiBaseUrl).href }} accessibilityIgnoresInvertColors style={{ width: '100%', aspectRatio: 3 / 2, borderRadius: 12 }} resizeMode="cover" />
-          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
-        </View>
       </View> : null}
       {field.section_heading && !field.joined ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
@@ -1200,6 +1206,14 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
       {boxedLine ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, marginTop: 4 }}>{boxedLine}</Text> : null}
       {/* The address the link makes, once; it says nothing changed only when what was typed still makes the saved link. */}
       {field.slug_preview ? <Text style={{ color: ink.secondary }}>{field.slug_preview.prefix + slugifyTitle(draft[field.key] ?? '')}{(draft[field.key] ?? '') !== field.value && slugifyTitle(draft[field.key] ?? '') === field.value ? ` · ${field.slug_preview.unchanged}` : ''}</Text> : null}
+      {/* The website a choice stands for, as a framed screenshot on a tinted band under the choices, so every choice is in reach first. */}
+      {example && 'image' in example ? <View style={{ alignItems: 'center', backgroundColor: ink.muted, paddingHorizontal: 32, paddingVertical: 24, marginTop: 20 }}>
+        <View style={{ width: '100%', maxWidth: 432, padding: 8, borderRadius: 16, backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.15, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }}>
+          <Image source={{ uri: new URL(example.image, host.apiBaseUrl).href }} accessibilityIgnoresInvertColors style={{ width: '100%', aspectRatio: 3 / 2, borderRadius: 12 }} resizeMode="cover" />
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
+        </View>
+      </View> : null}
+      {field.website_address ? <WebsiteAddress address={field.website_address} name={(draft[field.key] ?? '').trim()} host={host} ink={ink} /> : null}
       {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
           return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
@@ -1282,7 +1296,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{busy ? commit.social_cards.updating_label : commit.social_cards.label_failed}</Text>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(done => { if (done) { setUnfinishedRefresh(''); return saved() } }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
   </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} blocked={doc.save_blocked} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}

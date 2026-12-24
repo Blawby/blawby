@@ -144,7 +144,7 @@ export function selectedColumnNames(query: string): string[] {
   const items: string[] = []
   let depth = 0
   let item = -1
-  for (const { 0: token, index: at } of query.matchAll(/'[^']*'?|"[^"]*"?|--.*|[(),]|\bSELECT\b(?:\s+DISTINCT\b)?|\bFROM\b/gi)) {
+  for (const { 0: token, index: at } of query.matchAll(/'[^']*'?|"[^"]*"?|--[^\n]*|[(),]|\bSELECT\b(?:\s+DISTINCT\b)?|\bFROM\b/gi)) {
     if (token[0] === "'" || token[0] === '"') {
       if (token.length === 1 || token.at(-1) !== token[0]) throw new Error('Merged statement has an unterminated string')
     } else if (token === '(') depth++

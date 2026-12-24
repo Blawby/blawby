@@ -473,11 +473,11 @@ type RequestSettings = { autopay?: { activated_at?: string; period_start: string
 export const rentChargedAt = (dueOn: string, timezone: string) => localDateTimeToInstant(dueOn, '09:00', timezone, 'compatible').getTime()
 
 /** Null for a stay paid through its own checkout, and when nothing is due. `unpaid` is the booking's dues at `now`. */
-export function requestableMoney(row: UnpaidRow, now = new Date(), unpaid = bookingDues(row, row, now)): RequestableMoney | null {
+export function requestableMoney(row: UnpaidRow, now = new Date(), unpaid?: Due[]): RequestableMoney | null {
   if (row.unit !== 'nights' || row.installments_json || !isCurrencyCode(row.currency)) return null
   const today = localDateAt(now, row.timezone)
   const { autopay, rent_schedule: schedule } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
-  const dues = unpaid.filter(due => due.reason !== 'deposit')
+  const dues = (unpaid ?? bookingDues(row, row, now)).filter(due => due.reason !== 'deposit')
   // Money requested pays the oldest month first, so it stops before the first month autopay still has to charge.
   const charged = autopay?.activated_at ? dues.findIndex(due => due.period_start !== null && due.period_start >= autopay.period_start && rentChargedAt(due.due_on, row.timezone) > now.getTime()) : -1
   const owed = charged < 0 ? dues : dues.slice(0, charged)

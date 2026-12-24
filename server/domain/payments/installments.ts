@@ -11,7 +11,7 @@ import { isChannelManagedStay } from '~/shared/bookings'
 import { captureBalanceJson, paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { quotePaymentsBillingFx } from './fx'
 import type { Payment } from './index'
-import { MONEY_REQUEST_MESSAGE, moneyWithRequest, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, moneyRequest, moneyRequestRefusalText, stayDues, stayMoney, stayMoneyTaskQueries, ledgerStay, type StayMoneyFacts } from '~/server/domain/unpaid'
+import { MONEY_REQUEST_MESSAGE, moneyWithRequest, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, moneyRequest, moneyRequestRefusalText, type MoneyRequestRefusal, stayDues, stayMoney, stayMoneyTaskQueries, ledgerStay, type StayMoneyFacts } from '~/server/domain/unpaid'
 import { rentState, rentBooking, rentSettings, rentSettingQuery, rentReviewKey, writeRentSetting, type RentBooking, type RentSettings } from '~/server/domain/rent-settings'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { operationDedupeKey, sendScheduledGuestReply, type MessageFacts } from '~/server/domain/guest-threads/operations'
@@ -897,9 +897,9 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
   // The reservation's version is read before its money, so a change to either since then stops the write.
   const booking = await rentBooking(db, organizationId, bookingId)
   const [row, setup] = await Promise.all([readUnpaidRow(db, organizationId, bookingId), readStripeCheckoutSetup(db, organizationId, env)])
-  if (!row || row.total_minor === null || !booking || !isCurrencyCode(row.currency)) throw new HTTPError({ statusCode: 409, message: moneyRequestRefusalText('stay', 'en'), data: { code: 'MONEY_NOT_REQUESTABLE', field: 'booking_id' } })
+  const refused = (refusal: MoneyRequestRefusal) => new HTTPError({ statusCode: 409, message: moneyRequestRefusalText(refusal, 'en'), data: refusal === 'guest_email' ? { code: 'GUEST_UNREACHABLE', field: 'guest_email' } : { code: 'MONEY_NOT_REQUESTABLE', field: 'booking_id' } })
+  if (!row || !booking || !isCurrencyCode(row.currency)) throw refused('stay')
   const { currency } = row
-  const stay: StayMoneyFacts = { ...row, ...ledgerStay(row), currency }
   const { autopay } = rentSettings(booking.rent_settings_json)
   const result = (amountMinor: number, covers: Covered, authorizes: boolean) => ({ booking_id: bookingId, money_requested: true, amount_minor: amountMinor, currency, covers: covers.map(due => due.label), autopay_requested: authorizes })
   const page = { organizationId, booking, idempotencyKey: MONEY_REQUEST_MESSAGE + idempotencyKey, failure: 'The request could not be sent to the guest.' }
@@ -919,7 +919,8 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
 
   // Everything that can refuse the request is asked before anything is closed or created.
   const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, now)
-  if (refusal) throw new HTTPError({ statusCode: 409, message: moneyRequestRefusalText(refusal, 'en'), data: { code: refusal === 'guest_email' ? 'GUEST_UNREACHABLE' : 'MONEY_NOT_REQUESTABLE', field: refusal === 'guest_email' ? 'guest_email' : 'booking_id' } })
+  if (refusal) throw refused(refusal)
+  const stay: StayMoneyFacts = { ...row, ...ledgerStay(row), currency }
   const amountMinor = input.amountMinor ?? ask.due_minor
   const money = (minor: number) => formatMinorAmount(minor, currency, 'en')
   const refuse = (text: string): never => { throw new HTTPError({ statusCode: 422, message: text, data: { code: 'INVALID_STAY_FIELD', field: 'amount_minor' } }) }

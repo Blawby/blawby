@@ -422,7 +422,8 @@ export type UnpaidRow = DueBooking & StayMoneyRow & {
  * The bookings that may owe, as one statement for the caller's batch: every
  * standing booking the business took itself with a deposit asked for, or a
  * stay with a total. `organization` is SQL naming the organization (NULL reads
- * nothing); `bookings` narrows to a set of booking ids.
+ * nothing); `bookings` reads a set of booking ids instead, whether or not they
+ * have anything to pay.
  */
 export function unpaidQuery(organization: { sql: string; params?: unknown[] }, bookings?: { sql: string; params?: unknown[] }): BatchQuery {
   return {
@@ -445,8 +446,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
       LEFT JOIN messages m ON m.dedupe_key = 'guest-thread-operation:' || r.id || ':${MONEY_REQUEST_MESSAGE}' || COALESCE(pay.money_request_key, json_extract(b.rent_settings_json, '$.autopay.requested_key'))
         AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status NOT IN ('accepted', 'sent', 'delivered', 'read'))
      WHERE b.organization_id = ${organization.sql} AND b.status = 'confirmed' AND b.owner = 'app' AND b.channel = 'direct'
-       AND (COALESCE(b.deposit_minor, 0) > 0 OR b.total_minor > 0)
-       ${bookings ? `AND b.id IN (${bookings.sql})` : ''}
+       AND ${bookings ? `b.id IN (${bookings.sql})` : '(COALESCE(b.deposit_minor, 0) > 0 OR b.total_minor > 0)'}
      ORDER BY b.starts_at, b.id`,
     params: [organization, bookings, organization, bookings].flatMap(part => part?.params ?? []),
   }
@@ -467,7 +467,7 @@ export interface RequestableMoney {
   /** Amounts that would leave a month owing less than Stripe's minimum, and the nearest that do not: `below` is null when it is itself too little. */
   gaps: { from: number; to: number; below: number | null; above: number }[]
   currency: CurrencyCode
-  /** Later months remain at a monthly rate and Stripe does not collect them yet. */
+  /** Later months remain at a monthly rate, Stripe does not collect them yet, and the guest has the email authorizing them needs. */
   autopay: boolean
 }
 
@@ -495,9 +495,9 @@ export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolea
   const ask = requestableMoney(row, now)
   if (typeof ask === 'string') return { ask: null, refusal: ask }
   if (!payments) return { ask: null, refusal: 'payments' }
-  // A guest with no email can still read a request in their own Blawby account; authorizing later rent needs an email.
-  const reached = row.guest_email ? !guestEmailRefusal(env, row.guest_email) : Boolean(row.guest_account_readable) && !ask.autopay
-  return reached ? { ask, refusal: null } : { ask: null, refusal: 'guest_email' }
+  // A guest with no email reads the request in their own Blawby account. Authorizing later rent needs an email, so they are asked for the money alone.
+  if (!row.guest_email) return row.guest_account_readable ? { ask: { ...ask, autopay: false }, refusal: null } : { ask: null, refusal: 'guest_email' }
+  return guestEmailRefusal(env, row.guest_email) ? { ask: null, refusal: 'guest_email' } : { ask, refusal: null }
 }
 
 function requestableMoney(row: UnpaidRow, now: Date): RequestableMoney | 'stay' | 'checkout' | 'paid' | 'autopay' {

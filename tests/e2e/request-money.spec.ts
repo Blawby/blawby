@@ -24,7 +24,6 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
   }
   let bookingId: string | undefined
   let upcomingId: string | undefined
-  const guestEmail = (id: string, email: string | null) => localSql(baseURL!, `UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.email', ${email ? `'${email}'` : 'NULL'}) WHERE booking_id = '${id}'`)
   try {
     await mkdir(directory, { recursive: true })
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -34,7 +33,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const [year, month] = localDateAt(new Date(), tenant.timezone).split('-').map(Number) as [number, number]
     const firstOfMonth = (offset: number) => new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 10)
     const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
-      product_id: tenant.products['cabin-41']!.id, check_in_date: firstOfMonth(-1), check_out_date: firstOfMonth(3), guest_name: 'Rent Guest', guest_email: 'rent-guest@e2e.example.test',
+      product_id: tenant.products['cabin-41']!.id, check_in_date: firstOfMonth(-1), check_out_date: firstOfMonth(3), guest_name: 'Rent Guest', guest_email: null,
       adults: 1, children: 0, infants: 0, monthly_rate_minor: 1_000_000, idempotency_key: crypto.randomUUID(),
     } })
     expect(created.status(), await created.text()).toBe(201)
@@ -60,12 +59,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, fee_mode, status, card_payments_status, stripe_refreshed_at)
       VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'ready', 'active', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
 
-    await page.goto(`/dashboard/${tenant.slug}`)
-    await expect(card).toContainText('Request money')
-    await picture('today-before')
-
     // A guest the request could not reach: the card asks for their email, and saving it brings Request money.
-    guestEmail(bookingId, null)
     await page.goto(`/dashboard/${tenant.slug}`)
     await expect(card).toContainText('Add guest email')
     await picture('today-add-guest-email')
@@ -77,6 +71,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await page.getByTestId('catalog-save').click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}`)
     await expect(card).toContainText('Request money')
+    await picture('today-before')
 
     // A stay still to come, with no email: its reservation says the same, and can be asked for its balance once it has one.
     const later = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
@@ -102,11 +97,14 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('manage')
     await page.getByTestId('catalog-request-money').click()
     await expect(page.getByRole('textbox', { name: /^Amount/ })).toHaveValue(/^15,?000(\.00)?$/)
-    // Refused once the sheet is open: the reason is in view, over the button that was pressed.
-    guestEmail(upcomingId, null)
+    // The balance is paid in cash while the sheet is open: the reason Send is refused is in view, over the button that was pressed.
+    const cash = await page.request.post(`/api/dashboard/bookings/${upcomingId}/payments`, { params: { org: tenant.slug }, data: {
+      amount_minor: 1_500_000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),
+    } })
+    expect(cash.ok(), await cash.text()).toBe(true)
     await page.setViewportSize({ width: 1024, height: 768 })
     await page.getByRole('button', { name: 'Send', exact: true }).click()
-    const refusal = page.getByRole('alert').filter({ hasText: 'Add an email address that can receive your request' })
+    const refusal = page.getByRole('alert').filter({ hasText: 'Nothing is left to pay on this stay.' })
     await expect(refusal).toBeInViewport({ ratio: 1 })
     const [said, button] = [(await refusal.boundingBox())!, (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!]
     expect(said.y + said.height).toBeLessThanOrEqual(button.y)

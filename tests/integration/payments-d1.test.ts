@@ -44,7 +44,7 @@ import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/ca
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
-import { deleteSessionPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
+import { createStay, deleteSessionPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
@@ -58,7 +58,7 @@ import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
 import { inviteRentAutopay, openStayRentInvoice, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
-import { readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
+import { moneyRequest, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
@@ -1729,26 +1729,22 @@ async function handEnteredLease(t: TestContext) {
   }
   /** The invoice of every rent or request row that still waits to be paid. */
   const waiting = async () => (await db.prepare("SELECT json_extract(price_snapshot_json,'$.invoice_id') AS invoice FROM payments WHERE subject_id=? AND captured_amount=0 ORDER BY created_at, id").bind(bookingId).all<{ invoice: string }>()).results.map(row => row.invoice)
-  return { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, meanwhile, waiting, refusal, pay, authorize, access, owed, months, messages }
+  /** What Today offers for a booking that owes. */
+  const card = async (id = bookingId) => {
+   const plan = prepareToday({ slug: 'payments', userId: 'host', range: 'today', now: new Date(), staffAccessWrites: false, presentation: { env, event: new H3Event(new Request('https://proof.example/')) } })
+   const { action, to } = (await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).cards.find(entry => entry.id === `unpaid:${id}`)!
+   return { title: action.title, detail: action.detail, to }
+  }
+  return { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, meanwhile, waiting, refusal, pay, authorize, access, owed, months, messages, card }
 }
 
 test('money requested for a hand-entered lease pays its oldest month first, and a request for everything due authorizes the later months', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, pay, authorize, access, owed, months, messages } = await handEnteredLease(t)
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, pay, authorize, access, owed, months, messages, card } = await handEnteredLease(t)
  try {
-  const card = async () => {
-   const plan = prepareToday({ slug: 'payments', userId: 'host', range: 'today', now: new Date(), staffAccessWrites: false, presentation: { env, event: new H3Event(new Request('https://proof.example/')) } })
-   const { action, to } = (await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).cards.find(entry => entry.id === `unpaid:${bookingId}`)!
-   return { title: action.title, detail: action.detail, to }
-  }
   const editor = `/dashboard/payments/bookings/${bookingId}/payment`
   assert.deepEqual(await card(), { title: 'Set up payments', detail: '$3,000 to collect', to: '/dashboard/payments/billing/payments?from=today' })
   await connectStripe()
   assert.deepEqual(await card(), { title: 'Request money', detail: '$3,000 to collect', to: `${editor}?rent_action=request` })
-  // A guest the request could not reach: the card asks for their email first.
-  const email = (value: string | null) => db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email',?) WHERE id='ask-conversation'").bind(value).run()
-  await email(null)
-  assert.deepEqual(await card(), { title: 'Add guest email', detail: '$3,000 to collect', to: `/dashboard/payments/bookings/${bookingId}/guest?back=%2Fdashboard%2Fpayments` })
-  await email('tenant@mail-fixture.blawby.com')
 
   await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'too-much', amount_minor: 500001 }), /at most \$5,000\.00/)
   await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'too-little', amount_minor: 49 }), /minimum charge amount is \$0\.50/)
@@ -1811,6 +1807,62 @@ test('money can be requested before anything is due, and a later month is asked 
  } finally { await runtime.dispose() }
 })
 
+test('a guest with no email is not asked for money until they have one, and a new email leaves what they were sent payable', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, connectStripe, invoices, authorize, access, card } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  const create = (idempotency_key: string, terms: Record<string, unknown>) => createStay(db, env, access, { product_id: 'ask-home', idempotency_key, adults: 1, guest_name: 'Nadia', ...terms })
+  const refusedWith = (code: string, text: RegExp) => (error: { status: number; message: string; data: { code: string } }) => error.status === 409 && error.data.code === code && text.test(error.message)
+  // A stay that costs nothing: nothing to pay is the reason, on the reservation and from the send.
+  const free = await create('free', { check_in_date: day(5), check_out_date: day(5).replace(/01$/, '03'), total_minor: 0 })
+  assert.equal(moneyRequest(await readUnpaidRow(db, ORG, free.id), true, env).refusal, 'paid')
+  await assert.rejects(requestStayMoney(db, env, access, free.id, { idempotency_key: 'free' }), refusedWith('MONEY_NOT_REQUESTABLE', /Nothing is left to pay/))
+
+  const { id } = await create('lease', { check_in_date: day(-1), check_out_date: day(3), monthly_rate_minor: 100000 })
+  const edit = async (change: Record<string, unknown>) => updateStay(db, env, access, id, { version: (await getStay(db, access, id)).version, ...change }, 'en')
+  const ask = (idempotency_key: string, amount_minor?: number) => requestStayMoney(db, env, access, id, { idempotency_key, amount_minor })
+  const statuses = () => [...invoices.values()].map(invoice => [invoice.amount, invoice.status])
+  const requested = async () => (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.find(booking => booking.booking_id === id)!.money_requested?.amount_minor ?? null
+  assert.deepEqual(await card(id), { title: 'Add guest email', detail: '$2,000 to collect', to: `/dashboard/payments/bookings/${id}/guest?back=%2Fdashboard%2Fpayments` })
+  // The refusal comes before anything is closed, and the first email closes nothing either: a link opened for a month stays payable.
+  await openStayRentInvoice(db, env, { organizationId: ORG, bookingId: id, periodStart: day(-1) })
+  await assert.rejects(ask('unreachable', 150000), refusedWith('GUEST_UNREACHABLE', /Add an email address/))
+  await edit({ guest_email: 'nadia@mail-fixture.blawby.com' })
+  assert.deepEqual(statuses(), [[100000, 'open']])
+  assert.equal((await card(id)).title, 'Request money')
+
+  await ask('part', 150000)
+  await edit({ guest_email: 'nadia.new@mail-fixture.blawby.com' })
+  assert.deepEqual(statuses(), [[100000, 'void'], [150000, 'open']])
+  assert.equal(await requested(), 150000)
+  // Another name is another tenant, whose rent the open request is not.
+  await edit({ guest_name: 'Omar' })
+  assert.deepEqual(statuses(), [[100000, 'void'], [150000, 'void']])
+
+  // The same for a request that also authorizes later rent.
+  assert.equal((await ask('all')).autopay_requested, true)
+  await edit({ guest_email: 'omar@mail-fixture.blawby.com' })
+  assert.equal(await requested(), 200000)
+  await authorize('cs_1')
+  assert.deepEqual([...invoices.values()].slice(2).map(invoice => [invoice.collection_method, invoice.amount, invoice.status]),
+   [['charge_automatically', 200000, 'open'], ['charge_automatically', 100000, 'draft'], ['charge_automatically', 100000, 'draft']])
+ } finally { await runtime.dispose() }
+})
+
+test('a guest with a Blawby account and no email is asked for the money alone', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, connectStripe, invoices, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  const { id } = await createStay(db, env, access, { product_id: 'ask-home', idempotency_key: 'account', check_in_date: day(-1), check_out_date: day(3), adults: 1, guest_name: 'Nadia', monthly_rate_minor: 100000 })
+  // What claiming the booking after paying on a link leaves: the guest's own account, and still no email on the reservation.
+  await db.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES('nadia','Nadia','nadia@mail-fixture.blawby.com',1,0,0)").run()
+  await db.prepare("UPDATE conversations SET user_id='nadia' WHERE booking_id=?").bind(id).run()
+  const sent = await requestStayMoney(db, env, access, id, { idempotency_key: 'everything-due' })
+  assert.deepEqual([sent.amount_minor, sent.autopay_requested], [200000, false])
+  assert.deepEqual([...invoices.values()].map(invoice => [invoice.amount, invoice.status]), [[200000, 'open']])
+ } finally { await runtime.dispose() }
+})
+
 test('a month of a stay has one open way to pay it at a time', { timeout: 120_000 }, async t => {
  const { db, runtime, env, day, bookingId, connectStripe, invoices, refusal, pay, authorize, access, owed, months, messages } = await handEnteredLease(t)
  try {
@@ -1834,11 +1886,6 @@ test('a month of a stay has one open way to pay it at a time', { timeout: 120_00
   await settings({ collection_start: day(-1), reminders_enabled_at: NOW })
   assert.equal((await remind(day(0)))!.links[0]!.label, 'Pay $1,000.00')
   const [[link] = []] = open()
-  // A guest who cannot be reached: the link they already have stays open.
-  await db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email',NULL) WHERE id='ask-conversation'").run()
-  await assert.rejects(ask('unreachable', 150000), (error: { status: number; data: { code: string } }) => error.status === 409 && error.data.code === 'GUEST_UNREACHABLE')
-  assert.deepEqual(open(), [[link, 100000]])
-  await db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email','tenant@mail-fixture.blawby.com') WHERE id='ask-conversation'").run()
   await ask('both', 150000)
   assert.equal(invoices.get(link as string)!.status, 'void')
   const [[request] = [], ...others] = open()

@@ -237,8 +237,9 @@ for (const build of supportedBuilds()) {
     const failures = [...new Set(output.split('\n').filter(line => line.startsWith('CONTRACT-FAILURE\t')))]
       .map(line => line.split('\t').slice(1)).map(([workspace, screen, reason]) => `iOS ${build.label} · ${workspace} · ${screen}: ${reason}`)
     expect(failures).toEqual([])
-    // No named failure and no success means the build or the Simulator itself failed.
-    expect(output.split('\n').filter(line => /error:|\*\* TEST FAILED \*\*|\*\* BUILD FAILED \*\*/.test(line)).slice(0, 40), `xcodebuild for iOS ${build.label}`).toEqual([])
+    // No named failure and no success means the build or the Simulator itself failed. A diagnostic starts its line or follows its
+    // file with `error:`; the running app's own log says `StoreKitServiceError(error: …)` on a passing Simulator.
+    expect(output.split('\n').filter(line => /(?:^|: )(?:fatal )?error:|\*\* TEST FAILED \*\*|\*\* BUILD FAILED \*\*/.test(line)).slice(0, 40), `xcodebuild for iOS ${build.label}`).toEqual([])
     expect(output).toContain('** TEST SUCCEEDED **')
   })
 }

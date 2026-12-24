@@ -194,6 +194,12 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     // An invitation Resend accepted is sent once, and its emailed link is the stored one.
     await reservation('retry-metadata', 'g-dinner', 'room', at(-25 * HOUR))
     await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.email', 'guest@provider-proof.com') WHERE id = ?").bind(T['retry-metadata']).run()
+    const disabled = await updateOrganizationSettingsFields(db, env, 'org', { automatic_review_requests: false }, 'owner')
+    assert.equal(disabled.status, 200)
+    assert.deepEqual(await sendDue(), { next: null })
+    assert.equal(await db.prepare('SELECT count(*) AS total FROM review_requests WHERE booking_id = ?').bind('retry-metadata-record').first('total'), 0)
+    const enabled = await updateOrganizationSettingsFields(db, env, 'org', { automatic_review_requests: true }, 'owner')
+    assert.equal(enabled.status, 200)
     const accepted: Array<{ key: string | null; body: { to: string[]; subject: string; html: string } }> = []
     const transport = mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
       // Only the send: nothing reads an invitation back from Resend.

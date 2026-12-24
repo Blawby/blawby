@@ -52,6 +52,14 @@ test('weekend prices migrate to signed two-decimal adjustments against the curre
   }
 })
 
+/** An Instagram conversation as adoptMetaThread records it: no home, no booking. */
+const META_THREAD = `
+  INSERT INTO conversations (id, kind, organization_id, payload_json, last_message_at, created_at) VALUES ('social', 'booking', 'org',
+    '{"participant":{"kind":"channel","title":"A follower"},"guest":{"name":null,"email":null,"phone":null},"ip_hash":null,"cancellation":{"token_hash":null,"expires_at":null,"used_at":null}}',
+    '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+  INSERT INTO channel_threads (provider, external_thread_id, organization_id, conversation_id, provider_updated_at)
+    VALUES ('instagram', 'page:person', 'org', 'social', '2026-01-01T00:00:00.000Z');`
+
 test('transfers keep the recorded order of existing night claims and each member\'s chosen busy calendars', async () => {
   const { transferDatabaseExport } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'
@@ -114,8 +122,16 @@ test('transfers keep the recorded order of existing night claims and each member
         } else {
           source.exec("INSERT INTO member_busy_calendars (member_id, organization_id, calendar_id, account_id) VALUES ('member', 'org', 'work', 'google'), ('member', 'org', 'family', 'google')")
         }
+        // v31 holds Channex threads only.
+        if (!recordedMove) source.exec(META_THREAD)
       } finally { source.close() }
       const manifest = await transferDatabaseExport(sourcePath, targetPath)
+      if (!recordedMove) {
+        const later = new Database(sourcePath)
+        try { later.exec("UPDATE channel_threads SET provider_updated_at = '2026-01-02T00:00:00.000Z'") } finally { later.close() }
+        const delta = await transferDatabaseExport(sourcePath, join(directory, 'thread-delta.sqlite'), { payloadPath: join(directory, 'thread-delta.sql'), deltaFrom: targetPath })
+        assert.deepEqual(Object.entries(delta.payload!.delta!).filter(([, rows]) => rows.inserted + rows.updated + rows.deleted > 0), [['channel_threads', { inserted: 0, updated: 1, deleted: 0 }]])
+      }
       assert.deepEqual(manifest.transforms.find((transform: { name: string }) => transform.name === 'member_busy_calendars')?.dropped,
         selectionOnScheduling ? [{ member_id: 'teammate', calendars: 2 }] : undefined, environment)
       const target = new Database(targetPath, { readonly: true, fileMustExist: true })
@@ -213,6 +229,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     `)
     // The replacement has already renamed the same home itself.
     live.exec("UPDATE products SET name = 'Renamed on the replacement' WHERE id = 'b'")
+    live.exec(META_THREAD)
     const delta = await transferDatabaseExport(sourcePath, join(directory, 'final.sqlite'), { payloadPath: join(directory, 'delta.sql'), deltaFrom: initialPath })
     printTransferReport(delta)
     live.exec(readFileSync(delta.payload!.files[0]!, 'utf8'))
@@ -232,6 +249,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.deepEqual(events(live), events(source), 'a booking made on the source since then brings the one event the source recorded')
     live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'late'")
     assert.equal(events(live).length, 3, 'the triggers are back for the replacement’s own changes')
+    assert.deepEqual(live.prepare('SELECT product_id, conversation_id FROM channel_threads').all(), [{ product_id: null, conversation_id: 'social' }], 'a thread the replacement received stays')
     assert.deepEqual(addresses(), given, 'a calendar address already given out stays')
 
     source.exec('CREATE TABLE only_in_production (id TEXT PRIMARY KEY)')

@@ -3907,7 +3907,6 @@
   "cms_metadata.menu.platform_accounts": "平台账号",
   "cms_metadata.menu.platform_reports": "平台报告",
   "cms_metadata.menu.review_count": "{count} 条评价 | {count} 条评价",
-  "cms_metadata.menu.support_access": "客服访问权限",
   "cms_metadata.menu.switch_organization": "切换到一个组织",
   "cms_metadata.menu.switch_personal": "切换到个人空间",
   "cms_metadata.menu.switch_to": "切换到 {name}",

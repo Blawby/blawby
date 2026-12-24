@@ -3907,7 +3907,6 @@
   "cms_metadata.menu.platform_accounts": "Plattformkonten",
   "cms_metadata.menu.platform_reports": "Plattformberichte",
   "cms_metadata.menu.review_count": "{count} Bewertung | {count} Bewertungen",
-  "cms_metadata.menu.support_access": "Supportzugriff",
   "cms_metadata.menu.switch_organization": "Zu einer Organisation wechseln",
   "cms_metadata.menu.switch_personal": "Zum persönlichen Bereich wechseln",
   "cms_metadata.menu.switch_to": "Zu {name} wechseln",

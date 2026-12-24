@@ -20,7 +20,7 @@ import { mediaLinks } from '~/server/utils/private-media'
 import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, type AgreementField, type AgreementSigner, type BookingAgreement } from '~/shared/agreements'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
 import type { ProductKind } from '~/shared/product-details'
-import { dateTimeFormat, localDateAt } from '~/utils/timezone'
+import { dateTimeFormat, formatTimestamp, localDateAt } from '~/utils/timezone'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
@@ -393,10 +393,16 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
 async function emailSigners(env: CloudflareEnv, conversation: ConversationRow, booking: AgreementBooking, actor: AgreementActor, sent: MessageRow, guests: { key: string; name: string }[]) {
   // The business's name and every account signer's email, in one statement.
   const accounts = guests.filter(signer => signer.key.startsWith('user:')).map(signer => signer.key.slice(5))
-  const read = await queryFirst<{ name: string; emails: string }>(env.DB,
-    `SELECT o.name, (SELECT json_group_object(u.id, u.email) FROM user u WHERE u.id IN (SELECT value FROM json_each(?))) AS emails FROM organization o WHERE o.id = ?`,
-    [JSON.stringify(accounts), conversation.organization_id])
+  const read = await queryFirst<{ name: string; emails: string; product_name: string | null; starts_at: string | null }>(env.DB,
+    `SELECT o.name, (SELECT json_group_object(u.id, u.email) FROM user u WHERE u.id IN (SELECT value FROM json_each(?))) AS emails,
+      (SELECT p.name FROM products p WHERE p.organization_id = o.id AND p.id = ?) AS product_name,
+      (SELECT b.starts_at FROM bookings b WHERE b.organization_id = o.id AND b.id = ?) AS starts_at
+    FROM organization o WHERE o.id = ?`,
+    [JSON.stringify(accounts), booking.productId, booking.bookingId, conversation.organization_id])
   if (!read) throw new Error('The agreement has no organization')
+  if (!read.product_name || !read.starts_at) throw new Error('The agreement names a booking whose offering or start is missing')
+  const day = (at: string) => formatTimestamp(at, 'en-US', booking.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
+  const dates = [...new Set([day(read.starts_at), day(booking.endsAt)])].join(' – ')
   const organization = { name: read.name }
   const accountEmails = JSON.parse(read.emails) as Record<string, string | null>
   const label = agreementLabel(booking.productKind).toLowerCase()
@@ -420,9 +426,10 @@ async function emailSigners(env: CloudflareEnv, conversation: ConversationRow, b
     })
     const heading = `${organization.name} asked you to sign the ${label}`
     const delivered = await deliverGuestThreadEmail(env.DB, {
-      delivery, env, to: email, fromName: organization.name, subject: heading, conversationId: conversation.id,
+      delivery, env, to: email, fromName: organization.name, conversationId: conversation.id,
       email: await (await import('~/server/emails/render')).renderNotificationEmail(guestThreadStatusMessage({
         organizationName: organization.name, organizationLogoUrl: logo, heading,
+        subject: `${heading}: ${read.product_name} @ ${dates}`,
         body: `${actor.name} sent you the ${label} for your booking. Read it and sign with your name.`,
         actionUrl: link.href, actionLabel: `Sign the ${label}`,
       }), { platformDomain: getPlatformDomain(env) }),

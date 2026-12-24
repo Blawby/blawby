@@ -4,7 +4,7 @@ import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, type appendChatMessage, ty
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './guest-threads/attachments'
 import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent } from './guest-threads/deliveries'
-import { emailProvider, getOrganizationBrandName, operationDedupeKey, renderMemberReply, replySubject, type OperationFailure } from './guest-threads/operations'
+import { emailProvider, getOrganizationBrandName, operationDedupeKey, renderMemberReply, type OperationFailure } from './guest-threads/operations'
 import { creationRequestHash } from '~/server/utils/organization-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -102,7 +102,7 @@ export async function deliverSessionReply(db: DbClient, input: {
     if (isDeliverySent(delivery) && !delivery.error) continue
     const email = await renderMemberReply(env, db, conversation.organization_id, fromName, message, recipient.locale ?? undefined, photoCount, recipient.conversation_id)
     const outcome = await deliverGuestThreadEmail(db, {
-      delivery, env, to: recipient.email, fromName, subject: replySubject('booking', fromName), email, conversationId: conversation.id,
+      delivery, env, to: recipient.email, fromName, email, conversationId: conversation.id,
     })
     if (outcome.status === 'failed' || outcome.error) failed.push(recipient.name ?? recipient.email)
   }

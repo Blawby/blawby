@@ -360,7 +360,7 @@ test('conversation email uses provider-assigned ancestry and freezes each delive
     }
     const message = guestContactReceivedMessage({ guestName: 'Guest', organizationName: 'Original brand', organizationLogoUrl: null,
       subject: 'Question', productTitle: null, message: 'Is there parking?', consentAcknowledged: false })
-    const rootEmail = { to: guestEmail, subject: message.title, fromName: 'Original brand', ...await renderNotificationEmail(message, { platformDomain: 'proof.example' }) }
+    const rootEmail = { to: guestEmail, fromName: 'Original brand', ...await renderNotificationEmail(message, { platformDomain: 'proof.example' }) }
     const foreignEntry = await appendMessage(db, { conversationId: 'other-conversation', authorKind: 'guest', authorUserId: null, channel: 'web', body: 'Other business question' })
     const foreignReceipt = await createDeliveryReceipt(db, { subject: { messageId: foreignEntry.id }, channel: 'email', provider: 'resend', purpose: 'guest_acknowledgement', idempotencyKey: 'email:foreign-root' })
     // Resend's send answer carries no RFC Message-ID; its webhook records it, and later email answers what is recorded.
@@ -393,7 +393,7 @@ test('conversation email uses provider-assigned ancestry and freezes each delive
     const ingested = await db.prepare("SELECT payload_json FROM messages WHERE conversation_id='conversation' AND author_kind='guest' AND channel='email'").first<string>('payload_json')
     assert.deepEqual(JSON.parse(ingested!).email, incoming, 'the actual inbound pipeline retains the parsed RFC identity and subject')
     const replyMessage = guestThreadReplyMessage({ organizationName: 'Original brand', organizationLogoUrl: null, body: 'Yes, parking is free.' })
-    const replyEmail = { to: guestEmail, subject: 'A generic reply subject', fromName: 'Original brand', ...await renderNotificationEmail(replyMessage, { platformDomain: 'proof.example' }) }
+    const replyEmail = { to: guestEmail, fromName: 'Original brand', ...await renderNotificationEmail(replyMessage, { platformDomain: 'proof.example' }) }
     const firstEntry = await appendMessage(db, { conversationId: 'conversation', authorKind: 'member', authorUserId: null, channel: 'email', body: 'Yes, parking is free.' })
     const firstReceipt = await createDeliveryReceipt(db, { subject: { messageId: firstEntry.id }, channel: 'email', provider: 'resend', purpose: 'member_reply', idempotencyKey: 'email:first-staff' })
     const first = await delivered(await deliverReceiptEmail(db, { env: PROVIDER_ENV, delivery: firstReceipt, threadId: 'conversation', email: replyEmail }))
@@ -446,7 +446,8 @@ test('conversation email uses provider-assigned ancestry and freezes each delive
     await assert.rejects(deliverReceiptEmail(db, { env: PROVIDER_ENV, delivery: changedReceipt, threadId: 'other-conversation', email: replyEmail }), /does not belong to the targeted conversation/)
 
     // A missing Subject is valid mail. The genuine inbound identity remains
-    // the parent, while the prior confirmation supplies the known subject.
+    // the parent; with no subject of the guest's to answer, the reply states
+    // its own message rather than reusing the earlier confirmation's.
     const subjectlessMessageId = '<guest-without-subject@provider-proof.com>'
     await receiveGuestEmail(inboundEnv, { entryId: foreignEntry.id,
       token: await buildReplyToken(inboundEnv.EMAIL_REPLY_SECRET!, foreignEntry.id, { kind: 'guest' }),
@@ -457,7 +458,7 @@ test('conversation email uses provider-assigned ancestry and freezes each delive
     const subjectlessReply = await delivered(await deliverReceiptEmail(db, { env: PROVIDER_ENV, delivery: subjectlessReceipt, threadId: 'other-conversation', email: replyEmail }))
     assert.equal(isDeliverySent(subjectlessReply), true)
     const subjectlessPayload = resend.emails.get(subjectlessReply.provider_message_id!)!
-    assert.equal(subjectlessPayload.subject, 'Re: Other business confirmation')
+    assert.equal(subjectlessPayload.subject, replyEmail.subject)
     assert.deepEqual(subjectlessPayload.headers, { 'In-Reply-To': subjectlessMessageId, References: `${foreign.email_message_id} ${subjectlessMessageId}` })
 
     // The domain also supports a caller with a content-hash dedupe identity
@@ -525,9 +526,10 @@ test('conversation email uses provider-assigned ancestry and freezes each delive
   } finally { await runtime.dispose() }
 })
 
-// A member's alerts about one conversation are one email thread in every mail
-// client: the same subject, and each answers the alert before it by the RFC
-// Message-ID Resend assigned. Its reply-to answers the guest as that member.
+// A member's alerts about one conversation answer the alert before it by the
+// RFC Message-ID Resend assigned, and each subject states its own message, so
+// nobody opens an email to learn what the guest wrote. Its reply-to answers the
+// guest as that member.
 test('message alerts thread per recipient and replying to one answers the guest as the member', async (t) => {
   const resend = fakeResend(t)
   const { runtime, db, hubs } = await runtimeWithSchema()
@@ -555,8 +557,7 @@ test('message alerts thread per recipient and replying to one answers the guest 
     const alerts = [...resend.emails.values()].filter(email => (email.to as string[])[0] === 'owner@provider-proof.com')
     assert.equal(alerts.length, 3)
     const ids = alerts.map(email => email.message_id as string)
-    assert.equal(alerts[0]!.subject, 'Message from Jamie')
-    assert.deepEqual(alerts.map(email => email.subject), ['Message from Jamie', 'Message from Jamie', 'Message from Jamie'])
+    assert.deepEqual(alerts.map(email => email.subject), ['Message from Jamie Rivera: Is parking free?', 'Message from Jamie Rivera: Can I park a van?', 'Message from Jamie Rivera: Thanks!'])
     assert.equal(alerts[0]!.headers, undefined, 'the first alert starts the thread')
     assert.deepEqual(alerts[1]!.headers, { 'In-Reply-To': ids[0], References: ids[0] })
     assert.deepEqual(alerts[2]!.headers, { 'In-Reply-To': ids[1], References: `${ids[0]} ${ids[1]}` })

@@ -3907,7 +3907,6 @@
   "cms_metadata.menu.platform_accounts": "플랫폼 계정",
   "cms_metadata.menu.platform_reports": "플랫폼 보고서",
   "cms_metadata.menu.review_count": "후기 {count}개 | 후기 {count}개",
-  "cms_metadata.menu.support_access": "지원팀 접근 권한",
   "cms_metadata.menu.switch_organization": "조직으로 전환",
   "cms_metadata.menu.switch_personal": "개인 공간으로 전환",
   "cms_metadata.menu.switch_to": "{name}(으)로 전환",

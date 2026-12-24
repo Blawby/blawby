@@ -205,7 +205,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </View> : valueCard ? <ValueCardSummary row={row} ink={ink} /> : card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
-        <Text numberOfLines={row.label_lines} ellipsizeMode="tail" style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: foot ? '600' as const : '500' as const }}>{row.label}</Text>
+        <Text numberOfLines={row.label_lines} ellipsizeMode="tail" style={{ flexShrink: 1, minWidth: 0, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: foot ? '600' as const : '500' as const }}>{row.label}</Text>
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={bodyText} /> : <>

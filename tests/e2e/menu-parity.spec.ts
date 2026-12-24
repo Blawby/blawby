@@ -722,6 +722,8 @@ test('a workspace adds a reservation webhook, is told its signing secret once, a
     await expect(page.getByText(url, { exact: true })).toBeVisible()
     await expect(page.getByText(/whsec_/)).toHaveCount(0)
     await picture(page, info, 'webhooks')
+    const [address, remove] = [await page.getByText(url, { exact: true }).boundingBox(), await page.getByText('Remove', { exact: true }).boundingBox()]
+    expect(address!.x + address!.width).toBeLessThanOrEqual(remove!.x)
     await page.getByRole('button', { name: 'Remove' }).click()
     await page.getByRole('button', { name: 'Remove endpoint', exact: true }).click()
     await expect(page.getByText('No endpoints', { exact: true })).toBeVisible()

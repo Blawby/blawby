@@ -12,11 +12,11 @@ export const networkFetch: typeof fetch = async (input, init) => {
     if (init?.signal?.aborted) throw cause
     throw Object.assign(new Error('The request did not reach the server', { cause }), { unreachable: true })
   })
-  // 204, 205 and 304 answers carry no body, and a Response with one of them refuses one.
-  if (process.env.EXPO_OS !== 'web' || !response.body || [204, 205, 304].includes(response.status)) return response
+  if (process.env.EXPO_OS !== 'web' || !response.body) return response
   const body = await response.arrayBuffer().catch(async (cause: unknown) => {
     await stillOpen()
     return new ReadableStream({ start: controller => controller.error(cause) })
   })
-  return new Response(body, response)
+  // An answer read to its end with nothing in it has no body, as a 204 or 304 must not.
+  return new Response(body instanceof ArrayBuffer && !body.byteLength ? null : body, response)
 }

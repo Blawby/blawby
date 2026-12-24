@@ -314,7 +314,7 @@ try {
     }
 
     const readFinishedAt = new Date()
-    const payloadPath = values.out ? `${confirmedPath}.payload.sql` : join(directory, 'payload.sql')
+    const payloadPath = values.out ? `${confirmedPath}.payload.${values.final ? 'json' : 'sql'}` : join(directory, 'payload.sql')
     const manifest = await transferDatabaseExport(values['source-file'] ? resolve(values['source-file']) : dumpPath, targetPath, { payloadPath, preserveDestinationAuth, omitWebhooks: target === 'staging', deltaFrom, beforeSwitch })
     printTransferReport(manifest)
     if (beforeSwitch) {

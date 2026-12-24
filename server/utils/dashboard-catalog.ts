@@ -6,6 +6,7 @@ import { finishCatalogDocument } from '~/server/utils/catalog-document'
 import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
 import { hostawayScreenPane } from '~/server/utils/hostaway-screen'
+import { webhooksScreenPane } from '~/server/utils/reservation-webhook-settings'
 import { BILLING_LEAVES, billingScreenPane } from '~/server/utils/billing-screen'
 import { EARNINGS_LEAVES, earningsScreenPane } from '~/server/utils/earnings-screen'
 import { organizationTeamPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
@@ -169,6 +170,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'integration' && typeof query.provider === 'string' && integrationProvider(query.provider)
       ? integrationScreenPane(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, managedAdsStep(slug, query))
     : query.view === 'hostaway-migration' ? hostawayScreenPane(event, slug)
+    : query.view === 'webhooks' ? webhooksScreenPane(event, slug)
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.category === 'string' ? query.category : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined

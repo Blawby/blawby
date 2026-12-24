@@ -3,6 +3,7 @@ import { View } from 'react-native'
 import { ReadFailure } from '../ReadFailure'
 import { Picture } from '../Picture'
 import { Text } from '../Typography'
+import { networkFetch } from '../network'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { alpha, type CatalogInk } from './ink'
 import { publicArea } from '../../../../shared/public-area'
@@ -22,9 +23,7 @@ export async function findTown(city: string, region: string, country: string): P
   if (!city) return undefined
   const url = new URL('https://photon.komoot.io/api/')
   url.search = new URLSearchParams({ q: [city, region, /^[a-z]{2}$/i.test(country) ? '' : country].filter(Boolean).join(', '), .../^[a-z]{2}$/i.test(country) && { countrycode: country }, limit: '1' }).toString()
-  const result = await fetch(url).catch((cause: unknown) => {
-    throw Object.assign(new Error('Town lookup could not reach its provider', { cause }), { unreachable: true })
-  })
+  const result = await networkFetch(url)
   if (!result.ok) throw Object.assign(new Error('Town lookup was refused'), { statusCode: result.status })
   const { features } = await result.json() as { features?: { geometry?: { coordinates?: unknown[] } }[] }
   if (!Array.isArray(features)) throw new Error('Invalid town lookup response')

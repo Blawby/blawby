@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import type { DOMProps } from 'expo/dom'
 import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist'
 import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../shared/error-telemetry'
+import { networkFetch } from '../network'
 
 /**
  * One page of a PDF drawn by pdf.js. An Expo DOM component: the same code runs in the page on web and inside a web view on iOS and Android,
@@ -31,7 +32,7 @@ export default function PdfPage({ base64, url, page, scale, failureLabel, onLoad
         let data: Uint8Array
         if (base64 !== undefined) data = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
         else {
-          const response = await fetch(url!, { credentials: 'include' })
+          const response = await networkFetch(url!, { credentials: 'include' })
           if (!response.ok) throw response
           data = new Uint8Array(await response.arrayBuffer())
         }

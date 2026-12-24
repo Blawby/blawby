@@ -40,7 +40,7 @@ export function bookingStatusQuery(input: BookingScope & {
   const stampParams = input.status === 'cancelled' ? [input.now, input.reason] : []
   return {
     query: `UPDATE bookings SET status = ?, updated_at = ?, version = version + 1${stamps}
-      WHERE organization_id = ? AND id = ? AND (${input.guard.query})`,
+      WHERE organization_id = ? AND id = ? AND (${input.guard.query}) RETURNING id`,
     params: [input.status, input.now, ...stampParams, input.organizationId, input.bookingId, ...(input.guard.params ?? [])],
     ...(input.calendar ? { event: { type: 'calendar.changed' as const, organization_id: input.organizationId, booking_id: input.bookingId } } : {}),
   }
@@ -89,7 +89,7 @@ export async function cancelFailedCheckoutBooking(db: DbClient, env: CloudflareE
       ...conversationTaskQueries(target.conversation_id, now),
       (await import('~/server/domain/unpaid')).closedBookingPaymentTasksQuery(organizationId, bookingId, now),
     ], { operation: 'Cancel booking after failed payment' })
-    if (write?.meta.changes !== 1) throw new Error(`Booking ${bookingId} changed before payment failure cancellation`)
+    if (write?.results.length !== 1) throw new Error(`Booking ${bookingId} changed before payment failure cancellation`)
   }
   const { planSourceMessages } = await import('~/server/domain/scheduled-guest-messages')
   await planSourceMessages(db, organizationId, bookingId)

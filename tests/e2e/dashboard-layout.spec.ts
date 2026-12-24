@@ -2,7 +2,7 @@ import { access, readFile, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, cutNextAnswer, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -2190,6 +2190,8 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(description).toHaveValue('Keep this unsaved task')
   await expect(save).toBeEnabled()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended', data: { code: 'ORGANIZATION_NOT_FOUND' } } }), { times: 1 })
+  // A refusal whose body never finished is still that refusal.
+  await cutNextAnswer(page, 'GET', '/api/dashboard/today')
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
   await expect(page.getByText('Workspace access ended', { exact: true })).toHaveCount(0)
@@ -3172,6 +3174,23 @@ test('A host moves a guest to another free home from the reservation, and All Ho
     // A full-height sheet starts 96 points below the top of the screen.
     expect(box.height).toBeLessThan(PHONE.height - 96)
     await page.screenshot({ path: testInfo.outputPath('cancel-stay-sheet.png') })
+    // Cancelled, the stay has no Cancel screen left to read: the sheet returns to the reservation without asking for it again.
+    const missing: string[] = []
+    page.on('response', response => { if (response.request().method() === 'GET' && response.status() === 404) missing.push(response.url()) })
+    // The sheet is reading itself again, as when the reader comes back to the page, while the stay is cancelled.
+    const answered = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/dashboard/bookings/${added}/cancel`)
+    await page.route(url => url.pathname === '/api/dashboard/catalog' && url.searchParams.get('leaf') === 'cancel', async route => { await answered; await route.continue() })
+    const refreshing = page.waitForRequest(request => new URL(request.url()).searchParams.get('leaf') === 'cancel')
+    await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+    await refreshing
+    await cancel.click()
+    await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}`)
+    await expect(details.getByText(/cancelled/i).first()).toBeVisible()
+    const cancelledRead = await page.request.get(`/api/dashboard/bookings/${added}`, { params: { org: tenant.slug } })
+    expect(cancelledRead.status(), await cancelledRead.text()).toBe(200)
+    expect((await cancelledRead.json() as { booking: { status: string } }).booking.status).toBe('cancelled')
+    expect(missing).toEqual([])
+    added = undefined
   } finally {
     try {
       if (added) {
@@ -4791,7 +4810,13 @@ test.describe('dashboard pane hierarchy', () => {
     await repair.click()
     const title = 'Review the guest arrival message ' + testInfo.retry
     await task.getByLabel(/^What needs doing/).fill(title)
+    // The server makes the task and its answer is cut short: the form closes as saved, and Today shows the one task.
+    await cutNextAnswer(page, 'POST', taskCollectionPath(tenant.organizationId))
+    const answered = page.waitForResponse(response =>
+      new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Saved form completion')
     await task.getByTestId('catalog-save').click()
+    expect((await answered).status()).toBe(200)
+    await expect(task).toHaveCount(0)
     // The undated task is today's work in Today's task section: its own grid under "You have … tasks", or the first grid when nothing else heads the day.
     const item = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: title })
     await page.setViewportSize(WIDE)

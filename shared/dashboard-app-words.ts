@@ -19,6 +19,7 @@ export function dashboardAppWords(word: (key: string, english: string) => string
       action: word('your_businesses', en.your_businesses),
     },
     write_failed: word('dashboard_write_failed', en.dashboard_write_failed),
+    write_unconfirmed: word('dashboard_write_unconfirmed', en.dashboard_write_unconfirmed),
     updateRequired: {
       title: word('update_required_title', en.update_required_title),
       detail: word('update_required_detail', en.update_required_detail),

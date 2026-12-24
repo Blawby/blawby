@@ -2,7 +2,7 @@ import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_WORKSPACE_PICKER, accountAvailabilityPath } from '../../shared/account-screen'
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
-import { captureWholePage } from './helpers'
+import { captureWholePage, cutNextAnswer } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
@@ -588,6 +588,17 @@ test('new authoring screens show one destination label, and an article’s Publi
   await expect(page.getByRole('textbox', { name: 'Post title', exact: true })).toBeInViewport()
   await expect(page.getByRole('textbox', { name: 'Article body', exact: true })).toBeEditable()
   await picture(page, info, 'new-article')
+  // Saved, but the answer naming it was cut short: the articles list opens and has it.
+  const unnamed = `Unnamed ${crypto.randomUUID()}`
+  await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(unnamed)
+  await cutNextAnswer(page, 'POST', `/api/editor/organizations/${tenant.organizationId}/blog/posts`)
+  await page.getByTestId('editor-settings').click()
+  await expect(page).toHaveURL(`${website}/blog`)
+  const listed = page.getByRole('link', { name: unnamed })
+  await expect(listed).toHaveCount(1)
+  const made = (await listed.getAttribute('href'))!.split('?')[0]!.split('/').at(-1)!
+  expect((await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${made}`)).status()).toBe(200)
+  await page.goto(`${website}/blog/new`)
   // The author is one of the article's settings, opened from its bar once the writing is saved.
   await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(`Byline ${crypto.randomUUID()}`)
   await page.getByTestId('editor-settings').click()
@@ -695,6 +706,42 @@ test('Hostaway starts without validation errors before the host supplies the exp
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Check the value in this field.', { exact: true })).toHaveCount(0)
   await captureWholePage(page, info.outputPath('menu-parity-hostaway-pristine-375.png'))
+})
+
+test('a workspace adds a reservation webhook, is told its signing secret once, and removes it', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  const url = 'https://receiver.example/bookings'
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  try {
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.goto(`/dashboard/${tenant.slug}/integrations`)
+    await visibleRow(page, 'webhooks').click()
+    await expect(page.getByText('No endpoints', { exact: true })).toBeVisible()
+    const field = page.getByRole('textbox', { name: 'HTTPS endpoint URL' })
+    const add = page.getByRole('button', { name: 'Add endpoint', exact: true })
+    await field.fill('http://receiver.example/bookings')
+    await expect(page.getByText('Enter a link starting with https://', { exact: true })).toBeVisible()
+    await expect(add).toBeDisabled()
+    await field.fill('https://receiver.example:8443/bookings')
+    await add.click()
+    await expect(page.getByText('Enter a public HTTPS URL.', { exact: true })).toBeVisible()
+    await field.fill(url)
+    await add.click()
+    await expect(page.getByTestId('catalog-succeeded')).toHaveText(/^Save this signing secret now\. It is shown once: whsec_\S+$/)
+    await expect(page.getByText(url, { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(url, { exact: true })).toBeVisible()
+    await expect(page.getByText(/whsec_/)).toHaveCount(0)
+    await picture(page, info, 'webhooks')
+    const [address, remove] = [await page.getByText(url, { exact: true }).boundingBox(), await page.getByText('Remove', { exact: true }).boundingBox()]
+    expect(address!.x + address!.width).toBeLessThanOrEqual(remove!.x)
+    await page.getByRole('button', { name: 'Remove' }).click()
+    await page.getByRole('button', { name: 'Remove endpoint', exact: true }).click()
+    await expect(page.getByText('No endpoints', { exact: true })).toBeVisible()
+    expect(readSql(baseURL!, `SELECT id FROM webhook_endpoints WHERE organization_id = '${tenant.organizationId}'`)).toEqual([])
+  } finally {
+    await release()
+  }
 })
 
 test('public profile edits all authored fields together and reloads the saved profile', async ({ page, baseURL }, info) => {
@@ -904,14 +951,29 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await refund.click()
     await expect(page.getByText(/can be refunded/)).toBeVisible()
     await wholePicture(page, info, 'refund-form')
-    // One refund sent and one on its way: each is a line of its own. Somebody other than the guest paid, so the page names them too.
+    // One refund sent, one on its way and one Stripe refused: each is a line of its own. Somebody other than the guest paid, so the page names them too.
     const payer = findE2eAuthFixture('user-e2e-lodging-invitee')
     sql(`UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}' WHERE id = '${fixture}-stay'`)
     sql(`INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES
-      ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}')`)
+      ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}'), ('${fixture}-refused', '${fixture}-stay', '${fixture}-refused', 20000, 'business', 'failed', '${paidAt}', '${paidAt}')`)
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
-    for (const label of ['Refund sent', 'Refund on its way', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
+    for (const label of ['Refund sent', 'Refund on its way', 'Refund failed', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
+    await expect(page.getByText('Details', { exact: true }).filter({ visible: true })).toHaveCount(1)
     await wholePicture(page, info, 'payment-refunded')
+    // Only the refund Stripe confirmed is taken away: the one on its way and the one it refused read as their amounts alone.
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect(page.getByText('Refund failed', { exact: true }).filter({ visible: true })).toBeVisible()
+    await captureWholePage(page, info.outputPath('menu-parity-payment-refunded-1280.png'))
+    await page.goto(`/dashboard/${tenant.slug}/earnings/refunds`)
+    await expect(visibleRow(page, `${fixture}-sent`)).toContainText(/-\D{0,5}500/)
+    for (const [id, amount] of [['pending', '300'], ['refused', '200']] as const) {
+      await expect(visibleRow(page, `${fixture}-${id}`)).toContainText(amount)
+      await expect(visibleRow(page, `${fixture}-${id}`)).not.toContainText(new RegExp(`-\\D{0,5}${amount}`))
+    }
+    await captureWholePage(page, info.outputPath('menu-parity-refunds-1280.png'))
+    await page.setViewportSize({ width: 375, height: 900 })
+    await expect(visibleRow(page, `${fixture}-refused`)).toBeVisible()
+    await wholePicture(page, info, 'refunds')
   } finally {
     try {
       sql(`DELETE FROM payment_refunds WHERE payment_id = '${fixture}-stay'`)

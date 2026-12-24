@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { addLocalDays, formatCalendarRange, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '../../shared/prices'
+import { createReservationWebhook } from '../../server/domain/reservation-webhooks.ts'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
@@ -703,6 +704,7 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
     // Every stay here is still to come: none of its nights has been slept.
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-01T00:00:00.000Z') })
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    await createReservationWebhook(db, env, ORG, { url: 'https://receiver.example/stays' })
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'a', check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
     await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'b', check_in_date: '2026-11-10', check_out_date: '2026-11-12', ...guest })
     const beforeEmptyEdit = await getStay(db, manager, stay.id)
@@ -743,6 +745,15 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
     assert(afterCancellation.nights.every(night => night.booking_id !== stay.id))
     await assert.rejects(updateStay(db, env, manager, stay.id, { version: 4, adults: 1 }, 'en'), code('STAY_NOT_EDITABLE'))
     assert.equal(afterCancellation.stays.some(row => row.booking_id === stay.id), false)
+    const webhooks = await db.prepare(`SELECT event_name, json_extract(payload_json, '$.data.version') AS version
+      FROM activity_entries WHERE organization_id = ? AND json_extract(payload_json, '$.data.booking_id') = ?
+      ORDER BY version`).bind(ORG, stay.id).all()
+    assert.deepEqual(webhooks.results, [
+      { event_name: 'reservation.created', version: 1 },
+      { event_name: 'reservation.updated', version: 2 },
+      { event_name: 'reservation.updated', version: 3 },
+      { event_name: 'reservation.cancelled', version: 4 },
+    ])
     const audit = await db.prepare("SELECT event_name FROM activity_entries WHERE organization_id = ? AND event_name LIKE 'stay.%' ORDER BY occurred_at, event_name").bind(ORG).all<{ event_name: string }>()
     assert.deepEqual(audit.results.map(row => row.event_name).sort(), ['stay.cancelled', 'stay.created', 'stay.created', 'stay.updated', 'stay.updated'])
   } finally {
@@ -2666,7 +2677,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.equal(await approvalFor('cancel_booking'), `Villa · ${formatCalendarRange(first, first, 'en')}`)
     // Only a refund Stripe has confirmed is money returned: one it refused, one that failed and any number on their way leave what was received as it was, everywhere it is shown.
     const unconfirmed: Array<[string, string]> = []
-    for (const [id, amount, status, label, value] of [['refused', null, 'creating', 'Refund on its way', 'Everything still held for this payment'], ['failed', 45_000, 'failed', 'Refund failed', '$450.00'],
+    for (const [id, amount, status, label, value] of [['refused', null, 'failed', 'Refund failed', 'Everything still held for this payment'], ['failed', 45_000, 'failed', 'Refund failed', '$450.00'],
       ['part-back', 10_000, 'pending', 'Refund on its way', '$100.00'], ['rest-back', null, 'queued', 'Refund on its way', 'Everything still held for this payment']] as const) {
       await db.prepare("INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES (?, 'family-paid', ?, ?, 'business', ?, ?, ?)").bind(id, id, amount, status, NOW, NOW).run()
       unconfirmed.push([label, value])

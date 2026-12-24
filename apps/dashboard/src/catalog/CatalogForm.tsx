@@ -1117,8 +1117,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
                 await host.openRoute({ to, presentation: 'page', draft: JSON.stringify({ before, after, revision }) })
               } catch (cause) { setFailure(say(cause)) }
             }}
-            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
-            dom={{ matchContents: true, scrollEnabled: false }} />
+            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))} />
         </Suspense></EditorBoundary>
         : field.article_blocks && field.upload ? <EditorBoundary failed={cause => editorFailed(field.key, cause)}><Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <ArticleCanvas during={during} controls={setWriting} refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
@@ -1131,8 +1130,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
             <TokenText onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
               placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} variables={field.insertions.choices} maxLength={field.max_length}
               ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card, disabled: ink.disabled }}
-              echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
-              dom={{ matchContents: true, scrollEnabled: false }} />
+              echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))} />
           </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />

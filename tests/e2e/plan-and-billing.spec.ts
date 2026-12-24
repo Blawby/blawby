@@ -324,14 +324,15 @@ test.describe('Plan and billing', () => {
     await sheet.getByRole('button', { name: 'Done', exact: true }).click()
     await expect(page).toHaveURL(at(`${ember}/insights?days=30`))
     // Stripe returns to Payments, which opens the same sheet over the Menu setup started from.
-    await page.setViewportSize({ width: 1280, height: 1100 })
-    await open(page, `${ember}/payments?tab=payouts&stripe_connect=returned&from=menu`)
-    await expect(sheet.getByText('Stripe is reviewing the submitted business information.', { exact: true })).toBeVisible()
-    await picture(page, info, 'review-1280')
-    await sheet.getByRole('button', { name: 'Done', exact: true }).click()
-    await expect(page).toHaveURL(at(`${ember}/menu`))
-    await expect(payments).toContainText('Guests pay on your website when they book or buy.')
-    await page.setViewportSize({ width: 375, height: 1200 })
+    for (const viewport of [{ width: 1280, height: 1100 }, { width: 375, height: 1200 }]) {
+      await page.setViewportSize(viewport)
+      await open(page, `${ember}/payments?tab=payouts&stripe_connect=returned&from=menu`)
+      await expect(sheet.getByText('Stripe is reviewing the submitted business information.', { exact: true })).toBeVisible()
+      await picture(page, info, `return-${viewport.width}`)
+      await sheet.getByRole('button', { name: 'Done', exact: true }).click()
+      await expect(page).toHaveURL(at(`${ember}/menu`))
+      await expect(payments).toContainText('Guests pay on your website when they book or buy.')
+    }
 
     // An agency takes no payment on its website, so managed ads is its first offer.
     await loginAs(page.request, baseURL!, undefined, agency.organizationId)

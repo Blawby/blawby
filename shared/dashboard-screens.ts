@@ -1,4 +1,3 @@
-import { BUSINESS_CALENDAR_QUERY } from './business-calendar'
 import { NOTIFICATION_CATEGORIES } from './notification-categories'
 
 /**
@@ -65,7 +64,7 @@ const member = (path: string, section: string, extra: Partial<DashboardScreen> =
  * `calendar/reservation/:record_id`.
  */
 const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial<DashboardScreen>]> = [
-  ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement' }], ['agreement/sign', 'sign', { component: 'agreement' }],
+  ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement', query: ['intent'] }], ['agreement/sign', 'sign', { component: 'agreement' }],
   ['cancel', 'cancel'], ['change', 'change'], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
   ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'], ['extension', 'extension', { query: ['from', 'to', 'version'] }],
   ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['manage', 'manage'], ['payment', 'payment', { query: ['period_start', 'rent_action'] }], ['private-note', 'private-note'], ['refund', 'refund'], ['guest-review', 'guest-review'],
@@ -83,7 +82,7 @@ const BOOKING_SCREENS: readonly DashboardScreen[] = [
   ...bookingScreens('bookings/:booking_type/:record_id', { validate: { param: 'booking_type', values: ['order', 'payment'] }, meta: { tab: 'today', back: '' } }),
   ...bookingScreens('bookings/:record_id', { validate: { param: 'record_id', values: ['order', 'payment', 'stay'], not: true }, meta: { tab: 'today', back: '' } }),
   ...['messages', 'messages/past', 'messages/blocked'].flatMap(mailbox => bookingScreens(`${mailbox}/:conversation_id/reservation/:record_id`, { meta: { thirdPane: true } })),
-  ...bookingScreens('calendar/reservation/:record_id', { query: BUSINESS_CALENDAR_QUERY }),
+  ...bookingScreens('calendar/reservation/:record_id', {}),
 ]
 
 /** The reader's organizations, opened from a Menu: the account's own list (`ACCOUNT_WORKSPACE_PICKER`), over the Menu it was chosen in. */
@@ -100,7 +99,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
 
   { path: 'menu', id: 'organization-settings', endpoint: '/api/dashboard/menu', with: { view: 'screen' }, take: ['org=@org'], index: true, column: 'leaf', meta: { tab: 'menu' } },
   { path: 'menu/organizations', id: 'account-organizations', ...ORGANIZATIONS },
-  { path: 'insights/:section?/:page?', id: 'organization-insights', component: 'insights', meta: { tab: 'menu', back: 'menu' } },
+  { path: 'insights', id: 'organization-insights', component: 'insights', query: ['days'], meta: { tab: 'menu', back: 'menu' } },
+  { path: 'insights/:section/:page', id: 'organization-insights', component: 'insights', meta: { tab: 'menu', back: 'insights' } },
   { path: 'earnings', id: 'earnings', view: 'earnings', leaf: 'index', take: ['?*'], index: true, name: 'cms.earnings', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions' },
   { path: 'earnings/booking-value', id: 'booking-value', view: 'earnings', leaf: 'booking-value', take: ['?*'] },

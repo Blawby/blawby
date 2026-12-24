@@ -267,7 +267,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
           onChange={async next => write(key, next)} onSplit={async (type, before, after) => split(key, type, before, after)}
           onBlockKey={async (pressed, at) => { if (pressed === 'up' || pressed === 'down') move(key, pressed === 'up' ? -1 : 1); else if (at === undefined) remove(key, pressed); else join(key, pressed, at) }}
           onFocusChange={async focused => { if (focused) choose(key) }}
-          onSource={async () => source.add(key)} onFailure={async cause => failed(errorFromTelemetry(cause))} dom={{ matchContents: true, scrollEnabled: false }} />
+          onSource={async () => source.add(key)} onFailure={async cause => failed(errorFromTelemetry(cause))} />
       </Suspense></EditorBoundary>
     }
     if (block.type === 'heading') return <TextField ink={ink} accessibilityLabel={canvas.block_labels.heading} placeholder={canvas.block_labels.heading} value={blockText(block)} editable={!disabled} multiline rows={1} frame="plain" submitBehavior="submit"
@@ -401,7 +401,8 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
         if ((metaKey || ctrlKey) && shiftKey && (pressed === 'ArrowUp' || pressed === 'ArrowDown')) { event.preventDefault(); move(key, pressed === 'ArrowUp' ? -1 : 1) }
         else if (!metaKey && !ctrlKey && !altKey && (pressed === 'Backspace' || pressed === 'Delete')) { event.preventDefault(); remove(key, pressed === 'Backspace' ? 'back' : 'forward') }
       } },
-    } : { onTouchStart: () => setSelected(key) }
+      // A written block is chosen as its editor takes the keyboard: choosing it at the touch moves it out from under the tap.
+    } : rich(entry) ? {} : { onTouchEnd: () => setSelected(key) }
     // An empty line, or one that is only "/" and what is looked for, is not a block yet: it has no edge.
     const edged = active && !(entry.type === 'markdown' && /^\/?\S*$/.test(blockText(entry)) && (isEmptyText(entry) || blockText(entry).startsWith('/')))
     return <View key={key} testID={`article-block-${index}`} ref={(node: React.ComponentRef<typeof View> | null) => { if (node) sections.current.set(key, node); else sections.current.delete(key) }} {...watch as object}

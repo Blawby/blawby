@@ -20,7 +20,7 @@ import { buildBuyerRequestActivityUrl } from '../../server/utils/dashboard-notif
 import { setNotificationPreference } from '../../server/domain/notification-preferences.ts'
 import { registerDevice } from '../../server/domain/devices.ts'
 import { guestPaymentMessage, ownerPaymentMessage } from '../../server/notifications/payment-events.ts'
-import { addLocalDays, formatCalendarDate, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { hashPassword } from 'better-auth/crypto'
 import { H3 } from 'nitro/h3'
@@ -366,8 +366,8 @@ test('a replayed status email sends its recorded content and refuses a supersede
     assert(frozenRequest)
     const original = requests[0]!
     const guestBody = 'Proof · Oct 1, 2098, 6:00 PM GMT+7 · 2 guests'
-    // A table reads as a reservation, named by what was booked.
-    assert.equal(original.subject, 'Reservation Cancelled — Dining room')
+    // A table reads as a reservation, named by what was booked and where, with when and how many.
+    assert.equal(original.subject, 'Reservation Cancelled: Dining room - Proof @ Oct 1, 2098, 6:00 PM GMT+7 · 2 guests')
     assert.ok(original.text.includes(guestBody), original.text)
     assert.ok(original.html.includes(guestBody), original.html)
     const emailReason = 'You received this email because there is an update to your request with Proof.'
@@ -492,8 +492,8 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     const dateLabel = (date: string) => formatCalendarDate(date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
     const checkInLabel = `${dateLabel(checkIn)} · 4:00 PM`
     const checkOutLabel = `${dateLabel(checkOut)} · 10:00 AM`
-    const memberSubject = `Reservation canceled - Ana, ${subjectDay}`
-    assert.equal(ownerEmail!.subject, `Reservation canceled - Ana Silva, ${subjectDay}`)
+    const memberTitle = `Reservation canceled - Ana, ${subjectDay}`
+    assert.equal(ownerEmail!.subject, `Reservation cancelled: Ana Silva - Turnover Cabin @ ${formatCalendarRange(checkIn, checkOut, 'en-US')} · 2 nights · 2 adults, 1 child · $123.45 refunded`)
     for (const fact of ['guest@provider-proof.com', '$123.45', '3:30 PM']) assert(ownerEmail!.text.includes(fact), `the owner's alert states ${fact}`)
     const androidMessage = {
       fid,
@@ -513,7 +513,7 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     assert.equal(pushes[0]!.url, `https://api.sandbox.push.apple.com/3/device/${deviceToken}`)
     // The cancellation is unread in the stay's conversation, which the inbox lists like every booking's.
     assert.deepEqual(pushes[0]!.body, {
-      aps: { alert: { title: memberSubject, body: `Turnover Cabin · ${checkInLabel} – ${checkOutLabel}` }, sound: 'default', badge: 1, 'thread-id': stay.conversation_id },
+      aps: { alert: { title: memberTitle, body: `Turnover Cabin · ${checkInLabel} – ${checkOutLabel}` }, sound: 'default', badge: 1, 'thread-id': stay.conversation_id },
       organization_id: access.organizationId, user_id: 'cleaner-turnover', kind: 'guest', conversation_id: stay.conversation_id,
       path: `/dashboard/turnover/messages/${stay.conversation_id}`,
     })

@@ -14,16 +14,20 @@ import { EmptyPanel } from './Chrome'
 import { CardSummary, TileGrid, ValueCardSummary, valueCardFigure } from './OverviewCards'
 import { MapCard } from './MapCard'
 import { formatTimestamp } from '../../../../utils/timezone'
+import { useBreakpoints } from '../shell/breakpoints'
 
 export { tones } from './ink'
 
 /** One document row: its label and value, and a chevron when it opens something. */
-export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies, testID }: {
+export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies, testID, last }: {
+  /** Ends a card, which needs no line under it. */
+  last?: boolean
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean; testID?: string
 }) {
   const link = useLink()
   const image = useImage()
   const scheme = useInkScheme()
+  const wide = useBreakpoints().md
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -47,10 +51,54 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </DocumentSheet>
     </>
   }
+  if (row.card_style === 'money') return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, row.eyebrow, row.value, row.summary].filter(Boolean).join(' ')} disabled={busy} {...link(row.to!, () => press(row))}
+    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, ...raisedCard(doc, ink) }}>
+    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+      <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{row.eyebrow}</Text>
+      <Text style={{ color: ink.text, fontSize: 20, lineHeight: 28, fontWeight: '600' as const }}>{row.value}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {row.status ? <View aria-hidden style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
+        <Text style={{ ...bodyText, flexShrink: 1 }}>{row.summary}</Text>
+      </View>
+    </View>
+    <Avatar image={row.image} label={row.label} size={44} ink={ink} />
+  </Pressable>
   if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} card={card} />
-  // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces at the size the document sets.
+  // A sum of money opens as Airbnb's payout: its mark, checked once it is in, over the amount. The pane's header carries the title for a screen reader.
+  if (row.heading && row.portrait && row.icon) return <View testID={`catalog-${row.id}`} aria-hidden style={{ alignItems: 'center', gap: 16, paddingBottom: 12 }}>
+    <View style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+      <Picture name={row.icon} size={30} color={ink.text} />
+      {row.status === 'success' ? <View style={{ position: 'absolute', right: -6, bottom: -4, borderRadius: 14, backgroundColor: ink.background, padding: 2 }}><Picture name="i-lucide-circle-check" size={22} color={tones(ink).success} /></View> : null}
+    </View>
+    <Text style={{ color: ink.text, fontSize: 36, lineHeight: 44, letterSpacing: -0.9, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
+  </View>
+  if (row.ledger) return <View testID={`catalog-${row.id}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 6, ...(row.ledger === 'total' ? { marginTop: 10, paddingTop: 16, borderTopWidth: 1, borderColor: ink.border } : {}) }}>
+    <View style={{ flexShrink: 1 }}>
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: row.ledger === 'total' ? '600' : undefined }}>{row.label}</Text>
+      {row.summary ? <Text style={{ color: ink.secondary, fontSize: 13, lineHeight: 18 }}>{row.summary}</Text> : null}
+    </View>
+    <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'], fontWeight: row.ledger === 'total' ? '600' : undefined }}>{row.value}</Text>
+  </View>
+  // A record about a person leads with them: their picture, the rest of the party raised beside it, then the group's name, all centred.
+  if (row.heading && row.portrait) {
+    const size = row.image_size ?? (row.avatars_more ? wide ? 112 : 84 : wide ? 144 : 108)
+    const [name, tall] = row.image_size ? [24, 32] : wide ? [32, 40] : [28, 36]
+    const rest = size * 0.6
+    return <View style={{ alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+      {row.avatars?.map((person, index) => <View key={person.label + index} style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 }}>
+        <View accessibilityLabel={person.label} style={row.avatars_more ? { marginTop: 12 } : null}><Avatar image={person.image} label={person.label} size={size} ink={ink} /></View>
+        {row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode="cover" style={{ alignSelf: 'flex-end', width: rest + 4, height: rest + 4, borderRadius: 10, marginLeft: -16, borderWidth: 2, borderColor: ink.card }} /> : null}
+        {row.avatars_more ? <View accessibilityLabel={row.avatars_more.spoken} style={{ width: rest, height: rest, borderRadius: rest / 2, marginLeft: -16, borderWidth: 3, borderColor: ink.background, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+          <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' as const }}>{row.avatars_more.label}</Text></View> : null}
+      </View>)}
+      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: name, lineHeight: tall, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
+      {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textAlign: 'center' }}>{row.summary}</Text> : null}
+      {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textAlign: 'center' }}>{line}</Text>)}
+    </View>
+  }
+  // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces.
   // Its status is a line of that text, never a badge.
-  const face = row.image_size ?? 36
+  const face = 36
   if (row.heading) return <View style={{ paddingVertical: 8 }}>
     <View>
       <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, fontWeight: '600' as const }}>{row.label}</Text>
@@ -66,7 +114,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </View>
   </View>
   // A footnote is the card above's small print, its link underlined at the end, as Airbnb's Learn more.
-  if (row.footnote) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginTop: card ? -8 : 0, marginBottom: 16 }}>
+  if (row.footnote) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginTop: card ? -8 : 12, marginBottom: 16 }}>
     <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.label}</Text>
     {row.value && row.external_url ? <Pressable testID={`catalog-${row.id}`} {...link(row.external_url, () => press(row))}>
       <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.value}</Text></Pressable> : null}
@@ -110,7 +158,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }
   // A row's own ••• holds what is done to it, as removing a member or resending an invitation; the row itself still opens.
   const overflow = Boolean(row.menu?.length && row.menu_label && !menu && !editing && !card)
-  const line = { borderBottomWidth: 1, borderBottomColor: ink.border }
+  const line = last ? {} : { borderBottomWidth: 1, borderBottomColor: ink.border }
   // A list row's state colours its words and icon, as Vue's readiness line: amber for a shortage, red when it is urgent.
   const tone = row.status && !card && row.status !== 'neutral' ? tones(ink)[row.status] : undefined
   const cut = Boolean(row.clamp && clipped && !expanded)
@@ -125,10 +173,13 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <PrimaryButton testID={`catalog-${row.id}`} label={row.label} disabled={busy || waiting || Boolean(row.disabled)} ink={ink} pressable={nav} />
     {shown ? <Text style={bodyText}>{shown}</Text> : null}
   </View>
+  if (row.button === 'quiet' && !editing) return <View style={{ marginTop: 16, marginBottom: 8 }}><QuietButton testID={`catalog-${row.id}`} label={row.label} ink={ink} pressable={nav} /></View>
   if (row.paragraph) return <View testID={`catalog-${row.id}`} style={{ gap: 12, paddingVertical: 20 }}>
     <Clamped text={row.label} lines={row.clamp?.lines ?? 4} open={expanded} measured={setClipped} style={bodyText} />
     {row.clamp && clipped && !expanded ? <Pressable accessibilityRole="button" onPress={() => setExpanded(true)}><Text style={{ color: ink.text, textDecorationLine: 'underline', fontWeight: '600' }}>{row.clamp.more}</Text></Pressable> : null}
   </View>
+  // An amount sits on its row's first line when a second one follows, as Airbnb's payments; beside a picture it is centred with it.
+  const topped = endValue !== undefined && !card && !row.image && !row.avatar && (shown || row.lines?.length) ? { alignSelf: 'flex-start' as const } : undefined
   const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
@@ -165,18 +216,17 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       {row.photos?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
           style={{ width: 96, height: 96, borderRadius: 8, backgroundColor: ink.muted }} />)}</View> : null}
-      {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
-        <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}
-    {endValue !== undefined || row.value_detail && !valueCard ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
+    {endValue !== undefined || row.value_detail && !valueCard ? <View style={{ alignItems: 'flex-end', flexShrink: 0, ...topped }}>
       {endValue !== undefined ? <Text style={valueCard ? { ...valueCardFigure, color: ink.text } : { color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], fontWeight: '600' as const }}>{endValue}</Text> : null}
-      {row.value_detail ? <Text style={bodyText}>{row.value_detail}</Text> : null}
+      {row.value_detail ? <Text style={{ ...bodyText, textAlign: 'right' }}>{row.value_detail}</Text> : null}
     </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
     {(row.avatar || valueCard && row.image === undefined) && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
-    {leaves && (!card || row.status) ? <Picture name="i-lucide-arrow-up-right" size={20} color={ink.secondary} />
-      : opens && (!card || row.status) && !valueCard && <ChevronRight size={20} color={ink.secondary} />}
+    {row.open_label && !card ? <View style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, backgroundColor: ink.border }}><Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{row.open_label}</Text></View>
+      : leaves && (!card || row.status) ? <Picture name="i-lucide-arrow-up-right" size={20} color={ink.secondary} />
+      : opens && (!card || row.status) && !valueCard && <View style={topped && { ...topped, marginTop: 3 }}><ChevronRight size={20} color={ink.secondary} /></View>}
   </Pressable>
   // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
   if (cut) return <View style={line}>{body}
@@ -212,6 +262,17 @@ export function PrimaryButton({ label, disabled, ink, testID, pressable }: {
   </Pressable>
 }
 
+/** The raised surface a money card and a card of rows share. */
+const raisedCard = (doc: CatalogScreenDocument, ink: CatalogInk) => ({ padding: doc.presentation.card_padding, marginTop: 12, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card,
+  shadowColor: ink.shadow, shadowOpacity: doc.presentation.shadow_opacity, shadowRadius: doc.presentation.shadow_radius, shadowOffset: { width: 0, height: doc.presentation.shadow_offset_y }, elevation: 3 })
+
+/** The full-width grey button under a card's or a list's part, as Airbnb's View all details. */
+export function QuietButton({ label, ink, testID, pressable }: { label: string; ink: CatalogInk; testID?: string; pressable: Partial<React.ComponentProps<typeof Pressable>> }) {
+  return <Pressable testID={testID} {...pressable} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: ink.border }}>
+    <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{label}</Text>
+  </Pressable>
+}
+
 /** A person's round picture over their name's first letter, as Vue's `UAvatar`: the letter shows while the picture loads, and in its place if it cannot. */
 export function Avatar({ image, label, size, ink, mark, more }: { image?: string | null; label: string; size: number; ink: CatalogInk; mark?: CatalogRow['avatar_mark']; more?: CatalogRow['avatar_more'] }) {
   const [failed, setFailed] = useState<string>()
@@ -225,7 +286,7 @@ export function Avatar({ image, label, size, ink, mark, more }: { image?: string
   </View>
   return <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
     {/* The initial stands in for the picture until it has drawn, and where it fails; a drawn picture shows alone. */}
-    {image && drawn === image ? null : <Text style={{ color: ink.text, fontWeight: '600' as const }}>{[...label][0]?.toUpperCase()}</Text>}
+    {image && drawn === image ? null : <Text style={{ color: ink.text, fontWeight: '600' as const, ...(size > 72 ? { fontSize: size * 0.4, lineHeight: size * 0.5 } : {}) }}>{[...label][0]?.toUpperCase()}</Text>}
     {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onLoad={() => setDrawn(image)} onError={() => setFailed(image)} resizeMode="cover"
       style={{ position: 'absolute', top: 0, left: 0, width: size, height: size }} /> : null}
   </View>
@@ -249,7 +310,7 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   /** Each shown group's view by its id, for a row that jumps to it. */
   anchor?(id: string, view: React.ComponentRef<typeof View> | null): void
 }) {
-  const groups: { id?: string; label?: string; empty_label?: string; empty_illustration?: string; to?: string }[] = doc.groups?.filter(group => !group.list) ?? [{}]
+  const groups: { id?: string; label?: string; empty_label?: string; empty_illustration?: string; to?: string; summary?: string; card?: string }[] = doc.groups?.filter(group => !group.list) ?? [{}]
   const link = useLink()
   const heading = (group: (typeof groups)[number]) => !group.label ? null : group.to
     ? <Pressable {...link(group.to, () => go(group.to!))} style={{ alignSelf: 'flex-start' }}><SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /></Pressable>
@@ -269,21 +330,26 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
   const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []
-  const button = (row: CatalogRow, menu = false) => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} press={row_ => { setAdding(false); press(row_) }}
+  const button = (row: CatalogRow, menu = false, last = false) => <RowButton key={row.id} last={last} row={row} doc={doc} ink={ink} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} press={row_ => { setAdding(false); press(row_) }}
     active={Boolean(row.to && opened(row))} menu={menu} />
-  return <>{groups.map(group => {
-    const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
+  const top = (group: (typeof groups)[number]) => <>
+    {heading(group)}
+    {group.summary ? <Text style={{ color: ink.secondary, fontSize: 14, paddingBottom: 4 }}>{group.summary}</Text> : null}
+  </>
+  const shownIn = (group: (typeof groups)[number]) => doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
+  const drawn = (group: (typeof groups)[number]) => {
+    const rows = shownIn(group)
     if (!rows.length && group.empty_label) return <View key={group.id}>
-      {heading(group)}
+      {top(group)}
       {group.empty_illustration ? <EmptyPanel title={group.empty_label} illustration={group.empty_illustration} ink={ink} />
         : <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text>}</View>
     const tiles = doc.row_style === 'grid' ? rows.filter(row => row.image) : []
     const list = rows.filter(row => !tiles.includes(row))
     return rows.length ? <View key={group.id ?? 'screen'} ref={group.id && anchor ? view => anchor(group.id!, view) : undefined}>
-      {heading(group)}
+      {top(group)}
       {tiles.length ? <TileGrid rows={tiles} ink={ink} press={row => { setAdding(false); press(row) }} /> : null}
       {list.map((row, index) => {
-        if (editing || !row.pill_action) return button(row)
+        if (editing || !row.pill_action) return button(row, false, Boolean(group.card) && row === rows.at(-1) && ends(group))
         if (list[index - 1]?.pill_action) return null
         const nextRow = list.findIndex((candidate, at) => at > index && !candidate.pill_action)
         return <View key={row.id} style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginVertical: 12 }}>
@@ -291,6 +357,13 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
         </View>
       })}
     </View> : null
+  }
+  const cardOf = (id: string) => groups.filter(group => group.card === id && shownIn(group).length)
+  const ends = (group: (typeof groups)[number]) => cardOf(group.card!).at(-1) === group
+  return <>{groups.map(group => {
+    if (!group.card) return drawn(group)
+    const shared = cardOf(group.card)
+    return shared[0] === group ? <View key={group.id} testID={`catalog-card-${group.card}`} style={{ ...raisedCard(doc, ink), marginBottom: 12 }}>{shared.map(drawn)}</View> : null
   })}{optional.length ? <View key="add-detail">
     <Pressable accessibilityRole="button" aria-expanded={adding} onPress={() => setAdding(open => !open)} style={{ minHeight: 56, justifyContent: 'center' }}>
       <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600' }}>{doc.add_detail_label}</Text></Pressable>

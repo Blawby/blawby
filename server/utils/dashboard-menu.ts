@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, accountScreenReference, accountSignOutRow } from '~/shared/account-screen'
-import { canOpenPlatformAccounts, canOpenPlatformReports, hasPlatformAdminPermission } from '~/server/utils/platform-admin-access'
+import { canOpenPlatformAccounts, canOpenPlatformReports } from '~/server/utils/platform-admin-access'
 import { organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
@@ -9,11 +9,11 @@ import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 import { locationIndexTitle } from '~/server/utils/workspace-description'
-import { PLATFORM_THEME_IDS } from '~/utils/site-routing'
 import { readMemberPane, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
-import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
+import { prepareInsightsIndex, insightsReader } from '~/server/domain/insights'
+import { publicReviewAggregateQuery, readPublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { businessMonth, businessMonthCandidates, earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
 import { arrivedEarnings } from '~/shared/earnings-display'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
@@ -56,9 +56,9 @@ export function searchPalette(locale: string, organizationSlug?: string, documen
 /** The workspace menu as a pane: the dashboard page's batch carries its statements. */
 export function dashboardMenuPane(event: H3Event, slug: string, native: boolean) {
   const plan = prepareDashboardMenu(native, applicationLocale(event), new Date(), releasedApp(event))
-  return { slug, statements: plan.queries, read: async ({ organization, userId, rows, env, session }: MemberResources) => {
+  return { slug, statements: plan.queries, read: async ({ organization, userId, rows, env }: MemberResources) => {
     if (!env.NUXT_PUBLIC_HELP_URL) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
-    return plan.read(organization, userId, rows, { help_url: env.NUXT_PUBLIC_HELP_URL, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy) })
+    return plan.read(organization, userId, rows, { help_url: env.NUXT_PUBLIC_HELP_URL })
   } } satisfies MemberPane
 }
 
@@ -76,15 +76,12 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const insights = prepareInsightsIndex()
   const billing = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const earned = years.length * 2
-  const queries: BatchQuery[] = [...years.flatMap(year => earningsYearQueries(scope, year)), ...insights.queries, {
-    query: `SELECT COUNT(*) AS count, ROUND(AVG(r.rating), 2) AS rating FROM reviews r WHERE r.organization_id = CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END AND ${insightsReviewEligibility}`, params: [],
-  }, mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
+  const queries: BatchQuery[] = [...years.flatMap(year => earningsYearQueries(scope, year)), ...insights.queries,
+  publicReviewAggregateQuery(`organization_id = CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END`, []), mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
     owners: { sql: `SELECT p.id FROM products p WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id AND m.owner_type = 'product' AND m.owner_id = p.id AND m.status = 'active' AND m.slot IN ('image', 'gallery')) ORDER BY p.created_at, p.id LIMIT 3` },
   }), { query: `SELECT role, name, image FROM user WHERE id = ${BATCH_VIEWER.user}`, params: [] }, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }),
-  // Support access lists accounts in Blawby's own workspace, which the platform administrator belongs to.
-  { query: `SELECT o.slug FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ${BATCH_VIEWER.user} AND o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')}) ORDER BY o.slug LIMIT 1`, params: [...PLATFORM_THEME_IDS] },
   stripeConnectedAccountQuery({ sql: BATCH_VIEWER.organization }), prepareServices({ sql: BATCH_VIEWER.organization }).query, billing.query]
-  return { queries, async read(organization: DashboardOrganizationRow, userId: string, rows: D1Result[], options: { help_url: string; impersonated: boolean }) {
+  return { queries, async read(organization: DashboardOrganizationRow, userId: string, rows: D1Result[], options: { help_url: string }) {
   const principal = { organizationId: organization.id, role: organization.role }
   const earningsAllowed = await roleAllows({ ...principal, permissions: { payments: ['read'] } })
   const insightsAllowed = await roleAllows({ ...principal, permissions: { analytics: ['read'] } })
@@ -97,7 +94,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const monthly = earningsAllowed ? (currencies.length ? currencies : [organization.default_currency]).map(currency => ({
     currency, ...earningsYear([inCurrency(paymentResult, currency), inCurrency(channelResult, currency)], year, organization.timezone),
   })) : []
-  const reviews = rows[earned + insights.queries.length]!.results[0] as { count: number; rating: number | null }
+  const reviews = readPublicReviewAggregate(rows[earned + insights.queries.length]!.results as Record<string, unknown>[])
   const totals = monthly.map(({ currency, months }) => {
     const total = months.find(row => row.month === month)!
     // The money that has arrived this month, as Earnings shows it without future earnings.
@@ -145,17 +142,13 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const help: CatalogRow = { id: 'help', label: text('help'), icon: 'i-lucide-circle-help', symbol: 'questionmark.circle', native: 'help', external_url: options.help_url }
   const payments = connectsPayments && hasPayments(vertical, Boolean(account))
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null
-  // On Blawby's own workspace the Platform accounts row is already there.
-  const platformSlug = (rows[earned + 4 + insights.queries.length]!.results[0] as { slug: string } | undefined)?.slug
-  const support = platformSlug && !canOpenPlatformAccounts(organization, user.role) && hasPlatformAdminPermission(user.role, { user: ['list', 'impersonate'] }) && !options.impersonated
-    ? { id: 'support-access', label: text('support_access'), icon: 'i-lucide-shield', symbol: 'person.badge.key', native: 'support-access', to: `/dashboard/${encodeURIComponent(platformSlug)}/platform-accounts` } : null
   const personal: CatalogRow = { id: 'switch-personal', label: text('switch_personal'), icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
     native: 'switch-personal', action: { kind: 'switch_workspace', label: text('switch_personal'), organization_id: null, to: '/dashboard/account' } }
   const navigation = [
     ...groups,
     ...native ? [
       { id: workspaces.id, label: workspaces.label, subtitle: workspaces.summary, icon: workspaces.icon, native: workspaces.native, action: {} },
-      help, ...(payments ? [payments] : []), ...(support ? [{ ...support, action: {} }] : []),
+      help, ...(payments ? [payments] : []),
     ] : [{ ...personal, action: {} }],
     { ...accountSignOutRow(locale), action: {} },
   ]
@@ -163,17 +156,17 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
     ? { ...destination('add-listing', text('create_listing'), 'i-lucide-plus', 'plus', 'create-stay', `${base}/products/new?kind=stay&setup=guided`), detail: text('host_home') } : null
   const cards = [
     ...(totals.length ? [{ id: 'earnings', photos: [], title: text('earnings'), value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency, locale)}`).join(' · '), detail: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)), symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(arrivedEarnings) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
-    ...(index ? [{ id: 'insights', photos, title: text('insights'), value: reviews.rating === null ? text('no_ratings') : `★ ${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(reviews.rating)}`, detail: text('review_count', { count: reviews.count }), symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
+    ...(index ? [{ id: 'insights', photos, title: text('insights'), value: reviews ? `★ ${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(reviews.rating)}` : text('no_ratings'), detail: text('review_count', { count: reviews?.review_count ?? 0 }), symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
   ]
   const profileTo = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
   const screen: CatalogScreenDocument = {
     title: text('menu'), presentation: dashboardPresentation, fields: [], card_image_size: 48, insights: index, permissions,
-    rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), ...(support ? [support] : []), accountSignOutRow(locale)],
+    rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), accountSignOutRow(locale)],
     // Earnings and Insights share a row on a phone, as Airbnb's Menu: Earnings names its month over the month's figure,
     // Insights puts its rating and review count on one line over the listings' photos.
     cards: [
       ...cards.map((card): CatalogRow => ({ id: card.id, label: card.title, symbol: card.symbol, to: `${base}/${card.id}`, native: card.id, photos: card.photos,
-        ...(card.id === 'insights' ? { summary: reviews.count ? `${card.value} · ${card.detail}` : card.value } : { value: card.value, value_style: 'figure' as const, summary: card.detail }) })),
+        ...(card.id === 'insights' ? { summary: reviews ? `${card.value} · ${card.detail}` : card.value } : { value: card.value, value_style: 'figure' as const, summary: card.detail }) })),
       ...(offered ? [offerCard(offered, base, 'menu')] : []),
       ...(primary_action ? [{
         ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, filled: true as const, image: '/images/offers/create-listing.webp',

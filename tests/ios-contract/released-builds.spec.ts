@@ -119,27 +119,41 @@ test('the seed has a workspace of every business type the server can send', asyn
 /**
  * A released build draws Today and All Homes with the dashboard it bundles, pinned in `ios/dashboard-revision`. Each pinned revision's own
  * schemas decode what this server sends those screens: Today, every Today it opens, every form a Today dialog opens, and All Homes with its
- * night window and booking search. A deployed server is read as the canary login, a local one as the seed's administrator.
+ * night window and booking search, and its renderer has every icon Today asks it to draw: it throws on one it does not know. Each document is
+ * read as the build asks for it, naming its version. A deployed server is read as the canary login, a local one as the seed's administrator.
  */
 const BUNDLED_TODAY = ['/api/account/today?document=true&range=today', ...['today', 'upcoming'].map(range => `/api/dashboard/today?document=true&range=${range}`)]
 
-async function bundledRevisions() {
-  const revisions = new Map<string, string[]>()
+async function bundledDashboards() {
+  const bundled: Array<{ label: string; version: string; revision: string }> = []
   for (const build of supportedBuilds()) {
-    const pin = `${await source(build.sha)}/ios/dashboard-revision`
+    const directory = await source(build.sha), pin = `${directory}/ios/dashboard-revision`
     if (!existsSync(pin)) continue
-    const revision = readFileSync(pin, 'utf8').trim()
-    revisions.set(revision, [...revisions.get(revision) ?? [], build.label])
+    const project = readFileSync(`${directory}/ios/project.yml`, 'utf8')
+    const setting = (name: string) => new RegExp(`^ +${name}: "(.+)"$`, 'm').exec(project)![1]
+    bundled.push({ label: build.label, version: `${setting('MARKETING_VERSION')} (${setting('CURRENT_PROJECT_VERSION')})`, revision: readFileSync(pin, 'utf8').trim() })
   }
-  return revisions
+  return bundled
 }
 
 async function bundledSchemas(revision: string) {
   const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
   if (!existsSync(`${directory}/shared/today-screen.ts`)) await checkout(directory, dashboardRepository, revision)
   const [today, form, viewport, capabilities] = await Promise.all(['today-screen', 'task-form', 'home-calendar-viewport', 'calendar-capabilities'].map(name => import(`${directory}/shared/${name}.ts`)))
-  return { today: today.todayScreenResponseSchema, form: form.taskFormSchema, viewport: viewport.homeCalendarViewportSchema, window: viewport.homeCalendarWindowSchema,
+  // A renderer keeps the icons it draws keyed by the names a document sends: in its layout, or in the files later ones moved them to.
+  const icons = new Set(['Layout.tsx', 'icons.ts', 'pictures.ts'].map(name => `${directory}/apps/dashboard/src/${name}`).filter(existsSync)
+    .flatMap(path => [...readFileSync(path, 'utf8').matchAll(/'(i-lucide-[^']+)':/g)].map(match => match[1]!)))
+  const schemas = { today: today.todayScreenResponseSchema, form: form.taskFormSchema, viewport: viewport.homeCalendarViewportSchema, window: viewport.homeCalendarWindowSchema,
     search: viewport.homeCalendarBookingSearchSchema, capabilities: capabilities.calendarCapabilitiesSchema } as Record<string, { safeParse(value: unknown): { success: boolean; error?: { issues: Array<{ path: PropertyKey[]; message: string }> } } }>
+  return { schemas, icons }
+}
+
+/** The icons a Today document has its renderer draw; a menu's options name theirs for the phone's own menu. */
+function iconsDrawn(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(iconsDrawn)
+  if (!value || typeof value !== 'object') return []
+  const node = value as { kind?: unknown; icon?: unknown }
+  return [...node.kind === 'icon' ? [String(node.icon)] : [], ...Object.values(value).flatMap(iconsDrawn)]
 }
 
 /** Each route action a Today document carries, as the bundled Today follows it: an agenda reads another Today, a dialog opens its form. */
@@ -159,30 +173,32 @@ function documentsOpened(value: unknown, found: Array<{ schema: 'today' | 'form'
 test.describe('bundled dashboards', () => {
   const deployed = Boolean(process.env.PLAYWRIGHT_PREVIEW_URL)
   const login = deployed ? { email: process.env.CANARY_LOGIN_EMAIL!, password: process.env.CANARY_LOGIN_PASSWORD! } : { email: admin.email, password: E2E_PASSWORD }
-  test('every bundled dashboard decodes Today, the forms it opens and All Homes', async () => {
+  test('every bundled dashboard decodes and draws Today, the forms it opens and All Homes', async () => {
     const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
     try {
       expect((await api.post('/api/auth/sign-in/email', { data: login })).status()).toBe(200)
       const { organizations } = await (await api.get('/api/account/organizations?onboarding_status=active')).json() as { organizations: Array<{ slug: string }> }
-      const read = async (path: string) => {
-        const response = await api.get(path)
+      const get = async (path: string, version: string) => {
+        const response = await api.get(path, { headers: { 'x-blawby-app-version': version } })
         expect(response.status(), path).toBe(200)
         return response.json() as Promise<unknown>
       }
       const rejected: string[] = []
       const decoded = new Set<string>()
-      for (const [revision, labels] of await bundledRevisions()) {
-        const schemas = await bundledSchemas(revision)
+      for (const { label, version, revision } of await bundledDashboards()) {
+        const { schemas, icons } = await bundledSchemas(revision)
+        const read = (path: string) => get(path, version)
         const decode = async (schema: string, path: string, value?: unknown) => {
           const parsed = schemas[schema]!.safeParse(value ?? await read(path))
           decoded.add(schema)
-          if (!parsed.success) rejected.push(`iOS ${labels.join(', ')} · ${schema} ${path}: ${parsed.error!.issues.slice(0, 4).map(issue => `${issue.path.join('.')} ${issue.message}`).join('; ')}`)
+          if (!parsed.success) rejected.push(`iOS ${label} · ${schema} ${path}: ${parsed.error!.issues.slice(0, 4).map(issue => `${issue.path.join('.')} ${issue.message}`).join('; ')}`)
           return parsed.success
         }
         const todays = [BUNDLED_TODAY[0]!, ...organizations.flatMap(({ slug }) => BUNDLED_TODAY.slice(1).map(path => `${path}&org=${encodeURIComponent(slug)}`))]
         for (const path of todays) {
           const document = await read(path)
           if (!await decode('today', path, document)) continue
+          for (const icon of new Set(iconsDrawn(document)).difference(icons)) rejected.push(`iOS ${label} · today ${path}: its renderer has no ${icon}`)
           for (const opened of documentsOpened(document)) await decode(opened.schema, opened.endpoint)
         }
         for (const { slug } of organizations) {

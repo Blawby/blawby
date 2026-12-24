@@ -55,7 +55,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const seller = (await stripe.accounts.list({ limit: 100 })).data.find(account => account.charges_enabled && account.capabilities?.card_payments === 'active')
     expect(seller, 'the Stripe sandbox has a connected account that can take charges').toBeTruthy()
     const account = { stripeAccount: seller!.id }
-    localSql(baseURL!, `INSERT INTO subscription (id, plan, referenceId, status, seats) VALUES ('${fixture}', 'business', '${tenant.organizationId}', 'active', 1);
+    await localSql(baseURL!, `INSERT INTO subscription (id, plan, referenceId, status, seats) VALUES ('${fixture}', 'business', '${tenant.organizationId}', 'active', 1);
       INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, fee_mode, status, card_payments_status, stripe_refreshed_at)
       VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'ready', 'active', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
 
@@ -99,7 +99,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await expect(page.getByRole('textbox', { name: /^Amount/ })).toHaveValue(/^15,?000(\.00)?$/)
     // Stripe stops the business's card payments while the sheet is open: the reason Send is refused is in view, over the button that was pressed.
     const cardPayments = (status: string) => localSql(baseURL!, `UPDATE stripe_connected_accounts SET card_payments_status = '${status}' WHERE id = '${fixture}'`)
-    cardPayments('restricted')
+    await cardPayments('restricted')
     await page.setViewportSize({ width: 1024, height: 768 })
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const refusal = page.getByRole('alert').filter({ hasText: 'Set up payments to request money from your guests.' })
@@ -107,7 +107,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const [said, button] = [(await refusal.boundingBox())!, (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!]
     expect(said.y + said.height).toBeLessThanOrEqual(button.y)
     await page.screenshot({ path: `${directory}/request-money-refused-1024.png` })
-    cardPayments('active')
+    await cardPayments('active')
     // The balance is paid in cash while the sheet is open: the sheet says there is nothing left to ask for, and no longer offers Send.
     const cash = await page.request.post(`/api/dashboard/bookings/${upcomingId}/payments`, { params: { org: tenant.slug }, data: {
       amount_minor: 1_500_000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),
@@ -217,7 +217,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('conversation-autopay')
   } finally {
     try {
-      localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
+      await localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
         [bookingId, upcomingId].map(id => id ? `; UPDATE bookings SET status = 'cancelled' WHERE id = '${id}'; DELETE FROM tasks WHERE subject_id = '${id}'` : '').join('')}`)
     } finally { await release() }
   }

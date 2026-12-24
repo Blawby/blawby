@@ -21,7 +21,7 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
   const window = useWindowDimensions()
   const [top, setTop] = useState(0)
   const [surfaceBottom, setSurfaceBottom] = useState(0)
-  const [keyboardTop, setKeyboardTop] = useState(() => Platform.OS === 'ios' ? Keyboard.metrics()?.screenY || undefined : undefined)
+  const [keyboardTop, setKeyboardTop] = useState<number>()
   const content = useRef<React.ComponentRef<typeof View>>(null)
   const moved = useRef(new Set<() => void>()).current
   useLayoutEffect(() => {

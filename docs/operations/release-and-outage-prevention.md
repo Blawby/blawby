@@ -234,32 +234,66 @@ stays unchanged through the final capture.
 
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
-  --production --source "$OLD_DB" --target "$NEW_DB" --delta-from "$PRIVATE_DIR/initial.sqlite"
+  --production --source "$OLD_DB" --target "$NEW_DB" \
+  --delta-from "$PRIVATE_DIR/initial.sqlite" --out "$PRIVATE_DIR/final.sqlite"
 ```
 
 From the repoint until the final delta commits, the live Worker accepts reads
 and writes on `NEW_DB` without rows written to `OLD_DB` since the initial read.
 A new booking may be missing, a recently signed-in customer may need to sign
 in again, and dates held by a recent booking may appear available. The window
-is measured in minutes at rehearsal scale. The delta rereads the full old
-database before transforming and auditing the copy, building and replaying the
-delta locally, checking the destination schema and migration ledger, and
-submitting one atomic query batch. The rehearsal measured about two minutes
-for the source read alone. The full window, which also includes draining the
-old invocations, has yet to be timed.
+starts when the binding is repointed and lasts at least about three minutes
+at rehearsal scale. The delta's read and build took 185 seconds. Draining
+old invocations, checking the destination, and committing the D1 batch add
+time beyond that measurement. The bulk load alone took over ten minutes, so
+writes missed by its read can already be at least ten minutes old at the
+switch and remain absent from the live database until the delta commits.
 
-The delta inserts rows the bulk load did not hold and reports existing rows
-that changed or were deleted on the old database for manual reconciliation.
+The delta leaves `rate_limits` on the replacement as its Worker has written
+them. For day counters in `analytics_summaries`, it adds only the old
+database's increase since the initial copy, using the same unique key and
+increment as the Worker. Analytics session rows and other inserts retain
+strict collision checks. A conflicting insert aborts the whole batch. Apply a
+delta once. Reapplying a committed delta can add the same increments again.
+
 After the delta succeeds, run `npx wrangler queues resume-delivery <queue>` on
 both queues. Delivering an event before its row arrives can fail. A paused
 queue still receives and stores messages, which expire at the retention
 period. [Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
+
+For remaining changes, the delta prints the affected primary keys and paths to
+`final.sqlite.payload.changes.sql` and `final.sqlite.payload.changes-check.sql`.
+Review the first file privately. It can contain credentials. It updates only
+columns changed on the source and only while those columns still match the
+initial copy on the replacement. Source deletions are listed separately.
+After a successful delta, apply the approved updates and confirm them through
+a separate read against the replacement's verified database ID (`NEW_DB_ID`):
+
+```bash
+(
+  set -o pipefail
+  for file in "$PRIVATE_DIR/final.sqlite.payload.changes.sql" "$PRIVATE_DIR/final.sqlite.payload.changes-check.sql"; do
+    jq -Rs '{sql: .}' "$file" |
+    curl --fail-with-body --silent --show-error \
+      -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+      -H 'Content-Type: application/json' --data-binary @- \
+      "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query" |
+    jq -e '.success and (.result | length > 0) and all(.result[]; .success and all(.results[]; .confirmed == 1))' || exit 1
+  done
+)
+```
+
+Every read-back row must report `confirmed = 1`. If a row has changed on the
+replacement, review both versions before deciding which values to keep.
 
 A production bulk load refuses a database the production Worker is already
 serving or any database configured as `DB` in `wrangler.toml`. A bulk load is
 sent as several files in order; if one fails,
 the load stops and names it. Run it again with a new `--out` path, and a new
 `--export` path if you gave one: the new load starts by clearing the database.
+A failed source read, including HTTP 429, or a failed media audit before the
+load can be rerun with the same source, target, and options. No remote rows
+were written. Use fresh paths for any local artifacts already created.
 A `--staging` load leaves out every business's webhook endpoints and the events
 still to be sent to them.
 

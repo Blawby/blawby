@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { CONTENT_DOCUMENT_SCOPE_QUERY, MEDIA_PLACEMENT_OWNER_AUDIT_QUERY } from './audit-orphaned-media-placements.mjs'
 import { isSupportedMediaPlacement } from '../shared/media-placement-contract.ts'
+import { ANALYTICS_DAY_COUNT_CONFLICT } from '../shared/analytics-day-count-sql.ts'
 
 register('../tests/unit/support/alias-hooks.mjs', import.meta.url)
 
@@ -360,6 +361,11 @@ function primaryKey(db, table) {
   return db.prepare(`PRAGMA table_info(${qi(table)})`).all().filter(column => column.pk > 0).sort((a, b) => a.pk - b.pk).map(column => column.name)
 }
 
+const isDayCount = (table, row) => table === 'analytics_summaries' && row.kind !== 'session'
+const rowKey = (row, names) => JSON.stringify(names.map(name => row[name]))
+const deltaKey = (table, row, primary) => rowKey(row,
+  isDayCount(table, row) ? ['organization_id', 'kind', 'date', 'key'] : primary)
+
 // Restore local claims before channel claims. A channel may have sold a night
 // that was already occupied by a local booking.
 function transferRows(db, table, projection = '*') {
@@ -407,17 +413,15 @@ function parentFirst(rows, selfKeys) {
 const PAYLOAD_FILE_BYTES = 40_000_000
 /**
  * The full replacement as import files, or with `earlier` one file with only
- * the rows the earlier target did not hold. A delta never deletes or updates:
- * it is applied to a live replacement database that has taken its own writes
- * since, and a row it cannot insert fails the import visibly rather than
- * overwriting one.
+ * the rows the earlier target did not hold and the increases in day counters.
+ * Other changes to existing rows are written separately for review.
  * @param {string} payloadPath
  */
 export function writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth = false, earlier = null } = {}) {
   assert(!preserveDestinationAuth || !earlier, 'Destination auth preservation cannot be combined with --delta-from')
   const oauthColumns = ['accessToken', 'refreshToken', 'idToken', 'accessTokenExpiresAt', 'refreshTokenExpiresAt', 'scope']
   const identityColumns = ['id', 'userId', 'providerId', 'accountId']
-  const tables = tableNames(target).filter(table => !(preserveDestinationAuth && table === 'jwks'))
+  const tables = tableNames(target).filter(table => !(preserveDestinationAuth && table === 'jwks') && !(earlier && table === 'rate_limits'))
   const order = childFirstOrder(target, tables)
   const fks = foreignKeys(target, tables)
   // A booking a delta carries brings the event the source recorded; the live replacement must not record a second one.
@@ -429,16 +433,17 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   let statements = 0
   let usesPayloadText = false
   const push = (line) => { lines.push(line); bytes += Buffer.byteLength(line) + 1 }
+  const wrapPayloadText = (sql, needed) => needed ? [
+    'CREATE TABLE __transfer_payload_text (column_name TEXT NOT NULL, part INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY (column_name, part));',
+    ...sql, 'DROP TABLE __transfer_payload_text;',
+  ] : sql
   const finishFile = () => {
-    if (usesPayloadText) {
-      lines.unshift('CREATE TABLE __transfer_payload_text (column_name TEXT NOT NULL, part INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY (column_name, part));')
-      lines.push('DROP TABLE __transfer_payload_text;')
-    }
+    const body = wrapPayloadText(lines, usesPayloadText)
     const path = earlier ? payloadPath : `${payloadPath.replace(/\.sql$/u, '')}.${String(files.length + 1).padStart(3, '0')}.sql`
     writeFileSync(path, ['PRAGMA foreign_keys = OFF;', 'PRAGMA defer_foreign_keys = ON;', ...triggers.map(({ name }) => `DROP TRIGGER ${qi(name)};`),
-      ...lines, ...triggers.map(({ sql }) => `${sql};`), 'PRAGMA foreign_keys = ON;'].join('\n') + '\n', { mode: 0o600 })
+      ...body, ...triggers.map(({ sql }) => `${sql};`), 'PRAGMA foreign_keys = ON;'].join('\n') + '\n', { mode: 0o600 })
     files.push(path)
-    statements += lines.length + 3 + 2 * triggers.length
+    statements += body.length + 3 + 2 * triggers.length
     lines = []
     bytes = 0
     usesPayloadText = false
@@ -446,15 +451,16 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   // A D1 row may hold 2 MB, but each SQL statement is limited to 100 KB.
   // Assemble oversized text inside this import, preserving its exact bytes
   // and JSON constraints. Each file creates and removes its own import table.
-  const write = (table, values, render, expressions = {}) => {
+  const payloadSink = { push, useText: () => { usesPayloadText = true } }
+  const write = (table, values, render, expressions = {}, sink = payloadSink) => {
     const sql = Object.fromEntries(Object.entries(values).map(([label, value]) => [label, expressions[label] ?? sqlLiteral(value)]))
     if (Buffer.byteLength(render(sql)) > 100_000) {
-      usesPayloadText = true
-      push('DELETE FROM __transfer_payload_text WHERE part >= 0;')
+      sink.useText()
+      sink.push('DELETE FROM __transfer_payload_text WHERE part >= 0;')
       for (const [label, value] of Object.entries(values)) {
         if (expressions[label] || typeof value !== 'string') continue
         let text = '', size = 0, part = 0
-        const flush = () => { push(`INSERT INTO __transfer_payload_text VALUES (${sqlLiteral(label)}, ${part++}, ${sqlLiteral(text)});`); text = ''; size = 0 }
+        const flush = () => { sink.push(`INSERT INTO __transfer_payload_text VALUES (${sqlLiteral(label)}, ${part++}, ${sqlLiteral(text)});`); text = ''; size = 0 }
         for (const character of value) {
           const length = Buffer.byteLength(character)
           if (size + length > 40_000) flush()
@@ -465,34 +471,67 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
       }
     }
     assert(Buffer.byteLength(render(sql)) <= 100_000, `D1 statement exceeds 100 KB: ${table}`)
-    push(render(sql))
+    sink.push(render(sql))
   }
-  const insertRow = (table, names, row, expressions) => write(table, Object.fromEntries(names.map(name => [name, row[name]])),
-    sql => `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) VALUES (${names.map(name => sql[name]).join(', ')});`, expressions)
+  const insertRow = (table, names, row, expressions, conflict = '') => write(table, Object.fromEntries(names.map(name => [name, row[name]])),
+    sql => `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) VALUES (${names.map(name => sql[name]).join(', ')})${conflict ? ` ${conflict}` : ''};`, expressions)
 
   const delta = {}
   const leftBehind = {}
+  const reconciliationSink = () => {
+    const queries = []
+    let usesText = false
+    return {
+      push: line => queries.push(line),
+      useText: () => { usesText = true },
+      queries: () => wrapPayloadText(queries, usesText),
+    }
+  }
+  const updates = reconciliationSink()
+  const readback = reconciliationSink()
+  let changedRows = 0
+  let reconciliation
   if (earlier) {
     for (const table of [...order].reverse()) {
       const names = columns(target, table)
       const key = primaryKey(target, table)
       assert(key.length > 0, `${table} has no primary key, so its new rows cannot be told apart`)
-      const id = row => JSON.stringify(key.map(name => row[name]))
-      const values = row => JSON.stringify(names.map(name => row[name]))
-      const before = transferRows(earlier, table)
-      const held = new Set(before.map(id))
+      const id = row => deltaKey(table, row, key)
+      const before = new Map(transferRows(earlier, table).map(row => [id(row), row]))
       const rows = transferRows(target, table)
-      const inserted = rows.filter(row => !held.has(id(row)))
-      delta[table] = inserted.length
-      // A delta carries creations only. What it leaves behind is every row
-      // the earlier target held whose values have changed since, or which is
-      // gone from the source. Those are named, table by table, for whoever
-      // repoints the binding to read first; nothing is updated for them.
-      const current = new Map(rows.map(row => [id(row), values(row)]))
-      const deleted = before.filter(row => !current.has(id(row))).map(id)
-      const changed = before.filter(row => current.has(id(row)) && current.get(id(row)) !== values(row)).map(id)
+      const current = new Set(rows.map(id))
+      const deleted = [...before.values()].filter(row => !current.has(id(row))).map(row => rowKey(row, key))
+      const changed = []
+      delta[table] = 0
+      for (const row of rows) {
+        const rowId = id(row)
+        const previous = before.get(rowId)
+        if (isDayCount(table, row)) {
+          const payload = JSON.parse(row.payload_json)
+          const views = payload.page_views - (previous ? JSON.parse(previous.payload_json).page_views : 0)
+          assert(Number.isSafeInteger(views) && views >= 0, `Analytics day total decreased or is invalid: ${rowId}`)
+          if (!previous || views > 0) {
+            insertRow(table, names, { ...row, payload_json: JSON.stringify({ ...payload, page_views: views }) }, undefined, ANALYTICS_DAY_COUNT_CONFLICT)
+            delta[table]++
+          }
+        } else if (!previous) {
+          insertRow(table, names, row)
+          delta[table]++
+        } else {
+          const modified = names.filter(name => sqlLiteral(previous[name]) !== sqlLiteral(row[name]))
+          if (modified.length === 0) continue
+          changed.push(rowId)
+          changedRows++
+          const fields = Object.fromEntries([...key, ...modified].map(name => [`new_${name}`, row[name]]))
+          const expected = Object.fromEntries(modified.map(name => [`old_${name}`, previous[name]]))
+          const match = (sql, columns, prefix) => columns.map(name => `${qi(name)} IS ${sql[`${prefix}_${name}`]}`).join(' AND ')
+          write(table, { ...fields, ...expected }, sql =>
+            `UPDATE ${qi(table)} SET ${modified.map(name => `${qi(name)} = ${sql[`new_${name}`]}`).join(', ')} WHERE ${match(sql, key, 'new')} AND ${match(sql, modified, 'old')};`, {}, updates)
+          write(table, fields, sql =>
+            `SELECT ${sqlLiteral(table)} AS table_name, ${sqlLiteral(rowId)} AS row_key, EXISTS (SELECT 1 FROM ${qi(table)} WHERE ${match(sql, [...key, ...modified], 'new')}) AS confirmed;`, {}, readback)
+        }
+      }
       if (changed.length || deleted.length) leftBehind[table] = { changed, deleted }
-      for (const row of inserted) insertRow(table, names, row)
     }
   } else {
     // Capture the destination's opaque OAuth bundle before replacement deletes its accounts or users.
@@ -516,6 +555,13 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
     }
   }
   finishFile()
+  if (changedRows) {
+    const stem = payloadPath.replace(/\.sql$/u, '')
+    reconciliation = { updates: `${stem}.changes.sql`, readback: `${stem}.changes-check.sql` }
+    writeFileSync(reconciliation.updates, [...triggers.map(({ name }) => `DROP TRIGGER ${qi(name)};`),
+      ...updates.queries(), ...triggers.map(({ sql }) => `${sql};`)].join('\n') + '\n', { mode: 0o600, flag: 'wx' })
+    writeFileSync(reconciliation.readback, readback.queries().join('\n') + '\n', { mode: 0o600, flag: 'wx' })
+  }
 
   const replay = new Database(':memory:')
   try {
@@ -531,7 +577,9 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
       if (earlier) {
         // The delta lands on what the earlier target held and must complete it: every row of this target is then present.
         const key = primaryKey(target, table)
-        const keys = db => db.prepare(`SELECT ${key.map(qi).join(', ')} FROM ${qi(table)}`).raw().all().map(row => JSON.stringify(row))
+        const keys = db => table === 'analytics_summaries'
+          ? db.prepare('SELECT * FROM analytics_summaries').all().map(row => deltaKey(table, row, key))
+          : db.prepare(`SELECT ${key.map(qi).join(', ')} FROM ${qi(table)}`).raw().all().map(row => JSON.stringify(row))
         const present = new Set(keys(replay))
         const missing = keys(target).filter(row => !present.has(row))
         assert(missing.length === 0, `Delta replay is missing ${missing.length} ${table} rows`)
@@ -549,7 +597,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   } finally {
     replay.close()
   }
-  return { tables: tables.length, statements, files, ...(earlier ? { delta, left_behind: leftBehind } : {}) }
+  return { tables: tables.length, statements, files, ...(earlier ? { delta, left_behind: leftBehind, reconciliation } : {}) }
 }
 
 /** Every schema object, as SQLite reports it; what a destination must carry for the payload to apply. */
@@ -558,7 +606,7 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
 /**
  * @typedef {{ table: string, source_rows: number, target_rows: number }} TableTransfer
  * @typedef {{ baseline_sha256: string, source_migrations: string[], target_migrations: string[], tables: TableTransfer[], transforms: Array<{ name: string, changes: number, dropped?: Array<{ member_id: string, calendars: number }> }>,
- *   weekend_price_homes: string[], pending_reservation_webhooks: number, invariants: Array<{ name: string, violations: number, sql_sha256?: string, fetched?: number }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, number>, left_behind?: Record<string, { changed: string[], deleted: string[] }> },
+ *   weekend_price_homes: string[], pending_reservation_webhooks: number, invariants: Array<{ name: string, violations: number, sql_sha256?: string, fetched?: number }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, number>, left_behind?: Record<string, { changed: string[], deleted: string[] }>, reconciliation?: { updates: string, readback: string } },
  *   schema?: Array<{ type: string, name: string, sql: string }> }} TransferManifest
  */
 
@@ -755,6 +803,10 @@ export function printTransferReport(manifest) {
     if (rows.deleted.length) console.log(`Not carried, deleted since the initial export: ${table} ${rows.deleted.length}: ${rows.deleted.join(' ')}`)
   }
   if (manifest.payload?.delta) console.log(`Delta: ${Object.entries(manifest.payload.delta).filter(([, rows]) => rows > 0).map(([table, rows]) => `${table}=${rows}`).join(', ') || 'no new rows'}`)
+  if (manifest.payload?.reconciliation) {
+    console.log(`Review changed-row SQL: ${manifest.payload.reconciliation.updates}`)
+    console.log(`Read back reviewed changes: ${manifest.payload.reconciliation.readback}`)
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

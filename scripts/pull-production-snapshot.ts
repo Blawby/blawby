@@ -15,7 +15,7 @@
  *
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --staging
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --out <target.sqlite> [--source <database>] [--export <source.sqlite>]
- *   node --experimental-strip-types scripts/pull-production-snapshot.ts --production --source <old database> --target <replacement database> [--delta-from <initial.sqlite>]
+ *   node --experimental-strip-types scripts/pull-production-snapshot.ts --production --source <old database> --target <replacement database> [--out <target.sqlite> [--delta-from <initial.sqlite>]]
  *
  * The default source is the deployed production Worker's `DB` binding unless
  * `--source` names a D1 database. This reads the live database even while the
@@ -34,9 +34,9 @@
  * load, `--out` keeps the loaded target there. `--export` keeps the copy read
  * from the source as `.sqlite`, which a later `--source-file` preflight reads without reading the
  * source again.
- * `--delta-from <initial target.sqlite>` writes only the rows the initial
- * transfer did not hold, for the final copy after the binding is repointed, and
- * names every row it did hold that has changed or gone since.
+ * `--delta-from <initial target.sqlite>` carries new rows and day-count
+ * increases after the binding is repointed. It uses `--out` to keep the
+ * SQL for manually reviewing other updates and reports source deletions.
  * A load is sent as several files in order; one that fails stops it.
  */
 import { execFileSync } from 'node:child_process'
@@ -84,6 +84,7 @@ if ((target === 'production' || (target === 'staging' && values['delta-from'])) 
   throw new Error(`--${target} loads a replacement database; name that environment's previous database with --source <database>.`)
 }
 const deltaFrom = values['delta-from'] ? resolve(values['delta-from']) : null
+if (deltaFrom && !values.out) throw new Error('--delta-from requires --out to keep the delta and its reconciliation files.')
 
 const wrangler = resolve('node_modules/wrangler/bin/wrangler.js')
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID

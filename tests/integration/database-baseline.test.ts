@@ -220,6 +220,8 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     const events = (database: InstanceType<typeof Database>) => database.prepare('SELECT * FROM activity_entries ORDER BY id').all()
     assert.equal(events(source).length, 1)
     const initialPath = join(directory, 'initial.sqlite')
+    source.exec(`INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
+      VALUES ('old-day', 'organization_day', 'org', '2026-01-02', '', '{"page_views":10}')`)
     const initial = await transferDatabaseExport(sourcePath, initialPath, { payloadPath: join(directory, 'initial.sql') })
     assert.deepEqual(initial.source_migrations.slice(-2), ['0020_reservation_webhooks.sql', '0021_block_picture_slots.sql'])
     printTransferReport(initial)
@@ -248,10 +250,35 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     source.exec(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
       VALUES ('late', 'org', 'b', 'night-b', 'location', '2099-02-05', '2099-02-06', 'UTC', 1, '{}', 1000, 'USD');
       UPDATE tasks SET status = 'cancelled', version = version + 1,
-        closed_at = '2026-01-02T00:00:00.000Z', updated_at = '2026-01-02T00:00:00.000Z' WHERE id = 'delivery-follow-up';`)
+        closed_at = '2026-01-02T00:00:00.000Z', updated_at = '2026-01-02T00:00:00.000Z' WHERE id = 'delivery-follow-up';
+      UPDATE analytics_summaries SET id = 'source-existing-day', payload_json = '{"page_views":13}' WHERE id = 'old-day';
+      INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
+        VALUES ('source-day', 'organization_day', 'org', '2026-01-03', '', '{"page_views":5}');
+      INSERT INTO rate_limits (key, count) VALUES ('hourly', 42);`)
+    live.exec(`UPDATE analytics_summaries SET payload_json = '{"page_views":17}' WHERE id = 'old-day';
+      INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
+        VALUES ('live-day', 'organization_day', 'org', '2026-01-03', '', '{"page_views":6}');
+      INSERT INTO rate_limits (key, count) VALUES ('hourly', 2);`)
     const delta = await transferDatabaseExport(sourcePath, join(directory, 'final.sqlite'), { payloadPath: join(directory, 'delta.sql'), deltaFrom: initialPath })
     assert.deepEqual(delta.payload!.left_behind!.tasks, { changed: ['["delivery-follow-up"]'], deleted: [] }, 'only the source cancellation is reported')
     load(delta.payload!.files)
+    assert.deepEqual(live.prepare("SELECT id, payload_json ->> '$.page_views' AS views FROM analytics_summaries ORDER BY date").all(), [
+      { id: 'old-day', views: 20 }, { id: 'live-day', views: 11 },
+    ])
+    assert.equal(live.prepare("SELECT count FROM rate_limits WHERE key = 'hourly'").pluck().get(), 2)
+    const taskUpdated = live.prepare("SELECT updated_at FROM tasks WHERE id = 'delivery-follow-up'").pluck()
+    const initialUpdated = taskUpdated.get()
+    assert.notEqual(initialUpdated, '2026-01-02T00:00:00.000Z')
+    const reconciliation = delta.payload!.reconciliation!
+    const readBack = () => live.prepare(readFileSync(reconciliation.readback, 'utf8')).get()
+    assert.deepEqual(readBack(), { table_name: 'tasks', row_key: '["delivery-follow-up"]', confirmed: 0 })
+    const setTaskUpdated = live.prepare("UPDATE tasks SET updated_at = ? WHERE id = 'delivery-follow-up'")
+    setTaskUpdated.run('2026-01-03T00:00:00.000Z')
+    load([reconciliation.updates])
+    assert.equal(taskUpdated.get(), '2026-01-03T00:00:00.000Z', 'reviewed SQL preserves a newer replacement write')
+    setTaskUpdated.run(initialUpdated as string)
+    load([reconciliation.updates])
+    assert.deepEqual(readBack(), { table_name: 'tasks', row_key: '["delivery-follow-up"]', confirmed: 1 })
     assert.deepEqual(invalidations(live), invalidations(source), 'the delta retains the source invalidation ID and timestamp')
     const booked = (database: InstanceType<typeof Database>) => database.prepare("SELECT * FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").all()
     assert.equal(booked(source).length, 1)

@@ -258,6 +258,16 @@ export const messages = sqliteTable("messages", {
 	check("messages_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', occurred_at, '+0 days') IS occurred_at AND strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at`),
 ]);
 
+export const webhook_endpoints = sqliteTable("webhook_endpoints", {
+ id: text().primaryKey(),
+ organization_id: text().notNull().references((): AnySQLiteColumn => organization.id, { onDelete: "cascade" }),
+ url: text().notNull(),
+ signing_secret_ciphertext: text().notNull(),
+ created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
+}, table => [
+ unique("webhook_endpoints_organization_url_unique").on(table.organization_id, table.url),
+])
+
 // The organization's audit log: who changed what (server/utils/organization-events.ts).
 export const activity_entries = sqliteTable("activity_entries", {
  id: text().primaryKey(),
@@ -269,11 +279,14 @@ export const activity_entries = sqliteTable("activity_entries", {
  event_name: text().notNull(),
  payload_json: text().default("{}").notNull(),
  dedupe_key: text().notNull().unique(),
+ webhook_enqueued_at: text(),
  occurred_at: text().notNull(),
  created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, table => [
 	check("activity_entries_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', occurred_at, '+0 days') IS occurred_at AND strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at`),
 	check("activity_entries_payload_check", sql`json_valid(payload_json) AND json_type(payload_json) = 'object'`),
+	index("activity_entries_webhook_pending_idx").on(table.created_at, table.id)
+  .where(sql`webhook_enqueued_at IS NULL AND event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')`),
 	index("activity_entries_org_created_idx").on(table.organization_id, table.created_at),
 ]);
 

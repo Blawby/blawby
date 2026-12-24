@@ -697,6 +697,37 @@ test('Hostaway starts without validation errors before the host supplies the exp
   await captureWholePage(page, info.outputPath('menu-parity-hostaway-pristine-375.png'))
 })
 
+test('a workspace adds a reservation webhook, is told its signing secret once, and removes it', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  const url = 'https://receiver.example/bookings'
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  try {
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.goto(`/dashboard/${tenant.slug}/integrations`)
+    await visibleRow(page, 'webhooks').click()
+    await expect(page.getByText('No endpoints', { exact: true })).toBeVisible()
+    const field = page.getByRole('textbox', { name: 'HTTPS endpoint URL' })
+    const add = page.getByRole('button', { name: 'Add endpoint', exact: true })
+    await field.fill('http://receiver.example/bookings')
+    await add.click()
+    await expect(page.getByText('Enter a public HTTPS URL.', { exact: true })).toBeVisible()
+    await field.fill(url)
+    await add.click()
+    await expect(page.getByTestId('catalog-succeeded')).toHaveText(/^Save this signing secret now\. It is shown once: whsec_\S+$/)
+    await expect(page.getByText(url, { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(url, { exact: true })).toBeVisible()
+    await expect(page.getByText(/whsec_/)).toHaveCount(0)
+    await picture(page, info, 'webhooks')
+    await page.getByRole('button', { name: 'Remove' }).click()
+    await page.getByRole('button', { name: 'Remove endpoint', exact: true }).click()
+    await expect(page.getByText('No endpoints', { exact: true })).toBeVisible()
+    expect(readSql(baseURL!, `SELECT id FROM webhook_endpoints WHERE organization_id = '${tenant.organizationId}'`)).toEqual([])
+  } finally {
+    await release()
+  }
+})
+
 test('public profile edits all authored fields together and reloads the saved profile', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

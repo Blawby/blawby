@@ -77,6 +77,10 @@ export async function connectionRows(
       to: `${base}/${item.key}`, native: item.key === 'airbnb' || item.key === 'vrbo' ? `${item.key}-connections` : 'connection', query: { integration: item.key },
     }
   })
+  if (await roleAllows({ ...organization, permissions: { settings: ['update'] } })) {
+    rows.push({ id: 'webhooks', label: t('cms.reservation_webhooks'), group: 'connection', plan: null,
+      to: `${base}/webhooks`, selected_marker: true, icon: 'i-lucide-webhook' })
+  }
   if (features.includes('stays') && await roleAllows({ ...organization, permissions: { operations: ['update'] } })) {
     rows.push({
       id: 'hostaway-migration', label: t('cms.migrate_from_hostaway'), group: 'connection', plan: null,

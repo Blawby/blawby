@@ -10,6 +10,7 @@ import { attachPaymentMeterPrices } from '~/server/utils/better-auth-stripe'
 import { paymentUsagePricing } from '~/server/domain/payments/usage'
 import { isDemoOrganization } from '~/shared/demo'
 import { paymentsSetup } from '~/shared/offers'
+import { connectStatusPresentation } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 
@@ -281,6 +282,11 @@ export async function readStripeCheckoutSetup(db: DbClient, organizationId: stri
   else if (connected.status !== 'ready' || connected.card_payments_status !== 'active' || !connected.stripe_refreshed_at) missing.push('payments.account_ready')
   if (connected && livemode !== null && connected.livemode !== livemode) missing.push('payments.account_mode')
   return { connected, slug, missing, livemode, subscription, plan, stripeCustomerId }
+}
+
+/** The next step a booking that waits on payments names: a plan that has them first, then where Stripe's setup stands. */
+export function paymentsNextStep(setup: Pick<Awaited<ReturnType<typeof readStripeCheckoutSetup>>, 'connected' | 'missing'> | null, locale: string) {
+  return connectStatusPresentation(setup?.missing.includes('payments.entitlement') ? undefined : connectStatus(setup?.connected), locale).action
 }
 
 /** Why a business cannot set up payments on Stripe now, or null when it can: its kind is not offered them, or its plan has none and `upgrade` leads there. */

@@ -1,6 +1,6 @@
 import { moneyRequest, moneyRequested, paidAtCheckout, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
-import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
+import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { offerPath, paymentsOffer } from '~/shared/offers'
 import { cancellationReasonText } from '~/server/domain/bookings'
@@ -116,7 +116,7 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const opens = (leaf: string, query: Record<string, string> = {}) => ({ to: childAddress(base, leaf, query), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
-      : offer ? { id: 'set-up-payments', label: platformText(locale, 'cms_metadata.today.set_up_payments'), icon: 'i-lucide-credit-card', to: offerPath(offer, `/dashboard/${encodeURIComponent(slug)}`, `bookings/${encodeURIComponent(bookingId)}`) } : null
+      : offer ? { id: 'set-up-payments', label: paymentsNextStep(setup, locale), icon: 'i-lucide-credit-card', to: offerPath(offer, `/dashboard/${encodeURIComponent(slug)}`, `bookings/${encodeURIComponent(bookingId)}`) } : null
   return { row, ask, asked, refusal, action }
 }
 

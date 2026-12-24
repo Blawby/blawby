@@ -23,8 +23,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isEndOfLocalDay, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
 import { viewerClock } from '~/server/utils/request-scope'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { connectStatus, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
-import { connectStatusPresentation } from '~/shared/payment-display'
+import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom } from '~/server/domain/stays'
@@ -494,7 +493,7 @@ async function presentToday(
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to })
     const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor) : amount) : ''
     // A deposit is not paid through a request, so a card about nothing else does not offer one.
-    const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(connectStatusPresentation(setup?.missing.includes('payments.entitlement') ? undefined : connectStatus(setup?.connected), locale).action, askFor, offerPath({ path: 'billing/payments' }, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
+    const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(paymentsNextStep(setup, locale), askFor, offerPath({ path: 'billing/payments' }, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
       : !ask && refusal !== 'guest_email' ? null
         : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), rentScreen)
           : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },

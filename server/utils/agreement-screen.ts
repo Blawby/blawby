@@ -15,7 +15,7 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 export function agreementScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   if (screen !== 'agreement' && !screen.startsWith('agreement/')) return null
   const leaf = screen.split('/')[1]
-  const stored = prepareAgreementTemplate({ sql: '(SELECT organization_id FROM editor_product)' }, productId)
+  const stored = prepareAgreementTemplate({ sql: 'editor_product.organization_id' }, productId)
   const editor = editorProductPane(slug, productId, [stored.query], { media: true })
   return { slug, statements: editor.statements, read: async resources => {
     const { organization, product, rows } = await editor.read(resources)

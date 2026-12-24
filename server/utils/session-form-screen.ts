@@ -26,10 +26,10 @@ const scheduled = (_productId: string, kind: string) => kind === 'experience' ||
 function sessionScopePane(query: Record<string, unknown>, sessionId: string | undefined) {
   const { org: slug, product_id: productId } = query
   if (typeof slug !== 'string' || !slug || typeof productId !== 'string' || !productId) throw new HTTPError({ statusCode: 400, message: 'Choose the offering whose availability you want to edit' })
-  const organization = { query: '(SELECT organization_id FROM editor_product)', params: [] }
+  const organization = { query: 'editor_product.organization_id', params: [] }
   const session = sessionId ? prepareScheduleSession(organization, { productId, sessionId }) : null
   const offering = session ? null : prepareOfferingSchedule(organization, productId, scheduled)
-  const authorized = authorizedProductQueries(productId, [{ query: 'SELECT id FROM editor_product', params: [] }, ...session?.queries ?? offering!.queries])
+  const authorized = authorizedProductQueries(productId, [{ query: 'SELECT editor_product.id AS id', params: [] }, ...session?.queries ?? offering!.queries])
   return { slug, statements: authorized.queries, read: async (resources: MemberResources) => {
     await assertProductEditorRole(resources.organization)
     const [editable, ...rows] = authorized.read(resources.rows)

@@ -7,7 +7,7 @@ import { changeNightPrice, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STA
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { calendarExportUrl, prepareConnectedCalendars } from '~/server/domain/stay-connected-calendars'
-import { prepareStayHomeCards, prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
+import { prepareStayHomeCore, prepareStayHomeNames, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
 import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -63,7 +63,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     const locationQueries = locationPlan?.queries ?? []
     // From any workspace calendar view, Settings lists the homes the viewer manages, each opening its calendar settings, then the workspace's
     // availability; read in its batch, with each home's cover photo as the homes list shows it.
-    const homesPlan = section === '' ? prepareStayHomeCards() : null
+    const homesPlan = section === '' ? prepareStayHomeNames() : null
     const statements = [
       ...locationQueries, plan.query, calendarConnectionQuery(managedOrg),
       calendarCoverageQuery({ organization: managedOrg.sql, user: BATCH_VIEWER.user,
@@ -97,7 +97,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
         // With no homes, Settings opens Availability beside it, its one row.
         if (!homes.length) return { ...screen(text('settings'), [workspace]), auto_open: availability.to, back_to, back_label: text('done') }
         return { ...screen(text('settings'), [
-          ...homes.map(home => ({ id: home.product_id, label: home.internal_name, image: home.photos[0]?.url ?? null, image_fit: 'cover' as const, icon: 'i-lucide-house', symbol: 'house',
+          ...homes.map(home => ({ id: home.product_id, label: home.internal_name, image: home.photo?.url ?? null, image_fit: 'cover' as const, icon: 'i-lucide-house', symbol: 'house',
             ...home.name !== home.internal_name ? { summary: home.name } : {},
             ...calendarSettingsLink(slug, { ...scope, product_id: home.product_id }, '/stay') })),
           workspace,

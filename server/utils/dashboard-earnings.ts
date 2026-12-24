@@ -143,7 +143,7 @@ export function prepareDashboardTransactions(event: H3Event, query: Record<strin
     await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
     const timezone = organization.timezone
     const period = { from: asked.from ?? `${shiftMonth(businessMonth(now, timezone), -11)}-01`, through: asked.through ?? localDateAt(now, timezone) }
-    return { ...plan.read(rows.slice(0, plan.queries.length), organization.id, organization.slug, { timezone, ...period }), from: period.from, through: period.through,
+    return { ...plan.read(rows.slice(0, plan.queries.length), organization.slug, { timezone, ...period }), from: period.from, through: period.through,
       locations: locations.read(rows.slice(plan.queries.length), organization.id).locations }
   } }
 }

@@ -32,6 +32,8 @@ export default defineHandler(async (event) => {
       page.filters.offering = choices.length ? { ...offering, choices } : null
       page.note = [page.note, `${currency.legend}: ${currency.selected}`].filter(Boolean).join(' ')
     }
+    // It requires each review's status; every review Insights lists is published, which it reads as null.
+    if (page.list?.kind === 'reviews') return jsonResponse({ ...page, list: { ...page.list, reviews: page.list.reviews.map(review => ({ ...review, status: null })) } }, { headers: { 'cache-control': 'private, no-store' } })
   }
   return jsonResponse(page, { headers: { 'cache-control': 'private, no-store' } })
 })

@@ -718,7 +718,11 @@ test('Swift InsightsPage: orders in two currencies read in the business’s own'
   // `Choice.Param` is `kind` or `location_id`, and any other value fails the whole page.
   assert.deepEqual([app.filters.offering, app.note], [null, `${dashboard.note} Currency: USD`])
   assert.deepEqual(app.metrics, dashboard.metrics)
-  assert.deepEqual(app.metrics.filter((metric: { key: string }) => ['orders', 'captured'].includes(metric.key)).map((metric: { display: string }) => metric.display), ['1', '$40.00'])
+  assert.deepEqual(app.metrics.filter((metric: { key: string }) => ['orders', 'captured'].includes(metric.key)).map((metric: { display: string }) => metric.display), ['1', '$40'])
+  // `Review.status` is required, and null for a published review.
+  await run("INSERT INTO reviews (id, organization_id, location_id, rating, status, original_review_date, content, author_name) VALUES ('review-cabin', ?, 'cabin', 5, 'approved', ?, 'Quiet.', 'Dylan')", ORG, paid.slice(0, 10))
+  const reviews = `/api/dashboard/insights/quality/overall-rating?org=${ORG}`
+  assert.deepEqual((await call('GET', reviews)).list.reviews.map((review: { content: string; status: null }) => [review.content, review.status]), [['Quiet.', null]])
 })
 
 test('Swift DashboardDestination: Today’s rent and payments cards open their own screens on the web', { timeout: 120_000 }, async (t) => {
@@ -728,8 +732,8 @@ test('Swift DashboardDestination: Today’s rent and payments cards open their o
   const today = localDateAt(new Date(), 'America/Denver')
   const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'lease', guest_name: 'Dylan', check_in_date: addLocalDays(today, -40), check_out_date: addLocalDays(today, 120), adults: 1, total_minor: 900_000 })
   await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 180_000, rent_due_day: 1 }, 'en')
-  const { screen } = await call('GET', `/api/dashboard/today?org=${ORG}&range=today&document=true`)
-  const links = [...new Set([...JSON.stringify(screen).matchAll(/"to":"([^"]+)"/g)].map(match => match[1]!))]
+  const cards = await call('GET', `/api/dashboard/today?org=${ORG}&range=today`)
+  const links = [...new Set([...JSON.stringify(cards).matchAll(/"to":"([^"]+)"/g)].map(match => match[1]!))]
   const open = async (link: string | undefined) => {
     assert.ok(link, JSON.stringify(links))
     return await call('GET', resolveDashboardRoute(link)!.documentPath!, undefined, 200, 'dashboard')

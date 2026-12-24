@@ -1,7 +1,7 @@
 import { messageTemplateKind, nativeMessageTemplate } from '~/server/utils/message-template-form'
 import { defineHandler } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { readAutomaticMessagesScreen } from '~/server/utils/inbox-screen'
+import { readQuickRepliesScreen } from '~/server/utils/inbox-screen'
 import { jsonResponse } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
@@ -15,7 +15,7 @@ export default defineHandler(async (event) => {
   const params = getQuery(event)
   if (params.path !== undefined) {
     if (Object.keys(params).some(key => key !== 'path')) messagingError(400, 'INVALID_MESSAGING_QUERY', 'Choose a single document path', 'path')
-    return jsonResponse(await readAutomaticMessagesScreen(event, params.path), { headers: { 'cache-control': 'private, no-store' } })
+    return jsonResponse(await readQuickRepliesScreen(event, params.path), { headers: { 'cache-control': 'private, no-store' } })
   }
   const query = parseMessageListQuery(params, ['product_id', 'kind'])
   const productId = params.product_id

@@ -8,10 +8,12 @@ import type { ProductKind } from '~/shared/product-details'
  * supplies no legal wording. Headings are lines starting `# `; everything else
  * is paragraphs separated by a blank line.
  */
-export const AGREEMENT_TEMPLATE_FIELDS = [
-  'business_name', 'client_name', 'client_email', 'host_name', 'offering', 'address',
-  'start_date', 'end_date', 'price', 'payment_schedule', 'deposit', 'cancellation_policy', 'today',
-] as const
+export const AGREEMENT_TEMPLATE_FIELD_GROUPS = {
+  guest: ['client_name', 'client_email'],
+  booking: ['start_date', 'end_date', 'price', 'payment_schedule', 'deposit', 'cancellation_policy', 'today'],
+  listing: ['business_name', 'host_name', 'offering', 'address'],
+} as const
+export const AGREEMENT_TEMPLATE_FIELDS = [...AGREEMENT_TEMPLATE_FIELD_GROUPS.guest, ...AGREEMENT_TEMPLATE_FIELD_GROUPS.booking, ...AGREEMENT_TEMPLATE_FIELD_GROUPS.listing]
 export type AgreementTemplateField = typeof AGREEMENT_TEMPLATE_FIELDS[number]
 
 export const MAX_AGREEMENT_TEMPLATE_LENGTH = 20_000

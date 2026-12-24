@@ -10,7 +10,7 @@ export default defineHandler(async event => {
   markTranscriptHandlerEntry(event)
   const { db, env, user } = await timeTranscriptPhase(event, 'message_session', () => messageSession(event))
   const page = await timeTranscriptPhase(event, 'transcript', () =>
-    loadConversationPage(db, env, { conversationId: conversationIdParam(event), userId: user.id, locale: applicationLocale(event) }, parseTranscriptWindow(event.url.searchParams)),
+    loadConversationPage(db, env, { conversationId: conversationIdParam(event), userId: user.id, locale: applicationLocale(event), installedApp: event.url.searchParams.get('view') !== 'thread' }, parseTranscriptWindow(event.url.searchParams)),
   )
   return jsonResponse(finalizeRequestMetrics(event, 'conversation-page', page), { headers: { 'cache-control': 'private, no-store' } })
 })

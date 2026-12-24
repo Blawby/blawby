@@ -425,7 +425,7 @@ export const PRODUCTS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { text: { type: ['string', 'null'] } }, required: ['text'] },
   }),
   organizationTool({ name: 'set_product_agreement_template', domain: 'products', minimumRole: 'member',
-    description: `Save a listing’s own agreement text, or null to remove it. Placeholders: {{${AGREEMENT_TEMPLATE_FIELDS.join('}}, {{')}}}. A line starting "# " is a heading. Send it with send_booking_agreement.`,
+    description: `Save a listing’s own agreement text, or null to remove it. Placeholders, written as {{price}}: ${AGREEMENT_TEMPLATE_FIELDS.join(', ')}. A line starting "# " is a heading. Send it with send_booking_agreement.`,
     inputSchema: { product_id: { type: 'string' }, text: { type: ['string', 'null'], maxLength: MAX_AGREEMENT_TEMPLATE_LENGTH } }, required: ['product_id', 'text'],
     outputSchema: { type: 'object', properties: { text: { type: ['string', 'null'] } }, required: ['text'] },
   }),

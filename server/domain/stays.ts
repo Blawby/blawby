@@ -60,6 +60,7 @@ import { assertBookingBatchWrite, bookingBatchWriteRefused, requireBookingConfig
 import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/server/domain/guest-threads/opening'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { BusinessWakeFailure, publishAccessInvalidation, publishBusinessInvalidation, publishConversationEvent, publishStayInvalidation, scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
+import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
 import { planHomeMessages, planSourceMessages } from '~/server/domain/scheduled-guest-messages'
 import { listingCalendar, minorUnits, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
@@ -1517,6 +1518,10 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     } else stay.calendar_rules = homeCalendarRules(submitted, home.calendar_rules?.weekend_adjustment_percent, locale)
   }
   const arrival = arrivalPatch(body)
+  if (Object.values(arrival).some(value => value === null || value === '[]')) {
+    const messages = homeMessagesQuery(access.organizationId, productId)
+    requireUnusedHomeVariables({ stay: { ...home }, details: {} }, { stay: { ...home, ...arrival }, details: {} }, await queryAll<HomeMessageRow>(db, messages.query, messages.params), locale)
+  }
   const checkInPhotos = 'check_in_photo_ids' in body ? await checkInPhotoIds(db, access.organizationId, productId, body.check_in_photo_ids) : null
   const location = locationPatch(body)
   if ('published' in body && typeof body.published !== 'boolean') fail(422, 'INVALID_DETAIL', 'published must be true or false', 'published')

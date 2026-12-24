@@ -7,7 +7,7 @@ import type { MessagePhotoInput } from './guest-threads/attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import type { GuestThreadDeliveryChannel, GuestThreadDeliveryProvider, GuestThreadDeliveryPurpose } from './guest-threads/types'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, type PLATFORM_MESSAGE_AUTHOR_KINDS, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationParticipant } from '~/shared/messages-contract'
+import { HELP_FORM_SOURCE, PLATFORM_MESSAGE_AUTHOR_KIND, type PLATFORM_MESSAGE_AUTHOR_KINDS, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationParticipant } from '~/shared/messages-contract'
 import { PUBLISHED_PROFILE_SQL } from '~/shared/member-scheduling'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, workspaceGuestMessagingRoles } from '~/utils/organization-access'
@@ -29,7 +29,8 @@ export type ConversationKind = 'contact' | 'booking' | 'team' | 'session'
 export type MessageAuthorKind = 'guest' | 'member' | typeof PLATFORM_MESSAGE_AUTHOR_KINDS[number]
 export type MessageChannel = 'web' | 'email' | 'whatsapp' | 'airbnb' | 'instagram' | 'facebook'
 
-export type ConversationParticipantRow = Omit<ConversationParticipant, 'can_remove' | 'invitation_id'> & { invitation_id: string | null }
+/** `name` is null for a guest with no account, who is named as the conversation names its guest. */
+export type ConversationParticipantRow = Omit<ConversationParticipant, 'can_remove' | 'invitation_id' | 'name'> & { name: string | null; invitation_id: string | null }
 
 /**
  * A session's guests: everyone seated as a guest on the conversation of a
@@ -95,27 +96,31 @@ export function conversationParticipantsSql(conversation: string, viewerRole: st
              WHEN ${vertical} = 'service' AND m.id = (SELECT assigned_member_id FROM product_booking_configs
                WHERE organization_id = seat.organization_id AND product_id = ${product}) THEN '${t('cms.booking_attorney')}'
              WHEN ${conversation}.kind = 'team' OR ${vertical} = 'service' AND seat.role = 'member' THEN '${t('cms.team')}'
-             WHEN ${vertical} = 'agency' AND seat.role = 'guest' THEN '${t('vertical.agency.person')}'
+             WHEN ${vertical} = 'agency' AND seat.role = 'guest' THEN '${t('vertical.agency.person').replace(/^./u, letter => letter.toUpperCase())}'
              WHEN ${vertical} = 'agency' THEN '${t('cms.team')}'
-             WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id = seat.user_id THEN '${t('cms_metadata.messages.booker')}'
+             WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id IS seat.user_id THEN '${t('cms_metadata.messages.booker')}'
              WHEN seat.role = 'guest' THEN '${t('cms.guest')}' WHEN m.role = 'owner' THEN '${t('cms_metadata.messages.host')}' WHEN m.role = 'admin' THEN '${t('cms.co_host')}' ELSE '${t('cms.team')}' END AS title
       FROM (SELECT own.conversation_id, own.organization_id, own.user_id, own.role, own.created_at, NULL AS booker_name
           FROM conversation_participants own WHERE own.organization_id = ${conversation}.organization_id AND own.conversation_id = ${conversation}.id
             AND (own.role = 'member' OR (own.role = 'guest' AND ${conversation}.kind <> 'session'))
+        UNION
+        -- A guest with no account of their own, as one writing through a channel: the conversation's own guest all the same.
+        SELECT ${conversation}.id, ${conversation}.organization_id, NULL, 'guest', ${conversation}.created_at, NULL
+          WHERE ${conversation}.user_id IS NULL AND ${conversation}.kind IN ('booking', 'contact') AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL(conversation)}
         UNION
         -- A session's guests, each booker named as they booked.
         SELECT ${conversation}.id, ${conversation}.organization_id, booked_seat.user_id, 'guest', min(booked_seat.created_at),
           max(CASE WHEN booked_seat.user_id = booked.user_id THEN NULLIF(TRIM(json_extract(booked.payload_json, '$.guest.name')), '') END)
           FROM ${sessionGuestSeatsFrom(conversation)} AND ${conversation}.kind = 'session'
           GROUP BY booked_seat.user_id) seat
-      JOIN user u ON u.id = seat.user_id
+      LEFT JOIN user u ON u.id = seat.user_id
       LEFT JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id
       LEFT JOIN member_scheduling ms ON ms.organization_id = seat.organization_id AND ms.member_id = m.id
       WHERE (seat.role = 'guest' OR (seat.role = 'member' AND m.id IS NOT NULL
           AND (${conversation}.kind = 'team' OR ${guestConversationMemberSql(conversation, 'm')})))
       ORDER BY CASE WHEN seat.role = 'member' AND m.role = 'owner' THEN 0
         WHEN seat.role = 'member' AND m.role = 'admin' THEN 1
-        WHEN seat.role = 'guest' AND seat.user_id = ${conversation}.user_id THEN 2
+        WHEN seat.role = 'guest' AND seat.user_id IS ${conversation}.user_id THEN 2
         WHEN seat.role = 'guest' THEN 3 ELSE 4 END, seat.created_at, seat.user_id`
 }
 
@@ -275,7 +280,7 @@ export interface ConversationGuard { sql: string; params: unknown[] }
 const FORWARD_READ_POSITION_SQL = `(SELECT sequence FROM messages WHERE id = excluded.last_read_message_id)
   > COALESCE((SELECT sequence FROM messages WHERE id = conversation_participants.last_read_message_id), 0)`
 
-function updateParticipant(input: { conversationId: string; organizationId: string; userId: string; set: 'last_read_message_id' | 'archived_at' | 'muted_at' | 'starred_at'; value: string | null; guard?: ConversationGuard; keep?: boolean }): BatchQuery {
+function updateParticipant(input: { conversationId: string; organizationId: string; userId: string; set: 'last_read_message_id' | 'archived_at' | 'muted_at'; value: string | null; guard?: ConversationGuard; keep?: boolean }): BatchQuery {
   const guard = input.guard ?? participantGuard('c', input.userId)
   return {
     query: `INSERT INTO conversation_participants (conversation_id, organization_id, user_id, ${input.set})
@@ -575,9 +580,9 @@ export function archiveQuery(input: { organizationId: string; conversationId: st
     set: 'archived_at', value: input.archived ? input.now : null })
 }
 
-/** Mute or star, for this person alone: a muted conversation sends them no message alerts, a starred one stays in their Starred filter. Setting a flag already set keeps when it was set. */
-export function seatFlagQuery(input: { organizationId: string; conversationId: string; userId: string; flag: 'muted' | 'starred'; on: boolean; guard?: ConversationGuard; now: string }): BatchQuery {
-  return updateParticipant({ ...input, set: input.flag === 'muted' ? 'muted_at' : 'starred_at', value: input.on ? input.now : null, keep: input.on })
+/** Mute, for this person alone: a muted conversation sends them no message alerts. Muting again keeps when it was muted. */
+export function muteQuery(input: { organizationId: string; conversationId: string; userId: string; on: boolean; guard?: ConversationGuard; now: string }): BatchQuery {
+  return updateParticipant({ ...input, set: 'muted_at', value: input.on ? input.now : null, keep: input.on })
 }
 
 /** A conversation with guests in it, as opposed to the team's own. */
@@ -701,9 +706,16 @@ export async function assertConversationAccess(db: DbClient, principal: MemberAc
   return row
 }
 
-/** An Airbnb Support case: Airbnb's agents wrote and no guest did. */
-export const SUPPORT_CONVERSATION_SQL = (alias: string) => `(${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM messages support_message WHERE support_message.conversation_id = ${alias}.id AND support_message.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND support_message.event_name = '${MIRRORED_EVENT}')
+/** An Airbnb Support case: Airbnb's agents wrote and no guest did. It is titled "Airbnb Support", and nobody is behind it to report or block. */
+export const AIRBNB_SUPPORT_CONVERSATION_SQL = (alias: string) => `(${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM messages support_message WHERE support_message.conversation_id = ${alias}.id AND support_message.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND support_message.event_name = '${MIRRORED_EVENT}')
   AND NOT EXISTS (SELECT 1 FROM messages guest_message WHERE guest_message.conversation_id = ${alias}.id AND guest_message.author_kind = 'guest'))`
+
+/** Whether a contact's payload came from the help page. */
+export const isHelpFormCase = (payloadJson: string) => (JSON.parse(payloadJson) as { source?: unknown }).source === HELP_FORM_SOURCE
+
+/** What the Support filter holds: Airbnb Support's cases, and those sent from Blawby's help page, each its sender's own conversation. */
+export const SUPPORT_CONVERSATION_SQL = (alias: string) => `(${AIRBNB_SUPPORT_CONVERSATION_SQL(alias)}
+  OR (${alias}.kind = 'contact' AND json_extract(${alias}.payload_json, '$.source') IS '${HELP_FORM_SOURCE}'))`
 
 export async function listUnreadIds(db: DbClient, conversationIds: string[], userId: string): Promise<Set<string>> {
   if (!conversationIds.length) return new Set()

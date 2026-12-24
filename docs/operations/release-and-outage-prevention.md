@@ -191,37 +191,27 @@ A replacement database gets a new generated baseline and moves the previous
 migrations to `migrations-history/<version>/`. Prepare it while the old Worker
 stays live with `scripts/pull-production-snapshot.ts`: run the read-only
 preflight against the live source (`--source`, `--out`) and keep its report,
-bulk-load the unbound database with `--out` and repoint the binding. Keep the
-file `--out` names and its `.manifest.json`: `--delta-from` takes only that file,
-from the last load that finished. It refuses a preflight's or another database's
-file, but cannot tell an earlier load of the same database from the last. A production load refuses to clear the database the
-production Worker is already serving. Then, in this order:
+bulk-load the unbound database, wait for the `blawby-events` and
+`blawby-reservation-webhooks` queues to empty, repoint the binding, wait for old
+HTTP and cron invocations to finish, then load the final delta with
+`--delta-from`. The delta only inserts rows the initial copy did not hold, so it
+never overwrites a write already made on the replacement; it names every row
+that changed or was deleted on the source since the initial copy, and those are
+carried over by hand.
 
-1. Wait for old HTTP and cron invocations to finish.
-2. Wait for the `blawby-events` and `blawby-reservation-webhooks` queues to empty.
-3. Load the final delta with `--delta-from`.
+After the repoint the new Worker consumes both queues, and an event whose row
+the delta has not carried yet fails. To hold events that arrive during the
+switch, run `npx wrangler queues pause-delivery <queue>` before the repoint and
+`npx wrangler queues resume-delivery <queue>` after the delta. A paused queue
+still receives and stores messages, and they still expire at its retention
+period ([Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)).
 
-A reservation event delivered before the delta that carries it fails, and the
-queue retries it five times. After that it is in
-`blawby-reservation-webhooks-dlq`, and nothing sends it again: the business's
-endpoint does not receive that event.
-
-The delta carries every row inserted, changed or deleted on the source since the
-initial copy and reports the counts per table. A row the replacement has itself
-changed keeps the replacement's value, and the load names it.
-
-Copying a booking records no reservation event. An event the old database sent
-arrives marked as sent; one it had not sent is sent by the replacement after the
-delta. Take the initial copy again if its report says any event is still to
-send: both databases would send that one.
-
+A production load refuses to clear the database the production Worker is
+already serving. A bulk load is sent as several files in order; if one fails,
+the load stops and names it. Run it again with a new `--out` path, and a new
+`--export` path if you gave one: the new load starts by clearing the database.
 A `--staging` load leaves out every business's webhook endpoints and the events
 still to be sent to them.
-
-A bulk load is sent as several files in order. If one fails, the load stops and
-names it. Run the load again with a new `--out` path, and a new `--export` path
-if you gave one: both refuse a file that exists. The new load starts by clearing
-the database.
 
 A transfer carries each member's chosen Google busy calendars without a watch
 channel; the transfer report lists any selection whose Google account is no

@@ -34,11 +34,10 @@
  * load, `--out` keeps the loaded target there. `--export` keeps the copy read
  * from the source as `.sqlite`, which a later `--source-file` preflight reads without reading the
  * source again.
- * `--delta-from <initial target.sqlite>` carries every row inserted, changed or
- * deleted since the initial transfer, for the final copy after the binding is
- * repointed. A row the replacement has itself changed keeps its value there and
- * is named. A load is sent as several files in order; one that fails stops it,
- * and running the load again starts from the first file.
+ * `--delta-from <initial target.sqlite>` writes only the rows the initial
+ * transfer did not hold, for the final copy after the binding is repointed, and
+ * names every row it did hold that has changed or gone since.
+ * A load is sent as several files in order; one that fails stops it.
  */
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
@@ -111,17 +110,11 @@ const productionDatabaseId = async () => {
   return sourceId
 }
 if (live) values.source = await productionDatabaseId()
-const destinationId = target === 'out' ? null : readWranglerConfig({ config: 'wrangler.toml', env: target === 'staging' ? 'staging' : undefined })
-  .d1_databases.find((database: { binding: string }) => database.binding === 'DB')?.database_id
-if (target !== 'out') {
-  if (!destinationId) throw new Error(`A ${target} load requires an explicit DB database_id in wrangler.toml.`)
-  // A finished load records the database it loaded beside the file it was made from.
-  if (deltaFrom && (JSON.parse(readFileSync(`${deltaFrom}.manifest.json`, 'utf8')) as { loaded_database_id?: string }).loaded_database_id !== destinationId) {
-    throw new Error(`${deltaFrom} is not the file of a finished load of the ${target} database; pass the --out file of the load that finished. Nothing was read or written.`)
-  }
-}
 const refuseServingDatabase = async (state: string) => {
-  if (target === 'production' && !deltaFrom && destinationId === await productionDatabaseId()) throw new Error(`The production Worker is already serving the database this load would clear; ${state}.`)
+  if (target !== 'production' || deltaFrom) return
+  const destinationId = readWranglerConfig({ config: 'wrangler.toml' }).d1_databases.find((database: { binding: string }) => database.binding === 'DB')?.database_id
+  if (!destinationId) throw new Error('A production load requires an explicit DB database_id in wrangler.toml.')
+  if (destinationId === await productionDatabaseId()) throw new Error(`The production Worker is already serving the database this load would clear; ${state}.`)
 }
 await refuseServingDatabase('nothing was read or written')
 
@@ -183,26 +176,45 @@ const run = (args: string[], json = false) => {
 const identifier = (value: string) => '"' + value.replaceAll('"', '""') + '"'
 
 /**
+ * D1 refuses a query result over 50 MB, and a row can hold 2 MB, so pages are cut by size:
+ * https://developers.cloudflare.com/d1/platform/limits/
+ * JSON writes a byte as at most six, so 5 MB of values and the row that crosses it stay under 50 MB.
+ */
+const PAGE_BYTES = 5_000_000
+/** Tables whose first page shares one request; most have no second. */
+const FIRST_PAGE_TABLES = 25
+const FIRST_PAGE_ROWS = 1000
+
+/**
  * Copies the live database into a SQLite file through ordinary paged reads, so
  * it keeps serving throughout. Rows are read in rowid order; one written during
  * the copy can land on either side of it, and the transfer's foreign-key checks
  * refuse a copy that came out inconsistent.
  */
 async function readLiveDatabase(databaseId: string, path: string): Promise<void> {
-  const raw = async (sql: string, params: unknown[] = []) => {
+  type Page = { columns: string[]; rows: SQLInputValue[][] }
+  const started = performance.now()
+  let requests = 0
+  let databaseMs = 0
+  const raw = async (batch: Array<{ sql: string; params?: unknown[] }>): Promise<Page[]> => {
+    requests++
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/raw`, {
       method: 'POST',
       headers: { authorization: `Bearer ${apiToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ sql, params }),
+      body: JSON.stringify({ batch }),
     })
     if (!response.ok) throw new Error(`D1 read failed: HTTP ${response.status}: ${await response.text()}`)
-    const body = await response.json() as { success?: boolean; result?: Array<{ success?: boolean; results?: { columns: string[]; rows: SQLInputValue[][] } }> }
-    const results = body.result?.[0]?.results
-    if (body.success !== true || body.result?.[0]?.success !== true || !results) throw new Error(`D1 read did not return results: ${sql}`)
-    return results
+    const body = await response.json() as { success?: boolean; result?: Array<{ success?: boolean; meta?: { duration?: number }; results?: Page }> }
+    if (body.success !== true || body.result?.length !== batch.length) throw new Error(`D1 read did not return ${batch.length} results: ${batch[0]!.sql}`)
+    return body.result.map((result, index) => {
+      if (result.success !== true || !result.results) throw new Error(`D1 read did not return results: ${batch[index]!.sql}`)
+      databaseMs += result.meta?.duration ?? 0
+      return result.results
+    })
   }
-  const tableKinds = new Map((await raw("SELECT name, type FROM pragma_table_list WHERE schema = 'main'")).rows as Array<[string, string]>)
-  const schema = (await raw("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY rowid")).rows.filter(([, name]) => tableKinds.get(String(name)) !== 'shadow') as Array<[string, string, string]>
+  const [kinds, objects] = await raw([{ sql: "SELECT name, type FROM pragma_table_list WHERE schema = 'main'" }, { sql: "SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY rowid" }])
+  const tableKinds = new Map(kinds!.rows as Array<[string, string]>)
+  const schema = objects!.rows.filter(([, name]) => tableKinds.get(String(name)) !== 'shadow') as Array<[string, string, string]>
   writeFileSync(path, '', { flag: 'wx', mode: 0o600 })
   const copy = new DatabaseSync(path)
   try {
@@ -213,21 +225,55 @@ async function readLiveDatabase(databaseId: string, path: string): Promise<void>
     for (const [type, , sql] of schema) if (type === 'view') copy.exec(sql)
     // Only the search index's derived writes run during a copy; business triggers still wait.
     for (const [type, name, sql] of schema) if (type === 'trigger' && name.startsWith('search_index_')) copy.exec(sql)
-    for (const [, table] of tables.filter(([, name]) => tableKinds.get(name) === 'table')) {
+    const reads = tables.filter(([, name]) => tableKinds.get(name) === 'table').map(([, table]) => {
       // Generated columns are computed again by the copy; only stored ones are read.
       const columns = (copy.prepare(`PRAGMA table_xinfo(${identifier(table)})`).all() as unknown as Array<{ name: string; hidden: number }>)
         .filter(column => column.hidden === 0).map(column => identifier(column.name))
-      const insert = copy.prepare(`INSERT INTO ${identifier(table)} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
-      let after = Number.MIN_SAFE_INTEGER
-      for (;;) {
-        const page = await raw(`SELECT rowid, ${columns.join(', ')} FROM ${identifier(table)} WHERE rowid > ? ORDER BY rowid LIMIT 500`, [after])
-        if (page.rows.length === 0) break
-        copy.exec('BEGIN')
-        for (const row of page.rows) insert.run(...row.slice(1))
-        copy.exec('COMMIT')
-        after = Number(page.rows.at(-1)![0])
+      return {
+        table, after: Number.MIN_SAFE_INTEGER, rows: 0, bytes: 0, requests: 0, seconds: 0, done: false,
+        sql: `SELECT read_row, read_bytes, ${columns.join(', ')} FROM (
+          SELECT *, sum(row_bytes) OVER (ORDER BY read_row ROWS UNBOUNDED PRECEDING) AS read_bytes FROM (
+            SELECT rowid AS read_row, ${columns.join(', ')}, ${columns.map(column => `length(CAST(coalesce(${column}, '') AS BLOB))`).join(' + ')} + ${4 * columns.length} AS row_bytes
+            FROM ${identifier(table)} WHERE rowid > ? ORDER BY rowid LIMIT ?)) WHERE read_bytes - row_bytes < ? ORDER BY read_row`,
+        insert: copy.prepare(`INSERT INTO ${identifier(table)} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`),
       }
+    })
+    const save = (read: typeof reads[number], page: Page, rows: number, bytes: number) => {
+      copy.exec('BEGIN')
+      for (const row of page.rows) read.insert.run(...row.slice(2))
+      copy.exec('COMMIT')
+      const last = page.rows.at(-1)
+      const size = Number(last?.[1] ?? 0)
+      // Fewer rows than asked for and fewer bytes than allowed: the table ended.
+      read.done = page.rows.length < rows && size < bytes
+      if (last) read.after = Number(last[0])
+      read.rows += page.rows.length
+      read.bytes += size
     }
+    const bytes = PAGE_BYTES / FIRST_PAGE_TABLES
+    for (let start = 0; start < reads.length; start += FIRST_PAGE_TABLES) {
+      const group = reads.slice(start, start + FIRST_PAGE_TABLES)
+      const pages = await raw(group.map(({ sql, after }) => ({ sql, params: [after, FIRST_PAGE_ROWS, bytes] })))
+      for (const [index, read] of group.entries()) save(read, pages[index]!, FIRST_PAGE_ROWS, bytes)
+    }
+    const shared = { requests, seconds: (performance.now() - started) / 1000 }
+    for (const read of reads) {
+      const readStarted = performance.now()
+      while (!read.done) {
+        const rows = Math.ceil(PAGE_BYTES / (read.bytes / read.rows))
+        const [page] = await raw([{ sql: read.sql, params: [read.after, rows, PAGE_BYTES] }])
+        save(read, page!, rows, PAGE_BYTES)
+        read.requests++
+      }
+      read.seconds = (performance.now() - readStarted) / 1000
+    }
+    const line = (name: string, rows: number, count: number, size: number, seconds: number) => console.log(`${name.padEnd(36)}${String(rows).padStart(9)}${String(count).padStart(10)}${(size / 1e6).toFixed(2).padStart(9)}${seconds.toFixed(1).padStart(9)}`)
+    console.log(`${'read'.padEnd(36)}     rows  requests       MB  seconds`)
+    line('(schema and first pages)', 0, shared.requests, 0, shared.seconds)
+    for (const read of reads) line(read.table, read.rows, read.requests, read.bytes, read.seconds)
+    const total = (key: 'rows' | 'bytes') => reads.reduce((sum, read) => sum + read[key], 0)
+    line('total', total('rows'), requests, total('bytes'), (performance.now() - started) / 1000)
+    console.log(`D1 spent ${(databaseMs / 1000).toFixed(1)}s of that running the queries.`)
     // Remaining indexes and business triggers follow the rows.
     for (const [type, , sql] of schema) if (type !== 'table' && type !== 'view' && !(type === 'trigger' && sql.startsWith('CREATE TRIGGER search_index_'))) copy.exec(sql)
   } finally {
@@ -285,9 +331,12 @@ try {
     }
     if (deltaFrom) {
       if (!accountId || !apiToken) throw new Error('Remote delta requires a configured Cloudflare account and API token.')
+      const config = readWranglerConfig({ config: 'wrangler.toml', env: target === 'staging' ? 'staging' : undefined })
+      const databaseId = config.d1_databases.find((database: { binding: string; database_id?: string }) => database.binding === 'DB')?.database_id
+      if (!databaseId) throw new Error(`${target} delta requires an explicit DB database_id in wrangler.toml.`)
       // One normal query batch is atomic and retains foreign-key deferral.
       // A live delta must not use the blocking bulk-import operation.
-      const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${destinationId}/query`, {
+      const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`, {
         method: 'POST',
         headers: { authorization: `Bearer ${apiToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ sql: readFileSync(payloadPath, 'utf8') }),
@@ -295,14 +344,9 @@ try {
       if (!response.ok) throw new Error(`${target} delta query failed: HTTP ${response.status}: ${await response.text()}`)
       const applied = await response.json().catch(() => {
         throw new Error(`${target} delta query returned invalid JSON: HTTP ${response.status}`)
-      }) as { success?: boolean; result?: Array<{ success?: boolean; results?: Array<{ transfer_change?: number }> } | null> } | null
+      }) as { success?: boolean; result?: Array<{ success?: boolean } | null> } | null
       if (applied?.success !== true || !Array.isArray(applied.result) || applied.result.length === 0 || applied.result.some(result => result?.success !== true)) {
         throw new Error(`${target} delta query did not return successful D1 results: HTTP ${response.status}`)
-      }
-      // Every change that applied returns its number.
-      const appliedChanges = new Set(applied.result.flatMap(result => result?.results ?? []).map(row => row.transfer_change))
-      for (const [number, change] of (manifest.payload?.changes ?? []).entries()) {
-        if (!appliedChanges.has(number)) console.log(`Kept as the replacement has it, changed there since the initial copy: ${change.table} ${change.key} (${change.operation} not applied)`)
       }
     } else {
       // A remote `--file` import prints its upload progress to stdout ahead of
@@ -340,10 +384,9 @@ try {
       if (mismatches.length) throw new Error(`${target} import row counts differ: ${mismatches.map(table => table.table).join(', ')}`)
       const pending = query<{ n: number }>(PENDING_RESERVATION_WEBHOOKS_QUERY)[0]?.n
       if (pending === undefined || pending > manifest.pending_reservation_webhooks) throw new Error(`${target} would send ${pending} reservation events; the source has ${manifest.pending_reservation_webhooks} to send`)
+      const [unmigrated] = query<Record<string, number>>(`SELECT ${Object.entries(MIGRATED_ROW_QUERIES).map(([name, sql]) => `(SELECT count(*) FROM (${sql})) AS ${identifier(name)}`).join(', ')}`)
+      if (!unmigrated || Object.values(unmigrated).some(rows => rows !== 0)) throw new Error(`${target} holds rows the data-changing migrations did not reach: ${JSON.stringify(unmigrated)}`)
     }
-    const [unmigrated] = query<Record<string, number>>(`SELECT ${Object.entries(MIGRATED_ROW_QUERIES).map(([name, sql]) => `(SELECT count(*) FROM (${sql})) AS ${identifier(name)}`).join(', ')}`)
-    if (!unmigrated || Object.values(unmigrated).some(rows => rows !== 0)) throw new Error(`${target} holds rows the data-changing migrations did not reach: ${JSON.stringify(unmigrated)}`)
-    if (!deltaFrom) writeFileSync(`${targetPath}.manifest.json`, JSON.stringify({ ...manifest, loaded_database_id: destinationId }, null, 2), { mode: 0o600 })
     console.log(`Restored ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${target} D1${deltaFrom ? ' as a delta' : ''}.`)
   }
 } finally {

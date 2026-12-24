@@ -13,9 +13,9 @@
 // With --payload the script also writes the data-only replacement for a
 // database built from the same migration chain: <payload>.001.sql, .002.sql and
 // so on, which `wrangler d1 execute --file` applies in order. With --delta-from
-// it instead writes one file holding what changed in the source after the
-// earlier transfer: new rows, changed values and deletions. A row the live
-// replacement has itself changed since is left as it is there.
+// it instead inserts only the rows whose primary key the earlier transfer's
+// target did not hold: the rows created in the source after the initial export,
+// copied onto the live replacement.
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { register } from 'node:module'
@@ -276,7 +276,7 @@ export const TARGET_INVARIANT_QUERIES = {
 
 }
 
-export async function auditTargetInvariants(target) {
+export async function auditTargetInvariants(target, earlier = null) {
   const results = Object.entries(TARGET_INVARIANT_QUERIES).map(([name, query]) => ({
     name, violations: target.prepare(query).all().reduce((total, row) => total + Number(row.orphaned_count ?? 1), 0), sql_sha256: hash(query),
   }))
@@ -311,7 +311,10 @@ export async function auditTargetInvariants(target) {
   // R2 row's public URL is fetched: one that does not answer 200 is an image
   // the rewrite would break, and the transfer names it. A deleted asset's
   // object is gone on purpose.
-  const media = target.prepare("SELECT id, public_url FROM media_assets WHERE status = 'active' AND provider = 'cloudflare_r2' AND public_url IS NOT NULL").all()
+  // The initial load already fetched the ones it holds; a final delta fetches only those added since.
+  const servedMedia = db => db.prepare("SELECT id, public_url FROM media_assets WHERE status = 'active' AND provider = 'cloudflare_r2' AND public_url IS NOT NULL").all()
+  const checked = new Set(earlier ? servedMedia(earlier).map(row => row.public_url) : [])
+  const media = servedMedia(target).filter(row => !checked.has(row.public_url))
   const unserved = []
   for (let offset = 0; offset < media.length; offset += 12) {
     const batch = await Promise.all(media.slice(offset, offset + 12).map(async (row) => {
@@ -327,7 +330,7 @@ export async function auditTargetInvariants(target) {
     }))
     unserved.push(...batch.filter(Boolean))
   }
-  results.push({ name: 'media_objects_are_served', violations: unserved.length, unserved })
+  results.push({ name: 'media_objects_are_served', violations: unserved.length, unserved, fetched: media.length })
   return results
 }
 
@@ -356,7 +359,15 @@ function primaryKey(db, table) {
   return db.prepare(`PRAGMA table_info(${qi(table)})`).all().filter(column => column.pk > 0).sort((a, b) => a.pk - b.pk).map(column => column.name)
 }
 
-const transferRows = (db, table, projection = '*') => db.prepare(`SELECT ${projection} FROM ${qi(table)}`).all()
+// Restore local claims before channel claims. A channel may have sold a night
+// that was already occupied by a local booking.
+function transferRows(db, table, projection = '*') {
+  const order = table === 'stay_nights'
+    ? " ORDER BY (SELECT owner FROM bookings WHERE id = stay_nights.booking_id) = 'channel'"
+    : ''
+  return db.prepare(`SELECT ${projection} FROM ${qi(table)}${order}`).all()
+}
+
 
 /** Foreign keys as { child, from, parent, to }, one entry per key. */
 function foreignKeys(db, tables) {
@@ -391,24 +402,14 @@ function parentFirst(rows, selfKeys) {
   return ordered
 }
 
-/** Integer columns of a unique index, such as a photo's place in its gallery: two rows can trade values. */
-function tradedColumns(db, table) {
-  const integers = new Set(db.prepare(`PRAGMA table_info(${qi(table)})`).all().filter(column => column.pk === 0 && column.type.toLowerCase() === 'integer').map(column => column.name))
-  return new Set(db.prepare(`PRAGMA index_list(${qi(table)})`).all().filter(index => index.unique && index.origin !== 'pk')
-    .flatMap(index => db.prepare(`PRAGMA index_info(${qi(index.name)})`).all().map(column => column.name)).filter(name => integers.has(name)))
-}
-
 /** What one import file may hold; a single file of every row ended `wrangler d1 execute` with "other side closed". */
 const PAYLOAD_FILE_BYTES = 40_000_000
-/** Added to a traded column until the row that held the value has moved. */
-const PARKED = 1_000_000_000
-
 /**
- * The full replacement as import files, or with `earlier` one file holding what
- * the source has inserted, changed and deleted since that transfer. A delta is
- * applied to a live replacement that has taken its own writes: a change applies
- * only where the row still holds the values the earlier transfer gave it, and
- * returns its number as `transfer_change`, so the ones that did not apply are known.
+ * The full replacement as import files, or with `earlier` one file with only
+ * the rows the earlier target did not hold. A delta never deletes or updates:
+ * it is applied to a live replacement database that has taken its own writes
+ * since, and a row it cannot insert fails the import visibly rather than
+ * overwriting one.
  * @param {string} payloadPath
  */
 export function writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth = false, earlier = null } = {}) {
@@ -418,7 +419,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   const tables = tableNames(target).filter(table => !(preserveDestinationAuth && table === 'jwks'))
   const order = childFirstOrder(target, tables)
   const fks = foreignKeys(target, tables)
-  const triggers = businessTriggers(target)
+  const triggers = earlier ? [] : businessTriggers(target)
   const selfKeys = table => fks.filter(fk => fk.child === table && fk.parent === table)
   const files = []
   let lines = []
@@ -468,63 +469,29 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
     sql => `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) VALUES (${names.map(name => sql[name]).join(', ')});`, expressions)
 
   const delta = {}
-  /** @type {DeltaChange[]} */
-  const changes = []
+  const leftBehind = {}
   if (earlier) {
-    const plans = new Map(order.map((table) => {
+    for (const table of [...order].reverse()) {
       const names = columns(target, table)
       const key = primaryKey(target, table)
-      assert(key.length > 0, `${table} has no primary key, so its changes cannot be told apart`)
+      assert(key.length > 0, `${table} has no primary key, so its new rows cannot be told apart`)
       const id = row => JSON.stringify(key.map(name => row[name]))
-      const traded = tradedColumns(target, table)
+      const values = row => JSON.stringify(names.map(name => row[name]))
+      const before = transferRows(earlier, table)
+      const held = new Set(before.map(id))
       const rows = transferRows(target, table)
-      const before = new Map(earlier.prepare(`SELECT * FROM ${qi(table)}`).all().map(row => [id(row), row]))
-      const current = new Set(rows.map(id))
-      const updated = rows.filter(row => before.has(id(row)))
-        .map(row => ({ row, old: before.get(id(row)), changed: names.filter(name => JSON.stringify(before.get(id(row))[name]) !== JSON.stringify(row[name])) }))
-        .filter(({ changed }) => changed.length > 0)
-      const plan = {
-        names, key, id, traded, updated,
-        inserted: rows.filter(row => !before.has(id(row))),
-        deleted: [...before.values()].filter(row => !current.has(id(row))),
-      }
-      delta[table] = { inserted: plan.inserted.length, updated: plan.updated.length, deleted: plan.deleted.length }
-      return [table, plan]
-    }))
-    const change = (table, operation, row, values, render) => {
-      const number = changes.push({ table, key: plans.get(table).id(row), operation }) - 1
-      write(table, values, sql => `${render(sql)} RETURNING ${number} AS transfer_change;`)
+      const inserted = rows.filter(row => !held.has(id(row)))
+      delta[table] = inserted.length
+      // A delta carries creations only. What it leaves behind is every row
+      // the earlier target held whose values have changed since, or which is
+      // gone from the source. Those are named, table by table, for whoever
+      // repoints the binding to read first; nothing is updated for them.
+      const current = new Map(rows.map(row => [id(row), values(row)]))
+      const deleted = before.filter(row => !current.has(id(row))).map(id)
+      const changed = before.filter(row => current.has(id(row)) && current.get(id(row)) !== values(row)).map(id)
+      if (changed.length || deleted.length) leftBehind[table] = { changed, deleted }
+      for (const row of inserted) insertRow(table, names, row)
     }
-    const held = (row, names) => Object.fromEntries(names.map(name => [`old ${name}`, row[name]]))
-    const matches = (sql, names) => names.map(name => `${qi(name)} IS ${sql[`old ${name}`]}`).join(' AND ')
-    // Rows trading a place in a unique index all step aside first, so no two hold it at once.
-    for (const [table, { names, key, traded, updated, deleted }] of plans) {
-      if (traded.size === 0) continue
-      const moving = [...updated.map(({ old, changed }) => ({ old, changed })), ...deleted.map(old => ({ old, changed: names }))]
-      for (const { old, changed } of moving) {
-        const parked = changed.filter(name => traded.has(name) && old[name] !== null)
-        if (parked.length === 0) continue
-        const guard = [...new Set([...key, ...changed])]
-        write(table, held(old, guard), sql => `UPDATE ${qi(table)} SET ${parked.map(name => `${qi(name)} = ${qi(name)} + ${PARKED}`).join(', ')} WHERE ${matches(sql, guard)};`)
-        for (const name of parked) old[name] += PARKED
-      }
-    }
-    for (const [table, { key, updated }] of plans) for (const { row, old, changed } of updated) {
-      const guard = [...new Set([...key, ...changed])]
-      change(table, 'update', row, { ...held(old, guard), ...Object.fromEntries(changed.map(name => [`new ${name}`, row[name]])) },
-        sql => `UPDATE ${qi(table)} SET ${changed.map(name => `${qi(name)} = ${sql[`new ${name}`]}`).join(', ')} WHERE ${matches(sql, guard)}`)
-    }
-    // Child first. A row something still points at gained that row on the replacement, so it stays.
-    for (const [table, { names, key, deleted }] of plans) {
-      const inbound = fks.filter(fk => fk.parent === table)
-      for (const row of parentFirst(deleted, selfKeys(table)).reverse()) {
-        change(table, 'delete', row, held(row, names), sql => `DELETE FROM ${qi(table)} WHERE ${matches(sql, names)}${inbound
-          .filter(fk => fk.to.every(name => row[name] !== null))
-          .map(fk => ` AND NOT EXISTS (SELECT 1 FROM ${qi(fk.child)} AS c WHERE ${fk.from.map((name, index) => `c.${qi(name)} = ${sql[`old ${fk.to[index]}`]}`).join(' AND ')}${
-            fk.child === table ? ` AND NOT (${key.map(name => `c.${qi(name)} IS ${sql[`old ${name}`]}`).join(' AND ')})` : ''})`).join('')}`)
-      }
-    }
-    for (const [table, { names, inserted }] of [...plans].reverse()) for (const row of parentFirst(inserted, selfKeys(table))) insertRow(table, names, row)
   } else {
     // Capture the destination's opaque OAuth bundle before replacement deletes its accounts or users.
     if (preserveDestinationAuth) {
@@ -559,6 +526,15 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
     // Replay a replacement twice for idempotence. An empty destination has no OAuth credentials to retain.
     if (!earlier) apply()
     for (const table of tables) {
+      if (earlier) {
+        // The delta lands on what the earlier target held and must complete it: every row of this target is then present.
+        const key = primaryKey(target, table)
+        const keys = db => db.prepare(`SELECT ${key.map(qi).join(', ')} FROM ${qi(table)}`).raw().all().map(row => JSON.stringify(row))
+        const present = new Set(keys(replay))
+        const missing = keys(target).filter(row => !present.has(row))
+        assert(missing.length === 0, `Delta replay is missing ${missing.length} ${table} rows`)
+        continue
+      }
       const names = columns(target, table)
       const expected = target.prepare(`SELECT * FROM ${qi(table)}`).all()
       if (preserveDestinationAuth && table === 'account') for (const row of expected) {
@@ -571,7 +547,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   } finally {
     replay.close()
   }
-  return { tables: tables.length, statements, files, ...(earlier ? { delta, changes } : {}) }
+  return { tables: tables.length, statements, files, ...(earlier ? { delta, left_behind: leftBehind } : {}) }
 }
 
 /** Every schema object, as SQLite reports it; what a destination must carry for the payload to apply. */
@@ -579,9 +555,8 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
 
 /**
  * @typedef {{ table: string, source_rows: number, target_rows: number }} TableTransfer
- * @typedef {{ table: string, key: string, operation: 'update' | 'delete' }} DeltaChange
  * @typedef {{ baseline_sha256: string, source_migrations: string[], target_migrations: string[], tables: TableTransfer[], transforms: Array<{ name: string, changes: number, dropped?: Array<{ member_id: string, calendars: number }> }>,
- *   weekend_price_homes: string[], pending_reservation_webhooks: number, invariants: Array<{ name: string, violations: number, sql_sha256?: string }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, { inserted: number, updated: number, deleted: number }>, changes?: DeltaChange[] },
+ *   weekend_price_homes: string[], pending_reservation_webhooks: number, invariants: Array<{ name: string, violations: number, sql_sha256?: string, fetched?: number }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, number>, left_behind?: Record<string, { changed: string[], deleted: string[] }> },
  *   schema?: Array<{ type: string, name: string, sql: string }> }} TransferManifest
  */
 
@@ -725,7 +700,7 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     manifest.schema = target.prepare(SCHEMA_OBJECTS_QUERY).all()
     assert(sameSchema(target, expected), 'Target schema differs from the migration chain')
     expected.close()
-    manifest.invariants = await auditTargetInvariants(target)
+    manifest.invariants = await auditTargetInvariants(target, earlier)
     const broken = manifest.invariants.filter(result => result.violations > 0)
     assert(broken.length === 0, `Invariant violations: ${JSON.stringify(broken)}`)
     if (payloadPath) manifest.payload = writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth, earlier })
@@ -751,12 +726,13 @@ export function printTransferReport(manifest) {
     console.log(`Not carried, chosen busy calendars whose Google account is not the member's: member ${member_id}, ${calendars} calendar(s)`)
   }
   if (manifest.weekend_price_homes.length) console.log(`Weekend prices: ${manifest.weekend_price_homes.length} home(s) now hold a weekend adjustment.`)
+  console.log(`Media files fetched to check they are served: ${manifest.invariants.find(result => result.name === 'media_objects_are_served').fetched}.`)
   console.log(`Reservation events still to send: ${manifest.pending_reservation_webhooks}.`)
-  if (manifest.payload?.delta) {
-    const carried = Object.entries(manifest.payload.delta).filter(([, rows]) => rows.inserted + rows.updated + rows.deleted > 0)
-    console.log(carried.length ? 'Delta:' : 'Delta: nothing changed')
-    for (const [table, rows] of carried) console.log(`  ${table.padEnd(width)}  ${rows.inserted} inserted, ${rows.updated} updated, ${rows.deleted} deleted`)
+  for (const [table, rows] of Object.entries(manifest.payload?.left_behind ?? {})) {
+    if (rows.changed.length) console.log(`Not carried, changed since the initial export: ${table} ${rows.changed.length}: ${rows.changed.join(' ')}`)
+    if (rows.deleted.length) console.log(`Not carried, deleted since the initial export: ${table} ${rows.deleted.length}: ${rows.deleted.join(' ')}`)
   }
+  if (manifest.payload?.delta) console.log(`Delta: ${Object.entries(manifest.payload.delta).filter(([, rows]) => rows > 0).map(([table, rows]) => `${table}=${rows}`).join(', ') || 'no new rows'}`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

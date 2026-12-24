@@ -30,8 +30,9 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
   const collectionEnd = locationPlan.queries.length + collectionPlan.queries.length
   const readMembers = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] }))
   const queries: BatchQuery[] = [...locationPlan.queries, ...collectionPlan.queries, {
-    query: `SELECT collection_id, product_id FROM collection_products
-      WHERE organization_id = ${organization} AND ${BATCH_VIEWER.organizationWide} = 1 ORDER BY collection_id, sort_order, product_id`, params,
+    // From the business's own sections: no index of their products starts with the business, so read directly it walks every business's.
+    query: `SELECT cp.collection_id, cp.product_id FROM collections c CROSS JOIN collection_products cp ON cp.collection_id = c.id
+      WHERE c.organization_id = ${organization} AND ${BATCH_VIEWER.organizationWide} = 1 ORDER BY cp.collection_id, cp.sort_order, cp.product_id`, params,
   }, {
     query: `SELECT ${MEMBER_NAME_SQL} AS name FROM member m JOIN user u ON u.id = m.userId
       LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
@@ -40,9 +41,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
   }, {
     // A physical item's sellable stock: active variants at active locations that still offer it, read with the rest of the editor.
     query: `SELECT COALESCE(SUM(MAX(l.available, 0)), 0) AS available,
-      CASE WHEN (SELECT kind FROM editor_product) = 'stay' THEN EXISTS (
-        SELECT 1 FROM product_airbnb_listings a JOIN editor_product p ON p.organization_id = a.organization_id AND p.id = a.product_id
-      ) ELSE 0 END AS mapped
+      editor_product.kind = 'stay' AND EXISTS (SELECT 1 FROM product_airbnb_listings a
+        WHERE a.organization_id = editor_product.organization_id AND a.product_id = editor_product.id) AS mapped
       FROM inventory_levels l JOIN product_variants v ON v.organization_id = l.organization_id AND v.id = l.product_variant_id
       JOIN product_locations pl ON pl.organization_id = l.organization_id AND pl.product_id = v.product_id AND pl.location_id = l.location_id AND pl.active = 1
       JOIN business_locations bl ON bl.organization_id = l.organization_id AND bl.id = l.location_id AND bl.status = 'active'

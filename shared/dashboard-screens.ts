@@ -118,6 +118,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'integrations', id: 'organization-integrations', view: 'integrations', take: ['?category'], index: true, name: 'cms.connections', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'integrations/airbnb', id: 'integration-airbnb', view: 'integration', with: { provider: 'airbnb' } },
   { path: 'integrations/google-calendar', id: 'google-calendar', endpoint: '/api/dashboard/bookings/calendar', with: { view: 'settings' }, take: ['path=@path'] },
+  { path: 'integrations/webhooks', id: 'integration-webhooks', view: 'webhooks' },
   { path: 'integrations/hostaway-migration', id: 'integration-hostaway-migration', view: 'hostaway-migration' },
   { path: 'integrations/google-maps', id: 'integration-google-maps', view: 'integration', with: { provider: 'google-maps' }, take: ['?search'], index: true, name: 'Google Maps', blank: true },
   { path: 'integrations/google-maps/:location_slug', id: 'integration-google-maps-:location_slug', view: 'integration', with: { provider: 'google-maps' }, take: ['location=location_slug', '?search'], name: 'Google Maps' },

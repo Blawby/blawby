@@ -9,8 +9,8 @@ import { assertProductEditorRole, authorizedProductQueries } from '~/server/util
 export default defineHandler(async event => {
   const organizationId = getRouterParam(event, 'organization_id'), productId = getRouterParam(event, 'product_id')
   if (!organizationId || !productId) throw new HTTPError({ statusCode: 400, message: 'Organization ID and product ID are required' })
-  const template = prepareAgreementTemplate({ sql: '(SELECT organization_id FROM editor_product)' }, productId)
-  const authorized = authorizedProductQueries(productId, [{ query: 'SELECT id FROM editor_product', params: [] }, template.query])
+  const template = prepareAgreementTemplate({ sql: 'editor_product.organization_id' }, productId)
+  const authorized = authorizedProductQueries(productId, [{ query: 'SELECT editor_product.id AS id', params: [] }, template.query])
   const { env, organization, rows } = await readDashboardMemberResources(event, organizationId, authorized.queries)
   await assertProductEditorRole(organization)
   const [offering, stored] = authorized.read(rows)

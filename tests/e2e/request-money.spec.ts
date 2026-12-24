@@ -97,10 +97,13 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('manage')
     await page.getByTestId('catalog-request-money').click()
     await expect(page.getByRole('textbox', { name: /^Amount/ })).toHaveValue(/^15,?000(\.00)?$/)
-    // Stripe stops the business's card payments while the sheet is open: the reason Send is refused is in view, over the button that was pressed.
+    // Stripe stops card payments as the host sends the request. The Worker refuses the submitted form.
     const cardPayments = (status: string) => localSql(baseURL!, `UPDATE stripe_connected_accounts SET card_payments_status = '${status}' WHERE id = '${fixture}'`)
-    await cardPayments('restricted')
     await page.setViewportSize({ width: 1024, height: 768 })
+    await page.route(url => url.pathname === `/api/dashboard/bookings/${upcomingId}/rent-link`, async route => {
+      await cardPayments('restricted')
+      await route.continue()
+    }, { times: 1 })
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const refusal = page.getByRole('alert').filter({ hasText: 'Set up payments to request money from your guests.' })
     await expect(refusal).toBeInViewport({ ratio: 1 })

@@ -165,7 +165,7 @@ export async function sendEmail(
   if (!env.EMAIL_FROM?.trim()) return failed('EMAIL_FROM_REQUIRED', 'EMAIL_FROM is not configured')
 
   const from = emailSender(env, input.fromName)
-  const resend = await getResendClient(env)
+  const resend = getResendClient(env)
   const headers: Record<string, string> = {
     ...(input.inReplyTo ? { 'In-Reply-To': input.inReplyTo } : {}),
     ...(input.references?.length ? { References: input.references.join(' ') } : {}),

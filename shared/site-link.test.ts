@@ -13,7 +13,7 @@ test('saving accepts web URLs, contact links, site paths and fragments', () => {
 })
 
 test('block writes validate link records, list records and playable videos', async () => {
-  const { validateContentBlockData } = await import('../utils/tenant-page-block-validation.ts')
+  const { validateContentBlockData } = await import('../utils/tenant-page-blocks.ts')
   for (const url of ['javascript:alert(1)', 'data:text/html,x', '//example.com', '/\\example.com']) {
     assert.throws(() => validateContentBlockData('hero', { cta_url: url }), /Enter a valid link/)
     assert.throws(() => validateContentBlockData('button_group', { buttons: [{ label: 'Go', url }] }), /Enter a valid link/)

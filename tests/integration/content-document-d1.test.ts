@@ -50,7 +50,7 @@ test('document scopes, translations, block ownership and concurrent edits persis
       id: 'roundtrip-page', organizationId: 'one', kind: 'page', rowRole: 'root', locale: 'en', title: 'About', path: '/about', metadata: { page_type: 'custom', recipe: null },
     }, pageBlocks)
     const beforePage = await listBlocksForDocument(db, page.document.id)
-    const { normalizeTenantPageBlocks } = await import('../../utils/tenant-page-block-validation.ts')
+    const { normalizeTenantPageBlocks } = await import('../../utils/tenant-page-blocks.ts')
     const returnedBlocks = normalizeTenantPageBlocks(beforePage.map(block => ({ ...block, data: JSON.parse(block.data_json) })))
     await updateContentDocument(db, page.document.id, {
       updated_at: page.document.updated_at, changes: { title: 'About us' }, blocks: returnedBlocks,

@@ -1,6 +1,7 @@
 import { HTTPError } from 'nitro'
 import { accountActivityPath, isAccountActivityPath, type AccountActivityKind } from '~/shared/account-activity'
 import { accountReservationPath } from '~/shared/messages-contract'
+import { buyerRequestActivityPath } from '~/server/domain/payments/buyer'
 import { queryFirst, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { findOrganizationById } from '~/server/utils/member-access'
@@ -65,7 +66,6 @@ export function composeBuyerActivityUrl(env: DashboardNotificationLinkEnv, kind:
 
 /** Omit account management for unowned/imported records; never guess a buyer or visit. */
 export async function buildBuyerRequestActivityUrl(env: DashboardNotificationLinkEnv, db: DbClient, opts: { organizationId: string; threadId: string }): Promise<string | null> {
-  const { buyerRequestActivityPath } = await import('~/server/domain/payments/buyer')
   const path = await buyerRequestActivityPath(db, { organizationId: opts.organizationId, conversationId: opts.threadId })
   return buyerRequestActivityUrl(env, path, opts.threadId)
 }

@@ -32,7 +32,7 @@ export default defineHandler(async (event) => {
   }
   let verified: WebhookEventPayload
   try {
-    verified = (await getResendClient(env)).webhooks.verify({ payload, headers, webhookSecret })
+    verified = getResendClient(env).webhooks.verify({ payload, headers, webhookSecret })
   } catch (error) {
     return jsonResponse({ error: `Invalid webhook signature: ${error instanceof Error ? error.message : String(error)}` }, { status: 400 })
   }

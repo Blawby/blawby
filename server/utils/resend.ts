@@ -1,4 +1,4 @@
-import type { Resend, Response as ResendResponse } from 'resend'
+import { Resend, type Response as ResendResponse } from 'resend'
 
 export interface ResendEnv {
   RESEND_API_KEY?: string
@@ -8,12 +8,10 @@ export interface ResendEnv {
  * The one Resend client. Every Resend API operation in the repository goes
  * through the official SDK built here; a hand-written request to
  * api.resend.com is a second client with its own idea of errors and headers.
- * The SDK loads with the first operation, so a request that sends no mail does not evaluate it.
  */
-export async function getResendClient(env: ResendEnv): Promise<Resend> {
+export function getResendClient(env: ResendEnv): Resend {
   const apiKey = env.RESEND_API_KEY?.trim()
   if (!apiKey) throw new Error('RESEND_API_KEY is not configured')
-  const { Resend } = await import('resend')
   return new Resend(apiKey)
 }
 

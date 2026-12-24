@@ -43,7 +43,7 @@ export async function getResendProviderStatus(env: ProviderStatusEnv): Promise<P
     return { ok: false, detail: 'RESEND_API_KEY not configured' }
   }
 
-  const response = await (await getResendClient({ RESEND_API_KEY: apiKey })).domains.list()
+  const response = await getResendClient({ RESEND_API_KEY: apiKey }).domains.list()
   if (response.error) {
     return { ok: false, detail: `${response.error.statusCode ?? 'no response'} ${response.error.name}: ${response.error.message}` }
   }

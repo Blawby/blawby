@@ -14,6 +14,7 @@ import {
   type ContentDocumentRow,
   type ContentDocumentInput } from '~/server/utils/content/documents'
 import {
+  normalizeTenantPageBlocks,
   normalizeTenantPagePath,
   blockDefinition,
   TENANT_PAGE_RECIPE_REGISTRY,
@@ -22,7 +23,6 @@ import {
   type TenantPageSnapshotMetadata,
   type TenantPageType,
 } from '~/utils/tenant-page-blocks'
-import { normalizeTenantPageBlocks } from '~/utils/tenant-page-block-validation'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'

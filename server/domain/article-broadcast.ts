@@ -116,7 +116,7 @@ export async function sendArticleBroadcast(
     unsubscribeUrl: '{{{RESEND_UNSUBSCRIBE_URL}}}',
   })
 
-  const resend = realEmail ? await getResendClient(env) : null
+  const resend = realEmail ? getResendClient(env) : null
   let recorded = await queryFirst<{ id: string; provider_broadcast_id: string | null; created_at: string }>(db,
     'SELECT id, provider_broadcast_id, created_at FROM broadcasts WHERE content_document_id = ?', [article.id])
   if (recorded && isLogOnlyEmailProviderId(recorded.provider_broadcast_id)) throw new HTTPError({ statusCode: 409, message: 'This article was already recorded as sent in an environment that does not deliver email', data: { code: 'ARTICLE_ALREADY_BROADCAST' } })

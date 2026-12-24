@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validateContentBlockData } from '../../utils/tenant-page-block-validation.ts'
+import { validateContentBlockData } from '../../utils/tenant-page-blocks.ts'
 
 test('an FAQ block requires title for each item', () => {
   const data = {

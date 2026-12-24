@@ -6,8 +6,7 @@ import { HTTPError } from 'nitro';
 
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '../../db/index.ts'
 import { d1JsonStringSet } from '../../db/d1-limits.ts'
-import { transcriptMarkdown } from '../../../utils/tenant-page-blocks.ts'
-import { InvalidSiteLinkError, validateContentBlockData } from '../../../utils/tenant-page-block-validation.ts'
+import { InvalidSiteLinkError, transcriptMarkdown, validateContentBlockData } from '../../../utils/tenant-page-blocks.ts'
 import type { content_documents } from '../../db/schema.ts'
 import {
   contentBlockTypes,

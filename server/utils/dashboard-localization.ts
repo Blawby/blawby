@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { getTenantPageById, listTenantPages, createTenantPage, updateTenantPage } from '~/server/utils/content/pages'
-import { getLocalizationForAuthoring, putLocalizationForAuthoring, readDocumentTranslation, writeDocumentTranslation, type DocumentTranslationRead } from '~/server/utils/resource-localization'
+import { getLocalizationForAuthoring, putLocalizationForAuthoring, readDocumentTranslation, writeDocumentTranslation, type DocumentTranslationRead } from '~/server/utils/localization'
 import { markdownData, textOpening } from '~/shared/article-blocks'
 import { platformText } from '~/shared/platform-locales'
 import type { DbClient } from '~/server/db'

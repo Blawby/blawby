@@ -8,7 +8,7 @@ import { guestEmailRefusal, sendEmail } from '~/server/utils/email-delivery'
 import { readNewsletterSettings, type NewsletterSettings } from '~/shared/newsletter'
 import { getClientIp, hashClientIp, incrementHourlyRateLimit, HOUR_MS, DEFAULT_IP_HOURLY_LIMIT } from '~/server/utils/hourly-rate-limit'
 import { isPlatformSite } from '~/utils/site-routing'
-import { productNewsAudience, isProductNewsRecipient, type ProductNewsEnv } from '~/server/domain/product-news-contacts'
+import { productNewsProvider, isProductNewsRecipient, type ProductNewsEnv } from '~/server/domain/product-news-contacts'
 import { preparePublicTenantOrigin } from '~/server/utils/public-base'
 import { setCategoryEmail } from '~/server/domain/notification-preferences'
 import { documentOfRootSql } from '~/server/utils/content/documents'
@@ -64,7 +64,7 @@ export function prepareNewsletterDashboard(organizationId: string | { sql: strin
 function resolvedNewsletterSettings(env: ProductNewsEnv, organization: Pick<NewsletterOrganization, 'theme_id' | 'newsletter_json'>) {
   const settings = readNewsletterSettings(organization.newsletter_json)
   if (!settings || !isPlatformSite({ themeId: organization.theme_id })) return settings
-  const provider = productNewsAudience(env)
+  const provider = productNewsProvider(env)
   return { ...settings, segment_id: provider.segmentId, topic_id: provider.topicId }
 }
 
@@ -75,7 +75,7 @@ export function requireNewsletter(organization: NewsletterOrganization, env: Pro
 }
 
 export async function newsletterDomain(env: ResendEnv, settings: NewsletterSettings, requireVerified = false) {
-  const domain = await resendData('domains.get', async () => (await getResendClient(env)).domains.get(settings.domain_id))
+  const domain = await resendData('domains.get', () => getResendClient(env).domains.get(settings.domain_id))
   if (settings.from_email.split('@')[1] !== domain.name) throw new HTTPError({ statusCode: 409, message: 'The newsletter sender does not match its sending domain', data: { code: 'NEWSLETTER_DOMAIN_MISMATCH' } })
   if (requireVerified && (domain.status !== 'verified' || domain.capabilities.sending !== 'enabled')) {
     throw new HTTPError({ statusCode: 409, message: 'Verify your newsletter sending domain before collecting contacts or sending articles', data: { code: 'NEWSLETTER_DOMAIN_NOT_VERIFIED' } })
@@ -87,7 +87,7 @@ export async function newsletterDomain(env: ResendEnv, settings: NewsletterSetti
 export async function newsletterContactCount(env: ResendEnv, settings: Pick<NewsletterSettings, 'segment_id'>): Promise<number | null> {
   // No audience has been created while the sending domain awaits verification.
   if (!settings.segment_id) return null
-  const resend = await getResendClient(env)
+  const resend = getResendClient(env)
   let count = 0
   let after: string | undefined
   for (;;) {
@@ -112,7 +112,7 @@ export async function newsletterIndexCount(env: ProductNewsEnv, organization: Pi
   if (settings) return newsletterContactCount(env, settings)
   if (isPlatformSite({ themeId: organization.theme_id })) {
     if (!env.RESEND_PRODUCT_NEWS_SEGMENT_ID && !env.RESEND_PRODUCT_NEWS_TOPIC_ID) return null
-    return newsletterContactCount(env, { segment_id: productNewsAudience(env).segmentId })
+    return newsletterContactCount(env, { segment_id: productNewsProvider(env).segmentId })
   }
   return null
 }
@@ -123,7 +123,7 @@ export async function configureNewsletter(env: CloudflareEnv, db: DbClient, orga
   const existing = readNewsletterSettings(organization.newsletter_json)
   if ((existing?.revision ?? null) !== input.revision) throw new HTTPError({ statusCode: 409, message: 'Newsletter settings changed. Reload before saving.', data: { code: 'NEWSLETTER_CHANGED' } })
   const platform = isPlatformSite({ themeId: organization.theme_id })
-  const resend = await getResendClient(env)
+  const resend = getResendClient(env)
   const name = fromEmail.split('@')[1]!
   let domainId: string
   if (existing && existing.from_email.split('@')[1] === name) domainId = (await newsletterDomain(env, { ...existing, from_email: fromEmail })).id
@@ -164,7 +164,7 @@ async function saveNewsletterSelection(db: DbClient, organizationId: string, set
 export async function activateNewsletter(env: CloudflareEnv, db: DbClient, organization: NewsletterOrganization, settings: NewsletterSettings) {
   settings = resolvedNewsletterSettings(env, { ...organization, newsletter_json: settings })!
   await newsletterDomain(env, settings, true)
-  const resend = await getResendClient(env)
+  const resend = getResendClient(env)
   if (!settings.segment_id) {
     const segment = await resendData('segments.create', () => resend.segments.create({ name: `${organization.name} newsletter` }))
     const next = { ...settings, segment_id: segment.id, revision: crypto.randomUUID() }
@@ -233,7 +233,7 @@ export async function confirmNewsletterSubscription(env: CloudflareEnv, organiza
     model: 'user', where: [{ field: 'email', value: confirmed.email }], select: ['id', 'email', 'emailVerified', 'isAnonymous', 'banned'],
   }) : null
   if (user && !isProductNewsRecipient(user)) throw new HTTPError({ statusCode: 403, message: 'This account is not eligible for Product News', data: { code: 'PRODUCT_NEWS_ACCOUNT_INELIGIBLE' } })
-  const resend = await getResendClient(env)
+  const resend = getResendClient(env)
   const contact = await resendData('contacts.get', () => resend.contacts.get({ email: confirmed.email }), { notFound: 'null' })
   let added = !contact
   if (contact) {

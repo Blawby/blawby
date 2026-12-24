@@ -1,10 +1,10 @@
-import React, { useContext } from 'react'
+import React, { useContext, useState } from 'react'
 import { Image, Pressable, View, useWindowDimensions } from 'react-native'
 import { Text } from '../Typography'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { Picture } from '../Picture'
-import { SelectField } from '../FormControls'
+import { SearchField, SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
 import { SaveBar, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
@@ -75,7 +75,7 @@ export function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk
     {items.map(item => {
       return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
         style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 40, ...item.icon ? { width: 36 } : { minWidth: 40, paddingHorizontal: 12 }, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
-        {item.icon ? <Picture name={item.icon} size={20} color={ink.text} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text>}</Pressable>
+        {item.icon ? <Picture name={item.icon} size={20} color={item.to ? ink.text : ink.secondary} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text>}</Pressable>
     })}
   </View>
 }
@@ -84,7 +84,7 @@ export function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk
 export function ViewBar({ doc, ink, go, press, headless }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; press(item: CatalogRow): void; headless: boolean }) {
   const steps = doc.toolbar?.filter(isStep) ?? []
   const actions = doc.business_calendar ? [] : toolbarActions(doc, headless)
-  const filters = <Filters doc={doc} ink={ink} go={go} />
+  const filters = <Filters key={doc.filter_search?.value} doc={doc} ink={ink} go={go} />
   if (!steps.length && !actions.length) return filters
   // A month grid's view bar keeps Vue's 24 px from the toolbar above it and the month heading below it.
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, ...(doc.date_grid || doc.year_grid) && { marginVertical: 24 - doc.presentation.gap } }}>
@@ -101,14 +101,23 @@ export function ViewBar({ doc, ink, go, press, headless }: { doc: CatalogScreenD
 
 export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
   const linked = doc.filters?.filter(filter => filter.to) ?? []
-  if (doc.filter_menus?.length) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-    {doc.filter_menus.map(menu => <View key={menu.id} style={{ maxWidth: '100%' }}>
-      <SelectField label={menu.label} value={menu.value} choices={menu.choices} pill ink={ink} setValue={value => {
-        const choice = menu.choices.find(choice => choice.value === value)
-        if (choice && choice.value !== menu.value) go(choice.to)
-      }} />
-    </View>)}
-  </View>
+  const search = doc.filter_search
+  const [text, setText] = useState(search?.value ?? '')
+  const [searching, setSearching] = useState(Boolean(search?.value))
+  if (doc.filter_menus?.length) {
+    const find = (words: string) => { if (search && words !== search.value) go(words ? `${search.to}${search.to.includes('?') ? '&' : '?'}q=${encodeURIComponent(words)}` : search.to, true) }
+    return <View style={{ gap: 12 }}>
+      {search && searching ? <SearchField label={search.label} value={text} setValue={setText} submit={() => find(text.trim())} autoFocus={!search.value} ink={ink}
+        close={{ label: search.close_label, action: () => { setText(''); setSearching(false); find('') } }} /> : null}
+      <ChipRow>
+        {search && !searching ? <Chip accessibilityRole="button" icon="i-lucide-search" label={search.label} selected={false} ink={ink} onPress={() => setSearching(true)} /> : null}
+        {doc.filter_menus.map(menu => <SelectField key={menu.id} label={menu.label} value={menu.value} choices={menu.choices} pill ink={ink} setValue={value => {
+            const choice = menu.choices.find(choice => choice.value === value)
+            if (choice && choice.value !== menu.value) go(choice.to)
+          }} />)}
+      </ChipRow>
+    </View>
+  }
   if (!doc.filter_label || !linked.length) return null
   // Segmented: the choices share one muted track and the chosen one is raised in it. Otherwise each is the shared chip, in one row that scrolls.
   if (doc.filter_style !== 'segmented') return <ChipRow accessibilityRole="tablist" accessibilityLabel={doc.filter_label}>

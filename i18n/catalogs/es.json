@@ -4023,7 +4023,6 @@
   "cms_metadata.menu.platform_accounts": "Cuentas de la plataforma",
   "cms_metadata.menu.platform_reports": "Informes de la plataforma",
   "cms_metadata.menu.review_count": "{count} reseña | {count} reseñas",
-  "cms_metadata.menu.support_access": "Acceso de soporte",
   "cms_metadata.menu.switch_organization": "Cambiar a una organización",
   "cms_metadata.menu.switch_personal": "Cambiar al espacio personal",
   "cms_metadata.menu.switch_to": "Cambiar a {name}",

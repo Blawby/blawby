@@ -167,7 +167,7 @@ export async function announceContentReport(env: ContentReportEnv, db: DbClient,
   })
   const email = await renderNotificationEmail(message, { platformDomain })
   const results = await Promise.all(recipients.map(to => sendEmail(env, {
-    to, subject: message.title, ...email, idempotencyKey: `content-report:${report.id}:${hashEmail(to)}`,
+    to, ...email, idempotencyKey: `content-report:${report.id}:${hashEmail(to)}`,
   })))
   const failures = results.flatMap(result => result.status === 'sent' ? [] : [result.error])
   if (failures.length) {

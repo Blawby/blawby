@@ -4023,7 +4023,6 @@
   "cms_metadata.menu.platform_accounts": "平台帳號",
   "cms_metadata.menu.platform_reports": "平台報告",
   "cms_metadata.menu.review_count": "{count} 則評價 | {count} 則評價",
-  "cms_metadata.menu.support_access": "客服存取權限",
   "cms_metadata.menu.switch_organization": "切換至組織",
   "cms_metadata.menu.switch_personal": "切換至個人空間",
   "cms_metadata.menu.switch_to": "切換至 {name}",

@@ -210,10 +210,10 @@ export async function requestNewsletterSubscription(event: H3Event, env: Cloudfl
   url.searchParams.set('token', token)
   const message = await renderNotificationEmail({
     emailPurpose: 'transactional', category: 'product_news', emailReason: `You asked to receive ${organization.name}’s newsletter.`,
-    organizationName: organization.name, title: 'Confirm your subscription', preheader: `Receive ${organization.name}’s newsletter`, hero: null, facts: [],
+    organizationName: organization.name, subject: `Confirm your subscription to ${organization.name}’s newsletter`, title: 'Confirm your subscription', preheader: `Receive ${organization.name}’s newsletter`, hero: null, facts: [],
     intro: `Confirm that you want to receive ${organization.name}’s newsletter.`, primaryAction: { label: 'Confirm subscription', url: url.toString() }, finePrint: 'This link expires in 24 hours. If you did not request this newsletter, ignore this email.',
   }, { platformDomain: getPlatformDomain(env) })
-  const delivery = await sendEmail({ ...env, EMAIL_FROM: `${organization.name.replace(/[<>\r\n]/g, '')} <${settings.from_email}>` }, { to: email, subject: `Confirm your subscription to ${organization.name}`, html: message.html, text: message.text, emailPurpose: 'transactional', idempotencyKey: `newsletter-confirm:${token}` })
+  const delivery = await sendEmail({ ...env, EMAIL_FROM: `${organization.name.replace(/[<>\r\n]/g, '')} <${settings.from_email}>` }, { to: email, subject: message.subject, html: message.html, text: message.text, emailPurpose: 'transactional', idempotencyKey: `newsletter-confirm:${token}` })
   if (delivery.status === 'failed') throw new HTTPError({ statusCode: 502, message: delivery.error, data: { code: delivery.code } })
   return { confirmation_required: true }
 }

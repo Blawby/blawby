@@ -205,9 +205,9 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
     expect(menu.insights.sections.find(section => section.id === 'quality')?.pages.map(page => page.id)).toContain('quality/overall-rating')
     const organization = memberships.find(value => value.slug === org)
     if (!organization) throw new Error(`Missing review workspace ${org}`)
-    const records = z.object({ reviews: z.array(z.object({ rating: z.number(), status: z.string(), booking_id: z.string().nullable() })) }).parse(await read(`/api/editor/organizations/${organization.id}/reviews`, { org }))
-    const eligible = records.reviews.filter(review => review.booking_id !== null ? review.status !== 'rejected' : review.status === 'approved')
-    const rating = eligible.length ? (Math.round(eligible.reduce((sum, review) => sum + review.rating, 0) / eligible.length * 100) / 100).toFixed(2) : null
+    const records = z.object({ reviews: z.array(z.object({ rating: z.number(), status: z.string() })) }).parse(await read(`/api/editor/organizations/${organization.id}/reviews`, { org }))
+    const eligible = records.reviews.filter(review => review.status === 'approved')
+    const rating = eligible.length ? (eligible.reduce((sum, review) => sum + review.rating, 0) / eligible.length).toFixed(1) : null
     expect(menu.cards[1]!.value).toBe(rating === null ? 'No ratings yet' : `★ ${rating}`)
     expect(menu.cards[1]!.detail).toBe(`${eligible.length} ${eligible.length === 1 ? 'review' : 'reviews'}`)
 

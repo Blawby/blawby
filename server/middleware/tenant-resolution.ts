@@ -561,9 +561,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     if (menu) {
       const helpUrl = env.NUXT_PUBLIC_HELP_URL
       if (!helpUrl) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
-      event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows, {
-        help_url: helpUrl, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy),
-      }) }
+      event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows, { help_url: helpUrl }) }
     }
     if (bookingValue) event.context.dashboardBookingValue = { slug, year: bookingValueYear, value: bookingValue.read(panelRows.slice(earnings?.queries.length ?? 0), organization.id, organization.vertical) }
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1

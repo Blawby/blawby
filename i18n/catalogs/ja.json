@@ -4053,7 +4053,6 @@
   "cms_metadata.menu.platform_accounts": "プラットフォームのアカウント",
   "cms_metadata.menu.platform_reports": "プラットフォームのレポート",
   "cms_metadata.menu.review_count": "レビュー{count}件 | レビュー{count}件",
-  "cms_metadata.menu.support_access": "サポートのアクセス権",
   "cms_metadata.menu.switch_organization": "組織に切り替える",
   "cms_metadata.menu.switch_personal": "個人用に切り替える",
   "cms_metadata.menu.switch_to": "{name}に切り替える",

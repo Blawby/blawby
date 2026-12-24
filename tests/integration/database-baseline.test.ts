@@ -164,7 +164,7 @@ test('transfers preserve translated pages, recorded night claim order, and chose
 })
 
 test('a transfer from production runs the data-changing migrations on its rows, and no copied booking records an event', async () => {
-  const { transferDatabaseExport, printTransferReport } = await import('../../scripts/transfer-database-export.mjs')
+  const { confirmSnapshot, printTransferReport, requireConfirmedSnapshot, transferDatabaseExport, TRANSFER_REVIEW } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'
   const list = (path: string) => readdirSync(path).filter(name => name.endsWith('.sql')).sort().map(name => `${path}/${name}`)
   const directory = mkdtempSync(join(tmpdir(), 'blawby-production-transfer-'))
@@ -219,14 +219,27 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     const load = (files: string[]) => { for (const file of files) live.exec(`BEGIN;\n${readFileSync(file, 'utf8')}\nCOMMIT;`) }
     const events = (database: InstanceType<typeof Database>) => database.prepare('SELECT * FROM activity_entries ORDER BY id').all()
     assert.equal(events(source).length, 1)
+    const booking = (db: InstanceType<typeof Database>, id: string, channelKey: string, date: string) =>
+      db.prepare(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, starts_at, ends_at, timezone,
+        party_size, policy_json, total_minor, currency, channel_booking_id) VALUES (?, 'org', 'b', 'night-b', ?, ?, 'UTC', 1, '{}', 1000, 'USD', ?)`).run(id, date, date, channelKey)
+    const night = (db: InstanceType<typeof Database>, id: string, date: string) =>
+      db.prepare("INSERT INTO stay_nights (organization_id, product_id, date, booking_id) VALUES ('org', 'b', ?, ?)").run(date, id)
+    booking(source, 'earlier-booking', 'reused-key', '2099-03-01')
+    night(source, 'earlier-booking', '2099-03-01')
+    source.exec(`DELETE FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'earlier-booking';
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES
+      ('swap-a', 'org', 'slug-a', 'A', 'UTC'), ('swap-b', 'org', 'slug-b', 'B', 'UTC');`)
+    const receiptPath = join(directory, 'confirmed.json')
+    const initialPendingPath = join(directory, 'initial-pending.sqlite')
     const initialPath = join(directory, 'initial.sqlite')
     source.exec(`INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
       VALUES ('old-day', 'organization_day', 'org', '2026-01-02', '', '{"page_views":10}')`)
-    const initial = await transferDatabaseExport(sourcePath, initialPath, { payloadPath: join(directory, 'initial.sql') })
+    const initial = await transferDatabaseExport(sourcePath, initialPendingPath, { payloadPath: join(directory, 'initial.sql') })
     assert.deepEqual(initial.source_migrations.slice(-2), ['0020_reservation_webhooks.sql', '0021_block_picture_slots.sql'])
     printTransferReport(initial)
     for (const file of list('migrations')) live.exec(readFileSync(file, 'utf8'))
     load(initial.payload!.files)
+    confirmSnapshot(receiptPath, initialPendingPath, initialPath)
     assert.deepEqual(events(live), events(source), 'copying a booking records no event')
     const invalidations = (db: InstanceType<typeof Database>) => db.prepare("SELECT * FROM public_resource_cache_invalidations WHERE reason = 'block_picture_slots' ORDER BY id").all()
     assert.equal(invalidations(source).length, 1)
@@ -246,13 +259,35 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     for (const token of live.prepare('SELECT calendar_export_token FROM product_stay_configs').pluck().all() as string[]) assert.match(token, /^[a-f0-9]{32}$/)
     source.exec(`DELETE FROM media_placements WHERE id = 'decoration';
       INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id)
-      VALUES ('replacement-picture', 'org', 'content_block', 'faq', 'background', 'art');`)
+      VALUES ('replacement-picture', 'org', 'content_block', 'faq', 'background', 'art');
+      UPDATE business_locations SET slug = 'temporary' WHERE id = 'swap-a';
+      UPDATE business_locations SET slug = 'slug-a' WHERE id = 'swap-b';
+      UPDATE business_locations SET slug = 'slug-b' WHERE id = 'swap-a';`)
     const caughtUpPath = join(directory, 'caught-up.sqlite')
-    const caughtUp = await transferDatabaseExport(sourcePath, caughtUpPath, {
+    const pendingPath = join(directory, 'catch-up-pending.sqlite')
+    requireConfirmedSnapshot(receiptPath, initialPath)
+    const caughtUp = await transferDatabaseExport(sourcePath, pendingPath, {
       payloadPath: join(directory, 'catch-up.sql'), deltaFrom: initialPath, beforeSwitch: true,
     })
-    assert.equal(caughtUp.payload!.review_path, null)
-    load(caughtUp.payload!.files)
+    assert.equal(caughtUp.payload!.review_table, null)
+    live.exec(`INSERT INTO business_locations (id, organization_id, slug, title, timezone)
+      VALUES ('conflicting-location', 'org', 'free', 'Conflict', 'UTC');
+      UPDATE business_locations SET slug = 'independent' WHERE id = 'swap-b';
+      UPDATE business_locations SET slug = 'slug-b' WHERE id = 'conflicting-location';`)
+    assert.throws(() => load(caughtUp.payload!.files), /UNIQUE constraint failed/)
+    live.exec('ROLLBACK')
+    assert.equal(live.prepare("SELECT id FROM media_placements").pluck().get(), 'decoration')
+    assert.throws(() => requireConfirmedSnapshot(receiptPath, pendingPath), /latest confirmed snapshot/)
+    requireConfirmedSnapshot(receiptPath, initialPath)
+    live.exec("DELETE FROM business_locations WHERE id = 'conflicting-location'")
+    const retryPath = join(directory, 'retry-pending.sqlite')
+    const retry = await transferDatabaseExport(sourcePath, retryPath, {
+      payloadPath: join(directory, 'retry.sql'), deltaFrom: initialPath, beforeSwitch: true,
+    })
+    load(retry.payload!.files)
+    confirmSnapshot(receiptPath, retryPath, caughtUpPath)
+    assert.throws(() => requireConfirmedSnapshot(receiptPath, initialPath), /latest confirmed snapshot/)
+    assert.deepEqual(live.prepare("SELECT slug FROM business_locations WHERE id LIKE 'swap-%' ORDER BY id").pluck().all(), ['slug-b', 'slug-a'])
     assert.deepEqual(live.prepare('SELECT id, asset_id FROM media_placements').all(), [{ id: 'replacement-picture', asset_id: 'art' }])
     live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'stay'")
     assert.equal(events(live).length, 2, 'the triggers are back for the replacement’s own changes')
@@ -274,35 +309,55 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     const session = JSON.stringify({ visitor_id: 'visitor', started_at: '2026-01-03T00:00:00.000Z', last_seen_at: '2026-01-03T00:00:00.000Z', duration_seconds: 0, landing_path: '/', attribution: { source: 'direct', medium: 'none' } })
     for (const [db, side] of [[source, 'source'], [live, 'live']] as const) {
       db.prepare("INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json) VALUES (?, 'session', 'org', '', 'same-session', ?)").run(side + '-session', session)
+      db.prepare(`INSERT INTO article_categories (id, organization_id, collection, name, slug, created_by, updated_by)
+        VALUES (?, 'org', 'blog', ?, ?, 'fixture', 'fixture')`).run(side + '-category', side === 'live' ? 'Topics' : 'topics', side + '-topics')
       db.prepare(`INSERT INTO activity_entries (id, organization_id, actor_kind, event_name, dedupe_key, occurred_at)
         VALUES (?, 'org', 'system', 'fixture.event', 'same-event', '2026-01-03T00:00:00.000Z')`).run(side + '-event')
     }
     // Both Workers changed this row after the last comparison.
     live.exec("UPDATE scheduled_guest_messages SET body = 'New replacement copy' WHERE id = 'follow-up'")
-    const finalPath = join(directory, 'final.sqlite')
+    night(live, 'earlier-booking', '2099-03-02')
+    source.exec("DELETE FROM bookings WHERE id = 'earlier-booking'")
+    booking(source, 'replacement-booking', 'reused-key', '2099-03-01')
+    night(source, 'replacement-booking', '2099-03-01')
+    booking(source, 'source-booking', 'shared-key', '2099-04-01')
+    night(source, 'source-booking', '2099-04-01')
+    booking(live, 'live-booking', 'shared-key', '2099-04-01')
+    const finalPath = join(directory, 'final-pending.sqlite')
     const delta = await transferDatabaseExport(sourcePath, finalPath, { payloadPath: join(directory, 'delta.sql'), deltaFrom: caughtUpPath })
-    const { COLLISION_RESULTS_SQL, saveCollisionReview } = await import('../../scripts/transfer-database-export.mjs')
-    const reviewPath = delta.payload!.review_path!
-    const payload = readFileSync(delta.payload!.files[0]!, 'utf8')
-    // SQLite's exec discards SELECT results. Retain the report as D1 does.
-    live.exec(`BEGIN;\n${payload.replace(COLLISION_RESULTS_SQL, 'CREATE TEMP TABLE test_collision_results AS ' + COLLISION_RESULTS_SQL)}\nCOMMIT;`)
-    saveCollisionReview(finalPath, reviewPath, live.prepare('SELECT * FROM test_collision_results').all())
-    const review = readFileSync(reviewPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-    assert.deepEqual(review.filter(row => row.kind === 'collision').map(row => [row.source.id ?? row.source.key, row.live.id ?? row.live.key]).sort(), [
-      ['source-event', 'live-event'], ['source-session', 'live-session'], ['hourly', 'hourly'],
-    ].sort())
+    load(delta.payload!.files)
+    assert.equal(live.prepare(`SELECT count(*) FROM ${TRANSFER_REVIEW} WHERE kind = 'applied'`).pluck().get(), 1)
+    assert.throws(() => load(delta.payload!.files), /already exists/)
+    live.exec('ROLLBACK')
+    const review = live.prepare(`SELECT table_name AS 'table', source_key AS key, kind, live_key, parent_table, parent_key, sql
+      FROM ${TRANSFER_REVIEW} ORDER BY sequence`).all() as Array<{ table: string; key: string; kind: string; live_key: string; parent_table: string; parent_key: string; sql: string }>
+    const conflicts = review.filter(row => row.kind === 'unique').map(row => [JSON.parse(row.key)[0], JSON.parse(row.live_key)[0]])
+    assert.deepEqual(conflicts.map(pair => pair.join(' ')).sort(), [
+      'hourly hourly', 'replacement-booking earlier-booking', 'source-booking live-booking', 'source-category live-category', 'source-event live-event', 'source-session live-session',
+    ])
+    assert.deepEqual(review.filter(row => row.kind === 'parent missing').map(row => [row.table, row.parent_table, JSON.parse(row.parent_key)]), [
+      ['stay_nights', 'bookings', ['org', 'replacement-booking']], ['stay_nights', 'bookings', ['org', 'source-booking']],
+    ])
+    assert.deepEqual(live.pragma('foreign_key_check'), [])
     assert.deepEqual(live.prepare("SELECT id, payload_json ->> '$.page_views' AS views FROM analytics_summaries WHERE kind <> 'session' ORDER BY date").all(), [
       { id: 'old-day', views: 20 }, { id: 'live-day', views: 11 },
     ])
     assert.equal(live.prepare("SELECT count FROM rate_limits WHERE key = 'hourly'").pluck().get(), 2)
     assert.equal(live.prepare("SELECT updated_at FROM analytics_summaries WHERE id = 'old-day'").pluck().get(), '2100-01-01T00:00:00.000Z')
-    const applyReview = (table: string) => {
-      const row = review.find(row => row.table === table && row.kind === 'changed')
+    const applyReview = (table: string, kind = 'changed') => {
+      const row = review.find(row => row.table === table && row.kind === kind)
       assert.ok(row)
-      const report = /SELECT CASE WHEN .* AS reason;/.exec(row.sql)![0]
-      live.exec(`BEGIN;\n${row.sql.replace(report, '')}\nCOMMIT;`)
-      return live.prepare(report).pluck().get()
+      // The reviewed SQL ends with a read-back; execute each statement unchanged.
+      let reason
+      for (const statement of row.sql.matchAll(/^[ \t]*SELECT CASE WHEN .* AS reason;/gm)) {
+        reason = live.prepare(statement[0]).pluck()
+      }
+      live.exec(`BEGIN;\n${row.sql}\nCOMMIT;`)
+      return reason?.get()
     }
+    assert.equal(applyReview('stay_nights', 'deleted'), null)
+    assert.equal(applyReview('bookings', 'deleted'), 'referencing live child remains')
+    assert.deepEqual(live.prepare("SELECT date FROM stay_nights WHERE booking_id = 'earlier-booking'").pluck().all(), ['2099-03-02'])
     assert.equal(applyReview('scheduled_guest_messages'), 'replacement row changed')
     assert.equal(applyReview('tasks'), null)
     assert.equal(live.prepare("SELECT updated_at FROM tasks WHERE id = 'delivery-follow-up'").pluck().get(), '2026-01-02T00:00:00.000Z')
@@ -313,12 +368,16 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.deepEqual(booked(live), booked(source), 'a booking the delta carries brings only the event the source recorded')
     live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'late'")
     assert.equal(booked(live).length, 2, 'and the triggers are back after it')
+    live.exec(`DROP TABLE ${TRANSFER_REVIEW}`)
+    confirmSnapshot(receiptPath, finalPath, join(directory, 'final.sqlite'), true)
+    assert.throws(() => requireConfirmedSnapshot(receiptPath, caughtUpPath), /already applied/)
     const staging = await transferDatabaseExport(sourcePath, join(directory, 'staging.sqlite'), { payloadPath: join(directory, 'staging.sql'), omitWebhooks: true })
     load(staging.payload!.files)
     assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 0, 'staging holds no endpoint of a business')
     assert.deepEqual(events(live), source.prepare("SELECT * FROM activity_entries WHERE webhook_enqueued_at IS NOT NULL OR event_name NOT IN ('reservation.created', 'reservation.updated', 'reservation.cancelled') ORDER BY id").all(), 'only undelivered reservation webhooks are left out')
+    const stagingEventCount = events(live).length
     live.exec("UPDATE bookings SET party_size = 3 WHERE id = 'late'")
-    assert.equal(events(live).length, 2, 'and a staging booking records none')
+    assert.equal(events(live).length, stagingEventCount, 'and a staging booking records none')
 
     source.exec('CREATE TABLE only_in_production (id TEXT PRIMARY KEY)')
     await assert.rejects(transferDatabaseExport(sourcePath, join(directory, 'refused.sqlite')), /only_in_production/)

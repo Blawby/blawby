@@ -15,7 +15,7 @@
  *
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --staging
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --out <target.sqlite> [--source <database>] [--export <source.sqlite>]
- *   node --experimental-strip-types scripts/pull-production-snapshot.ts --production --source <old database> --target <replacement database> [--out <target.sqlite> [--delta-from <initial.sqlite>]]
+ *   node --experimental-strip-types scripts/pull-production-snapshot.ts --production --source <old database> --target <replacement database> --out <target.sqlite> [--delta-from <initial.sqlite>]
  *
  * The default source is the deployed production Worker's `DB` binding unless
  * `--source` names a D1 database. This reads the live database even while the
@@ -31,22 +31,21 @@
  *
  * `--out` alone is the preflight: the transformed target, its data-only payload
  * and its manifest are kept at that path and nothing remote is written. Beside a
- * load, `--out` keeps the loaded target there. `--export` keeps the copy read
- * from the source as `.sqlite`, which a later `--source-file` preflight reads without reading the
- * source again.
+ * load, `--out` names the copy. Production puts it in a timestamped directory
+ * beside that path. `--export` keeps a raw source copy for a later `--source-file` preflight.
  * `--delta-from <previous target.sqlite>` syncs the unbound replacement.
  * After repointing it carries new rows and day-count increases, with other
- * changes and collisions kept in a review file beside `--out`.
+ * changes and withheld rows recorded in the replacement review table.
  * A load is sent as several files in order; one that fails stops it.
  */
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { experimental_readRawConfig as readRawWranglerConfig, unstable_readConfig as readWranglerConfig } from 'wrangler'
-import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, printTransferReport, saveCollisionReview, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
+import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, confirmSnapshot, printTransferReport, requireConfirmedSnapshot, SCHEMA_OBJECTS_QUERY, TRANSFER_REVIEW, transferDatabaseExport } from './transfer-database-export.mjs'
 
 const { values } = parseArgs({
   options: {
@@ -66,7 +65,7 @@ const { values } = parseArgs({
 const loads = (['staging', 'production'] as const).filter(name => values[name])
 if (loads.length > 1 || (loads.length === 0 && !values.out)) throw new Error('Choose one of --staging or --production, or --out <target.sqlite> alone for a preflight.')
 const target = loads[0] ?? 'out'
-if (target === 'production' && !values.target) throw new Error('--production requires --target <replacement database name>.')
+if (target === 'production' && (!values.target || !values.out)) throw new Error('--production requires --target <replacement database name> and --out <snapshot.sqlite>.')
 if (target !== 'production' && values.target !== undefined) throw new Error('--target requires --production.')
 try { process.loadEnvFile() } catch (error) {
   if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
@@ -300,6 +299,19 @@ try {
   }
   const serving = await checkProductionTarget()
   const beforeSwitch = Boolean(deltaFrom && productionTargetId && !serving)
+  const destination = productionTargetId ? [productionTargetId, ...productionEnv, '--remote'] : ['DB', '--env', target, '--remote']
+  const query = <T>(sql: string) => (JSON.parse(run(['d1', 'execute', ...destination, '--command', sql, '--json'], true)) as Array<{ results: T[] }>)[0]?.results ?? []
+  if (deltaFrom && target !== 'out' && !beforeSwitch &&
+    query(`SELECT name FROM sqlite_schema WHERE name = '${TRANSFER_REVIEW}'`).length &&
+    query(`SELECT kind FROM ${TRANSFER_REVIEW} WHERE kind = 'applied'`).length) {
+    throw new Error(`The final catch-up was already applied. Read ${TRANSFER_REVIEW} on the replacement before dropping it.`)
+  }
+  const out = values.out ? resolve(values.out) : join(directory, 'target.sqlite')
+  const receiptPath = productionTargetId ? join(dirname(out), `.confirmed-${productionTargetId}.json`) : null
+  if (receiptPath && deltaFrom) requireConfirmedSnapshot(receiptPath, deltaFrom)
+  const runDirectory = receiptPath ? mkdtempSync(join(dirname(out), `${basename(out, '.sqlite')}-${new Date().toISOString().replaceAll(':', '-')}-`)) : dirname(out)
+  const confirmedPath = join(runDirectory, basename(out))
+  const targetPath = receiptPath ? join(runDirectory, 'pending.sqlite') : out
   const dumpPath = values.export ? resolve(values.export) : join(directory, 'source.sqlite')
   // The transfer below owns validation, destination auth preservation,
   // payload generation and load audits for either copy.
@@ -312,8 +324,7 @@ try {
   }
 
   const readFinishedAt = new Date()
-  const targetPath = values.out ? resolve(values.out) : join(directory, 'target.sqlite')
-  const payloadPath = values.out ? `${targetPath}.payload.sql` : join(directory, 'payload.sql')
+  const payloadPath = values.out ? `${confirmedPath}.payload.sql` : join(directory, 'payload.sql')
   const manifest = await transferDatabaseExport(values['source-file'] ? resolve(values['source-file']) : dumpPath, targetPath, { payloadPath, preserveDestinationAuth, omitWebhooks: target === 'staging', deltaFrom, beforeSwitch })
   printTransferReport(manifest)
   if (beforeSwitch) {
@@ -329,12 +340,10 @@ try {
   if (target === 'out') {
     console.log(`Preflight passed: ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${targetPath}; payload ${manifest.payload?.files.join(', ')}. Nothing remote was written.`)
   } else {
-    const destination = productionTargetId ? [productionTargetId, ...productionEnv, '--remote'] : ['DB', '--env', target, '--remote']
     // The payload is data only and must match the exact current migration
     // chain before any remote row is written.
     const expectedSchema = manifest.schema
     if (!expectedSchema) throw new Error('The transfer did not report the schema it built')
-    const query = <T>(sql: string) => (JSON.parse(run(['d1', 'execute', ...destination, '--command', sql, '--json'], true)) as Array<{ results: T[] }>)[0]?.results ?? []
     const key = (object: { type: string; name: string }) => `${object.type} ${object.name}`
     const actualSchema = new Map(query<{ type: string; name: string; sql: string }>(SCHEMA_OBJECTS_QUERY).map(object => [key(object), object.sql]))
     const drift = expectedSchema.filter(object => actualSchema.get(key(object)) !== object.sql).map(key)
@@ -357,6 +366,7 @@ try {
       const databaseId = productionTargetId ?? readWranglerConfig({ config: 'wrangler.toml', env: 'staging' })
         .d1_databases.find((database: { binding: string; database_id?: string }) => database.binding === 'DB')?.database_id
       if (!databaseId) throw new Error(`${target} delta requires an explicit DB database_id in wrangler.toml.`)
+      if (receiptPath) requireConfirmedSnapshot(receiptPath, deltaFrom)
       if (await checkProductionTarget() !== serving) throw new Error('The serving DB binding changed during capture. Rebuild the catch-up before applying it.')
       // One normal query batch is atomic and retains foreign-key deferral.
       // A live delta must not use the blocking bulk-import operation.
@@ -368,14 +378,9 @@ try {
       if (!response.ok) throw new Error(`${target} delta query failed: HTTP ${response.status}: ${await response.text()}`)
       const applied = await response.json().catch(() => {
         throw new Error(`${target} delta query returned invalid JSON: HTTP ${response.status}`)
-      }) as { success?: boolean; result?: Array<{ success?: boolean; results?: Array<{ table_name: string; source_key: string; live_json: string }> } | null> } | null
+      }) as { success?: boolean; result?: Array<{ success?: boolean } | null> } | null
       if (applied?.success !== true || !Array.isArray(applied.result) || applied.result.length === 0 || applied.result.some(result => result?.success !== true)) {
         throw new Error(`${target} delta query did not return successful D1 results: HTTP ${response.status}`)
-      }
-      if (manifest.payload?.review_path) {
-        const collisions = applied.result.flatMap(result => result?.results ?? []).filter(row => typeof row.live_json === 'string')
-        saveCollisionReview(targetPath, manifest.payload.review_path, collisions)
-        console.log(`Retained ${collisions.length} conflicting replacement rows. See ${manifest.payload.review_path} for both versions.`)
       }
     } else {
       // A remote `--file` import prints its upload progress to stdout ahead of
@@ -389,7 +394,7 @@ try {
           const imported = JSON.parse(importOutput.slice(importOutput.indexOf('['))) as Array<{ success: boolean }>
           if (!Array.isArray(imported) || imported.length === 0 || imported.some(result => result.success !== true)) throw new Error('The import did not return a successful D1 result')
         } catch (error) {
-          throw new Error(`${target} import stopped at file ${index + 1} of ${files.length} (${file}); the files after it were not sent. Run the load again with a new --out path, and a new --export path if one was given: its first file clears what this one left.`, { cause: error })
+          throw new Error(`${target} import stopped at file ${index + 1} of ${files.length} (${file}); the files after it were not sent. Run the load again, with a fresh --export path if one was given: its first file clears what this one left.`, { cause: error })
         }
         console.log(`Loaded file ${index + 1} of ${files.length}.`)
       }
@@ -414,6 +419,12 @@ try {
       if (pending === undefined || pending > manifest.pending_reservation_webhooks) throw new Error(`${target} would send ${pending} reservation events; the source has ${manifest.pending_reservation_webhooks} to send`)
       const [unmigrated] = query<Record<string, number>>(`SELECT ${Object.entries(MIGRATED_ROW_QUERIES).map(([name, sql]) => `(SELECT count(*) FROM (${sql})) AS ${identifier(name)}`).join(', ')}`)
       if (!unmigrated || Object.values(unmigrated).some(rows => rows !== 0)) throw new Error(`${target} holds rows the data-changing migrations did not reach: ${JSON.stringify(unmigrated)}`)
+    }
+    if (receiptPath) {
+      const final = Boolean(deltaFrom && !beforeSwitch)
+      confirmSnapshot(receiptPath, targetPath, confirmedPath, final)
+      if (final) console.log(`Final catch-up applied. Read ${TRANSFER_REVIEW} on the replacement.`)
+      else console.log(`Pass this exact path next: --delta-from ${JSON.stringify(confirmedPath)}`)
     }
     console.log(`Restored ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${values.target ?? target} D1${deltaFrom ? ' as a delta' : ''}.`)
   }

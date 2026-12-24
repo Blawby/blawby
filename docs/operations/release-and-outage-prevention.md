@@ -224,15 +224,20 @@ node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" --out "$PRIVATE_DIR/initial.sqlite"
 ```
 
-Keep the transformed bulk-load output as the first comparison. Before the
-switch, run a catch-up against the unbound replacement. It applies source
-inserts, updates, and deletes as one batch. Repeat until it carries few rows.
-Each successful catch-up's transformed output becomes the next comparison.
+Before the switch, run a catch-up against the unbound replacement. It applies
+source inserts, updates, and deletes as one batch. The bulk load prints the
+first confirmed comparison path. Set `EARLIER` to that exact path. Keep
+`--out` in the same private directory on every run. The script creates a
+timestamped run directory and prints the next comparison path only after
+D1 confirms the apply. Repeat until the catch-up carries few rows, setting
+`EARLIER` to the path printed by each successful run. A failed apply leaves
+the previous comparison current. Reusing an earlier path after a successful
+run is refused before any remote write.
 
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" \
-  --delta-from "$PRIVATE_DIR/initial.sqlite" --out "$PRIVATE_DIR/catch-up.sqlite"
+  --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite"
 ```
 
 Pause delivery on `blawby-events`,
@@ -249,12 +254,13 @@ count is zero and there are still 30 minutes until the printed earliest due
 time.** Otherwise let the messages send and run another pre-switch catch-up.
 Have the deployment and final catch-up ready. Repoint `DB` to `NEW_DB` and
 deploy. Wait for old invocations to finish, then run the final catch-up against
-the last successful pre-switch output:
+the last successful pre-switch output. Set `EARLIER` to the exact path
+printed by that run:
 
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" \
-  --delta-from "$PRIVATE_DIR/catch-up.sqlite" --out "$PRIVATE_DIR/final.sqlite"
+  --delta-from "$EARLIER" --out "$PRIVATE_DIR/final.sqlite"
 ```
 
 The bulk load took about 10 minutes in rehearsal. The final catch-up's
@@ -265,28 +271,51 @@ the live database. A booking or night claim can be temporarily missing, and a
 recent login can need to be repeated. A visitor whose session spans the switch
 may be counted as two visits that day.
 
-The final catch-up lets SQLite check the live keys at insert time, including
-partial and expression indexes. On a primary or unique key collision it
-preserves the live row and records both versions for review. Day counters add
-only the source increase. Apply a final catch-up once. A foreign-key failure
-aborts the batch. Resume delivery on all three queues with
-`npx wrangler queues resume-delivery <queue>` after the final catch-up commits.
+The final catch-up checks live keys and declared foreign keys in the same
+batch, parents first. It preserves a live row on a primary or unique key
+collision and records the source and live keys. It also records a withheld
+row's missing parent table and key. Resolve withheld parents before using
+their rows, including references the schema does not declare as foreign
+keys. Day counters add only the source increase. A stay-night claim for a
+different booking can still fail the batch with `STAY_NIGHT_OCCUPIED`. Check
+for competing claims on the live home and date before retrying.
+
+The batch stores its applied marker and review records in
+`__transfer_review` on the replacement. If the response gets lost or cannot
+be parsed, read the table below. The `applied` row confirms the whole
+catch-up committed, and a rerun while the marker exists is refused. Resume
+delivery on all three queues with `npx wrangler queues resume-delivery <queue>`
+after confirming the commit.
 
 Apply the reviewed updates, including any scheduled-message changes, **before
 the earliest pending due time printed by the last pre-switch catch-up**. The
 remaining risk is a message whose due time is edited into the window during
-the window itself. Keep the review file private. Collision records contain both
-versions and require an operator decision. Changed and deleted records
-contain guarded SQL. Review the rows before running the following against the
-verified replacement database ID (`NEW_DB_ID`). Each reviewed statement is a
-separate query batch. The command reports the table, key and reason for each
-refusal and continues to the next row. An empty review file needs no action.
+the window itself. Export the review records privately from the verified
+replacement database ID (`NEW_DB_ID`). Confirm the applied marker and inspect
+the records before running the guarded SQL. Changed and deleted rows have
+independent statements, with deletes ordered children-first. A parent delete
+is refused while a referencing child remains, including a child created
+on the replacement. Withheld rows require an operator decision.
+
+```bash
+umask 077
+REVIEW="$PRIVATE_DIR/final-review.jsonl"
+yarn wrangler d1 execute "$NEW_DB_ID" --env= --remote --json \
+  --command 'SELECT kind, table_name AS "table", source_key AS "key", live_key, parent_table, parent_key, sql FROM __transfer_review ORDER BY sequence' |
+  jq -ec '.[0] | select(.success and any(.results[]; .kind == "applied")) | .results[]' > "$REVIEW"
+```
+
+The following reports the table, key and reason for every refusal and
+continues to the next row. A review with no changes only contains the marker.
 
 ```bash
 while IFS= read -r row; do
+  if jq -e '.kind == "applied"' <<<"$row" >/dev/null; then continue; fi
   key=$(jq -r '[.table, .key] | @tsv' <<<"$row")
-  if ! jq -e 'has("sql")' <<<"$row" >/dev/null; then
-    printf '%s\t%s\n' "$key" 'unique collision; compare the two versions'
+  if ! jq -e '.sql != null' <<<"$row" >/dev/null; then
+    reason=$(jq -r 'if .kind == "unique" then "unique collision with \(.live_key)"
+      else "parent missing: \(.parent_table) \(.parent_key)" end' <<<"$row")
+    printf '%s\t%s\n' "$key" "$reason"
     continue
   fi
   result=$(jq -c '{sql}' <<<"$row" |
@@ -300,8 +329,12 @@ while IFS= read -r row; do
       reason='D1 returned an unreadable response; verify the live row'
     printf '%s\t%s\n' "$key" "$reason"
   fi
-done < "$PRIVATE_DIR/final.sqlite.payload.review.jsonl"
+done < "$REVIEW"
 ```
+
+Keep the review table through reconciliation and the writer checks below.
+Drop it as the last step after reconciling the recorded rows. The final
+catch-up has already applied.
 
 Durable Object alarms and cron continue to run throughout the switch. Review
 the following before resuming ordinary operations:
@@ -324,8 +357,7 @@ A production bulk load refuses a database the production Worker is already
 serving. Both bulk loads and pre-switch catch-ups refuse a destination bound
 as `DB` in any environment in `wrangler.toml`. A bulk load is
 sent as several files in order; if one fails,
-the load stops and names it. Run it again with a new `--out` path, and a new
-`--export` path if you gave one: the new load starts by clearing the database.
+the load stops and names it. Run it again with a fresh `--export` path if you gave one: the new load starts by clearing the database.
 A failed source read, including HTTP 429, or a failed media audit before the
 load can be rerun with the same source, target, and options. No remote rows
 were written. Use fresh paths for any local artifacts already created.
@@ -338,6 +370,15 @@ longer the member's, which is not carried. The deploy that repoints the binding
 runs `adopt-pending-work`, whose business wake opens each business's channels.
 After the delta load, run `node scripts/adopt-pending-work.mjs main` once more so
 calendars the delta carried open theirs too.
+
+After reviewing the writer outcomes and reconciling the withheld or refused
+rows, remove the table:
+
+```bash
+yarn wrangler d1 execute "$NEW_DB_ID" --env= --remote --json \
+  --command 'DROP TABLE __transfer_review' |
+  jq -e '.[0].success == true'
+```
 
 Before dropping a table or writer, remove every runtime reader and writer, map
 any records the canonical schema still needs, and fail on unmapped records

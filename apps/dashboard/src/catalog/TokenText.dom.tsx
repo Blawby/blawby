@@ -210,7 +210,8 @@ export default function TokenText({ label, canvas, invalid, required, describedB
     editor.chain().setMeta('stored', true).setContent(documentOf(value, variables), { emitUpdate: false }).run()
   }, [editor, value, echo])
   useEffect(() => { editor?.setEditable(editable, false) }, [editor, editable])
-  useEffect(() => { if (editor) void onDrawn?.() }, [editor])
+  // The second frame starts once the first, with the text in it, is on the screen.
+  useEffect(() => { if (editor && onDrawn) requestAnimationFrame(() => requestAnimationFrame(() => { void onDrawn() })) }, [editor])
   useEffect(() => {
     shownAttributes.current = attributes
     if (!editor) return

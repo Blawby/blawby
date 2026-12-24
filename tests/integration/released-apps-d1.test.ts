@@ -732,17 +732,16 @@ test('Swift DashboardDestination: Today’s rent and payments cards open their o
   const today = localDateAt(new Date(), 'America/Denver')
   const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'lease', guest_name: 'Dylan', check_in_date: addLocalDays(today, -40), check_out_date: addLocalDays(today, 120), adults: 1, total_minor: 900_000 })
   await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 180_000, rent_due_day: 1 }, 'en')
-  const cards = await call('GET', `/api/dashboard/today?org=${ORG}&range=today`)
-  const links = [...new Set([...JSON.stringify(cards).matchAll(/"to":"([^"]+)"/g)].map(match => match[1]!))]
-  const open = async (link: string | undefined) => {
-    assert.ok(link, JSON.stringify(links))
-    return await call('GET', resolveDashboardRoute(link)!.documentPath!, undefined, 200, 'dashboard')
-  }
-  const rent = links.find(link => link.startsWith(`/dashboard/${ORG}/bookings/${stay.id}/payment?period_start=`))
-  assert.ok(JSON.stringify(await open(rent)).includes(`"period_start":"${new URL(rent!, 'https://proof.example').searchParams.get('period_start')}"`))
-  const payments = await open(links.find(link => link.startsWith(`/dashboard/${ORG}/billing/payments`)))
+  // The rent card asks a business that takes no payments to set them up, and any other to request the money.
+  const { screen } = await call('GET', `/api/dashboard/today?org=${ORG}&range=today&document=true`)
+  const link = [...JSON.stringify(screen).matchAll(/"to":"([^"]+)"/g)].map(match => match[1]!).find(to => to.startsWith(`/dashboard/${ORG}/billing/payments`))
+  assert.ok(link)
+  const payments = await call('GET', resolveDashboardRoute(link)!.documentPath!, undefined, 200, 'dashboard')
   assert.equal(payments.redirect_to, undefined)
   assert.ok(payments.pinned_action.to)
+  const request = new URL(resolveDashboardRoute(`/dashboard/${ORG}/bookings/${stay.id}/payment?rent_action=request`)!.documentPath!, 'https://proof.example')
+  assert.equal(request.searchParams.get('rent_action'), 'request')
+  await call('GET', request.pathname + request.search, undefined, 200, 'dashboard')
 })
 
 test('Swift InboxRowView: a clean’s row, drawn from its dates, home and preview and never its title, still names the job', { timeout: 120_000 }, async (t) => {

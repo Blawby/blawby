@@ -204,7 +204,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   })
   const stopListing = (id: string) => submit({ stop_listing_ids: [id] })
 
-  const button = (label: string, onPress: () => void, primary = false, disabled = false) => <Pressable key={label} accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
+  const button = (label: string, onPress: () => void, primary = false, disabled = false, name = label) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={name} disabled={busy || disabled} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: busy || disabled ? ink.disabled_fill : primary ? ink.text : ink.card }}><Text style={{ color: busy || disabled ? ink.disabled : primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const heading = (value: string) => <SectionHeading label={value} ink={ink} />
 
@@ -263,7 +263,8 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
         <Text style={{ color: ink.text, fontWeight: '600' }}>{accountName(account.channel_id)}</Text>
         <Text style={{ color: ink.secondary }}>{text('linked', account.listing_count)}</Text>
         {account.disconnect_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{text('status_attention')}</Text> : null}
-        {control.can_manage ? button(account.disconnect_error ? text('retry_disconnecting') : text('disconnect'), () => void disconnect(account), false, pending || account.status === 'disconnecting') : null}
+        {control.can_manage ? button(account.disconnect_error ? text('retry_disconnecting') : text('disconnect'), () => void disconnect(account), false, pending || account.status === 'disconnecting',
+          `${account.disconnect_error ? text('retry_disconnecting') : text('disconnect')}: ${accountName(account.channel_id)}`) : null}
       </View>)}
       {control.can_manage && control.entitled ? connected ? button(text('connect_another'), () => void connect())
         : <PrimaryButton label={text('connect')} disabled={busy} ink={ink} pressable={{ onPress: () => void connect() }} /> : null}

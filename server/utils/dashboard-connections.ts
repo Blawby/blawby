@@ -93,8 +93,8 @@ export async function connectionRows(
 export async function readDashboardConnections(event: H3Event, orgSlug?: string) {
   const plan = prepareDashboardConnections(applicationLocale(event))
   const read = await plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries))
-  // The released app reads a connection's state as its summary and status.
-  return { ...read, connections: !releasedApp(event) ? read.connections : read.connections.map(({ note, ...row }) => note
+  // The released app reads a connection's state as its summary and status, and has no screen for webhooks: a row without `native` fails its whole list.
+  return { ...read, connections: !releasedApp(event) ? read.connections : read.connections.filter(row => row.id !== 'webhooks').map(({ note, ...row }) => note
     ? { ...row, summary: note.label, status: note.status === 'warning' ? 'error' as const : note.status } : row), connectionFilters: planFilters(applicationLocale(event)) }
 }
 
